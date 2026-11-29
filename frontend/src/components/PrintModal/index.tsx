@@ -350,6 +350,14 @@ export function PrintModal(props: PrintModalProps) {
   const handleSubmit = async (e?: React.FormEvent, options?: { skipFilamentCheck?: boolean; acknowledgedPrinters?: number[] }) => {
     e?.preventDefault();
 
+    if (
+      scheduleOptions.scheduleType === 'scheduled'
+      && !(new Date(scheduleOptions.scheduledTime).getTime() > Date.now())
+    ) {
+      showToast(t('printModal.invalidDateTime'), 'error');
+      return;
+    }
+
     // Separate jobs skip it: it weighs the filaments of the dialog's one file,
     // and each job prints its own. The scheduler's check at dispatch (#1496)
     // still holds any of them back that is short of filament.
@@ -936,9 +944,12 @@ export function PrintModal(props: PrintModalProps) {
   const waitingForAmsStatus =
     !isSeparateJobs && assignmentMode === 'printer' && selectedPrinters.length === 1 && printerStatusLoading;
 
+  const hasValidSchedule = scheduleOptions.scheduleType !== 'scheduled'
+    || new Date(scheduleOptions.scheduledTime).getTime() > Date.now();
+
   const canSubmit = useMemo(() => {
     if (waitingForAmsStatus || separateJobsIncompatible.length || (isMultiFile && !candidatePlatesReady)) return false;
-    if (isPending) return false;
+    if (isPending || !hasValidSchedule) return false;
 
     // Need valid printer/model selection
     if (assignmentMode === 'printer' && selectedPrinters.length === 0) return false;
@@ -958,6 +969,7 @@ export function PrintModal(props: PrintModalProps) {
     isMultiPlate,
     selectedPlates.size,
     isPending,
+    hasValidSchedule,
     isMultiFile, isSeparateJobs, separateJobsIncompatible, candidatePlatesReady, waitingForAmsStatus,
     isCrossModel,
   ]);
@@ -1359,7 +1371,6 @@ export function PrintModal(props: PrintModalProps) {
             <ScheduleOptionsPanel
               options={scheduleOptions}
               onChange={setScheduleOptions}
-              dateFormat={settings?.date_format || 'system'}
               timeFormat={settings?.time_format || 'system'}
               canControlPrinter={hasPermission('printers:control')}
               showStagger={!isEditing && assignmentMode === 'printer' && selectedPrinters.length > 1}
