@@ -45,4 +45,21 @@ describe('PrintLogTable', () => {
       'src', expect.stringContaining('/api/v1/archives/42/photos/earlier.jpg?run_id=7'),
     );
   });
+  it('opens the primary and external recordings independently for one run', async () => {
+    server.use(http.get('/api/v1/archives/42/runs', () => HttpResponse.json({
+      total: 1,
+      items: [{ id: 7, status: 'completed', has_timelapse: true, has_layer_timelapse: true }],
+    })));
+    const { container } = render(<PrintLogTable archiveId={42} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'View external camera timelapse' }));
+    expect(container.querySelector('video')).toHaveAttribute('src', expect.stringContaining('run_id=7&source=layer'));
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'View timelapse' }));
+    const primary = container.querySelector('video')?.getAttribute('src');
+    expect(primary).toContain('run_id=7');
+    expect(primary).not.toContain('source=layer');
+  });
+
 });

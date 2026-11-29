@@ -185,10 +185,11 @@ export const archivesPrintLogMethods = {
   recalculateCosts: () =>
     request<{ message: string; updated: number; usage_repriced?: number; spoolman_unreachable?: number }>('/archives/recalculate-costs', { method: 'POST' }),
 
-  getFailureAnalysis: (options?: { days?: number; dateFrom?: string; dateTo?: string; printerId?: number; projectId?: number; createdById?: number }) => {
+  getFailureAnalysis: (options?: { days?: number; dateFrom?: string; dateTo?: string; allTime?: boolean; printerId?: number; projectId?: number; createdById?: number }) => {
     const params = new URLSearchParams();
     if (options?.days) params.set('days', String(options.days));
     setCalendarDates(params, options?.dateFrom, options?.dateTo);
+    if (options?.allTime) params.set('all_time', 'true');
     if (options?.printerId) params.set('printer_id', String(options.printerId));
     if (options?.projectId) params.set('project_id', String(options.projectId));
     if (options?.createdById !== undefined) params.set('created_by_id', String(options.createdById));
@@ -245,6 +246,9 @@ export const archivesPrintLogMethods = {
   exportStats: async (options?: {
     format?: 'csv' | 'xlsx';
     days?: number;
+    dateFrom?: string;
+    dateTo?: string;
+    allTime?: boolean;
     printerId?: number;
     projectId?: number;
     createdById?: number;
@@ -252,6 +256,8 @@ export const archivesPrintLogMethods = {
     const params = new URLSearchParams();
     if (options?.format) params.set('format', options.format);
     if (options?.days) params.set('days', String(options.days));
+    setCalendarDates(params, options?.dateFrom, options?.dateTo);
+    if (options?.allTime) params.set('all_time', 'true');
     if (options?.printerId) params.set('printer_id', String(options.printerId));
     if (options?.projectId) params.set('project_id', String(options.projectId));
     if (options?.createdById !== undefined) params.set('created_by_id', String(options.createdById));
@@ -319,8 +325,8 @@ export const archivesPrintLogMethods = {
 
   getArchivePlatePreview: (id: number) => withMediaToken(`${API_BASE}/archives/${id}/plate-preview`),
 
-  getArchiveTimelapse: (id: number, runId?: number) =>
-    withMediaToken(`${API_BASE}/archives/${id}/timelapse?v=${Date.now()}${runId == null ? '' : `&run_id=${runId}`}`),
+  getArchiveTimelapse: (id: number, runId?: number, source?: 'primary' | 'layer') =>
+    withMediaToken(`${API_BASE}/archives/${id}/timelapse?v=${Date.now()}${runId == null ? '' : `&run_id=${runId}`}${source ? `&source=${source}` : ''}`),
 
   scanArchiveTimelapse: (id: number) =>
     request<{

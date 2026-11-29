@@ -46,6 +46,7 @@ export interface Archive {
   content_hash: string | null;
   thumbnail_path: string | null;
   timelapse_path: string | null;
+  layer_timelapse_path?: string | null;
   source_3mf_path: string | null;
   f3d_path: string | null;
   duplicates: ArchiveDuplicate[] | null;
@@ -138,6 +139,7 @@ export interface PrintLogEntry {
   estimate_grams?: number | null;
   photos?: string[] | null;
   has_timelapse?: boolean;
+  has_layer_timelapse?: boolean;
   filament_type: string | null;
   filament_color: string | null;
   filament_used_grams: number | null;

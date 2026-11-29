@@ -77,7 +77,7 @@ COMMENT_CHECK_PREFIXES = (
 )
 
 FILE_ALLOWLIST = {
-    "backend/app/api/routes/archives.py": 4686,
+    "backend/app/api/routes/archives.py": 4665,
     "backend/app/api/routes/inventory.py": 2536,
     "backend/app/api/routes/library.py": 4796,
     "backend/app/api/routes/print_queue.py": 1982,
@@ -99,7 +99,7 @@ FILE_ALLOWLIST = {
     "frontend/src/components/ForecastPanel.tsx": 1949,
     "frontend/src/components/KProfilesView.tsx": 1720,
     "frontend/src/lib/orderMasterDataValidation.ts": 1733,
-    "frontend/src/pages/ArchivesPage.tsx": 4310,
+    "frontend/src/pages/ArchivesPage.tsx": 4306,
     "frontend/src/pages/BusinessDashboardPage.tsx": 2946,
     "frontend/src/pages/FileManagerPage.tsx": 2475,
     "frontend/src/pages/InventoryPage.tsx": 2567,
