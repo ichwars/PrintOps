@@ -2874,8 +2874,8 @@ async def on_print_start(printer_id: int, data: dict):
                 (data.get("raw_data") or {}).get("total_layer_num"),
                 base_dir=app_settings.base_dir,
                 ams_mapping=data.get("ams_mapping") or None,
+                subtask_id=subtask_id,
             )
-            await db.close()
             if earlier is not None:
                 source = local_archive_file(earlier, app_settings.base_dir)
                 reuse_path = safe_join_under(
