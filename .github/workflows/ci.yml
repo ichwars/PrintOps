@@ -21,12 +21,35 @@ permissions:
   contents: read
 
 jobs:
+  change-profile:
+    uses: ./.github/workflows/change-profile.yml
+
+  docs-check:
+    name: Editorial documentation
+    runs-on: ubuntu-latest
+    needs: change-profile
+    if: github.event_name == 'pull_request'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Test PR classification and Markdown validation
+        run: python3 -m unittest discover -s tools/tests -p test_check_pr_scope.py
+      - name: Check Markdown and changelog
+        if: needs.change-profile.outputs.profile == 'docs'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 tools/check_pr_scope.py docs "$BASE_SHA" HEAD
+
   # ============================================================================
   # Backend Checks
   # ============================================================================
 
   backend-lint:
     name: Backend Lint
+    needs: change-profile
+    if: needs.change-profile.outputs.run_full == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -40,10 +63,10 @@ jobs:
         run: pip install --require-hashes -r requirements-dev.lock.txt
 
       - name: Run ruff check
-        run: ruff check backend/ installers/windows/ tools/compare_upstream.py tools/run_upstream_comparison.py tools/upstream_telegram.py tools/listen_upstream_selections.py tools/run_security_maintenance.py tools/check_security_audit.py tools/check_release_readiness.py tools/tests/
+        run: ruff check backend/ installers/windows/ tools/compare_upstream.py tools/run_upstream_comparison.py tools/upstream_telegram.py tools/listen_upstream_selections.py tools/run_security_maintenance.py tools/check_security_audit.py tools/check_release_readiness.py tools/check_pr_scope.py tools/tests/ tests/docker/check_production_http.py
 
       - name: Run ruff format check
-        run: ruff format --check backend/ installers/windows/ tools/compare_upstream.py tools/run_upstream_comparison.py tools/upstream_telegram.py tools/listen_upstream_selections.py tools/run_security_maintenance.py tools/check_security_audit.py tools/check_release_readiness.py tools/tests/
+        run: ruff format --check backend/ installers/windows/ tools/compare_upstream.py tools/run_upstream_comparison.py tools/upstream_telegram.py tools/listen_upstream_selections.py tools/run_security_maintenance.py tools/check_security_audit.py tools/check_release_readiness.py tools/check_pr_scope.py tools/tests/ tests/docker/check_production_http.py
 
       - name: Test upstream comparison and security maintenance safeguards
         run: python -m unittest discover -s tools/tests -v
@@ -59,6 +82,8 @@ jobs:
 
   backend-typecheck:
     name: Backend Type Check
+    needs: change-profile
+    if: needs.change-profile.outputs.run_full == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -90,6 +115,8 @@ jobs:
 
   backend-security:
     name: Backend Security
+    needs: change-profile
+    if: needs.change-profile.outputs.run_full == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -271,6 +298,8 @@ jobs:
 
   frontend-lint:
     name: Frontend Lint
+    needs: change-profile
+    if: needs.change-profile.outputs.run_full == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -292,6 +321,8 @@ jobs:
 
   frontend-security:
     name: Frontend Security
+    needs: change-profile
+    if: needs.change-profile.outputs.run_full == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -318,6 +349,8 @@ jobs:
 
   frontend-typecheck:
     name: Frontend Type Check
+    needs: change-profile
+    if: needs.change-profile.outputs.run_full == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -414,6 +447,8 @@ jobs:
   # ~120-150s per shard running in parallel, gated by max(shard).
   docker-backend-tests:
     name: Docker Backend Tests (shard ${{ matrix.shard }}/4)
+    needs: change-profile
+    if: needs.change-profile.outputs.run_full == 'true'
     runs-on: ubuntu-latest
     # Real WeasyPrint/veraPDF compatibility tests run in this image too.
     # Budget image setup and the slowest shard on shared 2-vCPU runners.
@@ -484,22 +519,10 @@ jobs:
         run: docker compose -f docker-compose.test.yml build integration
 
       - name: Start integration container
-        run: |
-          docker compose -f docker-compose.test.yml up -d integration
-          echo "Waiting for container to be healthy..."
-          for i in {1..30}; do
-            if docker compose -f docker-compose.test.yml ps integration | grep -q "healthy"; then
-              echo "Container is healthy"
-              break
-            fi
-            sleep 2
-          done
+        run: docker compose -f docker-compose.test.yml up -d --wait --wait-timeout 90 integration
 
-      - name: Test health endpoint
-        run: |
-          HEALTH=$(docker compose -f docker-compose.test.yml exec -T integration curl -s http://localhost:8000/health)
-          echo "$HEALTH"
-          echo "$HEALTH" | grep -q "healthy"
+      - name: Check the production container over HTTP
+        run: python3 tests/docker/check_production_http.py
 
       - name: Test non-root runtime boundary
         run: bash tests/docker/assert-running-container.sh printops-integration-test 1000 1000
@@ -507,21 +530,13 @@ jobs:
       - name: Test entrypoint and capability policy
         run: bash tests/docker/runtime-security.sh printops:test
 
-      - name: Test API endpoint
-        run: |
-          docker compose -f docker-compose.test.yml exec -T integration curl -s http://localhost:8000/api/v1/settings
-
-      - name: Test static files served
-        run: |
-          STATUS=$(docker compose -f docker-compose.test.yml exec -T integration curl -s -o /dev/null -w "%{http_code}" http://localhost:8000/)
-          echo "Static files HTTP status: $STATUS"
-          [ "$STATUS" = "200" ]
-
-      # Test 5: Integration Test Suite (pytest)
+      # Run the previous container suite alongside the new HTTP checks during the pilot.
       - name: Build integration test runner
+        if: vars.PRINTOPS_CI_FAST_PATH != 'enabled'
         run: docker compose -f docker-compose.test.yml build integration-test-runner
 
       - name: Run integration test suite
+        if: vars.PRINTOPS_CI_FAST_PATH != 'enabled'
         run: docker compose -f docker-compose.test.yml run --rm integration-test-runner
 
       - name: Show logs on failure
@@ -531,3 +546,52 @@ jobs:
       - name: Cleanup
         if: always()
         run: docker compose -f docker-compose.test.yml down -v --remove-orphans
+
+  pr-validation:
+    name: PrintOps PR Validation
+    runs-on: ubuntu-latest
+    if: always()
+    needs:
+      - change-profile
+      - docs-check
+      - backend-lint
+      - backend-typecheck
+      - windows-pdf-security
+      - backend-security
+      - backend-tests
+      - postgres-migrations
+      - frontend-lint
+      - frontend-security
+      - frontend-typecheck
+      - frontend-tests
+      - frontend-build
+      - docker-backend-tests
+      - docker-test
+    steps:
+      - name: Require the jobs selected for this revision
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+
+          jobs = json.loads(os.environ["RESULTS"])
+          selection = jobs.pop("change-profile")
+          docs = jobs.pop("docs-check")
+          run_full = selection["outputs"].get("run_full")
+          profile = selection["outputs"].get("profile")
+          if selection["result"] != "success" or profile not in ("docs", "full") or run_full not in ("true", "false"):
+              raise SystemExit("Missing or invalid check selection")
+          if run_full == "false" and (profile != "docs" or os.environ["EVENT"] != "pull_request"):
+              raise SystemExit("Only editorial PR changes may omit the full checks")
+          expected_docs = "success" if os.environ["EVENT"] == "pull_request" else "skipped"
+          if docs["result"] != expected_docs:
+              raise SystemExit("Editorial check did not reach its expected result")
+          expected = "success" if run_full == "true" else "skipped"
+          unexpected = {name: job["result"] for name, job in jobs.items() if job["result"] != expected}
+          if unexpected:
+              raise SystemExit(f"Expected {expected}, got {unexpected}")
+          print(f"Verified the selected jobs for the {profile} profile.")
+          PY
