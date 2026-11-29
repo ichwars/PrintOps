@@ -10,6 +10,7 @@ from sqlalchemy.orm import selectinload
 
 from backend.app.api.routes.settings import get_external_login_url
 from backend.app.core.account_retirement import detach_user_references, hold_model_queue_jobs
+from backend.app.core.administrator_access import has_other_active_admin, lock_administrator_group
 from backend.app.core.auth import (
     ALGORITHM,
     SECRET_KEY,
@@ -66,6 +67,13 @@ def _user_to_response(user: User) -> UserResponse:
         allowed_printer_ids=getattr(user, "allowed_printer_ids", None),
         created_at=user.created_at.isoformat(),
     )
+
+
+async def _requested_groups(db: AsyncSession, group_ids: list[int]) -> list[Group]:
+    groups = list((await db.scalars(select(Group).where(Group.id.in_(group_ids)))).all())
+    if len(groups) != len(group_ids):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "One or more group IDs are invalid")
+    return groups
 
 
 @router.get("", response_model=list[UserResponse])
@@ -164,16 +172,12 @@ async def create_user(
         allowed_printer_ids=user_data.allowed_printer_ids,
     )
 
-    # Handle group assignments
     if user_data.group_ids:
-        groups_result = await db.execute(select(Group).where(Group.id.in_(user_data.group_ids)))
-        groups = groups_result.scalars().all()
-        if len(groups) != len(user_data.group_ids):
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="One or more group IDs are invalid",
-            )
-        new_user.groups = list(groups)
+        new_user.groups = await _requested_groups(db, user_data.group_ids)
+    if user_data.role == "admin" and not any(group.name == "Administrators" for group in new_user.groups):
+        admin_group = await lock_administrator_group(db)
+        if admin_group is not None:
+            new_user.groups.append(admin_group)
 
     db.add(new_user)
     await db.commit()
@@ -227,8 +231,10 @@ async def update_user(
 ):
     """Update a user."""
     clear_email = user_data.email is not None and not user_data.email.strip()
-    if clear_email or "allowed_printer_ids" in user_data.model_fields_set:
+    changes_access = any(value is not None for value in (user_data.is_active, user_data.role, user_data.group_ids))
+    if clear_email or changes_access or "allowed_printer_ids" in user_data.model_fields_set:
         await prepare_printer_scope_write(db)
+    admin_group = await lock_administrator_group(db) if changes_access else None
     query = select(User).where(User.id == user_id).options(selectinload(User.groups))
     result = await db.execute(query.with_for_update() if clear_email else query)
     user = result.scalar_one_or_none()
@@ -244,36 +250,28 @@ async def update_user(
 
     old_username = user.username
     deactivated = user.is_active and user_data.is_active is False
-    # Prevent deactivating the last admin
-    if user_data.is_active is False and user.is_admin:
-        # Count admins by role or Administrators group membership
-        admin_count_result = await db.execute(select(User).where(User.role == "admin", User.is_active.is_(True)))
-        role_admins = admin_count_result.scalars().all()
+    role = user_data.role
+    if role is not None and role not in ("admin", "user"):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Role must be 'admin' or 'user'")
 
-        # Also check for users in Administrators group
-        admin_group_result = await db.execute(
-            select(Group).where(Group.name == "Administrators").options(selectinload(Group.users))
-        )
-        admin_group = admin_group_result.scalar_one_or_none()
-        group_admins = [u for u in (admin_group.users if admin_group else []) if u.is_active]
+    groups: list[Group] | None = None
+    if user_data.group_ids is not None:
+        groups = await _requested_groups(db, user_data.group_ids)
+        # Explicit membership changes take precedence over the legacy role
+        # echoed by older clients, including an empty list to remove all groups.
+        role = "admin" if any(group.name == "Administrators" for group in groups) else "user"
+    elif role is not None:
+        groups = [group for group in user.groups if group.name != "Administrators"]
+        if role == "admin" and admin_group is not None:
+            groups.append(admin_group)
 
-        # Combine unique admins
-        all_admins = {u.id for u in role_admins} | {u.id for u in group_admins}
-        if len(all_admins) <= 1 and user.id in all_admins:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Cannot deactivate the last admin user",
+    if changes_access and user.is_active and user.is_admin:
+        removes_admin = role == "user" or deactivated
+        if removes_admin and not await has_other_active_admin(db, user_id):
+            detail = (
+                "Cannot deactivate the last admin user" if deactivated else "Cannot change role of the last admin user"
             )
-
-    # Prevent changing role of last admin
-    if user_data.role and user_data.role != "admin" and user.role == "admin":
-        admin_count_result = await db.execute(select(User).where(User.role == "admin", User.is_active.is_(True)))
-        admin_count = len(admin_count_result.scalars().all())
-        if admin_count <= 1:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Cannot change role of the last admin user",
-            )
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, detail)
 
     if user_data.username is not None:
         # Check if new username already exists (case-insensitive)
@@ -323,30 +321,14 @@ async def update_user(
             )
         user.password_hash = get_password_hash(user_data.password)
 
-    if user_data.role is not None:
-        if user_data.role not in ["admin", "user"]:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Role must be 'admin' or 'user'",
-            )
-        user.role = user_data.role
-
+    if role is not None:
+        user.role = role
+    if groups is not None:
+        user.groups = groups
     if user_data.is_active is not None:
         user.is_active = user_data.is_active
-
     if "allowed_printer_ids" in user_data.model_fields_set:
         user.allowed_printer_ids = user_data.allowed_printer_ids
-
-    # Handle group assignments
-    if user_data.group_ids is not None:
-        groups_result = await db.execute(select(Group).where(Group.id.in_(user_data.group_ids)))
-        groups = groups_result.scalars().all()
-        if len(groups) != len(user_data.group_ids):
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="One or more group IDs are invalid",
-            )
-        user.groups = list(groups)
 
     end_sessions = deactivated or user.username != old_username or user_data.password is not None
     if end_sessions:
@@ -423,6 +405,7 @@ async def delete_user(
     """
     caller_id = current_user.id if current_user is not None else None
     await prepare_printer_scope_write(db)
+    await lock_administrator_group(db)
     result = await db.execute(select(User).where(User.id == user_id).options(selectinload(User.groups)))
     user = result.scalar_one_or_none()
     if not user:
@@ -431,26 +414,8 @@ async def delete_user(
             detail="User not found",
         )
 
-    # Prevent deleting the last admin
-    if user.is_admin:
-        # Count admins by role or Administrators group membership
-        admin_count_result = await db.execute(select(User).where(User.role == "admin", User.id != user_id))
-        other_role_admins = admin_count_result.scalars().all()
-
-        # Also check for users in Administrators group
-        admin_group_result = await db.execute(
-            select(Group).where(Group.name == "Administrators").options(selectinload(Group.users))
-        )
-        admin_group = admin_group_result.scalar_one_or_none()
-        other_group_admins = [u for u in (admin_group.users if admin_group else []) if u.id != user_id and u.is_active]
-
-        # Combine unique admins
-        all_other_admins = {u.id for u in other_role_admins} | {u.id for u in other_group_admins}
-        if len(all_other_admins) == 0:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Cannot delete the last admin user",
-            )
+    if user.is_active and user.is_admin and not await has_other_active_admin(db, user_id):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Cannot delete the last admin user")
 
     # Prevent deleting yourself (only if auth is enabled and we have a current user)
     if user.id == caller_id:

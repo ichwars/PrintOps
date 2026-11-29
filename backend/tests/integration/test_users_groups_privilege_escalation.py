@@ -405,3 +405,53 @@ async def test_groups_read_remains_delegable_to_non_admin(async_client: AsyncCli
     assert list_resp.status_code == 200
     perms_resp = await async_client.get("/api/v1/groups/permissions", headers=headers)
     assert perms_resp.status_code == 200
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+@pytest.mark.parametrize("via_group_route", [False, True])
+async def test_removing_administrator_membership_revokes_legacy_role(async_client, db_session, via_group_route):
+    token = await _setup_admin(async_client)
+    headers = {"Authorization": f"Bearer {token}"}
+    admin_gid = await _admin_group_id(db_session)
+    created = await async_client.post(
+        "/api/v1/users/",
+        headers=headers,
+        json={"username": "secondary-admin", "password": _FIXTURE_PW, "role": "admin"},
+    )
+    assert created.status_code == 201
+    user_id = created.json()["id"]
+    login = await async_client.post("/api/v1/auth/login", json={"username": "secondary-admin", "password": _FIXTURE_PW})
+    assert login.status_code == 200
+    member_headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    profile = f"/api/v1/users/{user_id}"
+
+    if via_group_route:
+        response = await async_client.delete(f"/api/v1/groups/{admin_gid}/users/{user_id}", headers=headers)
+        assert response.status_code == 204
+    else:
+        response = await async_client.patch(profile, headers=headers, json={"group_ids": [], "role": "admin"})
+        assert response.status_code == 200
+
+    updated = await async_client.get(profile, headers=headers)
+    assert updated.json()["is_admin"] is False
+    assert updated.json()["role"] == "user"
+    denied = await async_client.patch(profile, headers=member_headers, json={"email": "member@example.com"})
+    assert denied.status_code == 403
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+async def test_last_active_admin_cannot_be_removed_by_group_or_user_route(async_client, db_session):
+    token = await _setup_admin(async_client)
+    headers = {"Authorization": f"Bearer {token}"}
+    admin_gid = await _admin_group_id(db_session)
+    response = await async_client.get("/api/v1/auth/me", headers=headers)
+    user_id = response.json()["id"]
+
+    removed = await async_client.delete(f"/api/v1/groups/{admin_gid}/users/{user_id}", headers=headers)
+    assert removed.status_code == 400
+
+    changed = await async_client.patch(f"/api/v1/users/{user_id}", headers=headers, json={"group_ids": []})
+    assert changed.status_code == 400
+    assert (await async_client.get("/api/v1/auth/me", headers=headers)).json()["is_admin"] is True
