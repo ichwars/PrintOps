@@ -153,6 +153,8 @@ floating viewer also releases its image or video connection. Other viewers
 of that printer keep their live picture. Sideways feeds fit the space
 available inside the tile, viewer or overlay.
 
+Open the floating camera viewer with the camera button in the sidebar header. It appears to the right of the PrintOps logo in the expanded sidebar and below the icon when collapsed. On a small screen, use the camera button in the top bar.
+
 The camera wall and floating viewer reopen their feed after a picture error.
 PrintOps closes the old connection before opening a replacement.
 
