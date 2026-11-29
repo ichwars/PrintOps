@@ -67,3 +67,27 @@ async def test_csv_and_excel_export_write_user_text_as_text(async_client, printe
         assert book.active["A2"].data_type == "s"
     finally:
         book.close()
+
+
+async def test_statistics_spreadsheet_writes_text_values_as_data(db_session):
+    from openpyxl import load_workbook
+
+    from backend.app.services.export import ExportService
+
+    service = ExportService(db_session)
+    rows = [["Notes:", "Value"], ["=1+2", -12], ["@label", 'comma, "quote"']]
+    csv_data = service._generate_csv_simple(rows)
+    assert list(csv.reader(csv_data.decode().splitlines())) == [
+        ["Notes:", "Value"],
+        ["'=1+2", "-12"],
+        ["'@label", 'comma, "quote"'],
+    ]
+
+    book = load_workbook(BytesIO(service._generate_xlsx_simple(rows)))
+    try:
+        sheet = book.active
+        assert sheet["A1"].font.bold
+        assert sheet["A2"].value == "=1+2" and sheet["A2"].data_type == "s"
+        assert sheet["B2"].value == -12 and sheet["B2"].data_type == "n"
+    finally:
+        book.close()

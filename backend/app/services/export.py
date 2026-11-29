@@ -301,17 +301,13 @@ class ExportService:
 
     def _generate_csv(self, headers: list[str], rows: list[list]) -> bytes:
         """Generate CSV file content."""
-        output = io.StringIO()
-        writer = csv.writer(output)
-        writer.writerow(headers)
-        writer.writerows([_sanitize_cell(cell) if isinstance(cell, str) else cell for cell in row] for row in rows)
-        return output.getvalue().encode("utf-8")
+        return self._generate_csv_simple([headers, *rows])
 
     def _generate_csv_simple(self, rows: list[list]) -> bytes:
         """Generate CSV file content from simple rows (no separate headers)."""
         output = io.StringIO()
         writer = csv.writer(output)
-        writer.writerows(rows)
+        writer.writerows([_sanitize_cell(value) if isinstance(value, str) else value for value in row] for row in rows)
         return output.getvalue().encode("utf-8")
 
     def _generate_xlsx(self, headers: list[str], rows: list[list], fields: list[str]) -> bytes:
@@ -335,6 +331,7 @@ class ExportService:
         # Write headers
         for col, header in enumerate(headers, 1):
             cell = ws.cell(row=1, column=col, value=header)
+            cell.data_type = "s"
             cell.font = header_font
             cell.fill = header_fill
             cell.alignment = header_alignment
@@ -380,6 +377,8 @@ class ExportService:
         for row_idx, row in enumerate(rows, 1):
             for col_idx, value in enumerate(row, 1):
                 cell = ws.cell(row=row_idx, column=col_idx, value=value)
+                if isinstance(value, str):
+                    cell.data_type = "s"
                 # Bold section headers
                 if col_idx == 1 and value and isinstance(value, str) and value.endswith(":"):
                     cell.font = bold_font
