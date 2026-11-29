@@ -1,5 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { useLocation, useNavigate } from 'react-router';
 import { http, HttpResponse } from 'msw';
 import type { Printer } from '../../api/client';
@@ -47,24 +48,25 @@ function Page() {
 }
 
 it('keeps card cameras on their page and promotes an existing camera to the app overlay', async () => {
+  const user = userEvent.setup();
   render(<CameraOverlayProvider><Page /></CameraOverlayProvider>);
   await waitFor(() => expect(screen.getByRole('button', { name: 'Open from card' })).toBeEnabled());
-  fireEvent.click(screen.getByRole('button', { name: 'Open from card' }));
-  expect(screen.getByText('1 card cameras')).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Go to archives' }));
+  await user.click(screen.getByRole('button', { name: 'Open from card' }));
+  expect(await screen.findByText('1 card cameras')).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Go to archives' }));
   expect(screen.queryByText('1 card cameras')).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Go to printers' }));
-  expect(screen.getByText('1 card cameras')).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Go to printers' }));
+  expect(await screen.findByText('1 card cameras')).toBeInTheDocument();
 
-  fireEvent.click(screen.getByRole('button', { name: 'Open camera overlay' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Workshop' }));
+  await user.click(screen.getByRole('button', { name: 'Open camera overlay' }));
+  await user.click(await screen.findByRole('button', { name: 'Workshop' }));
   const viewer = await screen.findByRole('button', { name: 'Close global camera Workshop' });
+  expect(await screen.findByText('0 card cameras')).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Open from card' }));
   expect(screen.getByText('0 card cameras')).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Open from card' }));
-  expect(screen.getByText('0 card cameras')).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Go to archives' }));
+  await user.click(screen.getByRole('button', { name: 'Go to archives' }));
   expect(viewer).toBeInTheDocument();
-  fireEvent.click(viewer);
+  await user.click(viewer);
   expect(viewer).not.toBeInTheDocument();
 });
 
