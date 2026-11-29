@@ -24,9 +24,16 @@ logger = logging.getLogger(__name__)
 # attachments store bare file names; pending uploads and external folders
 # hold absolute host paths, which mean nothing on another machine anyway.
 PATH_COLUMNS: dict[str, tuple[str, ...]] = {
-    "print_archives": ("file_path", "thumbnail_path", "timelapse_path", "source_3mf_path", "f3d_path"),
+    "print_archives": (
+        "file_path",
+        "thumbnail_path",
+        "timelapse_path",
+        "layer_timelapse_path",
+        "source_3mf_path",
+        "f3d_path",
+    ),
     "library_files": ("file_path", "thumbnail_path"),
-    "print_log_entries": ("thumbnail_path", "timelapse_path"),
+    "print_log_entries": ("thumbnail_path", "timelapse_path", "layer_timelapse_path"),
 }
 
 

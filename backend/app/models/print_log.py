@@ -82,6 +82,7 @@ class PrintLogEntry(Base):
     failure_reason: Mapped[str | None] = mapped_column(String(100))
     thumbnail_path: Mapped[str | None] = mapped_column(String(500))
     timelapse_path: Mapped[str | None] = mapped_column(String(500))
+    layer_timelapse_path: Mapped[str | None] = mapped_column(String(500))
     timelapse_baseline: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
     photos: Mapped[list[str] | None] = mapped_column(JSON(none_as_null=True))
     created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)

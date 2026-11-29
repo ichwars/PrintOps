@@ -117,12 +117,14 @@ async def _load_run_aggregates(
         for archive_id in partial:
             aggregates.setdefault(archive_id, {})["scoped"] = True
     videos = await db.execute(
-        select(PrintLogEntry.archive_id, PrintLogEntry.timelapse_path)
-        .where(*filters, PrintLogEntry.timelapse_path.is_not(None))
+        select(PrintLogEntry.archive_id, PrintLogEntry.timelapse_path, PrintLogEntry.layer_timelapse_path)
+        .where(*filters, PrintLogEntry.timelapse_path.is_not(None) | PrintLogEntry.layer_timelapse_path.is_not(None))
         .distinct()
     )
-    for archive_id, path in videos:
-        aggregates.setdefault(archive_id, {}).setdefault("run_timelapses", set()).add(path)
+    for archive_id, primary, layer in videos:
+        aggregates.setdefault(archive_id, {}).setdefault("run_timelapses", set()).update(
+            path for path in (primary, layer) if path
+        )
     return aggregates
 
 
@@ -149,6 +151,7 @@ def _apply_scoped_run(data, run):
         quantity=run.quantity if run is not None else 1,
         confirm_requested=bool(run and run.confirm_requested),
         timelapse_path=None,
+        layer_timelapse_path=None,
         photos=None,
         extra_data=None,
         cost=run.cost if run is not None else None,
@@ -181,6 +184,7 @@ def archive_to_response(
         "content_hash": archive.content_hash,
         "thumbnail_path": archive.thumbnail_path,
         "timelapse_path": archive.timelapse_path,
+        "layer_timelapse_path": archive.layer_timelapse_path,
         "source_3mf_path": archive.source_3mf_path,
         "f3d_path": archive.f3d_path,
         "duplicates": duplicates,
@@ -251,11 +255,12 @@ def archive_to_response(
             "energy_cost",
             "photos",
             "timelapse_path",
+            "layer_timelapse_path",
         ):
             data[field] = getattr(selected, field)
     videos = set(summary.get("run_timelapses", ()))
-    if archive.timelapse_path and not summary.get("scoped"):
-        videos.add(archive.timelapse_path)
+    if not summary.get("scoped"):
+        videos.update(path for path in (archive.timelapse_path, archive.layer_timelapse_path) if path)
     data["timelapse_count"] = len(videos)
     if selected is not None:
         data.update(run_id=selected.id, outcome_run_id=selected.id, outcome_expected_parts=selected.quantity)

@@ -981,7 +981,9 @@ async def _clear_archived_run_media(db: AsyncSession, archive_id: int) -> None:
     await db.execute(
         sa_update(PrintLogEntry)
         .where(PrintLogEntry.archive_id == archive_id)
-        .values(thumbnail_path=None, timelapse_path=None, timelapse_baseline=None, photos=None)
+        .values(
+            thumbnail_path=None, timelapse_path=None, layer_timelapse_path=None, timelapse_baseline=None, photos=None
+        )
     )
 
 
@@ -1684,6 +1686,7 @@ class ArchiveService:
         plate_id: int | None = None,
         run_id: int | None = None,
         printer_id: int | None = None,
+        layer: bool = False,
     ) -> bool:
         from backend.app.services.archive_timelapse import attach
 
@@ -1700,6 +1703,7 @@ class ArchiveService:
             plate_id=plate_id,
             run_id=run_id,
             printer_id=printer_id,
+            layer=layer,
         )
 
 

@@ -58,6 +58,7 @@ class ArchiveResponse(BaseModel):
     file_size: int
     content_hash: str | None
     thumbnail_path: str | None
+    layer_timelapse_path: str | None = None
     timelapse_path: str | None = Field(
         ...,
         description="Select a run with ?run_id= or use the archive run history.",

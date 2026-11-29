@@ -94,7 +94,7 @@ import { CalendarView } from '../components/CalendarView';
 import { QRCodeModal } from '../components/QRCodeModal';
 import { PhotoGalleryModal } from '../components/PhotoGalleryModal';
 import { ProjectPageModal } from '../components/ProjectPageModal';
-import { TimelapseViewer } from '../components/TimelapseViewer';
+import { ArchiveRecordingsViewer } from './archives/ArchiveRecordingsViewer';
 import { CompareArchivesModal } from '../components/CompareArchivesModal';
 import { PendingUploadsPanel } from '../components/PendingUploadsPanel';
 import { TagManagementModal } from '../components/TagManagementModal';
@@ -211,9 +211,10 @@ function ArchiveCard({
   });
   const [showEdit, setShowEdit] = useState(false);
   const [showPrintLog, setShowPrintLog] = useState(false);
-  const videoCount = archive.timelapse_count ?? Number(Boolean(archive.timelapse_path));
+  const currentVideoCount = Number(Boolean(archive.timelapse_path)) + Number(Boolean(archive.layer_timelapse_path));
+  const videoCount = archive.timelapse_count ?? currentVideoCount;
   const openArchiveVideos = () => {
-    if (videoCount > 1 || !archive.timelapse_path) setShowPrintLog(true);
+    if (videoCount > currentVideoCount || !currentVideoCount) setShowPrintLog(true);
     else setShowTimelapse(true);
   };
   const [showTimelapse, setShowTimelapse] = useState(false);
@@ -1405,12 +1406,9 @@ function ArchiveCard({
       )}
 
       {/* Timelapse Viewer Modal */}
-      {showTimelapse && archive.timelapse_path && (
-        <TimelapseViewer
-          src={api.getArchiveTimelapse(archive.id)}
-          title={t('archives.modal.timelapse', { name: archive.print_name || archive.filename })}
-          downloadFilename={`${archive.print_name || archive.filename}_timelapse.mp4`}
-          archiveId={archive.id}
+      {showTimelapse && (archive.timelapse_path || archive.layer_timelapse_path) && (
+        <ArchiveRecordingsViewer
+          archive={archive}
           onClose={() => setShowTimelapse(false)}
           onEdit={() => {
             queryClient.invalidateQueries({ queryKey: ['archives'] });
@@ -1585,9 +1583,10 @@ function ArchiveListRow({
   const { hasPermission, canModify } = useAuth();
   const [showEdit, setShowEdit] = useState(false);
   const [showPrintLog, setShowPrintLog] = useState(false);
-  const videoCount = archive.timelapse_count ?? Number(Boolean(archive.timelapse_path));
+  const currentVideoCount = Number(Boolean(archive.timelapse_path)) + Number(Boolean(archive.layer_timelapse_path));
+  const videoCount = archive.timelapse_count ?? currentVideoCount;
   const openArchiveVideos = () => {
-    if (videoCount > 1 || !archive.timelapse_path) setShowPrintLog(true);
+    if (videoCount > currentVideoCount || !currentVideoCount) setShowPrintLog(true);
     else setShowTimelapse(true);
   };
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
@@ -2426,12 +2425,9 @@ function ArchiveListRow({
       )}
 
       {/* Timelapse Viewer Modal */}
-      {showTimelapse && archive.timelapse_path && (
-        <TimelapseViewer
-          src={api.getArchiveTimelapse(archive.id)}
-          title={t('archives.modal.timelapse', { name: archive.print_name || archive.filename })}
-          downloadFilename={`${archive.print_name || archive.filename}_timelapse.mp4`}
-          archiveId={archive.id}
+      {showTimelapse && (archive.timelapse_path || archive.layer_timelapse_path) && (
+        <ArchiveRecordingsViewer
+          archive={archive}
           onClose={() => setShowTimelapse(false)}
           onEdit={() => {
             queryClient.invalidateQueries({ queryKey: ['archives'] });

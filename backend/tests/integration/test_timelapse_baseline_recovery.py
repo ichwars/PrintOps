@@ -76,16 +76,20 @@ async def test_unread_memory_and_persisted_baselines_never_attach_stale_video(
     service.attach_timelapse.assert_not_awaited()
 
 
+@pytest.mark.parametrize("grew_in_place", [False, True])
 async def test_trusted_persisted_snapshot_beats_unread_restart_memory(
-    monkeypatch, test_engine, printer_factory, archive_factory
+    monkeypatch, test_engine, printer_factory, archive_factory, grew_in_place
 ):
     from backend.app.services import bambu_ftp
 
     printer = await printer_factory()
-    archive = await archive_factory(
-        printer.id, with_run=False, timelapse_baseline={"names": ["old.avi"], "trusted": True}
-    )
-    read = AsyncMock(return_value=([{"name": "old.avi"}, {"name": "new.avi"}], "/timelapse"))
+    selected = "active.avi" if grew_in_place else "new.avi"
+    snapshot = {"names": ["old.avi"], "trusted": True}
+    if grew_in_place:
+        snapshot["names"].append(selected)
+        snapshot["sizes"] = {"old.avi": 900, selected: 100}
+    archive = await archive_factory(printer.id, with_run=False, timelapse_baseline=snapshot)
+    read = AsyncMock(return_value=([{"name": "old.avi", "size": 900}, {"name": selected, "size": 500}], "/timelapse"))
     download = AsyncMock(return_value=b"complete video")
     monkeypatch.setattr(bambu_ftp, "download_file_bytes_async", download)
     monkeypatch.setattr(baseline.asyncio, "sleep", AsyncMock())
@@ -110,8 +114,8 @@ async def test_trusted_persisted_snapshot_beats_unread_restart_memory(
     service.attach_timelapse.assert_awaited_once_with(
         archive.id,
         b"complete video",
-        "new.avi",
+        selected,
         expected_started_at=None,
         replace=False,
     )
-    assert download.await_args.args[2] == "/timelapse/new.avi"
+    assert download.await_args.args[2] == f"/timelapse/{selected}"
