@@ -773,7 +773,7 @@ function FailureAnalysisWidget({ size = 1, dateFrom, dateTo, createdById }: {
   const { data: analysis, isLoading } = useQuery({
     queryKey: ['failureAnalysis', dateFrom, dateTo, createdById ?? 'all'],
     queryFn: () => api.getFailureAnalysis({
-      ...(hasDateRange ? { dateFrom, dateTo } : { days: 30 }),
+      dateFrom, dateTo, allTime: !hasDateRange,
       createdById,
     }),
   });
@@ -787,7 +787,7 @@ function FailureAnalysisWidget({ size = 1, dateFrom, dateTo, createdById }: {
   }
 
   if (!analysis || analysis.total_prints === 0) {
-    return <p className="text-bambu-gray text-center py-4">{hasDateRange ? t('stats.noPrintDataInRange') : t('stats.noPrintDataLast30Days')}</p>;
+    return <p className="text-bambu-gray text-center py-4">{hasDateRange ? t('stats.noPrintDataInRange') : t('stats.noPrintData')}</p>;
   }
 
   // Show more reasons when expanded
@@ -1090,7 +1090,12 @@ export function StatsPage() {
     setShowExportMenu(false);
     setIsExporting(true);
     try {
-      const { blob, filename } = await api.exportStats({ format, days: 90, createdById: createdByIdParam });
+      const { blob, filename } = await api.exportStats({
+        format,
+        ...effectiveDateRange,
+        allTime: !effectiveDateRange.dateFrom && !effectiveDateRange.dateTo,
+        createdById: createdByIdParam,
+      });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
