@@ -15,6 +15,7 @@ import {
   ReferenceLine, Legend,
 } from 'recharts';
 import { api } from '../api/client';
+import { formatSpreadsheetCsvCell } from '../utils/spreadsheetCsv';
 import { computeHistoryRate, computeDeltaRate } from '../utils/stockForecastRate';
 import type { InventorySpool, SpoolUsageRecord, FilamentSkuSettings, ShoppingListItem } from '../api/client';
 import { getSwatchStyle } from '../utils/colors';
@@ -1349,7 +1350,6 @@ function ShoppingListPanel({
     [items, forecastMap]
   );
 
-  // Items where stock break before replenishment is detected
   const breakAlerts = useMemo(() =>
     cartForecasts.filter(({ forecast: f }) => {
       if (!f || f.dailyRateG === null) return false;
@@ -1378,9 +1378,9 @@ function ShoppingListPanel({
         restock,
         i.status,
         i.note ?? '',
-      ].map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',');
+      ];
     });
-    const csv = [headers.join(','), ...rows].join('\n');
+    const csv = [headers, ...rows].map((row) => row.map(formatSpreadsheetCsvCell).join(',')).join('\n');
     const blob = new Blob([csv], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
