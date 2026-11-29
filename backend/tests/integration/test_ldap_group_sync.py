@@ -194,3 +194,18 @@ class TestLdapGroupSyncPreservesManualAssignments:
             "Users",  # LDAP-managed, retained from LDAP
             "Power Users",  # LDAP-managed, newly added from LDAP
         }
+
+
+@pytest.mark.asyncio
+async def test_managed_admin_revocation_clears_legacy_role(db_session):
+    admins = await _make_group(db_session, "Administrators")
+    user = await _make_ldap_user(db_session, "legacy-admin", [admins])
+    user.role = "admin"
+    await db_session.commit()
+
+    claims = _FakeLdapUser(username=user.username, email=user.email, groups=[])
+    config = _FakeLdapConfig(group_mapping={"cn=admins,dc=example,dc=com": admins.name})
+    await _sync_ldap_user(db_session, user, claims, config)
+    assert user.groups == []
+    assert user.role == "user"
+    assert user.is_admin is False
