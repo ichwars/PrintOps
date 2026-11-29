@@ -2,29 +2,33 @@
 
 All notable changes to PrintOps will be documented in this file.
 
-## Unreleased
-
 ## [1.2.8.5] - 2026-11-28
+
+### Warehouse and production
+
+- Confirm stock counts for spools, materials and goods and see when each was last checked. Material and goods tables show the last withdrawal, consumption and remaining quantity.
+- See warehouse metrics and forecast stock levels and time to minimum stock from the last 30 days of withdrawals. The replenishment view lists finished goods shortages and material shortages separately.
+- Start a production project from a finished goods shortage with the proposed target quantity. Completing a linked project books confirmed good parts once to the selected stock location. Booked print runs stay in the print log.
+- Open goods receipts and unallocated stock issues from eligible row menus. Sort and filter goods and suppliers across the result set. Supplier filters remain in the URL. The database applies filters before sorting and paginating physical, reserved, available and remaining goods balances.
+
+### Purchasing and numbering
+
+- Save material shortages to the shopping list and create internal purchase order drafts with the proposed quantity and preferred supplier, where available. The purchase order overview shows open and completed orders in separate sortable lists.
+- Book partial and final receipts from an open purchase order. Each receipt increases warehouse stock and reduces the outstanding quantity. Fully received orders leave the shopping list and keep their receipt history. Retrying the same booking does not create a duplicate receipt.
+- Configure number sequences for new spools, purchase orders and goods receipts under warehouse settings. Existing identifiers are preserved during migration.
+
+### Orders and interface
+
+- Sort orders, calculations, offers, customers, invoices and Lexware documents with column headers. Open records directly and use row menus for available actions. Search and sort offers by customer name. Order, offer and invoice details show the customer, line items and available net, tax and gross totals.
+- Align the business dashboard, order workflows and settings with the app's cards, typography and colors. Settings have responsive sub-navigation, clearer form hints and persistent save feedback for number sequences.
+- Improve table, row action and checkbox contrast in light and dark mode. Archived filament rows have a distinct background and native controls follow the active theme. Headers, row actions and pagination stay accessible while scrolling the three warehouse tables. Shared pagination shows the current range and total and lets users change the page size.
+- Update the PrintOps logo in the sidebar, sign-in and setup. The README uses matching light and dark branding and credits contributors.
 
 ### Security
 
-- Update i18next to 26.4.4 and rebuild the frontend bundle for native installations.
+- Update i18next to 26.4.4 to address both Dependabot alerts and rebuild the frontend bundle so native installations receive the fix.
 
-### Changes
-
-- Improve light and dark theme contrast for warehouse tables, row actions and checkboxes. Archived filament rows use a distinct background, and native browser controls follow the active theme.
-
-- Align the business dashboard, order workflows and settings with the dashboard's typography, colors and cards. Update the app logo in the sidebar, sign-in and setup.
-- Keep pagination, table headers and row actions accessible in the three warehouse tables. Use the shared pagination and dialog layout throughout the app.
-- Add stock check timestamps, usage history and remaining amounts to the warehouse workflow. Sort and filter warehouse goods and suppliers on the server. Open receipt and unallocated issue actions from each eligible article's row menu.
-- Show inventory metrics, a goods forecast based on the latest 30 days of issues, and separate production and purchasing shortages. Prepare a project for finished goods or save a material shortage to the shopping list. Completing a linked production project receives confirmed good parts once.
-- Add sortable order lists, row menus and direct access to details. Search and sort offers by customer name as well as their other fields. Show recipients, line items and prices in offer, invoice and order details.
-- Sort and paginate physical, reserved, available and remaining goods balances in the database. Apply inventory filters before selecting the page.
-
-- Complete the settings alignment in light and dark mode with responsive sub-navigation, readable form hints, shared cards, and persistent number-sequence save feedback.
-- Assign configurable numbers to new spools, purchase orders, and goods receipts. Create purchase order drafts from the shopping list and book partial or final receipts from a separate sortable order overview. Completed purchases leave the shopping list and retain their receipt history.
-
-See the [German and English release notes](docs/releases/1.2.8.5.md), [warehouse operations](docs/lexware-integration.md#warenlager) and [order management](docs/order-management.md#tabellen-sortieren).
+See the [German and English release notes](docs/releases/1.2.8.5.md), [warehouse operations](docs/lexware-integration.md#warenlager), [purchasing guide](docs/lexware-integration.md#material-bestellen-und-wareneingänge-buchen) and [order management](docs/order-management.md#tabellen-sortieren).
 
 ## [1.2.8.4] - 2026-11-20
 
