@@ -1,3 +1,4 @@
+import { Checkbox } from './ui';
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Package, Layers, PlayCircle, XCircle, AlertTriangle, Clock, Coins } from 'lucide-react';
@@ -134,12 +135,13 @@ export function BatchOrdersView({ hasPermission, canUpdate, t }: BatchOrdersView
               t={t}
               sequenceControls={(batch.run_in_order || canUpdate?.(batch.created_by_id)) && batch.status !== 'cancelled' && (
                 <div className="flex flex-wrap items-center gap-2 pt-2 text-xs">
-                  <label className="flex items-center gap-2 text-bambu-gray">
-                    <input type="checkbox" checked={Boolean(batch.run_in_order)}
-                      disabled={!canUpdate?.(batch.created_by_id) || orderMutation.isPending || batch.printing_count > 0}
-                      onChange={(event) => orderMutation.mutate({ batch: batch.id, ordered: event.target.checked })} />
-                    {t('queue.batch.runInOrder')}
-                  </label>
+                  <Checkbox
+                    label={t('queue.batch.runInOrder')}
+                    className="text-bambu-gray"
+                    checked={Boolean(batch.run_in_order)}
+                    disabled={!canUpdate?.(batch.created_by_id) || orderMutation.isPending || batch.printing_count > 0}
+                    onCheckedChange={(ordered) => orderMutation.mutate({ batch: batch.id, ordered })}
+                  />
                   {batch.sequence_head && (
                     <span className="text-bambu-gray">
                       {t('queue.batch.currentStep', { step: batch.sequence_head.position })}

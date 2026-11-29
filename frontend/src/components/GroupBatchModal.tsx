@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Package } from 'lucide-react';
 import { Button } from './Button';
-import { TextField } from './ui';
+import { Checkbox, TextField } from './ui';
 
 interface GroupBatchModalProps {
   itemCount: number;
@@ -37,10 +37,12 @@ export function GroupBatchModal({ itemCount, defaultName, isSaving, onSave, onCl
           maxLength={120}
           className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none mb-5"
         />
-        <label className="flex items-center gap-2 mb-4 text-sm text-white">
-          <input type="checkbox" checked={ordered} onChange={(event) => setOrdered(event.target.checked)} />
-          {t('queue.batch.runInOrder')}
-        </label>
+        <Checkbox
+          className="mb-4 text-sm text-white"
+          label={t('queue.batch.runInOrder')}
+          checked={ordered}
+          onCheckedChange={setOrdered}
+        />
         <div className="flex justify-end gap-2">
           <Button variant="ghost" size="sm" onClick={onClose} disabled={isSaving}>
             {t('common.cancel')}
