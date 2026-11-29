@@ -71,6 +71,7 @@ from backend.app.services.project_library_transfer import (
     export_linked_library,
     link_imported_folder,
 )
+from backend.app.services.project_timeline import project_print_events
 from backend.app.utils.http import build_content_disposition
 from backend.app.utils.local_time import to_naive_utc
 from backend.app.utils.safe_path import safe_join_under
@@ -1674,40 +1675,7 @@ async def get_project_timeline(
         )
     )
 
-    # Get archives and add events
-    archives_result = await db.execute(
-        select(PrintArchive)
-        .where(PrintArchive.project_id == project_id, *archive_read_criteria(visibility))
-        .order_by(PrintArchive.created_at.desc())
-        .limit(limit)
-    )
-    archives = archives_result.scalars().all()
-
-    for archive in archives:
-        if archive.status == "completed":
-            events.append(
-                TimelineEvent(
-                    event_type="print_completed",
-                    timestamp=archive.completed_at or archive.created_at,
-                    title="Print completed",
-                    description=archive.print_name,
-                    metadata={
-                        "archive_id": archive.id,
-                        "print_time_hours": round((archive.print_time_seconds or 0) / 3600, 2),
-                        "filament_grams": round(archive.filament_used_grams or 0, 1),
-                    },
-                )
-            )
-        elif archive.status == "failed":
-            events.append(
-                TimelineEvent(
-                    event_type="print_failed",
-                    timestamp=archive.completed_at or archive.created_at,
-                    title="Print failed",
-                    description=archive.print_name,
-                    metadata={"archive_id": archive.id},
-                )
-            )
+    events.extend(await project_print_events(db, project_id, visibility, limit))
 
     library_scope = library_read_criteria(visibility)
     queue_result = await db.execute(
