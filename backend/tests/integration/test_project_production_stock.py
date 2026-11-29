@@ -1,19 +1,34 @@
 from datetime import timedelta
 from decimal import Decimal
+from unittest.mock import AsyncMock
+from zipfile import ZipFile
 
 import pytest
+from sqlalchemy import select
 
+from backend.app import main
+from backend.app.api.routes import printers
 from backend.app.core.auth import create_access_token, generate_api_key, get_password_hash
+from backend.app.core.config import settings
 from backend.app.core.database import get_db
 from backend.app.models.api_key import APIKey
 from backend.app.models.archive import PrintArchive
 from backend.app.models.group import Group
 from backend.app.models.location import Location
-from backend.app.models.print_log import PrintLogEntry
+from backend.app.models.print_log import INCLUDE_OPEN_RUNS, RUN_OPEN, PrintLogEntry
+from backend.app.models.project_production import ProjectProductionReceipt
 from backend.app.models.settings import Settings
 from backend.app.models.small_part import SmallPartUnit
 from backend.app.models.user import User
 from backend.app.models.warehouse_article import WarehouseArticle
+from backend.app.services import active_print_provenance, bambu_ftp, fallback_archive_recovery
+from backend.app.services.bambu_ftp import get_cached_3mf
+from backend.app.services.fallback_archive_recovery import try_recover_fallback_archive
+from backend.app.services.print_completion_setup import prepare_print_completion
+from backend.tests.integration.test_archive_run_metadata import quiet_completion  # noqa: F401
+from backend.tests.integration.test_reprint_archive_lifecycle import quiet_start  # noqa: F401
+from backend.tests.integration.test_running_archive_resolution import running_state
+from backend.tests.unit.test_issue_131_archive_recovery import _make_3mf
 
 PROJECTS = "/api/v1/projects"
 ARTICLES = "/api/v1/warehouse-articles"
@@ -85,6 +100,139 @@ async def test_completion_books_good_parts_once(client, db_session, destination)
     assert entry["entry_kind"] == "receipt" and Decimal(entry["physical_delta"]) == 6
     assert entry["location_id"] == destination["location_id"]
     assert f"Projekt #{project_id}" in entry["reason"] and f"Drucklauf #{run.id}" in entry["reason"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("test_engine", ["file"], indirect=True)
+@pytest.mark.parametrize("recovery", ["cover", "completion-cache"])
+async def test_slicer_resend_recovers_current_3mf_and_books_each_run_once(
+    client, db_session, destination, printer_factory, quiet_start, quiet_completion, tmp_path, monkeypatch, recovery
+):
+    printer = await printer_factory()
+    monkeypatch.setattr(settings, "base_dir", tmp_path)
+    monkeypatch.setattr(settings, "archive_dir", main.app_settings.archive_dir)
+    monkeypatch.setattr(main, "prepare_print_completion", prepare_print_completion)
+    monkeypatch.setattr(active_print_provenance, "async_session", main.async_session)
+    monkeypatch.setattr(main, "get_cached_3mf", get_cached_3mf)
+    monkeypatch.setattr(bambu_ftp, "get_cached_3mf", get_cached_3mf)
+    monkeypatch.setattr(fallback_archive_recovery, "try_recover_fallback_archive", try_recover_fallback_archive)
+    monkeypatch.setattr(main.mqtt_relay, "on_run_event", AsyncMock())
+
+    sources = [tmp_path / f"slicer-{index}.3mf" for index in (1, 2)]
+    for source in sources:
+        _make_3mf(source)
+        with ZipFile(source, "a") as archive:
+            # Same title and plate can contain a different slice on resend.
+            archive.writestr("Metadata/plate_1.png", source.name.encode())
+    filename = "Widget.gcode.3mf"
+
+    async def initial_download(_address, _code, remote_path, destination_path, **_options):
+        if remote_path != f"/cache/{filename}":
+            return False
+        destination_path.write_bytes(sources[0].read_bytes())
+        return True
+
+    monkeypatch.setattr(main, "download_file_async", initial_download)
+    project = await client.post(f"{PROJECTS}/", json={"name": "Slicer production", "production_output": destination})
+    assert project.status_code == 200, project.text
+    project_id = project.json()["id"]
+    project_url = f"{PROJECTS}/{project_id}"
+    article_url = f"{ARTICLES}/{destination['article_id']}"
+
+    async def start_slicer_job(subtask_id):
+        event = {
+            "filename": "/data/Metadata/plate_1.gcode",
+            "subtask_name": "Widget",
+            "subtask_id": subtask_id,
+            "raw_data": {"total_layer_num": 120},
+        }
+        await main.on_print_start(printer.id, event)
+        archive = await db_session.scalar(select(PrintArchive).where(PrintArchive.subtask_id == subtask_id))
+        assert archive is not None
+        run = await db_session.scalar(
+            select(PrintLogEntry)
+            .where(PrintLogEntry.archive_id == archive.id)
+            .execution_options(**{INCLUDE_OPEN_RUNS: True})
+        )
+        assert run.status == RUN_OPEN and run.subtask_id == subtask_id
+        linked = await client.patch(f"/api/v1/archives/{archive.id}", json={"project_id": project_id})
+        assert linked.status_code == 200, linked.text
+        return archive, run, {**event, "status": "completed"}
+
+    async def confirm(archive, run):
+        url = f"/api/v1/archives/{archive.id}/runs/{run.id}/outcome"
+        response = await client.post(url, json={"run_id": run.id, "good_quantity": 1, "reject_quantity": 0})
+        assert response.status_code == 200, response.text
+
+    original, first_run, first_completion = await start_slicer_job("101")
+    original_path = tmp_path / original.file_path
+    assert original_path.read_bytes() == sources[0].read_bytes()
+    await main.on_print_complete(printer.id, first_completion)
+    await confirm(original, first_run)
+    booked = await client.patch(project_url, json={"status": "completed"})
+    assert booked.status_code == 200, booked.text
+    [original_receipt] = (await client.get(f"{article_url}/ledger")).json()
+    reopened = await client.patch(project_url, json={"status": "active"})
+    assert reopened.status_code == 200, reopened.text
+
+    monkeypatch.setattr(main, "download_file_async", AsyncMock(return_value=False))
+    resent, second_run, second_completion = await start_slicer_job("102")
+    assert resent.id != original.id and second_run.id != first_run.id
+    assert resent.file_path == "", "A fresh slicer job must not borrow the previous job's same-named 3MF"
+
+    try:
+        if recovery == "cover":
+            state = running_state(job="102", name="Widget")
+            monkeypatch.setattr(main.printer_manager, "get_status", lambda _: state)
+
+            async def late_download(_address, _code, remote_paths, destination_path, **_options):
+                assert f"/cache/{filename}" in remote_paths
+                destination_path.write_bytes(sources[1].read_bytes())
+                return True
+
+            monkeypatch.setattr(printers, "download_file_try_paths_async", late_download)
+            cover = await client.get(f"/api/v1/printers/{printer.id}/cover")
+            assert cover.status_code == 200 and cover.content == sources[1].name.encode(), cover.text
+            await db_session.refresh(resent)
+            assert (tmp_path / resent.file_path).read_bytes() == sources[1].read_bytes()
+        else:
+            cached_path = settings.archive_dir / "temp" / "late-download.3mf"
+            cached_path.write_bytes(sources[1].read_bytes())
+            bambu_ftp.cache_3mf_download(printer.id, filename, cached_path)
+        await main.on_print_complete(printer.id, second_completion)
+        await main.on_print_complete(printer.id, second_completion)
+        assert get_cached_3mf(printer.id, filename) is None
+    finally:
+        printers.clear_cover_cache(printer.id)
+        bambu_ftp.clear_3mf_cache(printer.id)
+    await db_session.refresh(resent)
+    await db_session.refresh(second_run)
+    assert resent.status == second_run.status == "completed"
+    assert resent.project_id == project_id and resent.extra_data["recovered_no_3mf"] is True
+    assert (tmp_path / resent.file_path).read_bytes() == sources[1].read_bytes()
+    assert original_path.read_bytes() == sources[0].read_bytes()
+    await confirm(resent, second_run)
+
+    for status in ("completed", "completed", "active", "completed"):
+        response = await client.patch(project_url, json={"status": status})
+        assert response.status_code == 200, response.text
+    receipts = (await client.get(f"{article_url}/ledger")).json()
+    assert len(receipts) == 2 and original_receipt in receipts
+    assert {Decimal(entry["physical_delta"]) for entry in receipts} == {Decimal(1)}
+    links = await db_session.execute(
+        select(
+            ProjectProductionReceipt.project_id,
+            ProjectProductionReceipt.run_id,
+            ProjectProductionReceipt.ledger_entry_id,
+        ).order_by(ProjectProductionReceipt.run_id)
+    )
+    assert [tuple(link) for link in links] == [
+        (project_id, first_run.id, original_receipt["id"]),
+        (project_id, second_run.id, next(entry["id"] for entry in receipts if entry["id"] != original_receipt["id"])),
+    ]
+    assert Decimal((await client.get(article_url)).json()["balance"]["physical"]) == 2
+    logs = await db_session.scalars(select(PrintLogEntry.id).order_by(PrintLogEntry.id))
+    assert logs.all() == [first_run.id, second_run.id]
 
 
 @pytest.mark.asyncio
