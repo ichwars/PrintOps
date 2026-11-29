@@ -24,7 +24,8 @@ import secrets
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import select
+from sqlalchemy import event, select
+from sqlalchemy.dialects import postgresql
 
 from backend.app.models.group import Group
 
@@ -455,3 +456,46 @@ async def test_last_active_admin_cannot_be_removed_by_group_or_user_route(async_
     changed = await async_client.patch(f"/api/v1/users/{user_id}", headers=headers, json={"group_ids": []})
     assert changed.status_code == 400
     assert (await async_client.get("/api/v1/auth/me", headers=headers)).json()["is_admin"] is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+@pytest.mark.parametrize("explicit_group", [False, True])
+async def test_administrator_writes_lock_group_before_printer_grants(
+    async_client, db_session, printer_factory, test_engine, explicit_group
+):
+    token = await _setup_admin(async_client)
+    headers = {"Authorization": f"Bearer {token}"}
+    printer = await printer_factory()
+    payload = {"role": "user" if explicit_group else "admin", "allowed_printer_ids": [printer.id]}
+    if explicit_group:
+        payload["group_ids"] = [await _admin_group_id(db_session)]
+    locks = []
+    dialect = postgresql.dialect()
+
+    def record_locks(_conn, _cursor, _statement, _params, context, _executemany):
+        compiled = context.compiled
+        if compiled is None or not compiled.statement.is_select:
+            return
+        # SQLite omits row-lock clauses. Inspect the PostgreSQL form of
+        # the same statements so the check covers both test backends.
+        sql = str(compiled.statement.compile(dialect=dialect))
+        if sql.endswith("FOR UPDATE"):
+            for table in ("groups", "printers"):
+                if f"\nFROM {table} " in sql:
+                    locks.append(table)
+
+    event.listen(test_engine.sync_engine, "before_cursor_execute", record_locks)
+    try:
+        created = await async_client.post(
+            "/api/v1/users/", headers=headers, json={**payload, "username": "scoped-admin", "password": _FIXTURE_PW}
+        )
+        assert created.status_code == 201, created.text
+        assert locks == ["groups", "printers"]
+
+        locks.clear()
+        updated = await async_client.patch(f"/api/v1/users/{created.json()['id']}", headers=headers, json=payload)
+        assert updated.status_code == 200, updated.text
+        assert locks == ["groups", "printers"]
+    finally:
+        event.remove(test_engine.sync_engine, "before_cursor_execute", record_locks)

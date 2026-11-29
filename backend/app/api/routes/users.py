@@ -162,7 +162,6 @@ async def create_user(
             )
         password = user_data.password
 
-    await validate_printer_grants(db, user_data.allowed_printer_ids)
     new_user = User(
         username=user_data.username,
         email=user_data.email,
@@ -174,11 +173,14 @@ async def create_user(
 
     if user_data.group_ids:
         new_user.groups = await _requested_groups(db, user_data.group_ids)
-    if user_data.role == "admin" and not any(group.name == "Administrators" for group in new_user.groups):
+    is_admin_member = any(group.name == "Administrators" for group in new_user.groups)
+    if user_data.role == "admin" or is_admin_member:
+        # Match update_user: lock the administrator group before locking printers.
         admin_group = await lock_administrator_group(db)
-        if admin_group is not None:
+        if admin_group is not None and not is_admin_member:
             new_user.groups.append(admin_group)
 
+    await validate_printer_grants(db, user_data.allowed_printer_ids)
     db.add(new_user)
     await db.commit()
     await db.refresh(new_user)
