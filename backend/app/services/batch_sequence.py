@@ -10,18 +10,24 @@ WAITING_PREFIX = "batch_predecessor:"
 RESOLVABLE = ("failed", "cancelled", "skipped", "aborted")
 
 
-def sequence_members(batch_ids):
+def unfinished_ordered_steps():
     return (
         select(PrintQueueItem)
         .join(PrintBatch, PrintBatch.id == PrintQueueItem.batch_id)
         .where(
-            PrintQueueItem.batch_id.in_(batch_ids),
             PrintBatch.run_in_order.is_(True),
             PrintBatch.status != "cancelled",
             PrintQueueItem.batch_position.is_not(None),
             PrintQueueItem.status != "completed",
             PrintQueueItem.batch_step_skipped.is_(False),
         )
+    )
+
+
+def sequence_members(batch_ids):
+    return (
+        unfinished_ordered_steps()
+        .where(PrintQueueItem.batch_id.in_(batch_ids))
         .order_by(PrintQueueItem.batch_position, PrintQueueItem.id)
     )
 

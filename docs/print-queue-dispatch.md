@@ -123,7 +123,11 @@ Stapel und Einzelaufträge können weiterlaufen.
 Bei einem fehlgeschlagenen oder abgebrochenen ersten Schritt kannst du im
 Stapel-Tab **Erneut versuchen** oder **Schritt überspringen** wählen. Das
 Überspringen erfordert eine Bestätigung. Der Drucklauf bleibt im Verlauf
-erhalten. Ein übersprungener Schritt erfüllt keine offene Sollmenge.
+erhalten. Ein übersprungener Schritt erfüllt keine offene Sollmenge und
+wird beim Fortsetzen am Drucker nicht erneut eingeplant. Beim Wiederholen
+eines Modellauftrags wählt PrintOps erneut einen passenden Drucker aus.
+Fest zugewiesene Drucker bleiben erhalten. Solange ein offener Schritt eine
+Archivdatei benötigt, ist diese vor manueller und automatischer Löschung geschützt.
 
 ## API-Hinweise
 

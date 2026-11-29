@@ -50,6 +50,7 @@ from backend.app.services.print_batch import (
     refresh_batch_status,
 )
 from backend.app.services.queue_announcements import announce_queue_jobs_added
+from backend.app.services.queue_item_printer import drop_printer_resolved
 
 logger = logging.getLogger(__name__)
 
@@ -334,6 +335,7 @@ async def resolve_batch_step(
         batch = await _load_batch_for_write(db, batch_id, user, visibility.printer_ids, Permission.QUEUE_UPDATE_ALL)
         item = await db.scalar(
             select(PrintQueueItem)
+            .options(selectinload(PrintQueueItem.variants))
             .where(PrintQueueItem.id == item_id, PrintQueueItem.batch_id == batch.id)
             .with_for_update()
         )
@@ -354,6 +356,9 @@ async def resolve_batch_step(
             await db.flush()
             await refresh_batch_status(db, batch)
         else:
+            if item.printer_id is not None and (item.target_model or item.variants):
+                item.printer_id = None
+                drop_printer_resolved(item)
             item.status = "pending"
             item.started_at = item.completed_at = None
             item.error_message = item.waiting_reason = None

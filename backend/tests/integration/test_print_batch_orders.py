@@ -1182,3 +1182,149 @@ async def test_ordered_batch_success_releases_next_step(async_client, db_session
     assert not await claim_queue_item(db_session, later["id"])
     await _set_status(db_session, first["id"], "completed")
     assert await claim_queue_item(db_session, later["id"])
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+@pytest.mark.parametrize("target", ["fixed", "model", "variants"])
+async def test_ordered_batch_retry_releases_only_scheduler_assignments(
+    async_client, db_session, printer_factory, archive_factory, target
+):
+    from backend.app.models.library import LibraryFile
+    from backend.app.models.print_queue import PrintQueueItem, PrintQueueVariant
+
+    printer = await printer_factory()
+    archive = await archive_factory()
+    batch = await _create_order(async_client, archive.id, [{"plate_id": None, "quantity_target": 1}], run_in_order=True)
+    queued = await _queue_item(async_client, printer.id, archive.id, batch["id"])
+    item = await db_session.get(PrintQueueItem, queued["id"])
+    item.status = "failed"
+    item.ams_mapping = "[2]"
+    item.nozzle_mapping = "[0]"
+    if target == "model":
+        item.target_model = "X1C"
+        item.target_location = "Workshop"
+    elif target == "variants":
+        source = LibraryFile(filename="variant.3mf", file_path="library/variant.3mf", file_type="3mf", file_size=1)
+        db_session.add(source)
+        await db_session.flush()
+        item.archive_id = None
+        item.library_file_id = source.id
+        variant = PrintQueueVariant(queue_item_id=item.id, library_file_id=source.id, target_model="X1C")
+        db_session.add(variant)
+    await db_session.commit()
+
+    retry = await async_client.post(f"/api/v1/queue/batches/{batch['id']}/steps/{item.id}/retry")
+    assert retry.status_code == 200, retry.text
+    await db_session.refresh(item)
+    assert item.status == "pending" and item.batch_position == 1
+    if target == "fixed":
+        assert (item.printer_id, item.ams_mapping, item.nozzle_mapping) == (printer.id, "[2]", "[0]")
+    else:
+        assert (item.printer_id, item.ams_mapping, item.nozzle_mapping) == (None, None, None)
+        if target == "model":
+            assert (item.target_model, item.target_location) == ("X1C", "Workshop")
+        else:
+            await db_session.refresh(variant)
+            assert variant.target_model == "X1C" and item.library_file_id == source.id
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+async def test_printer_resume_leaves_explicitly_skipped_ordered_step_skipped(
+    async_client, db_session, printer_factory, archive_factory
+):
+    from backend.app.models.print_queue import PrintQueueItem
+    from backend.app.services.drying_ownership import claim_queue_item
+
+    printer = await printer_factory()
+    archive = await archive_factory()
+    batch = await _create_order(async_client, archive.id, [{"plate_id": None, "quantity_target": 2}], run_in_order=True)
+    first = await _queue_item(async_client, printer.id, archive.id, batch["id"])
+    later = await _queue_item(async_client, printer.id, archive.id, batch["id"])
+    step = await db_session.get(PrintQueueItem, first["id"])
+    step.status = "skipped"
+    step.error_message = "Previous print failed or was aborted"
+    ordinary = PrintQueueItem(
+        printer_id=printer.id, archive_id=archive.id, status="skipped", error_message=step.error_message
+    )
+    db_session.add(ordinary)
+    await db_session.commit()
+
+    skip = await async_client.post(f"/api/v1/queue/batches/{batch['id']}/steps/{step.id}/skip")
+    assert skip.status_code == 200, skip.text
+    assert skip.json()["sequence_head"]["id"] == later["id"]
+    resume = await async_client.post(f"/api/v1/queue/printer/{printer.id}/resume")
+    assert resume.status_code == 200, resume.text
+    assert resume.json()["restored"] == 1
+    await db_session.refresh(step)
+    await db_session.refresh(ordinary)
+    assert step.status == "skipped" and step.batch_step_skipped
+    assert ordinary.status == "pending"
+    assert await claim_queue_item(db_session, later["id"], printer.id)
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+@pytest.mark.parametrize("purge_stats", [False, True], ids=["soft", "hard"])
+@pytest.mark.parametrize("entry_point", ["delete", "auto_purge"])
+async def test_archive_removal_preserves_unfinished_ordered_batch_steps(
+    async_client, db_session, printer_factory, archive_factory, purge_stats, entry_point, tmp_path, monkeypatch
+):
+    from datetime import timedelta, timezone
+
+    from backend.app.core.config import settings
+    from backend.app.models.archive import PrintArchive
+    from backend.app.models.print_queue import PrintQueueItem
+    from backend.app.services.archive_purge import archive_purge_service
+    from backend.app.services.drying_ownership import claim_queue_item
+
+    first_printer, next_printer = await printer_factory(), await printer_factory()
+    old = datetime.now(timezone.utc) - timedelta(days=400)
+    monkeypatch.setattr(settings, "archive_dir", tmp_path)
+    source = tmp_path / "predecessor" / "source.3mf"
+    source.parent.mkdir()
+    source.write_bytes(b"archive fixture")
+    first_archive = await archive_factory(created_at=old, file_path=str(source))
+    next_archive = await archive_factory()
+    batch = await _create_order(
+        async_client, first_archive.id, [{"plate_id": None, "quantity_target": 2}], run_in_order=True
+    )
+    first = await _queue_item(async_client, first_printer.id, first_archive.id, batch["id"])
+    later = await _queue_item(async_client, next_printer.id, next_archive.id, batch["id"])
+    await _set_status(db_session, first["id"], "failed")
+    url = f"/api/v1/archives/{first_archive.id}"
+    params = {"purge_stats": str(purge_stats).lower()}
+    archive_id, next_printer_id = first_archive.id, next_printer.id
+
+    if entry_point == "delete":
+        response = await async_client.delete(url, params=params)
+        assert response.status_code == 409, response.text
+        assert "ordered batch" in response.json()["detail"]
+    else:
+        unneeded = await archive_factory(created_at=old)
+        unneeded_id = unneeded.id
+        await archive_purge_service.set_settings(db_session, enabled=True, days=365, purge_stats=purge_stats)
+        assert await archive_purge_service._maybe_run_auto_purge(db_session) == 1
+        db_session.expire_all()
+        removed = await db_session.get(PrintArchive, unneeded_id)
+        if purge_stats:
+            assert removed is None
+        else:
+            assert removed is not None and removed.deleted_at is not None
+
+    db_session.expire_all()
+    retained = await db_session.get(PrintArchive, archive_id)
+    predecessor = await db_session.get(PrintQueueItem, first["id"])
+    assert retained is not None and retained.deleted_at is None
+    assert source.read_bytes() == b"archive fixture"
+    assert predecessor is not None and predecessor.status == "failed"
+    assert not await claim_queue_item(db_session, later["id"], next_printer_id)
+
+    skipped = await async_client.post(f"/api/v1/queue/batches/{batch['id']}/steps/{first['id']}/skip")
+    assert skipped.status_code == 200, skipped.text
+    assert skipped.json()["sequence_head"]["id"] == later["id"]
+    deleted = await async_client.delete(url, params=params)
+    assert deleted.status_code == 200, deleted.text
+    assert not source.exists()
+    assert await claim_queue_item(db_session, later["id"], next_printer_id)
