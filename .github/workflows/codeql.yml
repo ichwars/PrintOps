@@ -15,25 +15,25 @@ jobs:
   change-profile:
     uses: ./.github/workflows/change-profile.yml
 
-  analyze:
-    name: Analyze (${{ matrix.language }})
+  # GitHub evaluates job conditions before expanding a matrix. Declare the
+  # protected job names directly so docs PRs report all three skipped statuses.
+  analyze-python:
+    name: Analyze (python)
     needs: change-profile
-    if: ${{ !cancelled() && (vars.PRINTOPS_CI_FAST_PATH != 'enabled' || needs.change-profile.outputs.run_full == 'true') }}
+    if: &run-codeql ${{ !cancelled() && (vars.PRINTOPS_CI_FAST_PATH != 'enabled' || needs.change-profile.result != 'success' || needs.change-profile.outputs.run_full != 'false') }}
     runs-on: ubuntu-latest
-    permissions:
+    permissions: &codeql-permissions
       security-events: write
-    strategy:
-      fail-fast: false
-      matrix:
-        language: [python, javascript-typescript, actions]
-    steps:
+    env:
+      CODEQL_LANGUAGE: python
+    steps: &codeql-steps
       - name: Checkout repository
         uses: actions/checkout@v6
 
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v4
         with:
-          languages: ${{ matrix.language }}
+          languages: ${{ env.CODEQL_LANGUAGE }}
           config-file: ./.codeql/codeql-config.yml
 
       - name: Autobuild
@@ -42,4 +42,24 @@ jobs:
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@v4
         with:
-          category: "/language:${{ matrix.language }}"
+          category: "/language:${{ env.CODEQL_LANGUAGE }}"
+
+  analyze-javascript-typescript:
+    name: Analyze (javascript-typescript)
+    needs: change-profile
+    if: *run-codeql
+    runs-on: ubuntu-latest
+    permissions: *codeql-permissions
+    env:
+      CODEQL_LANGUAGE: javascript-typescript
+    steps: *codeql-steps
+
+  analyze-actions:
+    name: Analyze (actions)
+    needs: change-profile
+    if: *run-codeql
+    runs-on: ubuntu-latest
+    permissions: *codeql-permissions
+    env:
+      CODEQL_LANGUAGE: actions
+    steps: *codeql-steps
