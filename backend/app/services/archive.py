@@ -19,8 +19,10 @@ from sqlalchemy.sql.elements import ColumnElement
 from backend.app.core.config import settings
 from backend.app.core.tasks import spawn_background_task
 from backend.app.models.archive import PrintArchive
+from backend.app.models.print_queue import PrintQueueItem
 from backend.app.models.printer import Printer
 from backend.app.services.archive_timelapse import ANY_RUN
+from backend.app.services.batch_sequence import unfinished_ordered_steps
 from backend.app.utils.local_time import calendar_bounds
 from backend.app.utils.safe_path import PathTraversalError, safe_join_under
 from backend.app.utils.threemf_tools import bed_temperature_from_config
@@ -998,19 +1000,11 @@ async def _delete_related_queue_items(db: AsyncSession, archive_id: int) -> int:
     deleting that archive left N "cancelled" rows behind, none of which
     could ever dispatch.
 
-    Now we delete unconditionally regardless of status. ``printing`` rows
-    are blocked one layer up at the route (``delete_archive`` returns 409
-    when a related row is mid-print) so we never delete an actively-
-    running queue row out from under the dispatcher. Completed / failed
-    / cancelled rows go too — they're queue history, not print history.
-    PrintLogEntry rows are the authoritative print history and are
-    untouched (FK ``ON DELETE SET NULL``).
-
-    Returns the number of rows removed so the caller can report it.
+    The deletion guard has already excluded active prints and unfinished
+    ordered steps. Other queue history can be removed while PrintLogEntry
+    rows keep the archive's print history (FK ``ON DELETE SET NULL``).
     """
     from sqlalchemy import delete as sa_delete
-
-    from backend.app.models.print_queue import PrintQueueItem
 
     result = await db.execute(sa_delete(PrintQueueItem).where(PrintQueueItem.archive_id == archive_id))
     return result.rowcount or 0
@@ -1024,8 +1018,6 @@ async def _count_related_queue_items(db: AsyncSession, archive_id: int) -> tuple
     route so it can 409 when a related row is currently printing (#1734).
     """
     from sqlalchemy import func as sa_func, select as sa_select
-
-    from backend.app.models.print_queue import PrintQueueItem
 
     total = (
         await db.execute(
@@ -1047,8 +1039,6 @@ async def _count_related_queue_items(db: AsyncSession, archive_id: int) -> tuple
 
 async def lock_archive_queue_for_deletion(db: AsyncSession, archive_filter, *, owner_id: int | None = None) -> int:
     """Serialize archive and queue deletion with the scheduler's dispatch claim."""
-    from backend.app.models.print_queue import PrintQueueItem
-
     archive_ids = select(PrintArchive.id).where(archive_filter)
     if db.get_bind().dialect.name == "sqlite":
         await db.execute(text("UPDATE print_queue SET id = id WHERE 0"))
@@ -1061,6 +1051,10 @@ async def lock_archive_queue_for_deletion(db: AsyncSession, archive_filter, *, o
         select(PrintQueueItem.status).where(linked).order_by(PrintQueueItem.id).with_for_update()
     )
     return sum(queue_status == "printing" for queue_status in statuses)
+
+
+class ArchiveDeletionConflict(RuntimeError):
+    """A queue item still needs this archive."""
 
 
 class ArchiveService:
@@ -1572,6 +1566,18 @@ class ArchiveService:
         result = await self.db.execute(query)
         return list(result.scalars().all())
 
+    async def _archive_for_deletion(self, archive_id: int) -> PrintArchive | None:
+        printing = await lock_archive_queue_for_deletion(self.db, PrintArchive.id == archive_id)
+        if printing:
+            raise ArchiveDeletionConflict(
+                f"Cannot delete archive — {printing} related queue item(s) are "
+                "currently printing. Stop the print first, then retry."
+            )
+        unfinished = unfinished_ordered_steps().where(PrintQueueItem.archive_id == archive_id)
+        if await self.db.scalar(unfinished.with_only_columns(PrintQueueItem.id).limit(1)) is not None:
+            raise ArchiveDeletionConflict("Cannot delete archive while an unfinished ordered batch step uses it.")
+        return await self.get_archive(archive_id)
+
     async def soft_delete_archive(self, archive_id: int) -> bool:
         """Soft-delete an archive (#1343).
 
@@ -1582,7 +1588,7 @@ class ArchiveService:
         checkbox in the delete dialog — that path calls ``delete_archive``
         instead and removes the row entirely.
         """
-        archive = await self.get_archive(archive_id)
+        archive = await self._archive_for_deletion(archive_id)
         if not archive:
             return False
         if archive.deleted_at is not None:
@@ -1636,7 +1642,7 @@ class ArchiveService:
 
     async def delete_archive(self, archive_id: int, *, purge_stats: bool = False) -> bool:
         """Delete an archive and its files."""
-        archive = await self.get_archive(archive_id)
+        archive = await self._archive_for_deletion(archive_id)
         if not archive:
             return False
 

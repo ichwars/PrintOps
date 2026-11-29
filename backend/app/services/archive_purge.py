@@ -23,7 +23,7 @@ from sqlalchemy.sql.elements import ColumnElement
 from backend.app.core import database as _database
 from backend.app.models.archive import PrintArchive
 from backend.app.models.settings import Settings
-from backend.app.services.archive import ArchiveService, lock_archive_queue_for_deletion
+from backend.app.services.archive import ArchiveDeletionConflict, ArchiveService
 
 logger = logging.getLogger(__name__)
 
@@ -283,12 +283,13 @@ class ArchivePurgeService:
                 ):
                     continue
                 service = ArchiveService(delete_db)
-                if await lock_archive_queue_for_deletion(delete_db, PrintArchive.id == archive_id):
+                try:
+                    if purge_stats:
+                        removed = await service.delete_archive(archive_id, purge_stats=True)
+                    else:
+                        removed = await service.soft_delete_archive(archive_id)
+                except ArchiveDeletionConflict:
                     continue
-                if purge_stats:
-                    removed = await service.delete_archive(archive_id, purge_stats=True)
-                else:
-                    removed = await service.soft_delete_archive(archive_id)
                 deleted += int(removed)
         if deleted:
             logger.info(

@@ -216,15 +216,24 @@ async def test_pool_cap_holds_across_refills(farm):
 async def test_freed_slot_refills_on_next_tick(farm):
     ctx = await farm(2, max_concurrent=1)
     upload = _UploadRecorder()
+    release_upload = asyncio.Event()
 
-    async with _scheduler_ctx(ctx, upload) as scheduler:
-        assert await scheduler.check_queue() is True
-        assert len(scheduler._inflight) == 1
+    async def held_upload(*args, **kwargs):
+        await release_upload.wait()
+        return await upload(*args, **kwargs)
 
-        assert await scheduler.check_queue() is True
-        assert len(scheduler._inflight) == 1
+    async with _scheduler_ctx(ctx, held_upload) as scheduler:
+        try:
+            assert await scheduler.check_queue() is True
+            first_wave = set(scheduler._inflight)
+            assert len(first_wave) == 1
 
-        await _drain(scheduler)
+            assert await scheduler.check_queue() is True
+            assert set(scheduler._inflight) == first_wave
+        finally:
+            release_upload.set()
+            await _drain(scheduler)
+
         assert not scheduler._inflight
 
         assert await scheduler.check_queue() is True

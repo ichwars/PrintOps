@@ -77,13 +77,12 @@ COMMENT_CHECK_PREFIXES = (
 )
 
 FILE_ALLOWLIST = {
-    "backend/app/api/routes/archives.py": 4686,
+    "backend/app/api/routes/archives.py": 4671,
     "backend/app/api/routes/inventory.py": 2536,
     "backend/app/api/routes/library.py": 4796,
-    "backend/app/api/routes/print_queue.py": 1982,
     "backend/app/api/routes/projects.py": 2013,
     "backend/app/api/routes/mfa.py": 2189,
-    "backend/app/core/database.py": 3863,
+    "backend/app/core/database.py": 3832,
     "backend/app/main.py": 6568,
     "backend/app/services/bambu_mqtt.py": 5391,
     "backend/app/services/notification_service.py": 1925,
@@ -106,7 +105,7 @@ FILE_ALLOWLIST = {
     "frontend/src/pages/ProjectDetailPage.tsx": 1526,
     "frontend/src/pages/printers/PrinterCard.tsx": 2817,
     "frontend/src/pages/ProfilesPage.tsx": 2985,
-    "frontend/src/pages/QueuePage.tsx": 2833,
+    "frontend/src/pages/QueuePage.tsx": 2790,
     "frontend/src/pages/SettingsPage.tsx": 6210,
     "install/install.sh": 1031,
     "spoolbuddy/install/install.sh": 1654,
@@ -122,7 +121,7 @@ FUNCTION_ALLOWLIST = {
     "backend/app/api/routes/settings.py::restore_backup": 296,
     "backend/app/api/routes/support.py::_collect_support_info": 446,
     "backend/app/api/routes/updates.py::_perform_update": 274,
-    "backend/app/core/database.py::run_migrations": 2555,
+    "backend/app/core/database.py::run_migrations": 2523,
     "backend/app/core/database.py::seed_default_groups": 263,
     "backend/app/main.py::lifespan": 337,
     "backend/app/main.py::on_ams_change": 385,
@@ -132,7 +131,7 @@ FUNCTION_ALLOWLIST = {
     "backend/app/services/bambu_mqtt.py::_handle_ams_data": 385,
     "backend/app/services/bambu_mqtt.py::_update_state": 1078,
     "backend/app/services/printer_manager.py::printer_state_to_dict": 139,
-    "backend/app/services/print_scheduler.py::check_queue": 447,
+    "backend/app/services/print_scheduler.py::check_queue": 446,
     "backend/app/services/usage_tracker.py::_track_from_3mf": 490,
 }
 

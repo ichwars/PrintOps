@@ -51,7 +51,7 @@ from backend.app.schemas.archive import (
 )
 from backend.app.schemas.print_log import PrintLogResponse
 from backend.app.schemas.slicer import SliceRequest
-from backend.app.services.archive import ArchiveService, ThreeMFParser
+from backend.app.services.archive import ArchiveDeletionConflict, ArchiveService, ThreeMFParser
 from backend.app.services.archive_cost_recalculation import (
     mirror_inherited_cost,
     one_print_cost,
@@ -1941,11 +1941,8 @@ async def delete_archive(
 ):
     """Delete an archive (soft by default; ``?purge_stats=true`` to hard-delete).
 
-    Both delete paths now cascade to related ``print_queue`` rows (#1734) —
-    hard delete via the ``ON DELETE CASCADE`` FK, soft delete via the
-    ``_delete_related_queue_items`` helper. A 409 guard blocks the delete
-    when any related queue item is currently mid-print so the dispatcher
-    doesn't lose its metadata trail under the running print.
+    Both paths return 409 while an active print or an unfinished ordered
+    batch step still depends on the archive.
     """
     user, can_modify_all, api_key = auth_result
 
@@ -1967,29 +1964,17 @@ async def delete_archive(
 
     await ensure_whole_archive_visible(db, archive, auth_result)
 
-    # #1734: block delete when any related queue item is currently printing.
-    # Both soft and hard delete are gated — an in-flight print needs its
-    # backing archive to stay around for the metadata trail (filament,
-    # plate, ams_mapping). The user can stop the print first, then retry.
-    from backend.app.services.archive import lock_archive_queue_for_deletion
-
-    related_printing = await lock_archive_queue_for_deletion(db, PrintArchive.id == archive_id)
-    if related_printing:
-        raise HTTPException(
-            409,
-            f"Cannot delete archive — {related_printing} related queue item(s) are "
-            f"currently printing. Stop the print first, then retry.",
-        )
-
     service = ArchiveService(db)
-    if purge_stats:
-        if not await service.delete_archive(archive_id, purge_stats=True):
-            raise HTTPException(404, "Archive not found")
-        return {"status": "deleted", "purged_from_stats": True}
-
-    if not await service.soft_delete_archive(archive_id):
+    try:
+        if purge_stats:
+            removed = await service.delete_archive(archive_id, purge_stats=True)
+        else:
+            removed = await service.soft_delete_archive(archive_id)
+    except ArchiveDeletionConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    if not removed:
         raise HTTPException(404, "Archive not found")
-    return {"status": "deleted", "purged_from_stats": False}
+    return {"status": "deleted", "purged_from_stats": purge_stats}
 
 
 @router.get("/{archive_id}/download")

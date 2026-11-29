@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from backend.app.models.print_queue import PrintQueueItem
 from backend.app.services.ambient_humidity import observe_ams_humidity
 from backend.app.services.bambu_mqtt import PrinterState
 from backend.app.services.print_scheduler import PrintScheduler
@@ -814,7 +815,7 @@ async def test_mqtt_queue_manual_protection_uses_existing_idle_gate(mqtt_rig, pr
 
     rig.client._client.publish.side_effect = publish
     rig.manager.send_drying_command.reset_mock()
-    item = SimpleNamespace(
+    item = PrintQueueItem(
         id=77,
         printer_id=1,
         scheduled_time=None,
