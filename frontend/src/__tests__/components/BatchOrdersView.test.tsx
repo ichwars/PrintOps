@@ -350,4 +350,26 @@ describe('BatchOrdersView (#342)', () => {
     await waitFor(() => expect(screen.getByText('Widget run')).toBeInTheDocument());
     expect(screen.queryByRole('button', { name: 'queue.cancelBatch' })).not.toBeInTheDocument();
   });
+  it('requires confirmation before skipping a failed step', async () => {
+    const skip = vi.fn();
+    server.use(
+      http.get('/api/v1/queue/batches', () => HttpResponse.json([batch({
+        run_in_order: true,
+        sequence_head: { id: 7, position: 1, status: 'failed', can_resolve: true },
+      })])),
+      http.post('/api/v1/queue/batches/1/steps/7/skip', () => {
+        skip();
+        return HttpResponse.json(batch());
+      }),
+    );
+    const user = userEvent.setup();
+    render(<BatchOrdersView hasPermission={allow} canUpdate={allow} t={passthroughT} />);
+
+    await user.click(await screen.findByRole('button', { name: 'queue.batch.skipStep' }));
+    expect(skip).not.toHaveBeenCalled();
+    const buttons = screen.getAllByRole('button', { name: 'queue.batch.skipStep' });
+    await user.click(buttons.at(-1)!);
+    await waitFor(() => expect(skip).toHaveBeenCalledTimes(1));
+  });
+
 });

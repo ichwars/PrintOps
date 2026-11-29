@@ -13,6 +13,7 @@ from backend.app.core.database import DB_SESSION
 from backend.app.models.drying_schedule import DryingScheduleRun
 from backend.app.models.print_queue import PrintQueueItem
 from backend.app.models.printer import Printer
+from backend.app.services.batch_sequence import batch_dispatch_allowed
 from backend.app.services.drying_telemetry import invalidate_drying_availability
 
 _locks: WeakKeyDictionary = WeakKeyDictionary()
@@ -53,8 +54,17 @@ async def has_drying_reservation(db: AsyncSession, printer_id: int) -> bool:
 async def claim_queue_item(db: AsyncSession, item_id: int, selected_printer_id: int | None = None) -> bool:
     from backend.app.services.firmware_update import upload_in_progress
 
-    printer_id = await db.scalar(select(PrintQueueItem.printer_id).where(PrintQueueItem.id == item_id))
-    if printer_id is None or (selected_printer_id is not None and printer_id != selected_printer_id):
+    target = (
+        await db.execute(
+            select(PrintQueueItem.printer_id, PrintQueueItem.batch_id, PrintQueueItem.batch_position).where(
+                PrintQueueItem.id == item_id
+            )
+        )
+    ).one_or_none()
+    if target is None or target.printer_id is None:
+        return False
+    printer_id = target.printer_id
+    if selected_printer_id is not None and printer_id != selected_printer_id:
         return False
     async with printer_operation(db, printer_id):
         if upload_in_progress(printer_id):
@@ -65,8 +75,11 @@ async def claim_queue_item(db: AsyncSession, item_id: int, selected_printer_id: 
             .where(
                 PrintQueueItem.id == item_id,
                 PrintQueueItem.printer_id == printer_id,
+                PrintQueueItem.batch_id == target.batch_id,
+                PrintQueueItem.batch_position == target.batch_position,
                 PrintQueueItem.status == "pending",
                 PrintQueueItem.dispatching_at.is_(None),
+                batch_dispatch_allowed(),
             )
             .where(~select(DryingScheduleRun.id).where(DryingScheduleRun.active_printer_id == printer_id).exists())
             .values(dispatching_at=datetime.now(timezone.utc))

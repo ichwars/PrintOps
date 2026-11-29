@@ -127,3 +127,39 @@ async def test_grouping_and_project_previews_apply_selected_printer_scope(async_
     assert listing.status_code == 200
     card = next(item for item in listing.json() if item["id"] == project.id)
     assert [item["id"] for item in card["archives"]] == [allowed_archive.id]
+
+
+async def test_resolving_ordered_step_respects_batch_printer_scope(async_client, db_session, batch_scope):
+    visible, hidden, _, restricted, _, member, key, admin = batch_scope
+    batch = PrintBatch(name="Restricted ordered batch", run_in_order=True)
+    db_session.add(batch)
+    await db_session.flush()
+    head = PrintQueueItem(
+        batch_id=batch.id, batch_position=1, printer_id=hidden.id, status="failed", archive_id=restricted.id
+    )
+    later = PrintQueueItem(
+        batch_id=batch.id,
+        batch_position=2,
+        printer_id=visible.id,
+        status="pending",
+        waiting_reason="batch_predecessor:1",
+    )
+    db_session.add_all([head, later])
+    await db_session.commit()
+    path = f"/api/v1/queue/batches/{batch.id}/steps/{head.id}/skip"
+    for credentials in (member, key):
+        listing = await async_client.get("/api/v1/queue/?status=pending", headers=credentials)
+        assert listing.status_code == 200, listing.text
+        assert listing.json()[0]["waiting_reason"] == "batch_predecessor:1"
+        assert listing.json()[0]["batch_predecessor_name"] is None
+        response = await async_client.post(path, headers=credentials)
+        assert response.status_code == 404
+    await db_session.refresh(head)
+    assert head.batch_step_skipped is False
+    listing = await async_client.get("/api/v1/queue/?status=pending", headers=admin)
+    assert listing.status_code == 200, listing.text
+    assert listing.json()[0]["batch_predecessor_name"] == (restricted.print_name or restricted.filename)
+
+    response = await async_client.post(path, headers=admin)
+    assert response.status_code == 200, response.text
+    assert response.json()["sequence_head"]["id"] == later.id

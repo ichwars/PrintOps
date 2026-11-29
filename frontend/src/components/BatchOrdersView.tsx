@@ -14,6 +14,7 @@ type StatusFilter = 'active' | 'completed' | 'failed' | 'cancelled' | 'all';
 
 interface BatchOrdersViewProps {
   hasPermission: (p: Permission) => boolean;
+  canUpdate?: (ownerId?: number | null) => boolean;
   t: (key: string, options?: Record<string, unknown>) => string;
 }
 
@@ -26,11 +27,12 @@ interface BatchOrdersViewProps {
  * against what has actually been produced — including the runs that failed and
  * are therefore still owed.
  */
-export function BatchOrdersView({ hasPermission, t }: BatchOrdersViewProps) {
+export function BatchOrdersView({ hasPermission, canUpdate, t }: BatchOrdersViewProps) {
   const queryClient = useQueryClient();
   const { showToast } = useToast();
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('active');
   const [cancelTarget, setCancelTarget] = useState<PrintBatch | null>(null);
+  const [skipTarget, setSkipTarget] = useState<{ batch: number; item: number; step: number } | null>(null);
 
   const { data: settings } = useQuery({ queryKey: ['settings', 'ui-flags'], queryFn: api.getUiFlags });
   const currency = getCurrencySymbol(settings?.currency || 'USD');
@@ -61,6 +63,22 @@ export function BatchOrdersView({ hasPermission, t }: BatchOrdersViewProps) {
       invalidate();
       setCancelTarget(null);
       showToast(t('queue.batchCancelled'), 'success');
+    },
+    onError: (error: Error) => showToast(error.message, 'error'),
+  });
+
+  const orderMutation = useMutation({
+    mutationFn: ({ batch, ordered }: { batch: number; ordered: boolean }) =>
+      api.updateBatch(batch, { run_in_order: ordered }),
+    onSuccess: invalidate,
+    onError: (error: Error) => showToast(error.message, 'error'),
+  });
+  const stepMutation = useMutation({
+    mutationFn: ({ batch, item, action }: { batch: number; item: number; action: 'retry' | 'skip' }) =>
+      api.resolveBatchStep(batch, item, action),
+    onSuccess: () => {
+      invalidate();
+      setSkipTarget(null);
     },
     onError: (error: Error) => showToast(error.message, 'error'),
   });
@@ -114,9 +132,46 @@ export function BatchOrdersView({ hasPermission, t }: BatchOrdersViewProps) {
               onDispatch={(plateId) => dispatchMutation.mutate({ id: batch.id, plateId })}
               onCancel={() => setCancelTarget(batch)}
               t={t}
+              sequenceControls={(batch.run_in_order || canUpdate?.(batch.created_by_id)) && batch.status !== 'cancelled' && (
+                <div className="flex flex-wrap items-center gap-2 pt-2 text-xs">
+                  <label className="flex items-center gap-2 text-bambu-gray">
+                    <input type="checkbox" checked={Boolean(batch.run_in_order)}
+                      disabled={!canUpdate?.(batch.created_by_id) || orderMutation.isPending || batch.printing_count > 0}
+                      onChange={(event) => orderMutation.mutate({ batch: batch.id, ordered: event.target.checked })} />
+                    {t('queue.batch.runInOrder')}
+                  </label>
+                  {batch.sequence_head && (
+                    <span className="text-bambu-gray">
+                      {t('queue.batch.currentStep', { step: batch.sequence_head.position })}
+                    </span>
+                  )}
+                  {batch.sequence_head?.can_resolve && canUpdate?.(batch.created_by_id) && (
+                    <>
+                      <Button variant="ghost" size="sm" disabled={stepMutation.isPending}
+                        onClick={() => stepMutation.mutate({ batch: batch.id, item: batch.sequence_head!.id, action: 'retry' })}>
+                        {t('common.retry')}
+                      </Button>
+                      <Button variant="ghost" size="sm" disabled={stepMutation.isPending}
+                        onClick={() => setSkipTarget({ batch: batch.id, item: batch.sequence_head!.id, step: batch.sequence_head!.position })}>
+                        {t('queue.batch.skipStep')}
+                      </Button>
+                    </>
+                  )}
+                </div>
+              )}
             />
           ))}
         </div>
+      )}
+
+      {skipTarget && (
+        <ConfirmModal
+          title={t('queue.batch.skipStep')}
+          message={t('queue.batch.skipStepConfirm', { step: skipTarget.step })}
+          confirmText={t('queue.batch.skipStep')}
+          onConfirm={() => stepMutation.mutate({ ...skipTarget, action: 'skip' })}
+          onCancel={() => setSkipTarget(null)}
+        />
       )}
 
       {cancelTarget && (
@@ -148,6 +203,7 @@ function BatchOrderCard({
   isDispatching,
   onDispatch,
   onCancel,
+  sequenceControls,
   t,
 }: {
   batch: PrintBatch;
@@ -157,6 +213,7 @@ function BatchOrderCard({
   isDispatching: boolean;
   onDispatch: (plateId?: number | null) => void;
   onCancel: () => void;
+  sequenceControls?: React.ReactNode;
   t: (key: string, options?: Record<string, unknown>) => string;
 }) {
   // Progress is measured against the target, not against what was queued —
@@ -199,6 +256,7 @@ function BatchOrderCard({
             )}
           </p>
           {batch.notes && <p className="text-xs text-bambu-gray mt-1 whitespace-pre-wrap">{batch.notes}</p>}
+          {sequenceControls}
         </div>
 
         <div className="flex items-center gap-2 flex-shrink-0">

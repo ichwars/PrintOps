@@ -83,8 +83,9 @@ import { CompactHistoryRow } from '../components/CompactHistoryRow';
 import { ThumbnailHoverPreview } from '../components/ThumbnailHoverPreview';
 import { queueItemThumbnailUrl } from '../utils/queueItemThumbnail';
 import { QueueTimelineView } from '../components/QueueTimelineView';
-import { LegacySelect, TextField } from '../components/ui';
+import { LegacySelect } from '../components/ui';
 import { BatchOrdersView } from '../components/BatchOrdersView';
+import { GroupBatchModal } from '../components/GroupBatchModal';
 
 function formatWeight(g: number, useKg = false): string {
   if (useKg && g >= 1000) return `${(g / 1000).toFixed(1)}kg`;
@@ -690,13 +691,23 @@ function SortableQueueItem({
             );
           })()}
 
+          {item.batch_position != null && (
+            <p className="text-[10px] sm:text-xs text-bambu-gray mt-1">
+              {t('queue.position')} {item.batch_position}
+            </p>
+          )}
           <QueueFilamentNotes item={item} printerStatus={status} t={t} />
 
           {/* Waiting reason for model-based assignments */}
           {item.waiting_reason && item.status === 'pending' && (
             <p className="text-[10px] sm:text-xs text-purple-700 dark:text-purple-400 mt-1.5 sm:mt-2 flex items-start gap-1">
               <AlertCircle className="w-3 h-3 mt-0.5 flex-shrink-0" />
-              <span>{item.waiting_reason}</span>
+              <span>{item.waiting_reason.startsWith('batch_predecessor:')
+                ? <>
+                    {t('queue.batch.waitingForStep', { step: item.waiting_reason.split(':')[1] })}
+                    {item.batch_predecessor_name && <span className="break-words"> ({item.batch_predecessor_name})</span>}
+                  </>
+                : item.waiting_reason}</span>
             </p>
           )}
 
@@ -1611,7 +1622,7 @@ export function QueuePage() {
   });
 
   const createBatchMutation = useMutation({
-    mutationFn: (data: { name: string; item_ids: number[] }) => api.createBatch(data),
+    mutationFn: (data: { name: string; item_ids: number[]; run_in_order: boolean }) => api.createBatch(data),
     onSuccess: (batch) => {
       queryClient.invalidateQueries({ queryKey: ['queue'] });
       setSelectedItems([]);
@@ -2322,7 +2333,7 @@ export function QueuePage() {
       {activeTab === 'pipelines' ? (
         <PipelineRunsView />
       ) : activeTab === 'batches' ? (
-        <BatchOrdersView hasPermission={hasPermission} t={t} />
+        <BatchOrdersView hasPermission={hasPermission} canUpdate={(id) => canModify('queue', 'update', id)} t={t} />
       ) : (activeTab === 'history' ? history.isLoading : isLoading) ? (
         <div className="text-center py-12 text-bambu-gray">{t('common.loading')}</div>
       ) : activeTab === 'history' && history.isError && !history.items.length ? (
@@ -2757,7 +2768,7 @@ export function QueuePage() {
             const cleaned = raw.replace(/\.gcode\.3mf$/i, '').replace(/\.3mf$/i, '');
             return cleaned ? `${cleaned}` : t('queue.batch.defaultName');
           })()}
-          onSave={(name) => createBatchMutation.mutate({ name, item_ids: selectedItems })}
+          onSave={(name, ordered) => createBatchMutation.mutate({ name, item_ids: selectedItems, run_in_order: ordered })}
           onClose={() => setGroupBatchModal(false)}
           t={t}
         />
@@ -2774,60 +2785,6 @@ export function QueuePage() {
           onCancel={() => setUngroupBatchId(null)}
         />
       )}
-    </div>
-  );
-}
-
-interface GroupBatchModalProps {
-  itemCount: number;
-  defaultName: string;
-  isSaving: boolean;
-  onSave: (name: string) => void;
-  onClose: () => void;
-  t: (key: string, options?: Record<string, unknown>) => string;
-}
-
-function GroupBatchModal({ itemCount, defaultName, isSaving, onSave, onClose, t }: GroupBatchModalProps) {
-  const [name, setName] = useState(defaultName);
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-      <div className="bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-xl p-6 w-full max-w-md">
-        <h3 className="text-lg font-semibold text-white mb-2 flex items-center gap-2">
-          <Package className="w-5 h-5 text-cyan-700 dark:text-cyan-300" />
-          {t('queue.batch.groupAsBatch')}
-        </h3>
-        <p className="text-sm text-bambu-gray mb-4">
-          {t('queue.batch.groupAsBatchDescription', { count: itemCount })}
-        </p>
-        <label className="block text-sm font-medium text-white mb-2">
-          {t('queue.batch.nameLabel')}
-        </label>
-        <TextField
-          type="text"
-          autoFocus
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder={t('queue.batch.namePlaceholder')}
-          maxLength={120}
-          className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none mb-5"
-        />
-        <div className="flex justify-end gap-2">
-          <Button variant="ghost" size="sm" onClick={onClose} disabled={isSaving}>
-            {t('common.cancel')}
-          </Button>
-          <Button
-            variant="primary"
-            size="sm"
-            onClick={() => {
-              const trimmed = name.trim();
-              if (trimmed) onSave(trimmed);
-            }}
-            disabled={isSaving || !name.trim()}
-          >
-            {isSaving ? t('common.saving') : t('queue.batch.create')}
-          </Button>
-        </div>
-      </div>
     </div>
   );
 }

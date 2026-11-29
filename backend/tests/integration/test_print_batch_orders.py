@@ -1099,3 +1099,86 @@ class TestBatchOrderSourcePreservation:
         assert response.json()["deleted"] is True
         db_session.expire_all()
         assert await db_session.get(PrintQueueItem, item["id"]) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+async def test_ordered_batch_holds_later_printers_until_explicit_skip(
+    async_client, db_session, printer_factory, archive_factory
+):
+    from backend.app.models.print_queue import PrintQueueItem
+    from backend.app.services.drying_ownership import claim_queue_item
+
+    first_printer, second_printer = await printer_factory(), await printer_factory()
+    first_file, second_file = await archive_factory(), await archive_factory()
+
+    async def enqueue(printer, archive):
+        response = await async_client.post(
+            "/api/v1/queue/",
+            json={"printer_id": printer.id, "archive_id": archive.id, "scheduled_time": "2026-01-03T10:00:00Z"},
+        )
+        assert response.status_code == 200, response.text
+        return response.json()["id"]
+
+    first_id = await enqueue(first_printer, first_file)
+    later_id = await enqueue(second_printer, second_file)
+    unrelated = await enqueue(second_printer, second_file)
+    grouped = await async_client.post(
+        "/api/v1/queue/batches",
+        json={"name": "Ordered kit", "item_ids": [later_id, first_id], "run_in_order": True},
+    )
+    assert grouped.status_code == 200, grouped.text
+    batch = grouped.json()
+    assert batch["sequence_head"]["id"] == first_id
+    assert batch["sequence_head"]["position"] == 1
+
+    # A failed or cancelled predecessor stays in the sequence; an unrelated
+    # job on the later printer remains independently eligible.
+    assert not await claim_queue_item(db_session, later_id, second_printer.id)
+    assert await claim_queue_item(db_session, unrelated, second_printer.id)
+    first = await db_session.get(PrintQueueItem, first_id)
+    first.status = "failed"
+    await db_session.commit()
+    assert not await claim_queue_item(db_session, later_id, second_printer.id)
+    path = f"/api/v1/queue/batches/{batch['id']}/steps"
+    response = await async_client.post(f"{path}/{later_id}/skip")
+    assert response.status_code == 409
+
+    response = await async_client.post(f"{path}/{first_id}/retry")
+    assert response.status_code == 200, response.text
+    assert response.json()["sequence_head"]["status"] == "pending"
+    await db_session.refresh(first)
+    assert first.batch_position == 1 and first.dispatching_at is None
+    first.status = "cancelled"
+    await db_session.commit()
+    response = await async_client.post(f"{path}/{first_id}/skip")
+    assert response.status_code == 200, response.text
+    assert response.json()["sequence_head"]["id"] == later_id
+    await db_session.refresh(first)
+    assert first.status == "cancelled" and first.batch_step_skipped
+    assert await claim_queue_item(db_session, later_id, second_printer.id)
+    later = await db_session.get(PrintQueueItem, later_id)
+    later.dispatching_at = None
+    later.status = "failed"
+    await db_session.commit()
+    response = await async_client.post(f"{path}/{later_id}/skip")
+    assert response.status_code == 200, response.text
+    assert response.json()["sequence_head"] is None
+    assert response.json()["status"] == "failed"
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+async def test_ordered_batch_success_releases_next_step(async_client, db_session, printer_factory, archive_factory):
+    from backend.app.services.drying_ownership import claim_queue_item
+
+    printer = await printer_factory()
+    archive = await archive_factory()
+    order = await _create_order(async_client, archive.id, [{"plate_id": None, "quantity_target": 2}], run_in_order=True)
+    first = await _queue_item(async_client, printer.id, archive.id, order["id"])
+    later = await _queue_item(async_client, printer.id, archive.id, order["id"])
+    assert (first["batch_position"], later["batch_position"]) == (1, 2)
+    assert await claim_queue_item(db_session, first["id"])
+    assert not await claim_queue_item(db_session, later["id"])
+    await _set_status(db_session, first["id"], "completed")
+    assert await claim_queue_item(db_session, later["id"])

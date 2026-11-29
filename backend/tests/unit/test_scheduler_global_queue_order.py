@@ -248,3 +248,35 @@ class TestShortestJobFirstAcrossLanes:
 
         await _run(ctx, idle_printers={1})
         assert (await _item(ctx, other_model)).been_jumped is False
+
+
+@pytest.mark.parametrize("shortest_first", ["false", "true"])
+async def test_staged_batch_head_blocks_only_its_batch_even_when_another_step_is_shorter(ctx, shortest_first):
+    from datetime import datetime
+
+    from backend.app.models.print_batch import PrintBatch
+
+    await _set(ctx, "queue_shortest_first", shortest_first)
+    first = await _pinned(ctx, 1, printer_id=1, manual_start=True, print_time=7200)
+    second = await _pinned(ctx, 2, printer_id=2, print_time=60)
+    unrelated = await _pinned(ctx, 3, printer_id=2, print_time=120)
+    async with ctx.session_maker() as db:
+        batch = PrintBatch(name="Ordered", run_in_order=True)
+        db.add(batch)
+        await db.flush()
+        for position, item_id in enumerate((first, second), start=1):
+            item = await db.get(PrintQueueItem, item_id)
+            item.batch_id = batch.id
+            item.batch_position = position
+            item.scheduled_time = datetime(2026, 1, 3, 10)
+        await db.commit()
+
+    assert await _run(ctx, idle_printers={1, 2}) == {unrelated: 2}
+    assert (await _item(ctx, second)).waiting_reason == "batch_predecessor:1"
+
+    async with ctx.session_maker() as db:
+        (await db.get(PrintQueueItem, first)).status = "completed"
+        await db.commit()
+
+    assert second in await _run(ctx, idle_printers={1, 2})
+    assert (await _item(ctx, second)).waiting_reason is None

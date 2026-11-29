@@ -192,6 +192,9 @@ export const queueProfilesNotificationsMethods = {
       body: JSON.stringify(data),
     }),
 
+  resolveBatchStep: (batchId: number, itemId: number, action: 'retry' | 'skip') =>
+    request<PrintBatch>(`/queue/batches/${batchId}/steps/${itemId}/${action}`, { method: 'POST' }),
+
   dispatchBatch: (id: number, data: PrintBatchDispatchRequest = {}) =>
     request<PrintBatch>(`/queue/batches/${id}/dispatch`, {
       method: 'POST',
