@@ -1,12 +1,12 @@
 from collections import defaultdict
-from datetime import date, timedelta
+from datetime import date, timedelta, timezone
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.models.print_log import PrintLogEntry
 from backend.app.models.printer import Printer
-from backend.app.utils.local_time import calendar_bounds, utcnow_naive
+from backend.app.utils.local_time import calendar_bounds, day_zone, local_date_end, local_date_start, utcnow_naive
 
 
 class FailureAnalysisService:
@@ -33,31 +33,25 @@ class FailureAnalysisService:
         allowed_printer_ids: set[int] | None = None,
         include_unassigned: bool = True,
         tz: str | None = None,
+        *,
+        all_time: bool = False,
     ) -> dict:
         """Analyze failure patterns across logged print events."""
-        # Build base query — separate date vs non-date filters for trend reuse
         base_filter = []
-        non_date_filter = []
         dt_from, dt_to = calendar_bounds(date_from, date_to, tz)
         now = utcnow_naive()
-        if dt_from is not None or dt_to is not None:
-            if dt_from is not None:
-                base_filter.append(PrintLogEntry.created_at >= dt_from)
-            if dt_to is not None:
-                base_filter.append(PrintLogEntry.created_at <= dt_to)
-            range_start = dt_from or now - timedelta(days=365)
-            range_end = dt_to or now
-            effective_days = max((range_end - range_start).days, 1)
-        else:
-            effective_days = days if days is not None else 30
-            base_filter.append(PrintLogEntry.created_at >= now - timedelta(days=effective_days))
+        rolling_days = (30 if days is None else days) if not (date_from or date_to or all_time) else None
+        if rolling_days is not None:
+            dt_from = now - timedelta(days=rolling_days)
+        if dt_from is not None:
+            base_filter.append(PrintLogEntry.created_at >= dt_from)
+        if dt_to is not None:
+            base_filter.append(PrintLogEntry.created_at <= dt_to)
         if printer_id:
-            non_date_filter.append(PrintLogEntry.printer_id == printer_id)
+            base_filter.append(PrintLogEntry.printer_id == printer_id)
         if allowed_printer_ids is not None:
             assigned = PrintLogEntry.printer_id.in_(allowed_printer_ids)
-            non_date_filter.append(
-                or_(PrintLogEntry.printer_id.is_(None), assigned) if include_unassigned else assigned
-            )
+            base_filter.append(or_(PrintLogEntry.printer_id.is_(None), assigned) if include_unassigned else assigned)
         # project_id is an archive-level concept; PrintLogEntry has no project
         # link, so we resolve it by archive_id where present.
         if project_id:
@@ -68,31 +62,45 @@ class FailureAnalysisService:
             )
             archive_ids = [row[0] for row in project_archive_ids.fetchall()]
             if archive_ids:
-                non_date_filter.append(PrintLogEntry.archive_id.in_(archive_ids))
+                base_filter.append(PrintLogEntry.archive_id.in_(archive_ids))
             else:
                 # No archives in this project → nothing to count
-                non_date_filter.append(PrintLogEntry.id.is_(None))
+                base_filter.append(PrintLogEntry.id.is_(None))
         if created_by_id is not None:
             if created_by_id == -1:
-                non_date_filter.append(PrintLogEntry.created_by_id.is_(None))
+                base_filter.append(PrintLogEntry.created_by_id.is_(None))
             else:
-                non_date_filter.append(PrintLogEntry.created_by_id == created_by_id)
-        base_filter.extend(non_date_filter)
+                base_filter.append(PrintLogEntry.created_by_id == created_by_id)
+        range_end = dt_to or now
+        range_start = dt_from
+        if range_start is None:
+            oldest, newest = (
+                await self.db.execute(
+                    select(func.min(PrintLogEntry.created_at), func.max(PrintLogEntry.created_at)).where(*base_filter)
+                )
+            ).one()
+            range_end = dt_to or newest or now
+            range_start = oldest or range_end
+
+        zone = day_zone(tz)
+        first_day = date_from or range_start.replace(tzinfo=timezone.utc).astimezone(zone).date()
+        last_day = date_to or range_end.replace(tzinfo=timezone.utc).astimezone(zone).date()
+        calendar_days = max(0, (last_day - first_day).days + 1)
+        effective_days = rolling_days if rolling_days is not None else max(calendar_days, 1)
+
+        failure_status = PrintLogEntry.status.in_(["failed", "aborted"])
+        completed_status = PrintLogEntry.status == "completed"
 
         # Total counts
-        total_result = await self.db.execute(select(func.count(PrintLogEntry.id)).where(and_(*base_filter)))
+        total_result = await self.db.execute(select(func.count(PrintLogEntry.id)).where(*base_filter))
         total_prints = total_result.scalar() or 0
 
         successful_result = await self.db.execute(
-            select(func.count(PrintLogEntry.id)).where(and_(*base_filter, PrintLogEntry.status == "completed"))
+            select(func.count(PrintLogEntry.id)).where(*base_filter, completed_status)
         )
         successful_prints = successful_result.scalar() or 0
 
-        failed_result = await self.db.execute(
-            select(func.count(PrintLogEntry.id)).where(
-                and_(*base_filter, PrintLogEntry.status.in_(["failed", "aborted"]))
-            )
-        )
+        failed_result = await self.db.execute(select(func.count(PrintLogEntry.id)).where(*base_filter, failure_status))
         failed_prints = failed_result.scalar() or 0
 
         # Failure rate divides by quality-outcome prints only — a cancelled or
@@ -110,7 +118,7 @@ class FailureAnalysisService:
                 PrintLogEntry.failure_reason,
                 func.count(PrintLogEntry.id).label("count"),
             )
-            .where(and_(*base_filter, PrintLogEntry.status.in_(["failed", "aborted"])))
+            .where(*base_filter, failure_status)
             .group_by(PrintLogEntry.failure_reason)
             .order_by(func.count(PrintLogEntry.id).desc())
         )
@@ -122,7 +130,7 @@ class FailureAnalysisService:
                 PrintLogEntry.filament_type,
                 func.count(PrintLogEntry.id).label("count"),
             )
-            .where(and_(*base_filter, PrintLogEntry.status.in_(["failed", "aborted"])))
+            .where(*base_filter, failure_status)
             .group_by(PrintLogEntry.filament_type)
             .order_by(func.count(PrintLogEntry.id).desc())
         )
@@ -135,11 +143,9 @@ class FailureAnalysisService:
                 func.count(PrintLogEntry.id).label("count"),
             )
             .where(
-                and_(
-                    *base_filter,
-                    PrintLogEntry.status.in_(["failed", "aborted"]),
-                    PrintLogEntry.printer_id.isnot(None),
-                )
+                *base_filter,
+                failure_status,
+                PrintLogEntry.printer_id.isnot(None),
             )
             .group_by(PrintLogEntry.printer_id)
             .order_by(func.count(PrintLogEntry.id).desc())
@@ -161,11 +167,9 @@ class FailureAnalysisService:
         # Failures by hour of day
         failed_events_result = await self.db.execute(
             select(PrintLogEntry.started_at).where(
-                and_(
-                    *base_filter,
-                    PrintLogEntry.status.in_(["failed", "aborted"]),
-                    PrintLogEntry.started_at.isnot(None),
-                )
+                *base_filter,
+                failure_status,
+                PrintLogEntry.started_at.isnot(None),
             )
         )
         failures_by_hour = defaultdict(int)
@@ -178,7 +182,7 @@ class FailureAnalysisService:
         # Recent failures
         recent_result = await self.db.execute(
             select(PrintLogEntry)
-            .where(and_(*base_filter, PrintLogEntry.status.in_(["failed", "aborted"])))
+            .where(*base_filter, failure_status)
             .order_by(PrintLogEntry.created_at.desc())
             .limit(10)
         )
@@ -194,38 +198,32 @@ class FailureAnalysisService:
             for e in recent_result.scalars().all()
         ]
 
-        # Failure rate trend (by week)
+        # Bound the weekly breakdown for long histories. The totals above still
+        # include every run in the selected period.
         trend_data = []
-        num_weeks = max(effective_days // 7, 1)
-        for i in range(num_weeks):
-            week_end = utcnow_naive() - timedelta(weeks=i)
-            week_start = week_end - timedelta(weeks=1)
-
-            week_filter = [
-                PrintLogEntry.created_at >= week_start,
-                PrintLogEntry.created_at < week_end,
-                *non_date_filter,
-            ]
-
-            week_total = await self.db.execute(select(func.count(PrintLogEntry.id)).where(and_(*week_filter)))
-            week_successful = await self.db.execute(
-                select(func.count(PrintLogEntry.id)).where(and_(*week_filter, PrintLogEntry.status == "completed"))
-            )
-            week_failed = await self.db.execute(
-                select(func.count(PrintLogEntry.id)).where(
-                    and_(*week_filter, PrintLogEntry.status.in_(["failed", "aborted"]))
+        num_weeks = min((calendar_days + 6) // 7, 104)
+        for index in range(num_weeks):
+            last_week_day = last_day - timedelta(weeks=index)
+            first_week_day = last_week_day - timedelta(days=min(6, (last_week_day - first_day).days))
+            total, successful, failed = (
+                await self.db.execute(
+                    select(
+                        func.count(PrintLogEntry.id),
+                        func.count(PrintLogEntry.id).filter(completed_status),
+                        func.count(PrintLogEntry.id).filter(failure_status),
+                    ).where(
+                        *base_filter,
+                        PrintLogEntry.created_at >= local_date_start(first_week_day, zone),
+                        PrintLogEntry.created_at <= min(local_date_end(last_week_day, zone), range_end),
+                    )
                 )
-            )
-
-            total = week_total.scalar() or 0
-            successful = week_successful.scalar() or 0
-            failed = week_failed.scalar() or 0
+            ).one()
             week_outcome = successful + failed
             rate = (failed / week_outcome * 100) if week_outcome > 0 else 0
 
             trend_data.append(
                 {
-                    "week_start": week_start.date().isoformat(),
+                    "week_start": first_week_day.isoformat(),
                     "total_prints": total,
                     "failed_prints": failed,
                     "failure_rate": round(rate, 1),
