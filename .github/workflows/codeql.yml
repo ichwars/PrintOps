@@ -18,7 +18,7 @@ jobs:
   analyze:
     name: Analyze (${{ matrix.language }})
     needs: change-profile
-    if: needs.change-profile.outputs.run_full == 'true'
+    if: ${{ !cancelled() && (vars.PRINTOPS_CI_FAST_PATH != 'enabled' || needs.change-profile.outputs.run_full == 'true') }}
     runs-on: ubuntu-latest
     permissions:
       security-events: write

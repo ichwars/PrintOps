@@ -49,7 +49,7 @@ jobs:
   backend-lint:
     name: Backend Lint
     needs: change-profile
-    if: needs.change-profile.outputs.run_full == 'true'
+    if: ${{ !cancelled() && (vars.PRINTOPS_CI_FAST_PATH != 'enabled' || needs.change-profile.outputs.run_full == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -83,7 +83,7 @@ jobs:
   backend-typecheck:
     name: Backend Type Check
     needs: change-profile
-    if: needs.change-profile.outputs.run_full == 'true'
+    if: ${{ !cancelled() && (vars.PRINTOPS_CI_FAST_PATH != 'enabled' || needs.change-profile.outputs.run_full == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -116,7 +116,7 @@ jobs:
   backend-security:
     name: Backend Security
     needs: change-profile
-    if: needs.change-profile.outputs.run_full == 'true'
+    if: ${{ !cancelled() && (vars.PRINTOPS_CI_FAST_PATH != 'enabled' || needs.change-profile.outputs.run_full == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -299,7 +299,7 @@ jobs:
   frontend-lint:
     name: Frontend Lint
     needs: change-profile
-    if: needs.change-profile.outputs.run_full == 'true'
+    if: ${{ !cancelled() && (vars.PRINTOPS_CI_FAST_PATH != 'enabled' || needs.change-profile.outputs.run_full == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -322,7 +322,7 @@ jobs:
   frontend-security:
     name: Frontend Security
     needs: change-profile
-    if: needs.change-profile.outputs.run_full == 'true'
+    if: ${{ !cancelled() && (vars.PRINTOPS_CI_FAST_PATH != 'enabled' || needs.change-profile.outputs.run_full == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -350,7 +350,7 @@ jobs:
   frontend-typecheck:
     name: Frontend Type Check
     needs: change-profile
-    if: needs.change-profile.outputs.run_full == 'true'
+    if: ${{ !cancelled() && (vars.PRINTOPS_CI_FAST_PATH != 'enabled' || needs.change-profile.outputs.run_full == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -448,7 +448,7 @@ jobs:
   docker-backend-tests:
     name: Docker Backend Tests (shard ${{ matrix.shard }}/4)
     needs: change-profile
-    if: needs.change-profile.outputs.run_full == 'true'
+    if: ${{ !cancelled() && (vars.PRINTOPS_CI_FAST_PATH != 'enabled' || needs.change-profile.outputs.run_full == 'true') }}
     runs-on: ubuntu-latest
     # Real WeasyPrint/veraPDF compatibility tests run in this image too.
     # Budget image setup and the slowest shard on shared 2-vCPU runners.

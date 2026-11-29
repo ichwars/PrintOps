@@ -38,7 +38,7 @@ jobs:
   bandit:
     name: Python Security Analysis (Bandit)
     needs: change-profile
-    if: needs.change-profile.outputs.run_full == 'true'
+    if: ${{ !cancelled() && (vars.PRINTOPS_CI_FAST_PATH != 'enabled' || needs.change-profile.outputs.run_full == 'true') }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -70,7 +70,7 @@ jobs:
   trivy:
     name: Container Security Scan (Trivy)
     needs: change-profile
-    if: needs.change-profile.outputs.run_full == 'true'
+    if: ${{ !cancelled() && (vars.PRINTOPS_CI_FAST_PATH != 'enabled' || needs.change-profile.outputs.run_full == 'true') }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -123,7 +123,7 @@ jobs:
   backend-audit:
     name: Backend Security Audit
     needs: change-profile
-    if: needs.change-profile.outputs.run_full == 'true'
+    if: ${{ !cancelled() && (vars.PRINTOPS_CI_FAST_PATH != 'enabled' || needs.change-profile.outputs.run_full == 'true') }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -286,7 +286,7 @@ jobs:
   frontend-audit:
     name: Frontend Security Audit
     needs: change-profile
-    if: needs.change-profile.outputs.run_full == 'true'
+    if: ${{ !cancelled() && (vars.PRINTOPS_CI_FAST_PATH != 'enabled' || needs.change-profile.outputs.run_full == 'true') }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
