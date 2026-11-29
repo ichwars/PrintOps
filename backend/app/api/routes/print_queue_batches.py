@@ -75,9 +75,11 @@ async def _assert_can_dispatch_batch_sources(db: AsyncSession, batch_id: int, vi
         require_model_target_scope(visibility)
     library_ids.update(variant_ids)
     for archive_id in archive_ids:
-        await require_archive_source(db, archive_id, visibility)
+        if archive_id is not None:
+            await require_archive_source(db, archive_id, visibility)
     for file_id in library_ids:
-        await require_library_source(db, file_id, visibility)
+        if file_id is not None:
+            await require_library_source(db, file_id, visibility)
 
 
 def _validate_plate_targets(

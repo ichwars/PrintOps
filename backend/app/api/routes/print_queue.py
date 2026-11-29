@@ -425,6 +425,9 @@ async def enrich_queue_items(
             )
         )
         for predecessor in predecessors:
+            batch_id, position = predecessor.batch_id, predecessor.batch_position
+            if batch_id is None or position is None:
+                continue
             name = None
             if predecessor.archive and predecessor.archive.deleted_at is None:
                 name = predecessor.archive.print_name or predecessor.archive.filename
@@ -432,7 +435,7 @@ async def enrich_queue_items(
                 name = (predecessor.library_file.file_metadata or {}).get(
                     "print_name"
                 ) or predecessor.library_file.filename
-            for response in waiting[(predecessor.batch_id, predecessor.batch_position)]:
+            for response in waiting[(batch_id, position)]:
                 response.batch_predecessor_name = name
     return responses
 
