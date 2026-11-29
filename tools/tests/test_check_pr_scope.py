@@ -61,6 +61,29 @@ class PRScopeTests(unittest.TestCase):
         self.write("docs/new.md", "# New\n\n[Guide](warehouse.md#not-a-heading)\n")
         result = self.evaluate("docs")
         self.assertIn("unknown heading anchor", result.stdout)
+
+    def test_repository_root_is_a_valid_relative_target(self):
+        self.write("docs/new.md", "# New\n\n[Repository root](../)\n")
+        result = self.evaluate("docs")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_code_examples_are_ignored_and_links_outside_code_are_checked(self):
+        path = "docs/example.md"
+        self.write(path, "# Example\n\n```markdown\nOriginal code\n```\n")
+        self.evaluate("docs")
+        self.base = self.git("rev-parse", "HEAD").strip()
+        self.write(
+            path,
+            "# Example\n\n```markdown\n[Literal block](missing.md)\n```\n\n"
+            "``[Literal inline](missing.md)`` and [`actual link`](warehouse.md)\n",
+        )
+        result = self.evaluate("docs")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        with (self.repository / path).open("a", encoding="utf-8") as target:
+            target.write("\n[Broken link outside code](also-missing.md)\n")
+        result = self.evaluate("docs")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("also-missing.md", result.stdout)
         self.assertEqual(result.returncode, 1)
 
     def test_empty_unreleased_fails_the_editorial_check(self):

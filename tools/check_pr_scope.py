@@ -14,6 +14,9 @@ OPERATIONAL_DOCS = {"docs/release-security.md", "docs/repository-layout.md"}
 MARKDOWN_LINK = re.compile(r"\[[^\]\n]+\]\(\s*(<[^>\n]+>|(?:[^\s()]|\([^()\s]*\))+)")
 REFERENCE_LINK = re.compile(r"^ {0,3}\[[^\]\n]+\]:\s*(<[^>\n]+>|\S+)", re.M)
 RELEASE_HEADING = re.compile(r"\[(\d+(?:\.\d+){3})\] - (\d{4}-\d{2}-\d{2})")
+DIFF_HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@", re.M)
+CODE_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+CODE_SPAN = re.compile(r"(?<![`\\])(`+)(?!`).*?(?<!`)\1(?!`)", re.S)
 
 
 def git(*arguments: str) -> str:
@@ -45,12 +48,38 @@ def docs_only(changed: list[tuple[str, str]], head: str) -> bool:
     )
 
 
-def added_lines(base: str, head: str, path: str) -> str:
+def strip_fenced_code(markdown: str) -> str:
+    """Blank fenced blocks while preserving line numbers for the diff."""
+    lines = []
+    fence = ""
+    for line in markdown.split("\n"):
+        quote_body = re.sub(r"^(?: {0,3}>[ \t]?)+", "", line)
+        marker = CODE_FENCE.match(quote_body)
+        if fence:
+            if marker and marker.group(1).startswith(fence) and not marker.group(2).strip():
+                fence = ""
+            lines.append("")
+        elif marker and not (marker.group(1).startswith("`") and "`" in marker.group(2)):
+            fence = marker.group(1)
+            lines.append("")
+        else:
+            lines.append(line)
+    return "\n".join(lines)
+
+
+def added_prose(base: str, head: str, path: str, markdown: str) -> str:
     patch = git("diff", "--no-ext-diff", "--no-textconv", "--unified=0", base, head, "--", path)
-    return "\n".join(line[1:] for line in patch.splitlines() if line.startswith("+") and not line.startswith("+++ "))
+    prose = CODE_SPAN.sub(lambda match: re.sub(r"[^\n]", " ", match.group()), strip_fenced_code(markdown))
+    lines = prose.split("\n")
+    additions = []
+    for start, count in DIFF_HUNK.findall(patch):
+        offset = int(start) - 1
+        additions.extend(lines[offset : offset + int(count or "1")])
+    return "\n".join(additions)
 
 
 def anchors(markdown: str) -> set[str]:
+    markdown = strip_fenced_code(markdown)
     found = set(re.findall(r"""<(?:a|h[1-6])\b[^>]*\b(?:id|name)=["']([^"']+)""", markdown, re.I))
     for heading in re.findall(r"^ {0,3}#{1,6}\s+(.+)$", markdown, re.M):
         plain = heading.strip().rstrip("#").strip().lower()
@@ -77,6 +106,8 @@ def link_error(path: str, target: str, head: str) -> str | None:
         destination = posixpath.normpath(posixpath.join(posixpath.dirname(path), unquote(link.path)))
     if destination == ".." or destination.startswith("../"):
         return f"{path}: {target!r} points outside the repository"
+    if destination == ".":
+        return None  # The commit's root tree always exists.
     try:
         kind = subprocess.check_output(
             ["git", "cat-file", "-t", f"{head}:{destination}"], text=True, stderr=subprocess.DEVNULL
@@ -113,13 +144,14 @@ def changelog_error(markdown: str) -> str | None:
 def validate_docs(base: str, head: str, changed: list[tuple[str, str]]) -> list[str]:
     errors = []
     for _, path in changed:
-        text = added_lines(base, head, path)
+        markdown = git("show", f"{head}:{path}")
+        text = added_prose(base, head, path, markdown)
         for target in sorted(set(MARKDOWN_LINK.findall(text) + REFERENCE_LINK.findall(text))):
             error = link_error(path, target, head)
             if error:
                 errors.append(error)
         if path == "CHANGELOG.md":
-            error = changelog_error(git("show", f"{head}:{path}"))
+            error = changelog_error(markdown)
             if error:
                 errors.append(f"{path}: {error}")
     return errors
