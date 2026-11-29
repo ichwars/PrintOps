@@ -39,6 +39,13 @@ Zusammengehörige Einträge eines Auftrags erscheinen in derselben Gruppe.
 Einträge, für die dein Konto Lese- und Löschrechte hat. Ein Eintrag, den PrintOps
 als Quelle zum erneuten Anlegen einer Auftragsgruppe braucht, bleibt erhalten.
 
+## Projektfälligkeit verwenden
+
+Wähle im Projektformular den Fälligkeitstag. Die Projektübersicht und die
+Detailansicht öffnen das Formular mit dem gespeicherten Kalendertag.
+Die Detailansicht zeigt denselben Tag in jeder Zeitzone an. Der Hinweis zur
+Fälligkeit zählt die Kalendertage ab dem heutigen Tag im Browser.
+
 ## Wiederholte Drucke im Projektverlauf sehen
 
 Öffne das Projekt und scrolle zum Aktivitätsverlauf. Abgeschlossene und

@@ -64,6 +64,7 @@ interface ProjectModalProps {
 
 export function ProjectModal({ project, draft, onClose, onSave, isLoading, currencySymbol, t }: ProjectModalProps) {
   const headingId = useId();
+  const dueDateId = useId();
   const [name, setName] = useState(project?.name ?? draft?.name ?? '');
   const [description, setDescription] = useState(project?.description ?? draft?.description ?? '');
   const [color, setColor] = useState(project?.color || PROJECT_COLORS[0]);
@@ -71,7 +72,7 @@ export function ProjectModal({ project, draft, onClose, onSave, isLoading, curre
   const [targetPartsCount, setTargetPartsCount] = useState((project?.target_parts_count ?? draft?.target_parts_count)?.toString() ?? '');
   const [status, setStatus] = useState(project?.status || 'active');
   const [tags, setTags] = useState((project as ProjectListItem & { tags?: string })?.tags || '');
-  const [dueDate, setDueDate] = useState((project as ProjectListItem & { due_date?: string })?.due_date?.split('T')[0] || '');
+  const [dueDate, setDueDate] = useState(project?.due_date?.slice(0, 10) ?? '');
   const [priority, setPriority] = useState((project as ProjectListItem & { priority?: string })?.priority || 'normal');
   const [budget, setBudget] = useState(project?.budget?.toString() || '');
   const [url, setUrl] = useState(project?.url || '');
@@ -395,10 +396,11 @@ export function ProjectModal({ project, draft, onClose, onSave, isLoading, curre
           {/* Due Date and Priority in a row */}
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-white mb-1">
+              <label htmlFor={dueDateId} className="block text-sm font-medium text-white mb-1">
                 {t('projects.dueDate')}
               </label>
               <LegacyDatePicker
+                id={dueDateId}
                 value={dueDate}
                 onChange={(e) => setDueDate(e.target.value)}
                 className="w-full bg-bambu-dark border border-bambu-dark-tertiary rounded px-3 py-2 text-white focus:outline-none focus:border-bambu-green"

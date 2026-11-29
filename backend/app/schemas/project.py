@@ -186,6 +186,7 @@ class ProjectListResponse(BaseModel):
     target_count: int | None
     target_parts_count: int | None = None
     production_output: ProjectProductionDestination | None = None
+    due_date: datetime | None = None
     budget: float | None = None
     created_at: datetime
     # Quick stats

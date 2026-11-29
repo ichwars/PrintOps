@@ -361,6 +361,26 @@ describe('ProjectsPage', () => {
       expect(scrollable!.contains(saveButton)).toBe(false);
     });
 
+    it('prefills the stored calendar day and submits it without a time or offset', async () => {
+      const user = userEvent.setup();
+      const onSave = vi.fn();
+      render(
+        <ProjectModal
+          project={{ ...editableProject, due_date: '2026-12-05T00:00:00+14:00' }}
+          onClose={() => {}}
+          onSave={onSave}
+          isLoading={false}
+          currencySymbol="€"
+          t={key => key}
+        />,
+      );
+
+      const dueDateButton = screen.getByRole('button', { name: 'projects.dueDate' });
+      expect(dueDateButton).toHaveTextContent('12/05/2026');
+      await user.click(screen.getByRole('button', { name: 'common.save' }));
+      expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ due_date: '2026-12-05' }));
+    });
+
     it('caps the modal card height so it cannot exceed the viewport', () => {
       render(
         <ProjectModal
