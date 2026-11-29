@@ -745,16 +745,17 @@ export function Layout() {
             : `fixed inset-y-0 left-0 z-30 ${sidebarExpanded ? 'w-64' : 'w-16'}`
         }`}
       >
-        {/* Logo */}
-        <div className={`border-b border-bambu-dark-tertiary flex items-center justify-center ${isSidebarCompact || sidebarExpanded ? 'p-4' : 'p-2'}`}>
+        {/* Sidebar header */}
+        <div className={`border-b border-bambu-dark-tertiary flex items-center justify-center ${
+          isSidebarCompact || sidebarExpanded ? 'gap-2 p-4' : 'flex-col gap-1 p-2'
+        }`}>
           <img
             src={isSidebarCompact || sidebarExpanded ? printOpsLogo : '/img/printops_icon.png'}
             alt="PrintOps"
-            className={isSidebarCompact || sidebarExpanded ? 'h-16 w-auto max-w-full object-contain' : 'h-10 w-10 object-contain'}
+            className={isSidebarCompact || sidebarExpanded ? 'h-16 w-auto min-w-0 max-w-full object-contain' : 'h-10 w-10 object-contain'}
           />
+          {!isSidebarCompact && <CameraOverlayButton className={sidebarExpanded ? 'ml-auto shrink-0' : ''} />}
         </div>
-
-        {!isSidebarCompact && <div className="flex justify-center pt-2"><CameraOverlayButton /></div>}
 
         {/* Navigation */}
         <nav className="flex-1 p-2 overflow-y-auto">
