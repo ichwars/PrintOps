@@ -107,7 +107,18 @@ abgelehnter Start wird in beiden Wartephasen erkannt. Eine MQTT-Neuverbindung
 sendet keine Befehle der vorherigen Verbindung erneut. Diese Abläufe ersetzen
 keine Bestätigung des tatsächlichen Druckstarts durch den Drucker.
 
+## Geplante Drucke bearbeiten
+
+Der Druckdialog zeigt Datum und Uhrzeit in der lokalen Zeitzone des Browsers.
+Ein leerer, ungültiger oder vergangener Termin blockiert das Speichern. Das gilt
+auch für Uhrzeiten, die beim Wechsel auf Sommerzeit übersprungen werden. Bei
+einem bestehenden Termin in der doppelt vorkommenden Stunde bleibt der bereits
+gespeicherte Zeitpunkt erhalten, wenn Datum und Uhrzeit gleich bleiben.
+
 ## API-Hinweise
+
+Die Queue-API rechnet beim Bearbeiten eines Termins explizite UTC-Offsets in
+UTC um. Die Antwort verwendet einen ISO-Zeitstempel mit `Z`.
 
 - `GET /api/v1/queue/?status=pending,printing` akzeptiert mehrere durch Komma
   getrennte Statuswerte.

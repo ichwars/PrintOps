@@ -1525,6 +1525,8 @@ async def update_queue_item(
         raise HTTPException(409, "Item is being dispatched; cancel it first to make changes")
 
     update_data = data.model_dump(exclude_unset=True)
+    if "scheduled_time" in update_data:
+        update_data["scheduled_time"] = to_naive_utc(update_data["scheduled_time"])
 
     # Normalize target_model if being updated (see add_to_queue for why the
     # code map has to run first).
