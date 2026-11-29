@@ -1,9 +1,10 @@
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, PlainSerializer, model_validator
+from pydantic import AfterValidator, BaseModel, Field, PlainSerializer, model_validator
 
 from backend.app.schemas.not_null import IgnoresNullForRequiredColumns
+from backend.app.utils.local_time import to_naive_utc
 
 
 # Custom serializer to ensure UTC datetimes have Z suffix
@@ -107,7 +108,7 @@ class PrintQueueItemUpdate(IgnoresNullForRequiredColumns):
     target_location: str | None = None  # Target location filter (only used with target_model)
     filament_overrides: list[dict] | None = None  # Filament overrides for model-based assignment
     position: int | None = None
-    scheduled_time: datetime | None = None
+    scheduled_time: Annotated[datetime | None, AfterValidator(to_naive_utc)] = None
     require_previous_success: bool | None = None
     auto_off_after: bool | None = None
     manual_start: bool | None = None

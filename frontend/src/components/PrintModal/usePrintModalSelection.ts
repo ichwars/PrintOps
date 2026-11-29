@@ -7,7 +7,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../../contexts/ToastContext';
 import { type PerPrinterConfig } from '../../hooks/useMultiPrinterFilamentMapping';
 import { useDisplayCurrency } from '../../hooks/useDisplayCurrency';
-import { toDateTimeLocalValue, parseUTCDate } from '../../utils/date';
+import { parseUTCDate } from '../../utils/date';
 import { isPlaceholderDate } from '../../utils/amsHelpers';
 import { useFilamentPresetNames } from './useFilamentLabels';
 import type { FilamentOverrideChoice } from './types';
@@ -168,15 +168,11 @@ export function usePrintModalSelection({
   const [scheduleOptions, setScheduleOptions] = useState<ScheduleOptions>(() => {
     if (mode === 'edit-queue-item' && queueItem) {
       let scheduleType: ScheduleType = 'queue';
-      if (queueItem.scheduled_time && !isPlaceholderDate(queueItem.scheduled_time)) {
-        scheduleType = 'scheduled';
-      }
-
       let scheduledTime = '';
       if (queueItem.scheduled_time && !isPlaceholderDate(queueItem.scheduled_time)) {
-        const date = parseUTCDate(queueItem.scheduled_time) ?? new Date();
-        // Use toDateTimeLocalValue to convert UTC to local time for datetime-local input
-        scheduledTime = toDateTimeLocalValue(date);
+        scheduleType = 'scheduled';
+        const date = parseUTCDate(queueItem.scheduled_time);
+        scheduledTime = date && Number.isFinite(date.getTime()) ? date.toISOString() : queueItem.scheduled_time;
       }
 
       return {

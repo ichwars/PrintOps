@@ -129,6 +129,7 @@ export type ScheduleType = 'asap' | 'queue' | 'scheduled';
  */
 export interface ScheduleOptions {
   scheduleType: ScheduleType;
+  /** Validated UTC timestamp, or an empty pending/invalid selection. */
   scheduledTime: string;
   requireManualStart: boolean;
   requirePreviousSuccess: boolean;
@@ -293,8 +294,6 @@ export interface PrintOptionsProps {
 export interface ScheduleOptionsProps {
   options: ScheduleOptions;
   onChange: (options: ScheduleOptions) => void;
-  /** Date format setting from user preferences */
-  dateFormat?: 'system' | 'us' | 'eu' | 'iso';
   /** Time format setting from user preferences */
   timeFormat?: 'system' | '12h' | '24h';
   /** Whether the user has permission to control printers (for auto power off) */

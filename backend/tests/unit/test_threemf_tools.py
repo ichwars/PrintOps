@@ -614,6 +614,42 @@ class TestExtractPlateExtruderSetFrom3mf:
         with self._painted(["4"] * 99 + ["1C"], object_extruder=3) as zf:
             assert extract_plate_extruder_set_from_3mf(zf, plate_id=1) == {1, 3, 4}
 
+    def test_inline_model_streams_paint_for_the_selected_plate_only(self, monkeypatch):
+        def reject_full_model_read(*args, **kwargs):
+            raise AssertionError("the mesh must be streamed")
+
+        monkeypatch.setattr(threemf_tools, "read_text_member", reject_full_model_read)
+        model = (
+            '<model xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" '
+            'xmlns:paint="http://schemas.bambulab.com/package/2021"><resources>'
+            '<object id="10"><mesh><triangles>'
+            + '<triangle v1="0" v2="1" v3="2"/>'
+            * 50_000
+            + '<triangle paint:paint_color="4"/><triangle paint_color="1C"/><triangle paint_color="ZZ"/>'
+            "</triangles></mesh></object>"
+            '<object id="20"><mesh><triangles><triangle paint_color="8"/>'
+            "</triangles></mesh></object></resources></model>"
+        )
+        model_settings = _model_settings(1, [{"id": "10", "extruder": 3}]).replace(
+            "</config>",
+            '<plate><metadata key="plater_id" value="2"/><model_instance>'
+            '<metadata key="object_id" value="20"/></model_instance></plate></config>',
+        )
+        with _make_3mf_with(
+            {"Metadata/model_settings.config": model_settings, "3D/3dmodel.model": model},
+        ) as zf:
+            assert extract_plate_extruder_set_from_3mf(zf, plate_id=1) == {1, 3, 4}
+            assert extract_plate_extruder_set_from_3mf(zf, plate_id=2) == {2}
+
+    def test_inline_model_respects_xml_depth_budget(self):
+        config = _model_settings(1, [{"id": "10", "extruder": 3}])
+        model = "<root>" + "<nested>" * 130 + "</nested>" * 130 + "</root>"
+        with (
+            _make_3mf_with({"Metadata/model_settings.config": config, "3D/3dmodel.model": model}) as zf,
+            pytest.raises(ArchiveBudgetError, match="maximum nesting depth"),
+        ):
+            extract_plate_extruder_set_from_3mf(zf, plate_id=1)
+
     def test_real_bambu_studio_cube_paint_keeps_every_filament(self):
         from backend.tests._fixtures.painted_cube_3355 import CUBE_PAINT_COLORS
 

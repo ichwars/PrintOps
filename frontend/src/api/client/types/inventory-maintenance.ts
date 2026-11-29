@@ -68,6 +68,7 @@ export type SpoolLabelTemplate =
   | 'custom';
 
 export interface InventorySpool {
+  spool_number?: string | null;
   id: number;
   material: string;
   material_number?: string | null;
@@ -102,6 +103,7 @@ export interface InventorySpool {
   note: string | null;
   added_full: boolean | null;
   last_used: string | null;
+  stock_checked_at?: string | null;
   last_dried_at?: string | null;
   last_dried_temp?: number | null;
   last_dried_hours?: number | null;

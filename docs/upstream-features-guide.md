@@ -39,6 +39,17 @@ Zusammengehörige Einträge eines Auftrags erscheinen in derselben Gruppe.
 Einträge, für die dein Konto Lese- und Löschrechte hat. Ein Eintrag, den PrintOps
 als Quelle zum erneuten Anlegen einer Auftragsgruppe braucht, bleibt erhalten.
 
+## Statistiken für einen Zeitraum exportieren
+
+Wähle im Dashboard den Zeitraum aus und öffne **Statistiken exportieren**.
+CSV, Excel und die Fehleranalyse übernehmen dieselbe Auswahl und gegebenenfalls
+den gewählten Benutzerfilter. Ein Anfangs- oder Enddatum gilt einschließlich
+des ganzen Tages in der Zeitzone des Browsers.
+
+**Gesamt** bezieht alle passenden Druckläufe in die Kennzahlen ein.
+Die wöchentliche Aufschlüsselung in den Exporten zeigt bis zu 104 Wochen am Ende
+des gewählten Zeitraums.
+
 ## Materialnummern und Bestandswarnungen
 
 In der Filamentübersicht lassen sich Spulen nach Materialidentität gruppieren.

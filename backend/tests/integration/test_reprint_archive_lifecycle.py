@@ -330,8 +330,9 @@ async def test_detected_start_is_not_delayed_by_the_file_search(quiet_start, mon
     assert clock[0] > detected
 
 
+@pytest.mark.parametrize("subtask_id", [None, "101"])
 async def test_touchscreen_repeat_borrows_an_earlier_runs_file(
-    quiet_start, monkeypatch, db_session, printer_factory, archive_factory, tmp_path
+    subtask_id, quiet_start, monkeypatch, db_session, printer_factory, archive_factory, tmp_path
 ):
     from backend.app.services import archive as archive_module
     from backend.tests.unit.services.test_repeat_print_source import GCODE, source_file
@@ -344,6 +345,7 @@ async def test_touchscreen_repeat_borrows_an_earlier_runs_file(
         filename="Original card filename.gcode.3mf",
         file_path="old.3mf",
         total_layers=300,
+        subtask_id=subtask_id,
         extra_data={"_print_data": {"subtask_name": "Internal title", "filename": GCODE}},
     )
     monkeypatch.setattr(archive_module, "settings", main.app_settings)
@@ -353,6 +355,7 @@ async def test_touchscreen_repeat_borrows_an_earlier_runs_file(
         {
             "filename": GCODE,
             "subtask_name": "Internal title",
+            "subtask_id": subtask_id,
             "raw_data": {"total_layer_num": 300},
         },
     )
