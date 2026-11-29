@@ -1,6 +1,7 @@
 """A daily digest retains failed deliveries and runs at its configured time."""
 
 from datetime import timedelta
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 from sqlalchemy import select
@@ -101,3 +102,30 @@ async def test_queue_notifications_respect_printer_scope_and_fleet_events(
 
     await service.on_queue_completed(1, db_session)
     assert {row.id for row in send.await_args.args[0]} == {fleet.id, scoped.id}
+
+
+async def test_queue_wait_uses_detail_for_message_and_keeps_code_in_webhook(
+    db_session, printer_factory, notification_provider_factory, monkeypatch
+):
+    printer = await printer_factory()
+    await notification_provider_factory(
+        printer_id=printer.id,
+        provider_type="webhook",
+        config={"webhook_url": "https://webhook.example.test/notify"},
+        on_queue_job_waiting=True,
+    )
+    service = NotificationService()
+    post = AsyncMock(return_value=SimpleNamespace(status_code=200, text=""))
+    monkeypatch.setattr(service, "_get_client", AsyncMock(return_value=SimpleNamespace(post=post)))
+    monkeypatch.setattr("backend.app.services.notification_service._assert_safe_provider_url", lambda *a, **kw: None)
+
+    detail = "Not enough filament on Workshop X1C: PLA in A2 (12 g left, needs 40 g)"
+    await service.on_queue_job_waiting("Bracket", "X1C", "filament_short", db_session, printer.id, reason_detail=detail)
+
+    post.assert_awaited_once()
+    payload = post.await_args.kwargs["json"]
+    assert payload["message"] == f"Bracket waiting for X1C\n{detail}"
+    assert payload["event"] == "queue_job_waiting"
+    assert payload["waiting_reason"] == "filament_short"
+    assert payload["waiting_detail"] == detail
+    assert payload["app_name"] == "PrintOps"
