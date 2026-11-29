@@ -30,6 +30,8 @@ All notable changes to PrintOps will be documented in this file.
 
 See the [German and English release notes](docs/releases/1.2.8.5.md), [warehouse operations](docs/lexware-integration.md#warenlager), [purchasing guide](docs/lexware-integration.md#material-bestellen-und-wareneingänge-buchen) and [order management](docs/order-management.md#tabellen-sortieren).
 
+See the [full comparison with 1.2.8.4](https://github.com/ichwars/PrintOps/compare/v1.2.8.4...v1.2.8.5).
+
 ## [1.2.8.4] - 2026-11-20
 
 - Improve resumed print attribution, zero-gram accounting and multi-file queue submission. Equally eligible printers are ranked by operating hours.
