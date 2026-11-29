@@ -35,7 +35,13 @@ jobs:
           profile=full
           if [[ "$EVENT" == pull_request ]]; then
             test "$(git rev-parse HEAD^1)" = "$BASE_SHA"
-            profile=$(python3 tools/check_pr_scope.py profile "$BASE_SHA" HEAD)
+            checker=tools/check_pr_scope.py
+            if [[ "$FAST_CI" == enabled ]]; then
+              # Changes to the checker itself must follow the policy on main.
+              checker="$RUNNER_TEMP/check_pr_scope.py"
+              git show "$BASE_SHA:tools/check_pr_scope.py" > "$checker"
+            fi
+            profile=$(python3 "$checker" profile "$BASE_SHA" HEAD)
           fi
           run_full=true
           case "$profile" in
