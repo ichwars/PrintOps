@@ -64,6 +64,16 @@ failed transfers, printer cooldowns and transfer deadlines produce distinct
 errors. Cancellation requests stop the FTP worker cooperatively; cleanup has a
 bounded waiting period. An overdue worker does not trigger a second transfer.
 
+## 3MF recovery after a slicer resend
+
+A slicer can send a new run with the same model name and plate. When the
+printer reports a different job ID, the new archive waits for the current
+3MF. If the file becomes available during the print, the printer preview
+can recover it into the existing archive. Completion also checks the local
+download cache before clearing it. The project link and run history stay
+attached to the original archive rows. With a stock destination configured,
+project completion receives the confirmed good parts once per print run.
+
 ## Unreadable cards and automatic attachment
 
 Automatic attachment requires a trustworthy snapshot of the card from before
