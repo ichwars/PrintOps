@@ -428,7 +428,6 @@ async def list_projects(
         completed_count = int(log_quick.completed_count or 0)
         failed_count = int(log_quick.failed_count or 0)
 
-        # Get queue count
         queue_count_result = await db.execute(
             select(func.count(PrintQueueItem.id)).where(
                 PrintQueueItem.project_id == project.id,
@@ -472,6 +471,7 @@ async def list_projects(
                 target_count=project.target_count,
                 target_parts_count=project.target_parts_count,
                 production_output=production_outputs.get(project.id),
+                due_date=project.due_date,
                 budget=project.budget,
                 created_at=project.created_at,
                 archive_count=archive_count,
@@ -572,7 +572,6 @@ async def list_templates(
 
     response = []
     for project in templates:
-        # Get archive count
         archive_count_result = await db.execute(
             select(func.count(PrintArchive.id)).where(PrintArchive.project_id == project.id)
         )
@@ -586,6 +585,7 @@ async def list_templates(
                 color=project.color,
                 status=project.status,
                 target_count=project.target_count,
+                due_date=project.due_date,
                 budget=project.budget,
                 created_at=project.created_at,
                 archive_count=archive_count,
