@@ -230,6 +230,17 @@ Unbekannte Fehler bleiben mit ihrem vollständigen Code einsehbar. Eigene
 Aktionsdaten und die Zuordnung zum Druckauftrag bleiben erhalten. Die zwölf
 bisherigen Oberflächensprachen werden weiterhin unterstützt.
 
+## Wöchentliche lokale Sicherung
+
+PrintOps plant die erste wöchentliche Sicherung für denselben Wochentag
+der nächsten Woche zur eingestellten lokalen Uhrzeit. Der Termin bleibt
+über Neustarts hinweg gespeichert. Falls die Anwendung zum Termin aus
+war, holt sie die fällige Sicherung einmal nach. Der nächste Termin folgt
+wieder dem ursprünglichen Wochentag zur eingestellten lokalen Uhrzeit.
+Fällt die Zeit im Frühjahr in die übersprungene Stunde, beginnt die
+Sicherung nach der Umstellung. Im Herbst gilt beim Zurückstellen die erste
+der beiden gleichlautenden Uhrzeiten.
+
 ## Git-Sicherung wiederherstellen
 
 Die Git-Sicherung des nativen Spulenbestands enthält den letzten Druckeinsatz
