@@ -30,6 +30,7 @@ async function fixture(page, authEnabled, readings = status.temperatures, sharin
     if (pathname.endsWith('/overlay-status')) body = { ...status, temperatures: readings };
     else if (pathname === '/api/v1/auth/status') body = { auth_enabled: authEnabled, requires_setup: false };
     else if (pathname === '/api/v1/auth/me') body = { id: 4, username: 'viewer', role: 'user', is_admin: false, is_active: true, allowed_printer_ids: sharingScope, permissions: ['settings:read', 'printers:read', 'camera:view', 'api_keys:read'] };
+    else if (pathname === '/api/v1/inventory/colors/map') body = { colors: {}, by_material: {}, bambu: [], preset_materials: {} };
     else if (pathname === '/api/v1/settings') body = { language: 'en', time_format: '24h' };
     else if (pathname === '/api/v1/printers/') body = [...(sharingScope !== undefined ? [{ ...status, id: 99, name: 'Private printer' }] : []), { ...status, serial_number: 'software-fixture', is_active: true }];
     else if (pathname === '/api/v1/auth/encryption-status') body = { key_configured: true, key_source: 'generated', decryption_broken: false, migration_error_count: 0, legacy_plaintext_rows: {}, encrypted_rows: {} };
@@ -73,7 +74,7 @@ try {
   for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844 }]) {
     const page = await browser.newPage({ viewport, serviceWorkers: 'block' });
     const { requests, errors } = await fixture(page, false);
-    await page.goto(`${origin}/settings?tab=integrations&sub=api-metrics#card-camera-tokens`);
+    await page.goto(`${origin}/settings?tab=printers-production&sub=cameras#card-camera-tokens`);
     const builder = page.getByRole('region', { name: 'Streaming overlay builder' });
     await builder.waitFor();
     await builder.scrollIntoViewIfNeeded();
@@ -97,7 +98,7 @@ try {
   for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844 }]) {
     const page = await browser.newPage({ viewport, serviceWorkers: 'block' });
     const { requests, errors } = await fixture(page, true, status.temperatures, [7]);
-    await page.goto(`${origin}/settings?tab=integrations&sub=api-metrics#card-camera-tokens`);
+    await page.goto(`${origin}/settings?tab=printers-production&sub=cameras#card-camera-tokens`);
     const builder = page.getByRole('region', { name: 'Streaming overlay builder' });
     await builder.getByLabel('Overlay token (required)').waitFor();
     await builder.getByRole('combobox', { name: 'Printer', exact: true }).click();
