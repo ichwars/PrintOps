@@ -186,8 +186,10 @@ weiterlaufende Platte löst dafür keine zweite Vorwarnung aus.
 Erkennt PrintOps anhand des Druckerstatus eine erreichte programmierte
 Slicer-Pause, verwendet es die eigene Vorlage **Slicer Pause Reached**.
 Die Meldung geht an die für den Drucker aktivierten Fehlerkanäle und
-erscheint in Webhooks als `print_pause_scripted`. Gleichzeitig gemeldete
-Druckerfehler werden weiterhin als Fehler zugestellt.
+erscheint in Webhooks als `print_pause_scripted`. Wenn der Drucker den
+Pausencode und die Pausenstufe nacheinander übermittelt, wartet PrintOps
+mit der Zuordnung des Pausencodes auf die Stufenangabe. Gleichzeitig
+gemeldete Druckerfehler werden weiterhin als Fehler zugestellt.
 
 ## Wartung pro Drucker
 

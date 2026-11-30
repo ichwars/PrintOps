@@ -32,18 +32,25 @@ def _identity(state: PrinterState) -> tuple[str | None, str | None, str | None]:
     return (state.subtask_id, state.subtask_name, state.gcode_file)
 
 
-def scripted_pause_filename(state: PrinterState) -> str | None:
-    # Studio's stage 5 confirms the M400 pause. The print-error code alone
-    # can also describe a manual pause on some printer models.
-    if state.connected and state.state == "PAUSE" and state.stg_cur == 5:
-        return state.subtask_name or state.gcode_file or "Unknown"
-    return None
+PAUSE_REPORT_CODE = "03008001"
+SCRIPTED_PAUSE_KEY = f"print_pause_scripted:{PAUSE_REPORT_CODE}"
+
+
+def hms_notification_inputs(state: PrinterState) -> tuple[str | None, list[HMSError]]:
+    errors = getattr(state, "hms_errors", []) or []
+    # The status, stage and code can arrive in separate MQTT reports. Keep
+    # the ambiguous code pending until the firmware supplies a pause stage.
+    if not state.connected or state.state != "PAUSE" or not 0 < state.stg_cur < 255:
+        return None, [error for error in errors if getattr(error, "full_code", "") != PAUSE_REPORT_CODE]
+    # Studio identifies stage 5 as a scripted M400 pause.
+    filename = (state.subtask_name or state.gcode_file or "Unknown") if state.stg_cur == 5 else None
+    return filename, errors
 
 
 def partition_scripted_pause(errors: list[HMSError], pause_filename: str | None) -> tuple[str | None, list[HMSError]]:
     if pause_filename is None:
         return None, errors
-    faults = [error for error in errors if error.full_code != "03008001"]
+    faults = [error for error in errors if getattr(error, "full_code", "") != PAUSE_REPORT_CODE]
     return (pause_filename if len(faults) != len(errors) else None), faults
 
 

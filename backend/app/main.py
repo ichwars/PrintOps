@@ -1114,21 +1114,27 @@ def _progress_milestone_to_notify(printer_id: int, state: PrinterState) -> int |
     return None
 
 
-def _hms_notify_key(error) -> str:
-    """Different faults on the same module/part must notify independently."""
-    return (getattr(error, "full_code", "") or f"{error.attr:08X}:{error.code}").upper()
+def _hms_notify_key(error, scripted_pause: bool = False) -> str:
+    """Different faults and confirmed slicer pauses have separate notification keys."""
+    code = (getattr(error, "full_code", "") or f"{error.attr:08X}:{error.code}").upper()
+    return pause_eta.SCRIPTED_PAUSE_KEY if scripted_pause and code == pause_eta.PAUSE_REPORT_CODE else code
 
 
-def _hms_errors_to_notify(errors: list, new_error_codes: set[str]) -> list:
+def _hms_errors_to_notify(errors: list, new_error_codes: set[str], scripted_pause: bool = False) -> list:
     from backend.app.services.hms_errors import fault_counts
 
-    return [error for error in errors if _hms_notify_key(error) in new_error_codes and fault_counts(error)]
+    candidates = ((_hms_notify_key(error, scripted_pause), error) for error in errors)
+    return [
+        error
+        for key, error in candidates
+        if key in new_error_codes and (key == pause_eta.SCRIPTED_PAUSE_KEY or fault_counts(error))
+    ]
 
 
-def _take_new_hms_faults(printer_id: int, errors: list, print_state: str | None) -> list:
+def _take_new_hms_faults(printer_id: int, errors: list, print_state: str | None, scripted_pause: bool = False) -> list:
     """Suppress a flickering fault until it clears or the print changes state."""
     now = time.monotonic()
-    current = {_hms_notify_key(error) for error in errors}
+    current = {_hms_notify_key(error, scripted_pause) for error in errors}
     seen = _notified_hms_errors.setdefault(printer_id, {})
     forget = _hms_forget_when_gone.setdefault(printer_id, set())
     state = print_state.upper() if print_state else ""
@@ -1146,10 +1152,12 @@ def _take_new_hms_faults(printer_id: int, errors: list, print_state: str | None)
         _notified_hms_errors.pop(printer_id, None)
     if not forget:
         _hms_forget_when_gone.pop(printer_id, None)
-    return _hms_errors_to_notify(errors, new_keys)
+    return _hms_errors_to_notify(errors, new_keys, scripted_pause)
 
 
-async def _take_new_hms_faults_and_save(printer_id: int, errors: list, print_state: str | None = None) -> list:
+async def _take_new_hms_faults_and_save(
+    printer_id: int, errors: list, print_state: str | None = None, *, scripted_pause: bool = False
+) -> list:
     """``_take_new_hms_faults``, and store the notified set when it changed (#3486).
 
     The set lives in memory, so without this every restart sent each fault the
@@ -1157,7 +1165,7 @@ async def _take_new_hms_faults_and_save(printer_id: int, errors: list, print_sta
     for the next restart, so it is logged and the notification goes ahead.
     """
     before = set(_notified_hms_errors.get(printer_id, ()))
-    new = _take_new_hms_faults(printer_id, errors, print_state)
+    new = _take_new_hms_faults(printer_id, errors, print_state, scripted_pause)
     if set(_notified_hms_errors.get(printer_id, ())) != before:
         from backend.app.services.hms_notified import save_notified_hms_faults
 
@@ -1393,10 +1401,12 @@ async def on_printer_status_change(printer_id: int, state: PrinterState):
         _last_progress_milestone[printer_id] = 0
         _first_layer_notified[printer_id] = False
 
-    pause_filename = pause_eta.scripted_pause_filename(state)
-    current_hms_errors = getattr(state, "hms_errors", []) or []
+    pause_filename, current_hms_errors = pause_eta.hms_notification_inputs(state)
     new_errors = await _take_new_hms_faults_and_save(
-        printer_id, current_hms_errors, state.state if state.connected else None
+        printer_id,
+        current_hms_errors,
+        state.state if state.connected else None,
+        scripted_pause=pause_filename is not None,
     )
     if new_errors:
         try:
@@ -1430,10 +1440,9 @@ async def on_printer_status_change(printer_id: int, state: PrinterState):
 
                 if sent_count:
                     logging.getLogger(__name__).info(
-                        f"[HMS] Sent notification for {sent_count} error(s) on printer {printer_id}"
+                        "[HMS] Sent %s fault notifications for printer %s", sent_count, printer_id
                     )
 
-                # Also publish to MQTT relay
                 printer_info = printer_manager.get_printer(printer_id)
                 if printer_info and faults:
                     errors_data = [

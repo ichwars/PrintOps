@@ -1,6 +1,7 @@
 """One parsed manufacturer fault retains its description on every live surface."""
 
 import json
+from itertools import pairwise
 from unittest.mock import patch
 
 import pytest
@@ -83,17 +84,35 @@ async def test_real_status_callback_notifies_new_task_stopping_fault_on_same_par
 
 
 @pytest.mark.parametrize(
-    "stage,print_error,hms,events",
+    "stage,print_error,hms,events,initial_stages",
     [
-        (5, 0x03008001, [], ["print_pause_scripted"]),
-        (5, 0x03008001, [{"attr": 0x03000200, "code": 0x00010008}], ["print_pause_scripted", "printer_error"]),
-        (4, 0x03008001, [], ["printer_error"]),
-        (6, 0x03008001, [], ["printer_error"]),
-        (5, 0, [{"attr": 0x03000200, "code": 0x00010008}], ["printer_error"]),
+        (5, 0x03008001, [], ["print_pause_scripted"], ()),
+        (5, 0x03008001, [], ["print_pause_scripted"], (("RUNNING", 0), ("PAUSE", 0))),
+        (5, 0x03008001, [], ["print_pause_scripted"], (("RUNNING", 0), ("RUNNING", 5))),
+        (5, 0x03008001, [], ["printer_error", "print_pause_scripted"], (("PAUSE", 16),)),
+        (
+            5,
+            0x03008001,
+            [{"attr": 0x03000200, "code": 0x00010008}],
+            ["printer_error", "print_pause_scripted"],
+            (("RUNNING", 0), ("PAUSE", 0)),
+        ),
+        (5, 0x03008001, [{"attr": 0x03000200, "code": 0x00010008}], ["print_pause_scripted", "printer_error"], ()),
+        (4, 0x03008001, [], ["printer_error"], ()),
+        (6, 0x03008001, [], ["printer_error"], ()),
+        (5, 0, [{"attr": 0x03000200, "code": 0x00010008}], ["printer_error"], ()),
     ],
 )
 async def test_paused_print_keeps_scripted_and_hms_notifications_distinct(
-    async_client, printer_factory, notification_provider_factory, monkeypatch, stage, print_error, hms, events
+    async_client,
+    printer_factory,
+    notification_provider_factory,
+    monkeypatch,
+    stage,
+    print_error,
+    hms,
+    events,
+    initial_stages,
 ):
     from unittest.mock import AsyncMock
 
@@ -137,26 +156,39 @@ async def test_paused_print_keeps_scripted_and_hms_notifications_distinct(
         payloads.append(json.loads(request.content))
         return httpx.Response(200)
 
+    stages = (*initial_stages, ("PAUSE", stage))
+    first_state, first_stage = stages[0]
     async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as client:
         monkeypatch.setattr(main.notification_service, "_get_client", AsyncMock(return_value=client))
         mqtt._update_state(
             {
-                "gcode_state": "PAUSE",
-                "stg_cur": stage,
                 "print_error": print_error,
                 "hms": hms,
                 "subtask_name": "Mounting bracket.gcode.3mf",
                 "subtask_id": "job-7",
+                "gcode_state": first_state,
+                "stg_cur": first_stage,
             }
         )
         await main.on_printer_status_change(printer.id, mqtt.state)
+        for previous, current in pairwise(stages):
+            mqtt._update_state(
+                {
+                    field: value
+                    for field, old, value in zip(("gcode_state", "stg_cur"), previous, current, strict=True)
+                    if value != old
+                }
+            )
+            await main.on_printer_status_change(printer.id, mqtt.state)
+        mqtt._update_state({"layer_num": 8})
         await main.on_printer_status_change(printer.id, mqtt.state)
 
     assert [payload["event"] for payload in payloads] == events
     if "print_pause_scripted" in events:
-        assert payloads[0]["title"] == "Slicer Pause Reached"
-        assert payloads[0]["filename"] == "Mounting bracket"
-        assert "programmed pause" in payloads[0]["message"]
+        pause = next(payload for payload in payloads if payload["event"] == "print_pause_scripted")
+        assert pause["title"] == "Slicer Pause Reached"
+        assert pause["filename"] == "Mounting bracket"
+        assert "programmed pause" in pause["message"]
     if "printer_error" in events:
         relay_error.assert_awaited_once()
         errors = relay_error.await_args.args[-1]
