@@ -675,7 +675,6 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
                         skip_reasons["sensor_interlock"] = skip_reasons.get("sensor_interlock", 0) + 1
                         continue
 
-                    # Specific printer assignment (existing behavior)
                     if item.printer_id in busy_printers:
                         continue
 
@@ -695,13 +694,12 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
                                 # Also turn on any remaining auto_on plugs (e.g., filter)
                                 for extra_plug in [p for p in auto_on_plugs if p.id != primary_plug.id]:
                                     try:
-                                        service = await smart_plug_manager.get_service_for_plug(extra_plug, db)
-                                        if await smart_plug_manager.is_mqtt_meter(extra_plug.id, db):
-                                            continue
-                                        await service.turn_on(extra_plug)
-                                        logger.info(
-                                            "Also powered on plug '%s' for printer %s", extra_plug.name, item.printer_id
-                                        )
+                                        if await smart_plug_manager.turn_on_plug(extra_plug, db):
+                                            logger.info(
+                                                "Also powered on plug '%s' for printer %s",
+                                                extra_plug.name,
+                                                item.printer_id,
+                                            )
                                     except Exception as e:
                                         logger.warning("Failed to power on extra plug '%s': %s", extra_plug.name, e)
                                 printer_connected = True
@@ -2295,10 +2293,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
 
         switched = status.get("state") != "ON"
         if switched:
-            if await smart_plug_manager.is_mqtt_meter(plug.id, db):
-                return False
-            success = await service.turn_on(plug)
-            if not success:
+            if not await smart_plug_manager.turn_on_plug(plug, db, service=service):
                 logger.warning("Failed to turn on smart plug '%s'", plug.name)
                 return False
             logger.info("Powered on smart plug '%s' for printer %s", plug.name, printer_id)

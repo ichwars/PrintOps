@@ -113,6 +113,13 @@ class SmartPlugManager:
             raise ValueError("MQTT plugs are monitor-only")
         return tasmota_service
 
+    async def turn_on_plug(self, plug: "SmartPlug", db: AsyncSession, *, service=None) -> bool:
+        if service is None:
+            service = await self.get_service_for_plug(plug, db)
+        if await self.is_mqtt_meter(plug.id, db):
+            return False
+        return await service.turn_on(plug)
+
     async def on_plug_switched(
         self, plug: "SmartPlug", on: bool, db: AsyncSession, *, automatic: bool, run_scripts: bool = True
     ) -> None:
@@ -385,12 +392,7 @@ class SmartPlugManager:
             # Turn on the plug
             logger.info("Print started on printer %s, turning on plug '%s'", printer_id, plug.name)
             try:
-                service = await self.get_service_for_plug(plug, db)
-                if await self.is_mqtt_meter(plug.id, db):
-                    continue
-                success = await service.turn_on(plug)
-
-                if success:
+                if await self.turn_on_plug(plug, db):
                     plug.last_state = "ON"
                     plug.last_checked = utcnow_naive()
                     plug.auto_off_executed = False  # Reset flag when turning on
