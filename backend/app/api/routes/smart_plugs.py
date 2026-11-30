@@ -575,7 +575,7 @@ async def update_smart_plug(
 
     merged = {field: update_data.get(field, getattr(plug, field)) for field in SmartPlugBase.model_fields}
     try:
-        SmartPlugBase.model_validate(merged)
+        validated_plug = SmartPlugBase.model_validate(merged)
     except ValidationError as error:
         raise RequestValidationError(
             [
@@ -584,9 +584,11 @@ async def update_smart_plug(
             ]
         ) from None
 
+    if mqtt_meter_definition(plug) != mqtt_meter_definition(validated_plug):
+        plug.mqtt_meter_config_changed_at = utcnow_naive()
+
     # Track old MQTT settings for comparison
     old_plug_type = plug.plug_type
-    old_meter = mqtt_meter_definition(plug)
     old_mqtt_config = {
         "power_topic": plug.mqtt_power_topic or plug.mqtt_topic,
         "power_path": plug.mqtt_power_path,
@@ -603,9 +605,6 @@ async def update_smart_plug(
 
     for field, value in update_data.items():
         setattr(plug, field, value)
-
-    if old_meter != mqtt_meter_definition(plug):
-        plug.mqtt_meter_config_changed_at = utcnow_naive()
 
     if printer_changed:
         smart_plug_manager.cancel_pending_off(plug.id)
