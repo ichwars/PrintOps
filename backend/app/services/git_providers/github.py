@@ -384,6 +384,10 @@ class GitHubBackend(GitProviderBackend):
         _allow_branch_create: bool = True,
         _allow_empty_seed: bool = True,
     ) -> dict:
+        if not branch.strip():
+            message = "Configure a GitHub backup branch before starting the backup."
+            return {"status": "failed", "message": message, "error": message}
+
         try:
             owner, repo = self.parse_repo_url(repo_url)
             api_base = self.get_api_base(repo_url)
@@ -644,20 +648,17 @@ class GitHubBackend(GitProviderBackend):
         endpoint = f"{api_base}/repos/{owner}/{repo}/contents/{_BOOTSTRAP_FILE}"
         payload = {
             "message": "Initialize PrintOps backup",
-            # Leave no backup data on the default branch if the configured branch differs.
             "content": base64.b64encode(b"Repository initialized for PrintOps backups.\n").decode(),
+            "branch": branch,
         }
-        response = await client.put(endpoint, headers=headers, json={**payload, "branch": branch})
-        if response.status_code in (404, 422):
-            response = await client.put(endpoint, headers=headers, json=payload)
-        if response.status_code in (201, 409, 422):
-            # The seed may already exist after a concurrent initialization.
-            # Try the normal push only once with seeding disabled.
+        response = await client.put(endpoint, headers=headers, json=payload)
+        if response.status_code == 201:
             return await self._push_files(repo_url, token, branch, files, client, _allow_empty_seed=False)
-        return {
-            "status": "failed",
-            "message": f"Could not initialize the empty backup repository (HTTP {response.status_code})",
-        }
+        message = (
+            f"Could not initialize GitHub backup branch '{branch}' (HTTP {response.status_code}). "
+            "Initialize that branch on GitHub and check the backup token's write access before retrying."
+        )
+        return {"status": "failed", "message": message, "error": message}
 
     async def _create_initial_commit(
         self,

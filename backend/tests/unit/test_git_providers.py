@@ -256,7 +256,7 @@ class TestGitHubBackendPushFiles:
         client = AsyncMock()
         empty = _make_mock_response(409, {"message": "Git Repository is empty."})
         client.get.return_value = empty
-        client.put.side_effect = [_make_mock_response(404, {}), _make_mock_response(201, {})]
+        client.put.return_value = _make_mock_response(201, {})
         continued = {"status": "success", "files_changed": 1}
         original_push = self.backend._push_files
         self.backend._push_files = AsyncMock(return_value=continued)
@@ -265,17 +265,45 @@ class TestGitHubBackendPushFiles:
         result = await original_push(self.repo_url, self.token, self.branch, files, client)
 
         assert result == continued
-        attempts = client.put.await_args_list
-        assert len(attempts) == 2
-        assert attempts[0].args[0].endswith("/contents/.printops-backup-initialized")
-        assert attempts[0].kwargs["json"]["branch"] == self.branch
-        assert "branch" not in attempts[1].kwargs["json"]
-        assert (
-            base64.b64decode(attempts[1].kwargs["json"]["content"]) == b"Repository initialized for PrintOps backups.\n"
-        )
+        client.put.assert_awaited_once()
+        attempt = client.put.await_args
+        assert attempt.args[0].endswith("/contents/.printops-backup-initialized")
+        assert attempt.kwargs["json"]["branch"] == self.branch
+        assert base64.b64decode(attempt.kwargs["json"]["content"]) == b"Repository initialized for PrintOps backups.\n"
         self.backend._push_files.assert_awaited_once_with(
             self.repo_url, self.token, self.branch, files, client, _allow_empty_seed=False
         )
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("status_code", [403, 404, 409, 422])
+    async def test_empty_github_repo_rejected_seed_aborts_on_configured_branch(self, status_code):
+        client = AsyncMock()
+        client.get.return_value = _make_mock_response(409, {"message": "Git Repository is empty."})
+        client.put.return_value = _make_mock_response(status_code, {})
+
+        files = {"backup_metadata.json": {"k": "v"}}
+        result = await self.backend.push_files(self.repo_url, self.token, self.branch, files, client)
+
+        assert result["status"] == "failed"
+        assert self.branch in result["message"]
+        assert f"HTTP {status_code}" in result["message"]
+        assert result["error"] == result["message"]
+        client.get.assert_awaited_once()
+        client.put.assert_awaited_once()
+        assert client.put.await_args.kwargs["json"]["branch"] == self.branch
+        client.post.assert_not_called()
+        client.patch.assert_not_called()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("branch", ["", "  "])
+    async def test_empty_branch_fails_before_requesting_github(self, branch):
+        client = AsyncMock()
+
+        result = await self.backend.push_files(self.repo_url, self.token, branch, {"a.json": {"k": "v"}}, client)
+
+        assert result["status"] == "failed"
+        assert result["message"] == "Configure a GitHub backup branch before starting the backup."
+        assert not client.mock_calls
 
 
 class TestGitHubBackendRobustness:
