@@ -1,5 +1,6 @@
 """Keep data API requests away from the database and files during full restore."""
 
+import asyncio
 from contextlib import asynccontextmanager
 
 from fastapi import HTTPException
@@ -9,19 +10,33 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from backend.app.core.config import settings
 
 _active_requests = 0
-_restoring = False
+_requests_drained: asyncio.Event | None = None
+_DRAIN_TIMEOUT_SECONDS = 10.0
+
+
+def restore_active() -> bool:
+    return _requests_drained is not None
 
 
 @asynccontextmanager
 async def pause_api_requests():
-    global _restoring
-    if _active_requests:
-        raise HTTPException(409, "API requests are in progress. Retry the restore after they finish")
-    _restoring = True
+    from backend.app.services.camera_fanout import shutdown_all_broadcasters
+
+    global _requests_drained
+    drained = asyncio.Event()
+    _requests_drained = drained
     try:
+        if _active_requests:
+            try:
+                async with asyncio.timeout(_DRAIN_TIMEOUT_SECONDS):
+                    await shutdown_all_broadcasters()
+                    if _active_requests:
+                        await drained.wait()
+            except TimeoutError as error:
+                raise HTTPException(409, "API requests are in progress. Retry the restore after they finish") from error
         yield
     finally:
-        _restoring = False
+        _requests_drained = None
 
 
 class RestoreApiGuard:
@@ -43,7 +58,7 @@ class RestoreApiGuard:
         if not path.startswith(prefix + "/") or path == f"{prefix}/settings/restore" or local_restore:
             await self.app(scope, receive, send)
             return
-        if _restoring:
+        if restore_active():
             await JSONResponse({"detail": "A full restore is in progress"}, status_code=409)(scope, receive, send)
             return
 
@@ -52,3 +67,5 @@ class RestoreApiGuard:
             await self.app(scope, receive, send)
         finally:
             _active_requests -= 1
+            if _active_requests == 0 and _requests_drained is not None:
+                _requests_drained.set()

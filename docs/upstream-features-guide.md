@@ -241,9 +241,9 @@ externen Ordner sicherst du separat.
 PrintOps verarbeitet ZIP-Dateien im Hintergrund, damit die Oberfläche während
 der Archivarbeit erreichbar bleibt. Beim Austausch der Datenbank und der
 Dateien pausiert PrintOps vorübergehend den Zugriff auf Anwendungsdaten.
-Das schützt auch Dateiverweise, die PrintOps beim Abruf aktualisiert. Warte
-laufende Zugriffe ab und wiederhole die Wiederherstellung, falls PrintOps
-einen Konflikt meldet. Starte PrintOps nach einer erfolgreichen
+PrintOps schließt laufende MJPEG-Kamerastreams und wartet kurz auf andere
+Zugriffe. Wiederhole die Wiederherstellung, falls PrintOps einen Konflikt
+meldet. Starte PrintOps nach einer erfolgreichen
 Wiederherstellung neu.
 
 Ein PostgreSQL-Export bricht ab, wenn die portable SQLite-Datei einen
