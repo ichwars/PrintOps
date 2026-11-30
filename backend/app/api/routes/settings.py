@@ -687,11 +687,13 @@ async def create_backup_zip(output_path: Path | None = None) -> tuple[Path, str]
     Otherwise a temporary file is created (caller must clean up).
     Returns (zip_path, filename).
     """
+    import aiosqlite
+
+    from backend.app.core.database import Base, engine
     from backend.app.core.db_dialect import is_sqlite
     from backend.app.core.paths import resolve_data_dir
     from backend.app.services.full_backup_files import (
         backup_directories,
-        copy_sqlite,
         full_backup_lock,
         temporary_backup_directory,
         write_backup_zip,
@@ -701,15 +703,12 @@ async def create_backup_zip(output_path: Path | None = None) -> tuple[Path, str]
 
     async with full_backup_lock, temporary_backup_directory() as temp_path:
         if is_sqlite():
-            db_path = Path(app_settings.database_url.replace("sqlite+aiosqlite:///", ""))
-            await run_in_threadpool(copy_sqlite, db_path, temp_path / "printops.db")
+            # Snapshot through the active connection so SQLite includes the WAL.
+            async with engine.connect() as connection, aiosqlite.connect(temp_path / "printops.db") as destination:
+                source_connection = (await connection.get_raw_connection()).driver_connection
+                await source_connection.backup(destination)
         else:
-            # PostgreSQL: export to a portable SQLite file via SQLAlchemy.
-            # This makes backups restorable on both SQLite and Postgres installs.
-            import aiosqlite
-
-            from backend.app.core.database import Base, engine
-
+            # Export to a portable SQLite file that both database backends can restore.
             backup_db_path = temp_path / "printops.db"
             async with aiosqlite.connect(backup_db_path) as dst:
                 metadata = Base.metadata
