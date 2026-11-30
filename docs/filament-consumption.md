@@ -71,6 +71,11 @@ alten Slotzuordnungen. Ein bloßer Material- oder Farbtreffer reicht dafür nich
 Melden zwei Slots gleichzeitig denselben Tag, bleiben beide Zuordnungen
 zunächst erhalten, damit widersprüchliche Lesungen keine Spule verdrängen.
 
+Bei einer neu erkannten RFID-Spule kann das AMS vorübergehend null Prozent
+Restmenge melden. PrintOps erfasst in diesem Fall anfangs keinen Verbrauch
+und übernimmt die nächste brauchbare Messung. Beim Anlegen in Spoolman
+wird eine vorübergehende Nullmeldung als fehlende Messung behandelt.
+
 Ein AMS-Abgleich überschreibt keine Spule, die währenddessen manuell anders
 zugewiesen wurde. Leere AMS-Meldungen werden weiterhin durch die Schonfrist
 und die Druckaktivität geprüft. Eine zugewiesene Spule ohne Druckerkonfiguration
