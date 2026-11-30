@@ -16,6 +16,7 @@ import csv
 import io
 import math
 import re
+from collections.abc import Mapping
 from datetime import datetime, timezone
 
 from pydantic import BaseModel, ValidationError
@@ -281,7 +282,7 @@ def _tag_identity(value: str | None) -> str:
     return normalize_hex(value) if _FORMATTED_TAG.fullmatch(value) else value.casefold()
 
 
-def _identity_keys(row: dict) -> set[tuple[str, str]]:
+def _identity_keys(row: Mapping[str, str | None]) -> set[tuple[str, str]]:
     fields = (
         ("spool_number", row.get("spool_number")),
         ("tag_uid", _tag_identity(row.get("tag_uid"))),
@@ -293,8 +294,8 @@ def _identity_keys(row: dict) -> set[tuple[str, str]]:
 async def _import_identities(db: AsyncSession) -> set[tuple[str, str]]:
     rows = await db.execute(select(Spool.spool_number, Spool.tag_uid, Spool.tray_uuid))
     existing = set()
-    for row in rows.mappings():
-        existing.update(_identity_keys(row))
+    for spool_number, tag_uid, tray_uuid in rows:
+        existing.update(_identity_keys({"spool_number": spool_number, "tag_uid": tag_uid, "tray_uuid": tray_uuid}))
     return existing
 
 
