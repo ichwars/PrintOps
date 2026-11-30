@@ -327,6 +327,7 @@ root_logger.setLevel(log_level)
 # ContextVar the filter reads.
 from backend.app.core.logging_filters import SensitiveLogRedactFilter
 from backend.app.core.response_redaction import RefusedHeaderResponseMask
+from backend.app.core.restore_api_guard import RestoreApiGuard
 from backend.app.core.trace import TraceIDFilter
 
 _trace_id_filter = TraceIDFilter()
@@ -5932,12 +5933,11 @@ app = FastAPI(
     exception_handlers={RequestValidationError: request_validation_error},
 )
 
-# Inside the middleware that re-streams HTTP responses.
-app.add_middleware(RefusedHeaderResponseMask)
+app.add_middleware(RefusedHeaderResponseMask)  # Keep masking inside the response-streaming middleware.
+app.add_middleware(RestoreApiGuard)
 
 
-# Authentication Middleware - Secures ALL API routes by default
-# Public routes that don't require authentication even when auth is enabled
+# Authentication middleware protects API routes except the public routes listed here.
 PUBLIC_API_ROUTES = {
     "/api/v1/connect/token",  # Client-secret + single-use PKCE identity exchange.
     # Auth routes needed before/during login

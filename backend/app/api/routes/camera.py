@@ -32,6 +32,7 @@ from backend.app.core.config import settings
 from backend.app.core.database import DB_SESSION, async_session
 from backend.app.core.logging_filters import redact_url_credentials
 from backend.app.core.permissions import Permission
+from backend.app.core.restore_api_guard import restore_active
 from backend.app.models.printer import Printer
 from backend.app.models.user import User
 from backend.app.services import go2rtc_client, go2rtc_registry
@@ -712,6 +713,8 @@ async def camera_stream(
 
     async def may_continue() -> bool:
         nonlocal next_check
+        if restore_active():
+            return False
         if monotonic() < next_check:
             return True
         next_check = monotonic() + _STREAM_RECHECK_SECONDS
@@ -726,13 +729,21 @@ async def camera_stream(
             return True
 
     async def generate() -> AsyncGenerator[bytes, None]:
-        while True:
+        while not restore_active():
             broadcaster = await get_or_create_broadcaster(fanout_key, factory, source_identity=source_identity)
+            if restore_active():
+                await shutdown_broadcaster(fanout_key, only_if_idle=True)
+                return
             try:
                 queue = await broadcaster.subscribe()
             except RuntimeError:
                 continue
+            if restore_active():
+                await broadcaster.unsubscribe(queue)
+                return
             break
+        else:
+            return
 
         _stream_fps_target[printer_id] = fps
         async with aclosing(
