@@ -1,322 +1,244 @@
-"""Home Assistant MQTT device discovery on top of the MQTT relay.
-
-When enabled, publishes one retained ``{discovery_prefix}/device/{node_id}/config``
-message per printer so Home Assistant creates the device and its entities
-automatically — no YAML. Devices are re-announced on broker reconnect and when
-HA sends its birth message; they are removed (empty retained payload) when
-discovery is turned off, prefixes change, the printer is deleted, or on clean
-shutdown. If the broker is unreachable, removals are queued and executed once
-the broker is reachable again (including after a restart).
-"""
+"""Publish and retract Home Assistant device configuration over the MQTT relay."""
 
 from __future__ import annotations
 
 import logging
 import threading
+import time
 from typing import TYPE_CHECKING, Any
 
 from backend.app.services.ha_entity_model import (
     ams_device_config,
     ams_node_id,
     node_id_for_serial,
+    printer_availability_topic,
     printer_device_config,
 )
 
 if TYPE_CHECKING:
+    from paho.mqtt.client import Client, MQTTMessageInfo
+
     from backend.app.services.mqtt_relay import MQTTRelayService
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_DISCOVERY_PREFIX = "homeassistant"
+Broker = tuple[str, int, bool]
 
 
-def validate_discovery_prefix(prefix: str | None, topic_prefix: str | None) -> str | None:
+def normalize_discovery_prefix(prefix: str) -> str:
+    return prefix.strip().strip("/").strip()
+
+
+def validate_discovery_prefix(prefix: str, topic_prefix: str) -> str | None:
     """Return an error message, or None when the prefix is valid."""
-    p = (prefix or "").strip().strip("/")
-    t = (topic_prefix or "").strip().strip("/")
-    if not p:
+    prefix = normalize_discovery_prefix(prefix)
+    if not prefix:
         return "Discovery prefix must not be empty."
-    if "+" in p or "#" in p:
-        return "Discovery prefix must not contain MQTT wildcards (+ or #)."
-    if p == t:
+    if any(character in prefix for character in ("+", "#", "\x00")):
+        return "Discovery prefix must not contain MQTT wildcards (+ or #) or null characters."
+    if prefix == normalize_discovery_prefix(topic_prefix):
         return "The discovery prefix must differ from the topic prefix."
     return None
 
 
 class MQTTDiscoveryService:
-    """Publishes and retracts HA device discovery messages via the relay."""
+    """Track retained configurations for one relay connection."""
 
-    def __init__(self) -> None:
+    def __init__(self, relay: MQTTRelayService) -> None:
+        self._relay = relay
         self.enabled = False
-        self.discovery_prefix = DEFAULT_DISCOVERY_PREFIX
-        self.topic_prefix = "printops"
-        self._relay: MQTTRelayService | None = None
-        self._devices: dict[str, dict[str, Any]] = {}  # node_id -> config payload
-        self._pending_removals: set[str] = set()  # node_ids to remove once broker is reachable
+        self._broker: Broker | None = None
+        self._prefix = DEFAULT_DISCOVERY_PREFIX
+        self._topic_prefix = "printops"
+        self._external_url: str | None = None
+        self._devices: dict[str, dict[str, Any]] = {}
+        self._ams_nodes: dict[str, set[str]] = {}
+        self._availability: dict[str, tuple[bool, str | None]] = {}
+        self._removals: dict[tuple[Broker, str], MQTTMessageInfo | None] = {}
         self._lock = threading.Lock()
 
-    # --- configuration -----------------------------------------------------
-
-    def configure(self, settings: dict, relay: MQTTRelayService) -> str | None:
-        """Apply settings. Returns a validation error or None."""
-        self._relay = relay
-        self.topic_prefix = relay.topic_prefix
-        prefix = (settings.get("ha_discovery_prefix") or DEFAULT_DISCOVERY_PREFIX).strip().strip("/")
-        error = validate_discovery_prefix(prefix, relay.topic_prefix)
-        self.discovery_prefix = prefix or DEFAULT_DISCOVERY_PREFIX
-        self.enabled = bool(settings.get("ha_discovery_enabled")) and relay.enabled and error is None
-        if settings.get("ha_discovery_enabled") and error is not None:
+    def prepare_reconfigure(self, broker: Broker, settings: dict, *, topic_prefix: str) -> None:
+        """Retract old addresses while the previous broker is still in use."""
+        prefix = normalize_discovery_prefix(settings.get("ha_discovery_prefix", DEFAULT_DISCOVERY_PREFIX))
+        error = validate_discovery_prefix(prefix, topic_prefix) if settings.get("ha_discovery_enabled") else None
+        enabled = bool(
+            settings.get("mqtt_enabled") and settings.get("ha_discovery_enabled") and broker[0] and not error
+        )
+        if error:
             logger.warning("HA discovery disabled: %s", error)
-        return error
+        with self._lock:
+            if not enabled or (broker, prefix, topic_prefix) != (self._broker, self._prefix, self._topic_prefix):
+                self._clear_all()
+                self.enabled = False
 
-    # --- topics ------------------------------------------------------------
+    def configure(self, broker: Broker, settings: dict, *, topic_prefix: str) -> None:
+        """Use the new addresses after retiring the previous connection."""
+        prefix = normalize_discovery_prefix(settings.get("ha_discovery_prefix", DEFAULT_DISCOVERY_PREFIX))
+        error = validate_discovery_prefix(prefix, topic_prefix)
+        with self._lock:
+            self._broker = broker
+            self._prefix = prefix
+            self._topic_prefix = topic_prefix
+            self._external_url = settings.get("external_url") or None
+            self.enabled = bool(
+                settings.get("mqtt_enabled") and settings.get("ha_discovery_enabled") and broker[0] and not error
+            )
 
-    def config_topic(self, node_id: str) -> str:
-        return f"{self.discovery_prefix}/device/{node_id}/config"
+    def _config_topic(self, node: str) -> str:
+        return f"{self._prefix}/device/{node}/config"
 
-    @property
-    def birth_topic(self) -> str:
-        return f"{self.discovery_prefix}/status"
+    def _flush_removals(self, *, retry: bool = False) -> None:
+        for key, message in list(self._removals.items()):
+            if message is not None and message.is_published():
+                del self._removals[key]
+            elif key[0] == self._broker and (message is None or retry):
+                self._removals[key] = self._relay._publish_message(key[1], b"", retain=True)
 
-    # --- publishing --------------------------------------------------------
+    def wait_for_removals(self, timeout: float) -> None:
+        """Give accepted removals a bounded time to reach the broker before teardown."""
+        with self._lock:
+            messages = [
+                message for (broker, _), message in self._removals.items() if broker == self._broker and message
+            ]
+        deadline = time.monotonic() + timeout
+        for message in messages:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            message.wait_for_publish(remaining)
 
-    def _publish(self, topic: str, payload: Any, retain: bool = True) -> bool:
-        if self._relay is None:
-            return False
-        return self._relay._publish(topic, payload, retain=retain)
+    def _remove_topics(self, topics: list[str]) -> None:
+        if self._broker is not None:
+            for topic in topics:
+                self._removals.setdefault((self._broker, topic), None)
+            self._flush_removals()
 
-    def _publish_config(self, node_id: str, payload: dict[str, Any] | str) -> bool:
-        return self._publish(self.config_topic(node_id), payload, retain=True)
+    def _publish_config(self, node: str, payload: dict[str, Any]) -> None:
+        previous = self._devices.get(node)
+        if previous:
+            # HA requires explicit component removals. Keep them in the
+            # retained config so HA can catch up after its own downtime.
+            components = payload["components"]
+            for key, component in previous["components"].items():
+                components.setdefault(key, {"platform": component["platform"]})
+        if previous == payload:
+            return
+        topic = self._config_topic(node)
+        if self._relay._publish(topic, payload, retain=True):
+            self._devices[node] = payload
+            if self._broker is not None:
+                self._removals.pop((self._broker, topic), None)
 
-    # --- announce / remove ---------------------------------------------------
+    def _publish_availability(self, serial: str, connected: bool, stage: str | None) -> None:
+        self._relay._publish(
+            printer_availability_topic(self._topic_prefix, serial),
+            {"status": "online" if connected else "offline", "stage": stage},
+            retain=True,
+        )
 
-    def announce_printer(
+    def _set_availability(self, serial: str, connected: bool, stage: str | None) -> None:
+        if self._availability.get(serial) == (connected, stage):
+            return
+        self._availability[serial] = (connected, stage)
+        self._publish_availability(serial, connected, stage)
+        if self._broker is not None:
+            self._removals.pop((self._broker, printer_availability_topic(self._topic_prefix, serial)), None)
+
+    def set_availability(self, serial: str, connected: bool) -> None:
+        with self._lock:
+            if self.enabled and serial in self._availability:
+                _, stage = self._availability[serial]
+                self._set_availability(serial, connected, stage)
+
+    def update_printer(
         self,
         *,
         serial: str,
         name: str,
-        model: str | None = None,
-        firmware: str | None = None,
-        external_url: str | None = None,
-    ) -> bool:
-        """Announce (or refresh) one printer device."""
-        if not self.enabled:
-            return False
-        node_id = node_id_for_serial(serial)
-        payload = printer_device_config(
-            topic_prefix=self.topic_prefix,
-            serial=serial,
-            name=name,
-            model=model,
-            firmware=firmware,
-            external_url=external_url,
-        )
+        connected: bool,
+        model: str | None,
+        firmware: str | None,
+        stage: str | None,
+        units: list[dict] | None,
+    ) -> None:
         with self._lock:
-            self._devices[node_id] = payload
-            self._pending_removals.discard(node_id)
-        ok = self._publish_config(node_id, payload)
-        if ok:
-            logger.debug("Announced HA device %s", node_id)
-        return ok
-
-    def remove_printer(self, serial: str) -> bool:
-        """Remove one printer device and its AMS sub-devices (empty retained config)."""
-        node_id = node_id_for_serial(serial)
-        with self._lock:
-            ams_nodes = [n for n in self._devices if n.startswith(f"{node_id}_ams_")]
-            for n in [node_id, *ams_nodes]:
-                self._devices.pop(n, None)
-            if not self.enabled or self._relay is None or not self._relay.connected:
-                self._pending_removals.update({node_id, *ams_nodes})
-                return False
-            self._pending_removals.difference_update({node_id, *ams_nodes})
-        for n in [node_id, *ams_nodes]:
-            self._publish_config(n, "")
-        return True
-
-    def clear_all(self) -> None:
-        """Remove all announced devices (discovery off, prefix change, shutdown)."""
-        with self._lock:
-            node_ids = list(self._devices)
-            self._devices.clear()
-            if self._relay is None or not self._relay.connected:
-                self._pending_removals.update(node_ids)
+            if not self.enabled:
                 return
-        for node_id in node_ids:
-            self._publish_config(node_id, "")
+            node = node_id_for_serial(serial)
+            self._set_availability(serial, connected, stage)
+            self._publish_config(
+                node,
+                printer_device_config(
+                    topic_prefix=self._topic_prefix,
+                    serial=serial,
+                    name=name,
+                    model=model,
+                    firmware=firmware,
+                    external_url=self._external_url,
+                ),
+            )
+            if units is None:
+                return
+            current = set()
+            for unit in units:
+                ams_node = ams_node_id(serial, unit["id"])
+                current.add(ams_node)
+                self._publish_config(
+                    ams_node,
+                    ams_device_config(
+                        topic_prefix=self._topic_prefix, printer_serial=serial, printer_name=name, unit=unit
+                    ),
+                )
+            removed = self._ams_nodes.get(node, set()) - current
+            self._ams_nodes[node] = current
+            for ams_node in removed:
+                self._devices.pop(ams_node, None)
+            self._remove_topics([self._config_topic(ams_node) for ams_node in sorted(removed)])
 
-    def reannounce_all(self) -> None:
-        """Re-publish all known device configs (broker reconnect, HA birth message)."""
-        if not self.enabled:
-            return
+    def remove_printer(self, serial: str) -> None:
         with self._lock:
-            devices = dict(self._devices)
-            self._pending_removals.clear()
-        for node_id, payload in devices.items():
-            self._publish_config(node_id, payload)
+            if not self.enabled:
+                return
+            node = node_id_for_serial(serial)
+            nodes = [*sorted(self._ams_nodes.pop(node, set())), node]
+            for device in nodes:
+                self._devices.pop(device, None)
+            self._availability.pop(serial, None)
+            self._remove_topics(
+                [
+                    *(self._config_topic(device) for device in nodes),
+                    printer_availability_topic(self._topic_prefix, serial),
+                ]
+            )
 
-    # --- broker lifecycle ----------------------------------------------------
+    def _clear_all(self) -> None:
+        topics = [self._config_topic(node) for node in self._devices]
+        topics.extend(printer_availability_topic(self._topic_prefix, serial) for serial in self._availability)
+        self._devices.clear()
+        self._ams_nodes.clear()
+        self._availability.clear()
+        self._remove_topics(topics)
 
-    def on_broker_connect(self) -> None:
-        """Called by the relay after the broker connection is established."""
-        if not self.enabled or self._relay is None or self._relay.client is None:
-            return
-        client = self._relay.client
-        client.subscribe(self.birth_topic)
-        self.reannounce_all()
-        self._flush_pending_removals()
-
-    def _flush_pending_removals(self) -> None:
+    def shutdown(self) -> None:
         with self._lock:
-            pending = list(self._pending_removals)
-            self._pending_removals.clear()
-        for node_id in pending:
-            self._publish_config(node_id, "")
+            self._clear_all()
+            self.enabled = False
+
+    def _reannounce(self) -> None:
+        for serial, (connected, stage) in self._availability.items():
+            self._publish_availability(serial, connected, stage)
+        for node, payload in self._devices.items():
+            self._relay._publish(self._config_topic(node), payload, retain=True)
+
+    def on_broker_connect(self, client: Client) -> None:
+        with self._lock:
+            self._flush_removals(retry=True)
+            if self.enabled:
+                client.subscribe(f"{self._prefix}/status")
+                self._reannounce()
 
     def handle_message(self, topic: str, payload: str) -> None:
-        """Re-announce when HA announces itself (birth message)."""
-        if topic == self.birth_topic and payload.strip() == "online":
-            logger.debug("HA birth message received, re-announcing devices")
-            self.reannounce_all()
-
-    def on_shutdown(self) -> None:
-        """Clear all devices on clean shutdown."""
-        self.clear_all()
-
-    def announce_ams_unit(
-        self,
-        *,
-        printer_serial: str,
-        printer_name: str,
-        unit: dict,
-    ) -> bool:
-        """Announce (or refresh) one AMS sub-device of a printer."""
-        if not self.enabled:
-            return False
-        node_id = ams_node_id(printer_serial, unit["id"])
-        payload = ams_device_config(
-            topic_prefix=self.topic_prefix,
-            printer_serial=printer_serial,
-            printer_name=printer_name,
-            unit=unit,
-        )
         with self._lock:
-            self._devices[node_id] = payload
-            self._pending_removals.discard(node_id)
-        return self._publish_config(node_id, payload)
-
-    def sync_ams_units(
-        self,
-        *,
-        printer_serial: str,
-        printer_name: str,
-        units: list[dict],
-    ) -> None:
-        """Announce new AMS units and retract removed ones."""
-        if not self.enabled:
-            return
-        prefix = f"{node_id_for_serial(printer_serial)}_ams_"
-        current = {ams_node_id(printer_serial, unit["id"]): unit for unit in units}
-        with self._lock:
-            announced = {n: p for n, p in self._devices.items() if n.startswith(prefix)}
-        for node_id, unit in current.items():
-            if node_id not in announced:
-                self.announce_ams_unit(
-                    printer_serial=printer_serial,
-                    printer_name=printer_name,
-                    unit=unit,
-                )
-        for node_id in announced:
-            if node_id not in current:
-                with self._lock:
-                    self._devices.pop(node_id, None)
-                self._publish_config(node_id, "")
-
-
-mqtt_discovery = MQTTDiscoveryService()
-
-
-async def maybe_announce_printer(printer_info: Any, state: Any = None) -> None:
-    """Announce a printer and its AMS units to HA discovery once per process.
-
-    Called from the printer status callback; does nothing unless discovery is
-    enabled and the printer has not been announced yet.
-    """
-    if not mqtt_discovery.enabled:
-        return
-    node_id = node_id_for_serial(printer_info.serial_number)
-    if node_id in mqtt_discovery._devices:
-        # Printer already announced; still keep AMS sub-devices in sync.
-        mqtt_discovery.sync_ams_units(
-            printer_serial=printer_info.serial_number,
-            printer_name=printer_info.name,
-            units=_build_ams_units(printer_info, state),
-        )
-        return
-    external_url = None
-    try:
-        from backend.app.api.routes.settings import get_setting
-        from backend.app.core.database import async_session
-
-        async with async_session() as db:
-            external_url = await get_setting(db, "external_url") or None
-    except Exception:
-        logger.debug("Could not read external_url for HA discovery", exc_info=True)
-    mqtt_discovery.announce_printer(
-        serial=printer_info.serial_number,
-        name=printer_info.name,
-        model=getattr(printer_info, "model", None),
-        firmware=getattr(printer_info, "firmware_version", None),
-        external_url=external_url,
-    )
-    # Keep AMS sub-devices in sync with what the printer reports.
-    mqtt_discovery.sync_ams_units(
-        printer_serial=printer_info.serial_number,
-        printer_name=printer_info.name,
-        units=_build_ams_units(printer_info, state),
-    )
-
-
-def _build_ams_units(printer_info: Any, state: Any) -> list[dict]:
-    """Build the relay-format AMS payload dicts from the printer state."""
-    if state is None:
-        return []
-    try:
-        from backend.app.services.printer_status_ams import build_ams_units
-
-        units, _ = build_ams_units(
-            getattr(state, "raw_data", None) or {},
-            state,
-            {},
-            getattr(printer_info, "model", None),
-        )
-    except Exception:
-        logger.debug("Could not build AMS units for HA discovery", exc_info=True)
-        return []
-    return [
-        {
-            "id": unit.id,
-            "humidity": unit.humidity,
-            "temp": unit.temp,
-            "dry_time": unit.dry_time,
-            "dry_status": unit.dry_status,
-            "serial_number": unit.serial_number,
-            "sw_ver": unit.sw_ver,
-            "is_ams_ht": unit.is_ams_ht,
-            "module_type": unit.module_type,
-            "trays": [
-                {
-                    "id": tray.id,
-                    "type": tray.tray_type,
-                    "color": tray.tray_color,
-                    "remain": tray.remain,
-                    "brand": tray.tray_sub_brands,
-                    "name": tray.tray_id_name,
-                    "exists": tray.exists,
-                    "state": tray.state,
-                }
-                for tray in unit.tray
-            ],
-        }
-        for unit in units
-    ]
+            if self.enabled and topic == f"{self._prefix}/status" and payload.strip() == "online":
+                self._reannounce()

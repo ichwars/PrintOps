@@ -1,6 +1,6 @@
 # Capability Map: Home Assistant Integration (PrintOps → HA)
 
-Status: mqtt-discovery + ha-entity-model (printer device) implemented; AMS sub-devices and energy/queue sensors deferred to V2 — model the entity set on the Bambu Lab HA
+Status: MQTT discovery for printer and AMS devices implemented. Energy and queue sensors are deferred to V2 — model the entity set on the Bambu Lab HA
 integration / Bambuddy upstream discovery (one device per printer, one per
 AMS unit, familiar entity names), and exceed it with PrintOps-only data
 (queue, energy, maintenance, multi-printer aggregation).

@@ -174,8 +174,16 @@ already members or collaborators with review authority.
 
 1. Align the source fallback in `backend/app/core/config.py`, the package version
    in `pyproject.toml`, and the default `APP_VERSION` build argument in `Dockerfile`.
-2. Update `CHANGELOG.md` and the release notes under `docs/releases/`. Rebuild
-   the intentional native delivery bundle with `cd frontend && npm ci && npm run build`.
+2. Review the commits and merged PRs between the previous published tag and
+   the release commit. Write a detailed entry in `CHANGELOG.md` for each release,
+   including patch releases. Cover notable features, workflow changes, fixes,
+   security updates, and compatibility, migration or operational changes where
+   applicable. Group related entries and describe the affected workflow and
+   the practical effect. Link to PRs or documentation for further detail.
+   Keep the bilingual release notes under `docs/releases/` aligned with the
+   changelog. Add an `Unreleased` heading when there are pending changelog
+   entries and remove it when all entries have been released.
+   Rebuild the intentional native delivery bundle with `cd frontend && npm ci && npm run build`.
    See [repository layout](../docs/repository-layout.md) before removing generated files.
 3. Create a PR with these changes and review its completed checks. After merge,
    also verify the complete CI run on the actual main commit.

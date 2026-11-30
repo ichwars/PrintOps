@@ -97,6 +97,40 @@ class TestProjectsAPI:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
+    async def test_project_due_date_round_trips_through_the_list_and_detail(
+        self, async_client: AsyncClient, monkeypatch
+    ):
+        from backend.app.core.database import get_db
+        from backend.app.main import app
+
+        # Use the normal transaction boundary so the next request sees the committed date.
+        monkeypatch.delitem(app.dependency_overrides, get_db)
+        created = await async_client.post(
+            "/api/v1/projects/", json={"name": "Date-only project", "due_date": "2026-12-05"}
+        )
+        assert created.status_code == 200, created.text
+        project_id = created.json()["id"]
+        listed = await async_client.get("/api/v1/projects/")
+        assert listed.status_code == 200, listed.text
+        assert next(project for project in listed.json() if project["id"] == project_id)["due_date"] == (
+            "2026-12-05T00:00:00"
+        )
+
+        updated = await async_client.patch(f"/api/v1/projects/{project_id}", json={"due_date": "2026-12-07"})
+        assert updated.status_code == 200, updated.text
+        assert updated.json()["due_date"] == "2026-12-07T00:00:00"
+
+        detail = await async_client.get(f"/api/v1/projects/{project_id}")
+        listed = await async_client.get("/api/v1/projects/")
+        assert detail.status_code == listed.status_code == 200
+        assert detail.json()["due_date"] == "2026-12-07T00:00:00"
+        assert (
+            next(project for project in listed.json() if project["id"] == project_id)["due_date"]
+            == (detail.json()["due_date"])
+        )
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
     async def test_delete_project(self, async_client: AsyncClient, project_factory, db_session):
         """Verify project can be deleted."""
         project = await project_factory()

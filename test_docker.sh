@@ -108,7 +108,7 @@ while [[ $# -gt 0 ]]; do
             echo "  --build-only        Only run build test"
             echo "  --backend-only      Only run backend tests"
             echo "  --frontend-only     Only run frontend tests"
-            echo "  --integration-only  Only run integration tests"
+            echo "  --integration-only  Run the production smoke check and integration pytest suite"
             echo "  --skip-build        Skip build test"
             echo "  --skip-integration  Skip integration tests"
             echo "  --fresh             Force fresh build (no cache)"
@@ -145,7 +145,10 @@ if [ "$RUN_FRONTEND" = true ]; then
     IMAGES_TO_BUILD="$IMAGES_TO_BUILD frontend-test"
 fi
 if [ "$RUN_INTEGRATION" = true ]; then
-    IMAGES_TO_BUILD="$IMAGES_TO_BUILD integration integration-test-runner"
+    IMAGES_TO_BUILD="$IMAGES_TO_BUILD integration"
+    if [ "$RUN_BACKEND" = false ]; then
+        IMAGES_TO_BUILD="$IMAGES_TO_BUILD integration-test-runner"
+    fi
 fi
 
 if [ -n "$IMAGES_TO_BUILD" ]; then
@@ -219,21 +222,7 @@ if [ "$RUN_INTEGRATION" = true ]; then
     print_header "Test 4: Integration Tests"
     print_info "Starting application container..."
 
-    # Start the integration container
-    sudo docker compose -f docker-compose.test.yml up --remove-orphans -d integration
-
-    # Wait for health check
-    print_info "Waiting for application to be healthy..."
-    RETRIES=30
-    while [ $RETRIES -gt 0 ]; do
-        if sudo docker compose -f docker-compose.test.yml ps integration | grep -q "healthy"; then
-            break
-        fi
-        sleep 2
-        ((RETRIES--))
-    done
-
-    if [ $RETRIES -eq 0 ]; then
+    if ! sudo docker compose -f docker-compose.test.yml up --remove-orphans -d --wait --wait-timeout 90 integration; then
         print_failure "Application failed to become healthy"
         sudo docker compose -f docker-compose.test.yml logs integration
     else
@@ -245,39 +234,20 @@ if [ "$RUN_INTEGRATION" = true ]; then
             print_failure "Application runtime privilege check failed"
         fi
 
-        # Run basic health checks
-        print_info "Running integration tests..."
-
-        # Test health endpoint
-        HEALTH_RESPONSE=$(sudo docker compose -f docker-compose.test.yml exec -T integration curl -s http://localhost:${PORT}/health)
-        if echo "$HEALTH_RESPONSE" | grep -q "healthy"; then
-            print_success "Health endpoint responds correctly"
+        if binding=$(sudo docker compose -f docker-compose.test.yml port integration "$PORT") &&
+            python3 tests/docker/check_production_http.py --port "${binding##*:}"; then
+            print_success "Production HTTP checks passed"
         else
-            print_failure "Health endpoint check failed"
+            print_failure "Production HTTP checks failed"
         fi
 
-        # Test API endpoints
-        API_RESPONSE=$(sudo docker compose -f docker-compose.test.yml exec -T integration curl -s http://localhost:${PORT}/api/v1/settings)
-        if echo "$API_RESPONSE" | grep -q "settings"; then
-            print_success "Settings API endpoint responds"
-        else
-            # Settings might return empty, which is OK
-            print_success "Settings API endpoint accessible"
-        fi
-
-        # Test static files
-        STATIC_RESPONSE=$(sudo docker compose -f docker-compose.test.yml exec -T integration curl -s -o /dev/null -w "%{http_code}" http://localhost:${PORT}/)
-        if [ "$STATIC_RESPONSE" = "200" ]; then
-            print_success "Static files served correctly"
-        else
-            print_failure "Static files not served (HTTP $STATIC_RESPONSE)"
-        fi
-
-        # Run pytest integration tests if they exist
-        if sudo docker compose -f docker-compose.test.yml run --rm integration-test-runner 2>/dev/null; then
-            print_success "Integration test suite passed"
-        else
-            print_info "No Docker-specific integration tests found (this is OK)"
+        # The backend test image already runs backend/tests/integration/.
+        if [ "$RUN_BACKEND" = false ]; then
+            if sudo docker compose -f docker-compose.test.yml run --rm integration-test-runner; then
+                print_success "Integration test suite passed"
+            else
+                print_failure "Integration test suite failed"
+            fi
         fi
     fi
 

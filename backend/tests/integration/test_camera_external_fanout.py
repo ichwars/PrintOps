@@ -63,7 +63,9 @@ async def viewer():
 
 
 @pytest.mark.asyncio
-async def test_two_viewers_share_one_usb_upstream_and_the_same_buffer(usb_camera):
+async def test_two_viewers_share_one_usb_upstream_and_the_same_buffer(usb_camera, monkeypatch):
+    now = 100.0
+    monkeypatch.setattr(camera_fanout, "monotonic", lambda: now)
     usb_camera.close_allowed.set()
     async with aclosing(await viewer()) as first, aclosing(await viewer()) as second:
         assert usb_camera.started == []
@@ -74,6 +76,7 @@ async def test_two_viewers_share_one_usb_upstream_and_the_same_buffer(usb_camera
 
         await first.aclose()
         assert await camera.stop_camera_stream(4321, _=None) == {"stopped": 0, "skipped": True}
+        now += 1.0
         usb_camera.frames.put_nowait(JPEG)
         assert await asyncio.wait_for(anext(second), 2) == JPEG
 

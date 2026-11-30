@@ -1,0 +1,56 @@
+name: Select PrintOps checks
+
+on:
+  workflow_call:
+    outputs:
+      profile:
+        value: ${{ jobs.select.outputs.profile }}
+      run_full:
+        value: ${{ jobs.select.outputs.run_full }}
+
+permissions:
+  contents: read
+
+jobs:
+  select:
+    runs-on: ubuntu-latest
+    outputs:
+      profile: ${{ steps.select.outputs.profile }}
+      run_full: ${{ steps.select.outputs.run_full }}
+    steps:
+      - uses: actions/checkout@v6
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - id: select
+        name: Classify the exact PR merge
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          FAST_CI: ${{ vars.PRINTOPS_CI_FAST_PATH }}
+        run: |
+          set -euo pipefail
+          profile=full
+          if [[ "$EVENT" == pull_request ]]; then
+            test "$(git rev-parse HEAD^1)" = "$BASE_SHA"
+            checker=tools/check_pr_scope.py
+            if [[ "$FAST_CI" == enabled ]]; then
+              # Changes to the checker itself must follow the policy on main.
+              checker="$RUNNER_TEMP/check_pr_scope.py"
+              git show "$BASE_SHA:tools/check_pr_scope.py" > "$checker"
+            fi
+            profile=$(python3 "$checker" profile "$BASE_SHA" HEAD)
+          fi
+          run_full=true
+          case "$profile" in
+            docs)
+              if [[ "$FAST_CI" == enabled ]]; then run_full=false; fi
+              ;;
+            full) ;;
+            *) exit 1 ;;
+          esac
+          echo "profile=$profile" >> "$GITHUB_OUTPUT"
+          echo "run_full=$run_full" >> "$GITHUB_OUTPUT"
+          echo "PrintOps profile: $profile, run full checks: $run_full"

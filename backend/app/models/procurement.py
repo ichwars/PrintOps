@@ -1,10 +1,23 @@
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, func, text
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    Numeric,
+    String,
+    Text,
+    func,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.app.core.database import Base
+from backend.app.models.warehouse_article import WarehouseDecimal
 
 
 class Supplier(Base):
@@ -76,3 +89,42 @@ class ProcurementOffer(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+
+
+class WarehouseShoppingListItem(Base):
+    __tablename__ = "warehouse_shopping_list_items"
+    __table_args__ = (
+        CheckConstraint(
+            "(article_id IS NOT NULL AND small_part_id IS NULL) OR (article_id IS NULL AND small_part_id IS NOT NULL)",
+            name="ck_warehouse_shopping_list_owner",
+        ),
+        CheckConstraint("quantity > 0", name="ck_warehouse_shopping_list_quantity"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    article_id: Mapped[int | None] = mapped_column(ForeignKey("warehouse_articles.id", ondelete="CASCADE"), unique=True)
+    small_part_id: Mapped[int | None] = mapped_column(ForeignKey("small_parts.id", ondelete="CASCADE"), unique=True)
+    sku: Mapped[str] = mapped_column(String(120))
+    name: Mapped[str] = mapped_column(String(255))
+    quantity: Mapped[Decimal] = mapped_column(WarehouseDecimal)
+    unit_code: Mapped[str] = mapped_column(String(16))
+    unit_label: Mapped[str] = mapped_column(String(80))
+
+
+class WarehousePurchaseOrder(Base):
+    __tablename__ = "warehouse_purchase_orders"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    number: Mapped[str] = mapped_column(String(100), unique=True)
+    shopping_item_id: Mapped[int | None] = mapped_column(
+        ForeignKey("warehouse_shopping_list_items.id", ondelete="SET NULL"), unique=True
+    )
+    supplier_id: Mapped[int | None] = mapped_column(ForeignKey("suppliers.id", ondelete="SET NULL"))
+    supplier_name: Mapped[str | None] = mapped_column(String(255))
+    small_part_id: Mapped[int | None] = mapped_column(ForeignKey("small_parts.id", ondelete="SET NULL"))
+    sku: Mapped[str] = mapped_column(String(120))
+    name: Mapped[str] = mapped_column(String(255))
+    quantity: Mapped[Decimal] = mapped_column(WarehouseDecimal)
+    unit_code: Mapped[str] = mapped_column(String(16))
+    unit_label: Mapped[str] = mapped_column(String(80))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

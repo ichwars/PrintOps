@@ -960,11 +960,11 @@ export function SpoolFormModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center">
       <div
-        className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+        className="absolute inset-0 bg-black/60"
         onClick={onClose}
       />
 
-      <div className="relative w-full max-w-xl mx-4 bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-xl shadow-2xl max-h-[90vh] flex flex-col">
+      <div className="relative w-full max-w-xl mx-4 bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-xl shadow-lg max-h-[90vh] flex flex-col">
         {/* Header */}
         <div className="flex items-center justify-between p-4 border-b border-bambu-dark-tertiary flex-shrink-0">
           <h2 className="text-lg font-semibold text-white flex items-baseline gap-2">
@@ -1222,33 +1222,37 @@ export function SpoolFormModal({
         </div>
 
         {/* Footer */}
-        <div className="flex gap-2 p-4 border-t border-bambu-dark-tertiary flex-shrink-0">
+        <div className="flex shrink-0 flex-col gap-3 border-t border-bambu-dark-tertiary p-4">
           {isEditing && (
-            <div className="flex gap-2 mr-auto">
+            <div className="flex min-w-0 flex-wrap gap-2">
               <Button
+                size="sm"
+                className="h-auto! min-h-[34px] max-w-full text-left"
                 variant="secondary"
                 onClick={() => deleteTagMutation.mutate()}
                 disabled={isPending || !(spool?.tag_uid || spool?.tray_uuid)}
               >
-                <Tag className="w-4 h-4" />
+                <Tag className="h-4 w-4 shrink-0" />
                 {t('inventory.clearRfid', 'Clear RFID Tag')}
               </Button>
-              <Button variant="secondary" onClick={() => clearTrayUuidMutation.mutate()}
+              <Button size="sm" className="h-auto! min-h-[34px] max-w-full text-left" variant="secondary" onClick={() => clearTrayUuidMutation.mutate()}
                 disabled={isPending || !spool?.tray_uuid}>
-                <Tag className="w-4 h-4" />
+                <Tag className="h-4 w-4 shrink-0" />
                 {t('inventory.clearTrayUuid', 'Clear Tray UUID')}
               </Button>
               <Button
+                size="sm"
+                className="h-auto! min-h-[34px] max-w-full text-left"
                 variant="secondary"
                 onClick={() => unassignMutation.mutate()}
                 disabled={isPending || !spoolAssignment}
               >
-                <Unlink className="w-4 h-4" />
+                <Unlink className="h-4 w-4 shrink-0" />
                 {t('inventory.unassignSpool', 'Unassign')}
               </Button>
             </div>
           )}
-          <div className="flex gap-2 ml-auto">
+          <div className="flex min-w-0 flex-wrap justify-end gap-2">
           <Button variant="secondary" onClick={onClose}>
             {t('common.cancel')}
           </Button>

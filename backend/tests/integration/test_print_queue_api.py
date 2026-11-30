@@ -470,6 +470,22 @@ class TestPrintQueueAPI:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
+    @pytest.mark.parametrize("scheduled_time", ["2027-03-28T02:15:00Z", "2027-03-28T04:15:00+02:00"])
+    async def test_update_queue_item_returns_and_persists_utc_schedule(
+        self, async_client: AsyncClient, queue_item_factory, scheduled_time
+    ):
+        item = await queue_item_factory()
+        path = f"/api/v1/queue/{item.id}"
+        response = await async_client.patch(path, json={"scheduled_time": scheduled_time})
+        assert response.status_code == 200, response.text
+        assert response.json()["scheduled_time"] == "2027-03-28T02:15:00Z"
+
+        reopened = await async_client.get(path)
+        assert reopened.status_code == 200, reopened.text
+        assert reopened.json()["scheduled_time"] == "2027-03-28T02:15:00Z"
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
     async def test_update_queue_item_allows_printer_without_model(
         self, async_client: AsyncClient, printer_factory, queue_item_factory, db_session
     ):

@@ -4,7 +4,39 @@ All notable changes to PrintOps will be documented in this file.
 
 ## Unreleased
 
-- Add optional Home Assistant MQTT device discovery to the MQTT relay: enable it under Settings → Network → MQTT Publishing to have HA create one device per printer (state, progress, temperatures, fans, online/light binary sensors, print/error/filament-low events) plus one sub-device per AMS unit (humidity, temperature, drying time, slot sensors) automatically from the existing retained topics. See [docs/home-assistant-discovery.md](docs/home-assistant-discovery.md).
+- Enable Home Assistant MQTT discovery under Settings → Integrations → Smart Home → MQTT Publishing. Home Assistant finds printers and AMS units with sensors and print events on the configured broker. See the [MQTT discovery guide](docs/home-assistant-discovery.md).
+
+## [1.2.8.5] - 2026-11-28
+
+### Warehouse and production
+
+- Confirm stock counts for spools, materials and goods and see when each was last checked. Material and goods tables show the last withdrawal, consumption and remaining quantity.
+- See warehouse metrics and forecast stock levels and time to minimum stock from the last 30 days of withdrawals. The replenishment view lists finished goods shortages and material shortages separately.
+- Start a production project from a finished goods shortage with the proposed target quantity. Completing a linked project books confirmed good parts once to the selected stock location. Booked print runs stay in the print log.
+- Open goods receipts and unallocated stock issues from eligible row menus. Sort and filter goods and suppliers across the result set. Supplier filters remain in the URL. The database applies filters before sorting and paginating physical, reserved, available and remaining goods balances.
+
+### Purchasing and numbering
+
+- Save material shortages to the shopping list and create internal purchase order drafts with the proposed quantity and preferred supplier, where available. The purchase order overview shows open and completed orders in separate sortable lists.
+- Book partial and final receipts from an open purchase order. Each receipt increases warehouse stock and reduces the outstanding quantity. Fully received orders leave the shopping list and keep their receipt history. Retrying the same booking does not create a duplicate receipt.
+- Configure number sequences for new spools, purchase orders and goods receipts under warehouse settings. Existing identifiers are preserved during migration.
+
+### Orders and interface
+
+- Sort orders, calculations, offers, customers, invoices and Lexware documents with column headers. Open records directly and use row menus for available actions. Search and sort offers by customer name. Order, offer and invoice details show the customer, line items and available net, tax and gross totals.
+- Align the business dashboard, order workflows and settings with the app's cards, typography and colors. Settings have responsive sub-navigation, clearer form hints and persistent save feedback for number sequences.
+- Improve table, row action and checkbox contrast in light and dark mode. Archived filament rows have a distinct background and native controls follow the active theme. Headers, row actions and pagination stay accessible while scrolling the three warehouse tables. Shared pagination shows the current range and total and lets users change the page size.
+- Update the PrintOps logo in the sidebar, sign-in and setup. The README uses matching light and dark branding and credits contributors.
+
+### Security
+
+- Update i18next to 26.4.4 to address both Dependabot alerts and rebuild the frontend bundle so native installations receive the fix.
+
+See the [German and English release notes](docs/releases/1.2.8.5.md), [warehouse operations](docs/lexware-integration.md#warenlager), [purchasing guide](docs/lexware-integration.md#material-bestellen-und-wareneingänge-buchen) and [order management](docs/order-management.md#tabellen-sortieren).
+
+See the [full comparison with 1.2.8.4](https://github.com/ichwars/PrintOps/compare/v1.2.8.4...v1.2.8.5).
+
+- **PWA polish: maskable Android icons, iOS splash screens and an iOS install hint** — PrintOps was installable on Android, iOS and desktop browsers, but three gaps kept it short of a first-class PWA on each platform. **(1) Android adaptive icons.** The manifest listed only `"any"`-purpose icons, so on a modern Android home screen the launcher either letterboxed the icon on a white circle or let the OS crop the glyph to the circular mask. New maskable icons (`/img/android-chrome-maskable-192x192.png` / `-512x512.png`, glyph scaled to 66% inside the full-bleed `#04AAA4` brand background) are declared with a dedicated `"maskable"` purpose so the launcher masks a background instead of the artwork; the existing `"any"` entries remain for browsers that show the full square. **(2) iOS launch experience.** `viewport-fit=cover` is now set so `black-translucent` status bars and the existing `env(safe-area-inset-*)` paddings actually engage on notched iPhones, and 14 `apple-touch-startup-image` splash screens (iPhone SE through 15 Pro Max, five iPad classes, one media query per device class) replace the white flash with the brand glyph on the PWA `background_color` while the standalone shell boots. **(3) iOS install path.** iOS Safari never fires `beforeinstallprompt`, so the sidebar install button (#1460) rendered nothing on the platform that needs a hint most. `InstallAppButton.tsx` now detects iOS (including the desktop-like iPadOS UA + touch points) outside standalone mode and renders the same install button; tapping it surfaces a Share-sheet walkthrough toast (`nav.installAppIosHint`, translated in all 12 locales) since "Add to Home Screen" is the only install path there. Informational toasts now scale their display duration with message length (3–10s) so the instruction text is readable. **Manifest additionally gains** `lang`/`dir`, `display_override: [standalone, minimal-ui, browser]` (so devices without full standalone support degrade to minimal-ui instead of a browser tab) and `launch_handler` (`navigate-existing`, reusing the open window instead of stacking new launches — kiosk-friendly). Service worker precaches the maskable pair; cache versions bumped (`printops-v4 → v5`, `printops-static-v3 → v4`). Contract tests updated (`BrandReferences.test.ts` icon set, `serviceWorkerUpdate.test.ts` cache generation) plus 4 new iOS install-path cases in `InstallAppButton.test.tsx`; full frontend suite, typecheck, lint and i18n parity green.
 
 ## [1.2.8.4] - 2026-11-20
 

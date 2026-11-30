@@ -15,6 +15,7 @@ from typing import Any
 
 import paho.mqtt.client as mqtt
 
+from backend.app.services.mqtt_discovery import MQTTDiscoveryService
 from backend.app.utils.paho_teardown import retire_paho_client
 
 logger = logging.getLogger(__name__)
@@ -32,6 +33,8 @@ class MQTTRelayService:
         self.connected = False
         self.topic_prefix = "printops"
         self._lock = threading.Lock()
+        self._configure_lock = asyncio.Lock()
+        self.discovery = MQTTDiscoveryService(self)
         self._loop: asyncio.AbstractEventLoop | None = None
         self._broker = ""
         self._port = 1883
@@ -45,65 +48,42 @@ class MQTTRelayService:
 
         Returns True if connection was successful or MQTT is disabled.
         """
-        self.enabled = settings.get("mqtt_enabled", False)
-        self._settings = settings  # Store for smart plug service
+        async with self._configure_lock:
+            return await self._configure(settings)
 
-        if not self.enabled:
-            await self.disconnect()
-            # Also configure smart plug service (will disable it)
-            await self._configure_smart_plug_service(settings)
-            from backend.app.services.mqtt_discovery import mqtt_discovery
-
-            if mqtt_discovery.enabled:
-                mqtt_discovery.clear_all()
-                mqtt_discovery.enabled = False
-            logger.info("MQTT relay disabled")
-            return True
-
+    async def _configure(self, settings: dict) -> bool:
         broker = settings.get("mqtt_broker", "")
         port = settings.get("mqtt_port", 1883)
-        username = settings.get("mqtt_username", "")
-        password = settings.get("mqtt_password", "")
-        self.topic_prefix = settings.get("mqtt_topic_prefix", "printops")
         use_tls = settings.get("mqtt_use_tls", False)
+        broker_address = (broker, port, use_tls)
+        topic_prefix = settings.get("mqtt_topic_prefix", "printops")
+        self.discovery.prepare_reconfigure(broker_address, settings, topic_prefix=topic_prefix)
 
-        # Home Assistant device discovery on top of the relay topics
-        from backend.app.services.mqtt_discovery import mqtt_discovery
+        if self.client:
+            if self.connected:
+                await asyncio.to_thread(self.discovery.wait_for_removals, 2)
+            await self.disconnect()
 
-        was_discovery_enabled = mqtt_discovery.enabled
-        old_prefix = mqtt_discovery.discovery_prefix
-        old_devices = dict(mqtt_discovery._devices)
-        discovery_error = mqtt_discovery.configure(settings, self)
-        if discovery_error and was_discovery_enabled:
-            logger.warning("HA discovery turned off: %s", discovery_error)
-        if was_discovery_enabled and (
-            not mqtt_discovery.enabled
-            or old_prefix != mqtt_discovery.discovery_prefix
-            or self.topic_prefix != mqtt_discovery.topic_prefix
-        ):
-            # Retract devices announced under the old prefix / old topic prefix.
-            for node_id in old_devices:
-                self._publish(f"{old_prefix}/device/{node_id}/config", "", retain=True)
-            mqtt_discovery._devices.clear()
+        self.enabled = settings.get("mqtt_enabled", False)
+        self._settings = settings  # Store for smart plug service
+        self.topic_prefix = topic_prefix
+        self._last_printer_status.clear()
+        self.discovery.configure(broker_address, settings, topic_prefix=topic_prefix)
 
+        if not self.enabled:
+            await self._configure_smart_plug_service(settings)
+            logger.info("MQTT relay disabled")
+            return True
         if not broker:
             logger.warning("MQTT enabled but no broker configured")
             return False
 
-        # Store for status endpoint
         self._broker = broker
         self._port = port
-
-        # Disconnect existing connection if settings changed
-        if self.client:
-            await self.disconnect()
-
-        # Create and connect client
+        username = settings.get("mqtt_username", "")
+        password = settings.get("mqtt_password", "")
         result = await self._connect(broker, port, username, password, use_tls)
-
-        # Configure smart plug service with same settings
         await self._configure_smart_plug_service(settings)
-
         return result
 
     async def _configure_smart_plug_service(self, settings: dict):
@@ -151,6 +131,14 @@ class MQTTRelayService:
                 self.client.tls_set(cert_reqs=ssl.CERT_NONE)
                 self.client.tls_insecure_set(True)  # Allow self-signed certs
 
+            if self.discovery.enabled:
+                self.client.will_set(
+                    f"{self.topic_prefix}/status",
+                    json.dumps({"status": "offline", "timestamp": None}),
+                    qos=1,
+                    retain=True,
+                )
+
             # Run connect_async in thread pool with timeout to avoid blocking
             # on unreachable brokers (connect_async does synchronous socket creation)
             try:
@@ -166,8 +154,6 @@ class MQTTRelayService:
 
             if self.connected:
                 logger.info("MQTT relay connected to %s:%s", broker, port)
-                # Publish online status
-                self._publish_status("online")
                 return True
             else:
                 logger.warning("MQTT relay connection pending to %s:%s", broker, port)
@@ -187,6 +173,8 @@ class MQTTRelayService:
         properties: mqtt.Properties | None = None,
     ):
         """Callback when connected to broker."""
+        if client is not self.client:
+            return
         # Handle both MQTTv311 (int) and MQTTv5 (ReasonCode) return codes
         rc = reason_code if isinstance(reason_code, int) else reason_code.value
         if rc == 0:
@@ -196,9 +184,7 @@ class MQTTRelayService:
             self._publish_status("online")
             # Re-announce HA discovery devices and listen for HA's birth message
             try:
-                from backend.app.services.mqtt_discovery import mqtt_discovery
-
-                mqtt_discovery.on_broker_connect()
+                self.discovery.on_broker_connect(client)
             except Exception:
                 logger.exception("HA discovery announce on connect failed")
         else:
@@ -214,6 +200,8 @@ class MQTTRelayService:
         properties: mqtt.Properties | None = None,
     ):
         """Callback when disconnected from broker."""
+        if client is not self.client:
+            return
         self.connected = False
         # Handle both MQTTv311 (rc as 3rd param) and MQTTv5 (flags, rc, props)
         rc = reason_code if reason_code is not None else flags_or_rc
@@ -227,16 +215,15 @@ class MQTTRelayService:
 
     def _on_message(self, client: mqtt.Client, userdata: Any, msg: mqtt.MQTTMessage):
         """Forward messages to the HA discovery service (birth message)."""
-        try:
-            from backend.app.services.mqtt_discovery import mqtt_discovery
+        if client is self.client:
+            self.discovery.handle_message(msg.topic, msg.payload.decode("utf-8", "replace"))
 
-            if mqtt_discovery.enabled:
-                mqtt_discovery.handle_message(msg.topic, msg.payload.decode("utf-8", "replace"))
-        except Exception:
-            logger.debug("MQTT message handler error (ignored)", exc_info=True)
-
-    async def disconnect(self, timeout: float = 0):
+    async def disconnect(self, timeout: float = 0, *, shutdown: bool = False):
         """Disconnect from MQTT broker."""
+        if shutdown:
+            self.discovery.shutdown()
+            if self.connected:
+                await asyncio.to_thread(self.discovery.wait_for_removals, timeout)
         if self.client:
             try:
                 # Publish offline status before disconnecting
@@ -259,18 +246,21 @@ class MQTTRelayService:
             retain=True,
         )
 
-    def _publish(self, topic: str, payload: dict, retain: bool = False) -> bool:
+    def _publish(self, topic: str, payload: dict | bytes, retain: bool = False) -> bool:
         """Return whether the MQTT client accepted the outgoing message."""
-        if not self.client or not self.connected:
-            return False
+        return self._publish_message(topic, payload, retain=retain) is not None
 
+    def _publish_message(self, topic: str, payload: dict | bytes, *, retain: bool) -> mqtt.MQTTMessageInfo | None:
         try:
             with self._lock:
-                result = self.client.publish(topic, json.dumps(payload, default=str), qos=1, retain=retain)
-            return result.rc == mqtt.MQTT_ERR_SUCCESS
+                if not self.client or not self.connected:
+                    return None
+                wire_payload = payload if isinstance(payload, bytes) else json.dumps(payload, default=str)
+                result = self.client.publish(topic, wire_payload, qos=1, retain=retain)
+            return result if result.rc == mqtt.MQTT_ERR_SUCCESS else None
         except Exception as e:
             logger.debug("MQTT publish error: %s", e)
-            return False
+            return None
 
     def get_status(self) -> dict:
         """Get current MQTT relay status for API."""
@@ -284,9 +274,15 @@ class MQTTRelayService:
 
     # Printer Events
 
-    async def on_printer_status(self, printer_id: int, state: Any, printer_name: str, printer_serial: str):
+    async def on_printer_status(
+        self, printer_id: int, state: Any, printer_name: str, printer_serial: str, *, model: str | None = None
+    ):
         """Publish printer status change (throttled to 1 update/sec per printer)."""
-        if not self.enabled or not self.connected:
+        if not self.enabled:
+            return
+        if self.discovery.enabled:
+            self.discovery.set_availability(printer_serial, state.connected)
+        if not self.connected:
             return
 
         # Throttle status updates to avoid flooding MQTT broker
@@ -297,12 +293,18 @@ class MQTTRelayService:
         self._last_printer_status[printer_id] = now
 
         # Build status payload from PrinterState
-        ams_units: list = []
+        raw_data = state.raw_data or {}
+        ams_units = []
+        ams_snapshot = raw_data.get("ams")
+        if isinstance(ams_snapshot, dict):
+            ams_snapshot = ams_snapshot.get("ams")
+        has_ams_snapshot = state.connected and isinstance(ams_snapshot, list)
         try:
             from backend.app.services.printer_status_ams import build_ams_units
 
-            ams_units, _ = build_ams_units(state.raw_data or {}, state, {}, None)
+            ams_units, _ = build_ams_units(raw_data, state, {}, model)
         except Exception:
+            has_ams_snapshot = False
             logger.debug("Could not build AMS units for relay payload", exc_info=True)
         ams_payload = [
             {
@@ -361,12 +363,25 @@ class MQTTRelayService:
             payload,
             retain=True,
         )
+        if self.discovery.enabled:
+            from backend.app.services.printer_manager import get_derived_status_name
+
+            self.discovery.update_printer(
+                serial=printer_serial,
+                name=printer_name,
+                connected=state.connected,
+                model=model,
+                firmware=state.firmware_version,
+                stage=get_derived_status_name(state, model),
+                units=ams_payload if has_ams_snapshot else None,
+            )
 
     async def on_printer_online(self, printer_id: int, printer_name: str, printer_serial: str) -> bool:
         """Publish printer came online event."""
         if not self.enabled:
             return False
 
+        self.discovery.set_availability(printer_serial, True)
         return self._publish(
             f"{self.topic_prefix}/printers/{printer_serial}/online",
             {
@@ -382,6 +397,7 @@ class MQTTRelayService:
         if not self.enabled:
             return False
 
+        self.discovery.set_availability(printer_serial, False)
         return self._publish(
             f"{self.topic_prefix}/printers/{printer_serial}/offline",
             {

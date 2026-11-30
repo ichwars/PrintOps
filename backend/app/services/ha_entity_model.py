@@ -1,7 +1,7 @@
 """Entity catalog for Home Assistant MQTT device discovery.
 
 Builds the payload of a ``{discovery_prefix}/device/{node_id}/config``
-message (HA device discovery, >= 2023.7) from the topics the MQTT relay
+message (HA device discovery) from the topics the MQTT relay
 already publishes. Pure functions — no I/O — so they are easy to test.
 
 Entity set follows the Bambu Lab HA integration (ha-bambulab) so existing
@@ -12,6 +12,7 @@ temperatures/fans, plus event entities for print/error/filament events.
 from __future__ import annotations
 
 from typing import Any
+from urllib.parse import urlsplit
 
 MANUFACTURER = "Bambu Lab"
 ORIGIN_NAME = "PrintOps"
@@ -27,17 +28,20 @@ def printer_status_topic(topic_prefix: str, serial: str) -> str:
     return f"{topic_prefix}/printers/{serial}/status"
 
 
-def _availability(topic_prefix: str, serial: str) -> list[dict[str, Any]]:
-    """Available only while the relay is online AND the printer is connected."""
+def printer_availability_topic(topic_prefix: str, serial: str) -> str:
+    return f"{topic_prefix}/printers/{serial}/availability"
+
+
+def _relay_availability(topic_prefix: str) -> dict[str, str]:
+    return {"topic": f"{topic_prefix}/status", "value_template": "{{ value_json.status }}"}
+
+
+def _availability(topic_prefix: str, serial: str) -> list[dict[str, str]]:
     return [
+        _relay_availability(topic_prefix),
         {
-            "topic": f"{topic_prefix}/status",
+            "topic": printer_availability_topic(topic_prefix, serial),
             "value_template": "{{ value_json.status }}",
-        },
-        {
-            "topic": printer_status_topic(topic_prefix, serial),
-            "value_template": "{{ value_json.connected }}",
-            "payload": "True",
         },
     ]
 
@@ -49,6 +53,7 @@ def _sensor(
     name: str,
     *,
     value_template: str,
+    state_topic: str | None = None,
     icon: str | None = None,
     unit: str | None = None,
     device_class: str | None = None,
@@ -58,13 +63,13 @@ def _sensor(
     json_attributes_template: str | None = None,
 ) -> dict[str, Any]:
     entity: dict[str, Any] = {
-        "component": "sensor",
-        "object_id": f"{node_id_for_serial(serial)}_{key}",
+        "platform": "sensor",
         "unique_id": f"{node_id_for_serial(serial)}_{key}",
         "name": name,
-        "state_topic": printer_status_topic(topic_prefix, serial),
+        "state_topic": state_topic or printer_status_topic(topic_prefix, serial),
         "value_template": value_template,
         "availability": _availability(topic_prefix, serial),
+        "availability_mode": "all",
         "enabled_by_default": enabled_by_default,
     }
     if icon:
@@ -97,8 +102,7 @@ def _binary_sensor(
     enabled_by_default: bool = True,
 ) -> dict[str, Any]:
     entity: dict[str, Any] = {
-        "component": "binary_sensor",
-        "object_id": f"{node_id_for_serial(serial)}_{key}",
+        "platform": "binary_sensor",
         "unique_id": f"{node_id_for_serial(serial)}_{key}",
         "name": name,
         "state_topic": printer_status_topic(topic_prefix, serial),
@@ -106,6 +110,7 @@ def _binary_sensor(
         "payload_on": payload_on,
         "payload_off": payload_off,
         "availability": _availability(topic_prefix, serial),
+        "availability_mode": "all",
         "enabled_by_default": enabled_by_default,
     }
     if device_class:
@@ -122,22 +127,18 @@ def _event(
     name: str,
     *,
     state_topic: str,
-    event_types: list[str],
-    json_attributes_template: str | None = None,
+    event_type: str,
 ) -> dict[str, Any]:
-    entity: dict[str, Any] = {
-        "component": "event",
-        "object_id": f"{node_id_for_serial(serial)}_{key}",
+    return {
+        "platform": "event",
         "unique_id": f"{node_id_for_serial(serial)}_{key}",
         "name": name,
         "state_topic": f"{topic_prefix}/{state_topic}",
-        "event_types": event_types,
+        "event_types": [event_type],
+        "value_template": f"{{{{ dict(value_json, event_type='{event_type}') | tojson }}}}",
         "availability": _availability(topic_prefix, serial),
+        "availability_mode": "all",
     }
-    if json_attributes_template:
-        entity["json_attributes_topic"] = f"{topic_prefix}/{state_topic}"
-        entity["json_attributes_template"] = json_attributes_template
-    return entity
 
 
 def printer_device_config(
@@ -165,7 +166,8 @@ def printer_device_config(
             serial,
             "stage",
             "Stage",
-            value_template="{{ value_json.subtask_name or '' }}",
+            state_topic=printer_availability_topic(topic_prefix, serial),
+            value_template="{{ value_json.stage or '' }}",
             icon="mdi:list-status",
         ),
         _sensor(
@@ -192,7 +194,7 @@ def printer_device_config(
             serial,
             "current_print",
             "Current print",
-            value_template="{{ value_json.subtask_name or value_json.gcode_file or '' }}",
+            value_template="{{ value_json.current_print or value_json.subtask_name or value_json.gcode_file or '' }}",
             icon="mdi:file-document-outline",
         ),
         _sensor(
@@ -305,14 +307,17 @@ def printer_device_config(
             icon="mdi:fan",
             enabled_by_default=False,
         ),
-        _binary_sensor(
-            topic_prefix,
-            serial,
-            "online",
-            "Online",
-            value_template="{{ value_json.connected }}",
-            device_class="connectivity",
-        ),
+        {
+            "platform": "binary_sensor",
+            "unique_id": f"{node_id_for_serial(serial)}_online",
+            "name": "Online",
+            "device_class": "connectivity",
+            "state_topic": printer_availability_topic(topic_prefix, serial),
+            "value_template": "{{ value_json.status }}",
+            "payload_on": "online",
+            "payload_off": "offline",
+            "availability": [_relay_availability(topic_prefix)],
+        },
         _binary_sensor(
             topic_prefix,
             serial,
@@ -327,8 +332,7 @@ def printer_device_config(
             "print_started",
             "Print started",
             state_topic=f"printers/{serial}/print/started",
-            event_types=["started"],
-            json_attributes_template="{{ {'filename': value_json.gcode_file, 'subtask_name': value_json.subtask_name} | tojson }}",
+            event_type="started",
         ),
         _event(
             topic_prefix,
@@ -336,7 +340,7 @@ def printer_device_config(
             "print_completed",
             "Print completed",
             state_topic=f"printers/{serial}/print/completed",
-            event_types=["completed"],
+            event_type="completed",
         ),
         _event(
             topic_prefix,
@@ -344,7 +348,7 @@ def printer_device_config(
             "print_failed",
             "Print failed",
             state_topic=f"printers/{serial}/print/failed",
-            event_types=["failed"],
+            event_type="failed",
         ),
         _event(
             topic_prefix,
@@ -352,7 +356,7 @@ def printer_device_config(
             "printer_error",
             "Printer error",
             state_topic=f"printers/{serial}/error",
-            event_types=["error"],
+            event_type="error",
         ),
         _event(
             topic_prefix,
@@ -360,7 +364,7 @@ def printer_device_config(
             "filament_low",
             "Filament low",
             state_topic=f"printers/{serial}/filament/low",
-            event_types=["low"],
+            event_type="low",
         ),
     ]
     device: dict[str, Any] = {
@@ -374,10 +378,15 @@ def printer_device_config(
     if firmware:
         device["sw_version"] = firmware
     if external_url:
-        device["configuration_url"] = external_url
+        try:
+            url = urlsplit(external_url)
+            if url.scheme in {"http", "https"} and url.hostname and url.username is None and url.password is None:
+                device["configuration_url"] = external_url
+        except ValueError:
+            pass
     return {
         "device": device,
-        "entities": entities,
+        "components": {entity["unique_id"]: entity for entity in entities},
         "origin": {"name": ORIGIN_NAME, "url": ORIGIN_URL},
     }
 
@@ -395,13 +404,14 @@ def ams_device_config(
 ) -> dict[str, Any]:
     """Device discovery payload for one AMS unit (sub-device of the printer)."""
     unit_id = unit["id"]
+    unit_lookup = f"(value_json.ams | default([]) | selectattr('id', 'eq', {unit_id}) | first | default({{}}))"
     entities: list[dict[str, Any]] = [
         _sensor(
             topic_prefix,
             printer_serial,
             f"ams_{unit_id}_humidity",
             "Humidity",
-            value_template=f"{{{{ value_json.ams[{unit_id - 1}].humidity }}}}",
+            value_template=f"{{{{ {unit_lookup}.humidity | default(none) }}}}",
             unit="%",
             icon="mdi:water-percent",
         ),
@@ -410,7 +420,7 @@ def ams_device_config(
             printer_serial,
             f"ams_{unit_id}_temp",
             "Temperature",
-            value_template=f"{{{{ value_json.ams[{unit_id - 1}].temp }}}}",
+            value_template=f"{{{{ {unit_lookup}.temp | default(none) }}}}",
             unit="°C",
             device_class="temperature",
             state_class="measurement",
@@ -420,7 +430,7 @@ def ams_device_config(
             printer_serial,
             f"ams_{unit_id}_dry_time",
             "Drying time remaining",
-            value_template=f"{{{{ value_json.ams[{unit_id - 1}].dry_time }}}}",
+            value_template=f"{{{{ {unit_lookup}.dry_time | default(none) }}}}",
             unit="min",
             device_class="duration",
             icon="mdi:tumble-dryer",
@@ -428,24 +438,21 @@ def ams_device_config(
     ]
     for tray in unit.get("trays") or []:
         tray_id = tray["id"]
+        tray_lookup = f"({unit_lookup}.trays | default([]) | selectattr('id', 'eq', {tray_id}) | first | default({{}}))"
         entities.append(
-            {
-                "component": "sensor",
-                "object_id": f"{ams_node_id(printer_serial, unit_id)}_slot_{tray_id}",
-                "unique_id": f"{ams_node_id(printer_serial, unit_id)}_slot_{tray_id}",
-                "name": f"Slot {tray_id + 1}",
-                "state_topic": printer_status_topic(topic_prefix, printer_serial),
-                "value_template": (f"{{{{ value_json.ams[{unit_id - 1}].trays[{tray_id}].type or 'empty' }}}}"),
-                "availability": _availability(topic_prefix, printer_serial),
-                "icon": "mdi:alpha-s-circle-outline",
-                "json_attributes_topic": printer_status_topic(topic_prefix, printer_serial),
-                "json_attributes_template": (
-                    f"{{{{ {{'color': value_json.ams[{unit_id - 1}].trays[{tray_id}].color, "
-                    f"'remaining': value_json.ams[{unit_id - 1}].trays[{tray_id}].remain, "
-                    f"'brand': value_json.ams[{unit_id - 1}].trays[{tray_id}].brand, "
-                    f"'name': value_json.ams[{unit_id - 1}].trays[{tray_id}].name}} | tojson }}}}"
+            _sensor(
+                topic_prefix,
+                printer_serial,
+                f"ams_{unit_id}_slot_{tray_id}",
+                f"Slot {tray_id + 1}",
+                value_template=f"{{{{ {tray_lookup}.type | default('empty', true) }}}}",
+                icon="mdi:alpha-s-circle-outline",
+                json_attributes_template=(
+                    f"{{% set tray = {tray_lookup} %}}"
+                    "{{ {'color': tray.get('color'), 'remaining': tray.get('remain'), "
+                    "'brand': tray.get('brand'), 'name': tray.get('name')} | tojson }}"
                 ),
-            }
+            )
         )
     model = unit.get("module_type") or ("AMS HT" if unit.get("is_ams_ht") else "AMS")
     device: dict[str, Any] = {
@@ -461,6 +468,6 @@ def ams_device_config(
         device["sw_version"] = unit["sw_ver"]
     return {
         "device": device,
-        "entities": entities,
+        "components": {entity["unique_id"]: entity for entity in entities},
         "origin": {"name": ORIGIN_NAME, "url": ORIGIN_URL},
     }

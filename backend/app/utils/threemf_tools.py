@@ -19,6 +19,7 @@ from xml.etree.ElementTree import Element as XmlElement
 import defusedxml.ElementTree as ET
 
 from backend.app.utils.archive_budget import (
+    DEFAULT_ARCHIVE_BUDGET,
     MAX_ARCHIVE_REFERENCES,
     MAX_FILAMENT_SLOTS,
     MAX_UPLOAD_BYTES,
@@ -1372,144 +1373,120 @@ def _painted_states(paint: bytes) -> set[int]:
     return states
 
 
+def _plate_model_sources(zf: zipfile.ZipFile, object_ids: set[str]) -> tuple[set[str], set[int]]:
+    """Collect component paths and inline paint without building the mesh tree."""
+    paths: set[str] = set()
+    painted_slots: set[int] = set()
+    parents: list[XmlElement] = []
+    selected_objects: list[bool] = []
+    reference_count = 0
+    short_paints: set[bytes] = set()
+    paint_pattern = re.compile(r"[0-9A-Fa-f]+")
+    validate_zip_archive(zf)
+    with zf.open("3D/3dmodel.model") as model:
+        for event, element in ET.iterparse(model, events=("start", "end"), forbid_dtd=True):
+            tag = element.tag.rsplit("}", 1)[-1]
+            if event == "start":
+                if len(parents) >= DEFAULT_ARCHIVE_BUDGET.max_xml_depth:
+                    raise ArchiveBudgetError("3MF model XML exceeds maximum nesting depth")
+                parents.append(element)
+                if tag == "object":
+                    selected_objects.append(element.get("id", "") in object_ids)
+                continue
+
+            if selected_objects and selected_objects[-1]:
+                if tag == "component":
+                    for name, path in element.attrib.items():
+                        if name.rsplit("}", 1)[-1] == "path" and path:
+                            reference_count += 1
+                            if reference_count > MAX_ARCHIVE_REFERENCES:
+                                raise ArchiveBudgetError("3MF model has too many component references")
+                            paths.add(path.lstrip("/"))
+                elif tag == "triangle":
+                    for name, paint in element.attrib.items():
+                        if name.rsplit("}", 1)[-1] != "paint_color" or not paint_pattern.fullmatch(paint):
+                            continue
+                        encoded = paint.encode("ascii")
+                        if encoded not in short_paints:
+                            painted_slots.update(_painted_states(encoded))
+                            if len(encoded) <= 3:
+                                short_paints.add(encoded)
+            if tag == "object":
+                selected_objects.pop()
+            parents.pop()
+            if parents:
+                parents[-1].remove(element)
+            element.clear()
+    return paths, painted_slots
+
+
 def extract_plate_extruder_set_from_3mf(zf: zipfile.ZipFile, plate_id: int) -> set[int]:
-    """Extruder/AMS slot indices (1-indexed) used by objects on ``plate_id``.
+    """Return 1-indexed filament slots used by the selected plate.
 
-    Three sources are unioned because Bambu Studio splits per-object extruder
-    info across THREE places depending on how the user assigned colours:
-
-    1. ``model_settings.config`` — top-level ``<metadata key="extruder">``
-       on each ``<object>`` (the "default extruder" for the whole object).
-    2. ``model_settings.config`` — per-``<part>`` ``<metadata key="extruder">``
-       overrides (used when the user split an object into multiple parts
-       with distinct filaments).
-    3. ``3D/Objects/object_*.model`` — ``paint_color`` attributes on
-       individual ``<triangle>`` elements (used when the user "painted" a
-       face with a different filament). TriangleSelector trees keep
-       every painted filament, including small regions of a triangle.
-
-    Without (3) the painted-face data is invisible: model_settings says
-    every object on a multi-color plate uses extruder 1 by default but the
-    actual print uses 3, 4, 12 etc. via face paint, so the SliceModal would
-    render only one filament dropdown for what's clearly a multi-colour
-    print (#1150 follow-up).
+    Include object and part assignments from model_settings.config, inline
+    TriangleSelector paint, and paint from referenced component model files.
     """
-    if "Metadata/model_settings.config" not in zf.namelist():
+    members = set(zf.namelist())
+    if "Metadata/model_settings.config" not in members:
         return set()
     try:
         root = read_xml_member(zf, "Metadata/model_settings.config")
     except (ET.ParseError, OSError):
         return set()
 
-    # Pass 1: object → set of extruders from XML metadata (sources 1 + 2)
-    # plus the per-object .model file path so we can later scan source 3.
-    object_extruders: dict[str, set[int]] = {}
-    object_model_paths: dict[str, list[str]] = {}
-    for obj_elem in root.findall(".//object"):
-        obj_id = obj_elem.get("id")
-        if not obj_id:
+    object_ids: set[str] = set()
+    for plate in root.findall(".//plate"):
+        marker = plate.find("metadata[@key='plater_id']")
+        try:
+            if marker is None or int(marker.get("value", "")) != plate_id:
+                continue
+        except ValueError:
             continue
-        extruders: set[int] = set()
-        top = obj_elem.find("metadata[@key='extruder']")
-        if top is not None:
-            try:
-                v = int(top.get("value", "0"))
-                if v > 0:
-                    extruders.add(v)
-            except (ValueError, TypeError):
-                pass
-        for part_elem in obj_elem.findall(".//part"):
-            part_ext = part_elem.find("metadata[@key='extruder']")
-            if part_ext is None:
+        object_ids = {
+            value
+            for instance in plate.findall("model_instance")[:MAX_ARCHIVE_REFERENCES]
+            for entry in instance.findall("metadata[@key='object_id']")
+            if (value := entry.get("value"))
+        }
+        break
+    if not object_ids:
+        return set()
+
+    used: set[int] = set()
+    for obj in root.findall(".//object"):
+        if obj.get("id", "") not in object_ids:
+            continue
+        for part in [obj, *obj.findall(".//part")]:
+            metadata = part.find("metadata[@key='extruder']")
+            if metadata is None:
                 continue
             try:
-                v = int(part_ext.get("value", "0"))
-                if v > 0:
-                    extruders.add(v)
-            except (ValueError, TypeError):
-                pass
-        object_extruders[obj_id] = extruders
+                slot = int(metadata.get("value", "0"))
+            except ValueError:
+                continue
+            if slot > 0:
+                used.add(slot)
 
-    # Pass 2: 3dmodel.model maps each <object id="N"> to its component
-    # .model file path(s). Bambu wraps object IDs that match
-    # model_settings.config IDs around <components><component
-    # path="/3D/Objects/object_K.model" objectid="..." /></components>.
-    # Strip xmlns prefixes on attributes so ElementTree can find them
-    # without namespace gymnastics — `p:path` becomes `path` etc.
-    if "3D/3dmodel.model" in zf.namelist():
-        try:
-            raw = read_text_member(zf, "3D/3dmodel.model")
-            stripped = re.sub(r'xmlns:?\w*="[^"]*"', "", raw)
-            stripped = re.sub(r"<(/?)\w+:", r"<\1", stripped)
-            stripped = re.sub(r" \w+:(\w+=)", r" \1", stripped)
-            model_root = ET.fromstring(stripped)
-            for obj_elem in model_root.findall(".//object"):
-                oid = obj_elem.get("id")
-                if not oid:
-                    continue
-                comps = obj_elem.find("components")
-                if comps is None:
-                    continue
-                paths = []
-                for c in comps.findall("component"):
-                    p = c.get("path")
-                    if p:
-                        paths.append(p.lstrip("/"))
-                if paths:
-                    object_model_paths[oid] = paths
-        except (ET.ParseError, OSError):
-            pass  # No 3dmodel — paint scan just won't apply
+    if "3D/3dmodel.model" not in members:
+        return used
+    try:
+        component_paths, inline_paints = _plate_model_sources(zf, object_ids)
+    except (ET.ParseError, OSError):
+        return used
+    used.update(inline_paints)
 
-    # Pass 3: scan paint_color attrs in each per-object .model file. Cache
-    # by file path because two objects often share the same component tree.
-    paint_cache: dict[str, set[int]] = {}
-
-    def _scan_paint(path: str) -> set[int]:
-        if path in paint_cache:
-            return paint_cache[path]
-        out: set[int] = set()
-        if path not in zf.namelist():
-            paint_cache[path] = out
-            return out
+    # Cache short paint codes shared by triangles and read each component once.
+    short_paints: set[bytes] = set()
+    for path in component_paths & members:
         try:
             data = read_zip_member(zf, path)
         except OSError:
-            paint_cache[path] = out
-            return out
-        # Cache whole-triangle paints and compact trees, whose codes often repeat.
-        short_paints: set[bytes] = set()
+            continue
         for match in _PAINT_COLOR_ATTR_RE.finditer(data):
             paint = match[1]
             if paint in short_paints:
                 continue
             if len(paint) <= 3:
                 short_paints.add(paint)
-            out.update(_painted_states(paint))
-        paint_cache[path] = out
-        return out
-
-    # Walk plates — collect extruders for objects on the requested plate.
-    used: set[int] = set()
-    for plate_elem in root.findall(".//plate"):
-        plater_id = None
-        for meta in plate_elem.findall("metadata"):
-            if meta.get("key") == "plater_id":
-                try:
-                    plater_id = int(meta.get("value", ""))
-                except (ValueError, TypeError):
-                    pass
-                break
-        if plater_id != plate_id:
-            continue
-        for inst in plate_elem.findall("model_instance")[:MAX_ARCHIVE_REFERENCES]:
-            for inst_meta in inst.findall("metadata"):
-                if inst_meta.get("key") != "object_id":
-                    continue
-                obj_id = inst_meta.get("value")
-                if not obj_id:
-                    continue
-                used.update(object_extruders.get(obj_id, set()))
-                for path in object_model_paths.get(obj_id, []):
-                    used.update(_scan_paint(path))
-        break
+            used.update(_painted_states(paint))
     return used

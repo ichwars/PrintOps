@@ -13,10 +13,10 @@ the printer goes away. Entity content is specified separately in
   `backend/app/services/mqtt_relay.py`). No new dependencies.
 - Discovery format: HA **device discovery** — one retained config message per
   device at `{discovery_prefix}/device/printops_{serial}/config` with a
-  `device` block and an `entities` array referencing the relay's existing
-  state/event topics (same mechanism as Bambuddy upstream, HA ≥ 2023.7).
-- Frontend: React + TypeScript settings UI (Settings → Network → MQTT
-  Publishing), i18n keys in all locales.
+  `device` block and an `components` map keyed by stable component IDs. Each component declares
+  its `platform` and references the appropriate state, availability or event topic.
+- Frontend: React + TypeScript settings UI (Settings → Integrations → Smart Home →
+  MQTT Publishing), i18n keys in all locales.
 
 ## Commands
 - Backend checks: `./test_backend.sh` (ruff + basedpyright + pytest)
@@ -32,8 +32,7 @@ backend/app/schemas/settings.py          → new settings keys (below)
 backend/app/api/routes/settings.py       → validation: discovery prefix ≠ topic prefix, no wildcards
 frontend/src/pages/SettingsPage.tsx      → toggle + discovery prefix field in MQTT card
 frontend/src/i18n/locales/*.ts           → new keys in every locale
-backend/tests/test_mqtt_discovery.py     → new tests
-frontend/src/__tests__/...               → settings UI tests
+backend/tests/unit/services/test_mqtt_discovery.py     → new tests
 docs/home-assistant-discovery.md         → user docs
 spec/SPEC-ha-entity-model.md             → entity content contract
 ```
@@ -68,18 +67,17 @@ via `retire_paho_client`. Type hints everywhere (basedpyright strict).
 3. **Removal**: publish empty retained payloads to all own config topics when:
    discovery toggled off, MQTT publishing disabled, topic or discovery prefix
    changed, printer deleted, or on clean shutdown. If the broker is
-   unreachable, queue the removal and execute it when the broker is reachable
-   again (including after a restart).
-4. **Constraints**: discovery messages reference only existing relay topics —
-   the relay's topic schema does not change in this module. Document: run only
-   one PrintOps instance per topic prefix on a broker.
+   unreachable, queue the full topic and retry upon reconnect to the original
+   broker within the same process.
+4. **Topics**: existing relay payload formats are preserved. Discovery adds a
+   retained per-printer availability topic for connection state and stage.
 
 ## Testing Strategy
-- `backend/tests/test_mqtt_discovery.py`: fake paho client; assert config
-  topics/payloads (device block, entities reference, retain), announce on
+- `backend/tests/unit/services/test_mqtt_discovery.py`: fake paho client; assert config
+  topics/payloads (device block, component map, retain), announce on
   first status, re-announce on birth message/reconnect, removal on
   toggle/prefix change/printer delete/shutdown, deferred removal when broker
-  down, prefix validation rules, restore-keeps-off rule.
+  down, prefix validation rules, disabled discovery.
 - Settings route tests for validation; frontend vitest for the new toggle and
   i18n completeness (`check:i18n`).
 - Manual check: `mosquitto_sub -t "homeassistant/device/#" -v` shows configs
@@ -100,7 +98,7 @@ via `retire_paho_client`. Type hints everywhere (basedpyright strict).
   `homeassistant/device/printops_*/config` messages and HA auto-creates the
   devices with available entities after a printer's first status.
 - Toggling discovery off, deleting a printer, or changing prefixes removes
-  the devices (empty retained configs), even after a restart in between.
+  the devices (empty retained configs). Pending removals are retried when the same broker reconnects.
 - Prefix validation rejects `homeassistant` == topic prefix and wildcards.
 - Full backend suite and frontend suite green; ruff/basedpyright clean.
 

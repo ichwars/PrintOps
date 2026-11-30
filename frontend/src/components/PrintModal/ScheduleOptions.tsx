@@ -2,16 +2,13 @@ import { useState, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Calendar, Clock, Hand, Power, Layers, Code, ListOrdered } from 'lucide-react';
 import { Checkbox, DatePicker, NumberField, TimeField, type DateKey } from '../ui';
+import { parseDateKey } from '../ui/dateMath';
 import type { ScheduleOptionsProps, ScheduleType } from './types';
 import {
-  formatDateInput,
   formatTimeInput,
-  parseDateInput,
   parseTimeInput,
   getTimePlaceholder,
-  toDateTimeLocalValue,
-  type DateFormat,
-  type TimeFormat,
+  localDateKey,
 } from '../../utils/date';
 
 /**
@@ -22,7 +19,6 @@ import {
 export function ScheduleOptionsPanel({
   options,
   onChange,
-  dateFormat = 'system',
   timeFormat = 'system',
   canControlPrinter = true,
   showStagger = false,
@@ -30,43 +26,35 @@ export function ScheduleOptionsPanel({
   hasGcodeSnippets = false,
 }: ScheduleOptionsProps) {
   const { t, i18n } = useTranslation();
-  const [dateValue, setDateValue] = useState('');
+  const [dateValue, setDateValue] = useState<DateKey>('');
   const [timeValue, setTimeValue] = useState('');
   const [isDateValid, setIsDateValid] = useState(true);
   const [isTimeValid, setIsTimeValid] = useState(true);
   const isInitializedRef = useRef(false);
 
-  // Initialize or sync from options.scheduledTime
   useEffect(() => {
     if (options.scheduleType !== 'scheduled') {
       isInitializedRef.current = false;
       return;
     }
+    if (isInitializedRef.current) return;
+    isInitializedRef.current = true;
 
-    // Initialize with default time (now + 1 hour) or from existing value
-    if (!isInitializedRef.current) {
-      isInitializedRef.current = true;
-      let date: Date;
-
-      if (options.scheduledTime) {
-        date = new Date(options.scheduledTime);
-        if (isNaN(date.getTime())) {
-          date = new Date();
-          date.setHours(date.getHours() + 1, 0, 0, 0);
-        }
-      } else {
-        date = new Date();
-        date.setHours(date.getHours() + 1, 0, 0, 0);
-        // Set initial value
-        onChange({ ...options, scheduledTime: toDateTimeLocalValue(date) });
-      }
-
-      setDateValue(formatDateInput(date, dateFormat as DateFormat));
-      setTimeValue(formatTimeInput(date, timeFormat as TimeFormat));
-      setIsDateValid(true);
-      setIsTimeValid(true);
+    const now = new Date();
+    const date = options.scheduledTime ? new Date(options.scheduledTime) : new Date(now);
+    if (!options.scheduledTime) {
+      date.setHours(date.getHours() + 1, 0, 0, 0);
+      onChange({ ...options, scheduledTime: date.toISOString() });
     }
-  }, [options.scheduleType, options.scheduledTime, dateFormat, timeFormat, onChange, options]);
+
+    const readable = Number.isFinite(date.getTime());
+    const day = readable ? localDateKey(date) : '';
+    const dateIsValid = readable && day >= localDateKey(now);
+    setDateValue(day);
+    setTimeValue(readable ? formatTimeInput(date, timeFormat) : '');
+    setIsDateValid(dateIsValid);
+    setIsTimeValid(dateIsValid && date > now);
+  }, [options.scheduleType, options.scheduledTime, timeFormat, onChange, options]);
 
   const handleScheduleTypeChange = (scheduleType: ScheduleType) => {
     onChange({
@@ -76,20 +64,30 @@ export function ScheduleOptionsPanel({
     });
   };
 
-  const updateScheduledTime = (newDateValue: string, newTimeValue: string) => {
-    const parsedDate = parseDateInput(newDateValue, dateFormat as DateFormat);
-    const parsedTime = parseTimeInput(newTimeValue);
+  const updateScheduledTime = (day: DateKey, value: string) => {
+    const localDay = parseDateKey(day);
+    const time = parseTimeInput(value);
+    const now = new Date();
+    const dateIsValid = Boolean(localDay) && day >= localDateKey(now);
+    let scheduledTime = '';
 
-    setIsDateValid(!!parsedDate);
-    setIsTimeValid(!!parsedTime);
-
-    if (parsedDate && parsedTime) {
-      parsedDate.setHours(parsedTime.hours, parsedTime.minutes, 0, 0);
-      const now = new Date();
-      if (parsedDate > now) {
-        onChange({ ...options, scheduledTime: toDateTimeLocalValue(parsedDate) });
+    if (localDay && time && dateIsValid) {
+      const candidate = new Date(
+        localDay.getUTCFullYear(), localDay.getUTCMonth(), localDay.getUTCDate(), time.hours, time.minutes,
+      );
+      // A skipped hour rolls forward in Date. Reject that instead of saving a different wall time.
+      if (localDateKey(candidate) === day && candidate.getHours() === time.hours && candidate.getMinutes() === time.minutes) {
+        const previous = new Date(options.scheduledTime);
+        // During a repeated hour, keep the original occurrence if the visible fields still match.
+        const chosen = localDateKey(previous) === day && previous.getHours() === time.hours
+          && previous.getMinutes() === time.minutes ? previous : candidate;
+        if (chosen > now) scheduledTime = chosen.toISOString();
       }
     }
+
+    setIsDateValid(dateIsValid);
+    setIsTimeValid(Boolean(time) && (!dateIsValid || Boolean(scheduledTime)));
+    onChange({ ...options, scheduledTime });
   };
 
   const handleTimeChange = (value: string) => {
@@ -97,18 +95,10 @@ export function ScheduleOptionsPanel({
     updateScheduledTime(dateValue, value);
   };
 
-  const handleCalendarDateChange = (value: DateKey | '') => {
-    if (!value) return;
-    const [year, month, day] = value.split('-').map(Number);
-    const date = new Date(year, month - 1, day, 12, 0, 0, 0);
-    const formatted = formatDateInput(date, dateFormat as DateFormat);
-    setDateValue(formatted);
-    updateScheduledTime(formatted, timeValue);
+  const handleCalendarDateChange = (value: DateKey) => {
+    setDateValue(value);
+    updateScheduledTime(value, timeValue);
   };
-
-  const calendarDateValue = /^\d{4}-\d{2}-\d{2}/.test(options.scheduledTime)
-    ? (options.scheduledTime.slice(0, 10) as DateKey)
-    : '';
 
   return (
     <div className="space-y-4">
@@ -165,7 +155,7 @@ export function ScheduleOptionsPanel({
               <DatePicker
                 ariaLabel={t('printModal.openCalendar')}
                 locale={i18n.resolvedLanguage ?? i18n.language}
-                value={calendarDateValue}
+                value={dateValue}
                 onValueChange={handleCalendarDateChange}
               />
             </div>
@@ -173,6 +163,7 @@ export function ScheduleOptionsPanel({
             <div className="w-32">
               <TimeField
                 aria-label={t('common.time', 'Time')}
+                aria-invalid={!isTimeValid || undefined}
                 className={`w-full px-3 py-2 bg-bambu-dark border rounded-lg text-white focus:outline-none ${
                   isTimeValid
                     ? 'border-bambu-dark-tertiary focus:border-bambu-green'
@@ -180,12 +171,12 @@ export function ScheduleOptionsPanel({
                 }`}
                 value={timeValue}
                 onChange={(e) => handleTimeChange(e.target.value)}
-                placeholder={getTimePlaceholder(timeFormat as TimeFormat)}
+                placeholder={getTimePlaceholder(timeFormat)}
               />
             </div>
           </div>
           {(!isDateValid || !isTimeValid) && (
-            <p className="mt-1 text-xs text-red-700 dark:text-red-400">
+            <p role="alert" className="mt-1 text-xs text-red-700 dark:text-red-400">
               {t('printModal.invalidDateTime')}
             </p>
           )}

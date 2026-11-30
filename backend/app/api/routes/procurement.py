@@ -2,13 +2,15 @@ from __future__ import annotations
 
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException, Query, Response, status
+from fastapi import APIRouter, HTTPException, Path, Query, Response, status
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.auth import RequirePermissionIfAuthEnabled
 from backend.app.core.database import DB_SESSION
 from backend.app.core.permissions import Permission
+from backend.app.models.procurement import WarehouseShoppingListItem
 from backend.app.models.user import User
 from backend.app.schemas.procurement import (
     FilamentResource,
@@ -19,9 +21,16 @@ from backend.app.schemas.procurement import (
     SupplierListResponse,
     SupplierRead,
     SupplierUpdate,
+    WarehousePurchaseOrderRead,
+    WarehousePurchaseOrderReceiptCreate,
+    WarehousePurchaseOrderReceiptHistoryRow,
+    WarehousePurchaseOrderReceiptRead,
+    WarehouseShoppingItemRead,
+    WarehouseShoppingResource,
 )
-from backend.app.services import procurement as service
+from backend.app.services import procurement as service, warehouse_shopping_list
 from backend.app.services.order_errors import ResourceInUseError
+from backend.app.services.warehouse_articles import WarehouseError
 
 router = APIRouter(tags=["procurement"])
 
@@ -213,5 +222,116 @@ async def delete_procurement_offer(
 ) -> Response:
     if not await service.deactivate_offer(db, offer_id):
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Procurement offer not found")
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/warehouse-shopping-list", response_model=list[WarehouseShoppingItemRead])
+async def list_warehouse_shopping_items(
+    db: AsyncSession = DB_SESSION,
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_READ),
+) -> list[WarehouseShoppingItemRead]:
+    items = await db.scalars(
+        select(WarehouseShoppingListItem)
+        .where(WarehouseShoppingListItem.small_part_id.is_not(None))
+        .order_by(WarehouseShoppingListItem.id)
+    )
+    return [warehouse_shopping_list.read_item(item) for item in items]
+
+
+@router.put("/warehouse-shopping-list/{kind}/{resource_id}", response_model=WarehouseShoppingItemRead)
+async def add_warehouse_shopping_item(
+    kind: WarehouseShoppingResource,
+    resource_id: int = Path(gt=0, le=2_147_483_647),
+    db: AsyncSession = DB_SESSION,
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_UPDATE),
+) -> WarehouseShoppingItemRead:
+    if kind == "warehouse":
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            detail={
+                "code": "warehouse_article_not_purchasable",
+                "message": "Only materials can be added to the shopping list.",
+            },
+        )
+    try:
+        item = await warehouse_shopping_list.add_item(db, resource_id)
+        result = warehouse_shopping_list.read_item(item)
+        await db.commit()
+    except WarehouseError as exc:
+        raise HTTPException(exc.status, detail={"code": exc.code, "message": str(exc)}) from exc
+    return result
+
+
+@router.get("/warehouse-purchase-orders", response_model=list[WarehousePurchaseOrderRead])
+async def list_warehouse_purchase_orders(
+    db: AsyncSession = DB_SESSION,
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_READ),
+) -> list[WarehousePurchaseOrderRead]:
+    return await warehouse_shopping_list.list_purchase_orders(db)
+
+
+@router.post(
+    "/warehouse-shopping-list/{item_id}/purchase-order",
+    response_model=WarehousePurchaseOrderRead,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_warehouse_purchase_order(
+    item_id: int = Path(gt=0, le=2_147_483_647),
+    db: AsyncSession = DB_SESSION,
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_UPDATE),
+) -> WarehousePurchaseOrderRead:
+    try:
+        order = await warehouse_shopping_list.create_purchase_order(db, item_id)
+        result = (await warehouse_shopping_list.list_purchase_orders(db, order_id=order.id))[0]
+        await db.commit()
+        return result
+    except WarehouseError as exc:
+        raise HTTPException(exc.status, detail={"code": exc.code, "message": str(exc)}) from exc
+
+
+@router.get(
+    "/warehouse-purchase-orders/{order_id}/receipts", response_model=list[WarehousePurchaseOrderReceiptHistoryRow]
+)
+async def list_warehouse_purchase_order_receipts(
+    order_id: int = Path(gt=0, le=2_147_483_647),
+    db: AsyncSession = DB_SESSION,
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_READ),
+) -> list[WarehousePurchaseOrderReceiptHistoryRow]:
+    try:
+        return await warehouse_shopping_list.list_order_receipts(db, order_id)
+    except WarehouseError as exc:
+        raise HTTPException(exc.status, detail={"code": exc.code, "message": str(exc)}) from exc
+
+
+@router.post(
+    "/warehouse-purchase-orders/{order_id}/receipts",
+    response_model=WarehousePurchaseOrderReceiptRead,
+    status_code=status.HTTP_201_CREATED,
+)
+async def receive_warehouse_purchase_order(
+    data: WarehousePurchaseOrderReceiptCreate,
+    order_id: int = Path(gt=0, le=2_147_483_647),
+    db: AsyncSession = DB_SESSION,
+    user: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_UPDATE),
+) -> WarehousePurchaseOrderReceiptRead:
+    try:
+        result = await warehouse_shopping_list.receive_purchase_order(
+            db, order_id, data, actor_id=user.id if user else None
+        )
+        await db.commit()
+        return result
+    except WarehouseError as exc:
+        await db.rollback()
+        raise HTTPException(exc.status, detail={"code": exc.code, "message": str(exc)}) from exc
+
+
+@router.delete("/warehouse-shopping-list/{item_id}", status_code=status.HTTP_204_NO_CONTENT, response_class=Response)
+async def remove_warehouse_shopping_item(
+    item_id: int = Path(gt=0, le=2_147_483_647),
+    db: AsyncSession = DB_SESSION,
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_UPDATE),
+) -> Response:
+    await warehouse_shopping_list.remove_items(db, [item_id])
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

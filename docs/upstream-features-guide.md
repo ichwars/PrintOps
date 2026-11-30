@@ -39,6 +39,40 @@ Zusammengehörige Einträge eines Auftrags erscheinen in derselben Gruppe.
 Einträge, für die dein Konto Lese- und Löschrechte hat. Ein Eintrag, den PrintOps
 als Quelle zum erneuten Anlegen einer Auftragsgruppe braucht, bleibt erhalten.
 
+## Material-Wartemeldungen auswerten
+
+Aktiviere im gewünschten Benachrichtigungskanal **Auftrag wartet**.
+Bei zu wenig Filament nennt PrintOps den Drucker, das Material, den Slot und die
+benötigte Menge. Ist die Restmenge bekannt, steht sie ebenfalls in der Meldung.
+Bei einem generischen Webhook enthält `waiting_reason` weiterhin den Code
+`filament_short`. Der lesbare Grund steht in `waiting_detail`.
+
+## Projektfälligkeit verwenden
+
+Wähle im Projektformular den Fälligkeitstag. Die Projektübersicht und die
+Detailansicht öffnen das Formular mit dem gespeicherten Kalendertag.
+Die Detailansicht zeigt denselben Tag in jeder Zeitzone an. Der Hinweis zur
+Fälligkeit zählt die Kalendertage ab dem heutigen Tag im Browser.
+
+## Wiederholte Drucke im Projektverlauf sehen
+
+Öffne das Projekt und scrolle zum Aktivitätsverlauf. Abgeschlossene und
+fehlgeschlagene Druckläufe einer Datei erscheinen dort als einzelne Einträge
+mit ihrer Abschlusszeit. Der Verlauf zeigt die Druckläufe, die du gemäß
+den Archiv- und Druckerrechten sehen darfst. Ältere Archive ohne separate
+Drucklaufhistorie behalten ihren bisherigen Eintrag.
+
+## Statistiken für einen Zeitraum exportieren
+
+Wähle im Dashboard den Zeitraum aus und öffne **Statistiken exportieren**.
+CSV, Excel und die Fehleranalyse übernehmen dieselbe Auswahl und gegebenenfalls
+den gewählten Benutzerfilter. Ein Anfangs- oder Enddatum gilt einschließlich
+des ganzen Tages in der Zeitzone des Browsers.
+
+**Gesamt** bezieht alle passenden Druckläufe in die Kennzahlen ein.
+Die wöchentliche Aufschlüsselung in den Exporten zeigt bis zu 104 Wochen am Ende
+des gewählten Zeitraums.
+
 ## Materialnummern und Bestandswarnungen
 
 In der Filamentübersicht lassen sich Spulen nach Materialidentität gruppieren.
@@ -148,6 +182,14 @@ Vorwarnung je Anbieter einschalten. Der Vorlauf ist zwischen einer und
 120 Minuten einstellbar, standardmäßig sind es fünf Minuten. PrintOps
 speichert pro Drucklauf die zuletzt gemeldete Schicht. Eine nach Neustart
 weiterlaufende Platte löst dafür keine zweite Vorwarnung aus.
+
+Erkennt PrintOps anhand des Druckerstatus eine erreichte programmierte
+Slicer-Pause, verwendet es die eigene Vorlage **Slicer Pause Reached**.
+Die Meldung geht an die für den Drucker aktivierten Fehlerkanäle und
+erscheint in Webhooks als `print_pause_scripted`. Wenn der Drucker den
+Pausencode und die Pausenstufe nacheinander übermittelt, wartet PrintOps
+mit der Zuordnung des Pausencodes auf die Stufenangabe. Gleichzeitig
+gemeldete Druckerfehler werden weiterhin als Fehler zugestellt.
 
 ## Wartung pro Drucker
 
@@ -268,11 +310,11 @@ verfügbar; die Anleitung bleibt daher im vorhandenen Dokumentationsverzeichnis.
 
 ## O06: Streaming-Overlay und OBS-URL
 
-Unter **Einstellungen → Integrationen → API & Metriken → Kamera-API-Tokens**
+Unter **Einstellungen → Geräteverwaltung → Kameras → Kamera-API-Tokens**
 steht der Streaming-Overlay-Builder für Nutzer mit Drucker-Lesezugriff und
 Kameraberechtigung. Wähle Drucker, Schriftgröße, Bildrate und die gewünschten
-Felder. Modell und Temperaturen sowie die PrintOps-Gestaltung im Hoch- oder
-Querformat sind optional; bestehende Overlay-URLs behalten ihre Darstellung.
+Felder. Modell und Temperaturen sind optional. Das Overlay verwendet die
+rahmenlose Darstellung auch bei bestehenden URLs mit dem Parameter `artwork`.
 Die Vorschau ist zunächst ausgeschaltet. Ein Klick startet sie, eine Änderung
 der Optionen schließt sie wieder. Kopiere die Overlay-URL über den Kopierbutton neben dem URL-Feld in eine
 OBS-Browserquelle. Der bestehende Kamera-Quell-URL-Builder bleibt separat.

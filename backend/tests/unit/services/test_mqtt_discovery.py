@@ -1,325 +1,302 @@
-"""Tests for HA MQTT device discovery (mqtt_discovery + ha_entity_model)."""
+"""Home Assistant discovery format, templates and retained-message lifecycle."""
 
-from unittest.mock import MagicMock
+import json
+from unittest.mock import AsyncMock, Mock
 
 import pytest
+from jinja2 import Environment, StrictUndefined
+from paho.mqtt.client import MQTT_ERR_NO_CONN, MQTT_ERR_SUCCESS
 
-from backend.app.services.ha_entity_model import ams_device_config, node_id_for_serial, printer_device_config
-from backend.app.services.mqtt_discovery import (
-    MQTTDiscoveryService,
-    validate_discovery_prefix,
-)
+from backend.app.services.bambu_state import PrinterState
+from backend.app.services.ha_entity_model import ams_device_config, printer_device_config
+from backend.app.services.mqtt_discovery import validate_discovery_prefix
+from backend.app.services.mqtt_relay import MQTTRelayService
+
+SERIAL = "00M09ABC"
+PRINTER_NODE = "printops_00m09abc"
+PRINTER_CONFIG = f"homeassistant/device/{PRINTER_NODE}/config"
+AMS_CONFIG = f"homeassistant/device/{PRINTER_NODE}_ams_128/config"
+AVAILABILITY = f"printops/printers/{SERIAL}/availability"
+STATUS = f"printops/printers/{SERIAL}/status"
+SETTINGS = {"mqtt_enabled": True, "mqtt_broker": "broker.local", "ha_discovery_enabled": True}
+AMS_UNIT = {
+    "id": 128,
+    "humidity": 12,
+    "temp": 31.5,
+    "dry_time": 45,
+    "serial_number": "AMS01",
+    "sw_ver": "01.02.00",
+    "is_ams_ht": True,
+    "trays": [{"id": 2, "type": "PLA", "color": "FF0000FF", "remain": 80, "brand": "Bambu", "name": "A00-Y2"}],
+}
+TEMPLATES = Environment(undefined=StrictUndefined)
 
 
-def make_relay(connected=True):
-    relay = MagicMock()
-    relay.enabled = True
-    relay.connected = connected
-    relay.topic_prefix = "printops"
-    relay.client = MagicMock()
-    relay._publish = MagicMock(return_value=True)
-    return relay
+def render(template, payload):
+    return TEMPLATES.from_string(template).render(value_json=payload)
+
+
+def ams_raw(unit):
+    return {
+        "id": str(unit["id"]),
+        "humidity": "12",
+        "temp": "31.5",
+        "tray": [{"id": str(tray["id"]), "tray_type": tray["type"]} for tray in unit["trays"]],
+    }
+
+
+def messages(client, topic):
+    return [call.args[1] for call in client.publish.call_args_list if call.args[0] == topic]
 
 
 @pytest.fixture
-def discovery():
-    svc = MQTTDiscoveryService()
-    yield svc
-    svc._devices.clear()
-    svc._pending_removals.clear()
+def relay(monkeypatch):
+    monkeypatch.setattr("backend.app.services.mqtt_relay.retire_paho_client", Mock())
+    service = MQTTRelayService()
+    service.STATUS_THROTTLE_SECONDS = 0
 
+    async def connect(*args):
+        service.client = Mock()
+        service.client.publish.return_value = Mock(rc=MQTT_ERR_SUCCESS)
+        service.client.publish.return_value.is_published.return_value = True
+        service._on_connect(service.client, None, {}, 0)
+        return True
 
-# --- prefix validation -------------------------------------------------------
+    service._connect = AsyncMock(side_effect=connect)
+    service._configure_smart_plug_service = AsyncMock()
+    return service
 
 
 @pytest.mark.parametrize(
-    ("prefix", "topic", "ok"),
+    ("prefix", "topic", "valid"),
     [
         ("homeassistant", "printops", True),
-        ("homeassistant/", "printops", True),
-        ("homeassistant", "homeassistant", False),
+        (" /homeassistant/ ", "printops", True),
+        ("homeassistant/", "homeassistant", False),
         ("ha+", "printops", False),
         ("ha/#", "printops", False),
-        ("", "printops", False),
+        ("ha\0", "printops", False),
+        ("/", "printops", False),
     ],
 )
-def test_validate_prefix(prefix, topic, ok):
-    assert (validate_discovery_prefix(prefix, topic) is None) == ok
+def test_validate_prefix(prefix, topic, valid):
+    assert (validate_discovery_prefix(prefix, topic) is None) == valid
 
 
-# --- entity model ------------------------------------------------------------
-
-
-def test_printer_device_config_structure():
-    cfg = printer_device_config(
+def test_printer_device_config_structure_and_events():
+    config = printer_device_config(
         topic_prefix="printops",
-        serial="00M09ABC",
+        serial=SERIAL,
         name="X1C",
         model="BL-P001",
         firmware="01.09.00.00",
         external_url="http://printops.local:8080",
     )
-    device = cfg["device"]
-    assert device["identifiers"] == ["printops_00m09abc"]
-    assert device["manufacturer"] == "Bambu Lab"
-    assert device["model"] == "BL-P001"
-    assert device["sw_version"] == "01.09.00.00"
-    assert device["configuration_url"] == "http://printops.local:8080"
-    assert cfg["origin"]["name"] == "PrintOps"
+    assert config["device"] == {
+        "identifiers": [PRINTER_NODE],
+        "name": "X1C",
+        "manufacturer": "Bambu Lab",
+        "serial_number": SERIAL,
+        "model": "BL-P001",
+        "sw_version": "01.09.00.00",
+        "configuration_url": "http://printops.local:8080",
+    }
+    assert config["origin"]["name"] == "PrintOps"
+    components = config["components"]
+    assert all(key == item["unique_id"] for key, item in components.items())
+    assert {item["platform"] for item in components.values()} == {"sensor", "binary_sensor", "event"}
 
-    entities = cfg["entities"]
-    components = {e["component"] for e in entities}
-    assert {"sensor", "binary_sensor", "event"} <= components
+    state = components[f"{PRINTER_NODE}_state"]
+    assert state["state_topic"] == STATUS
+    assert state["availability_mode"] == "all"
+    assert [source["topic"] for source in state["availability"]] == ["printops/status", AVAILABILITY]
+    online = components[f"{PRINTER_NODE}_online"]
+    assert online["state_topic"] == AVAILABILITY
+    assert online["payload_off"] == render(online["value_template"], {"status": "offline"})
+    assert [source["topic"] for source in online["availability"]] == ["printops/status"]
 
-    state = next(e for e in entities if e["object_id"].endswith("_state"))
-    assert state["state_topic"] == "printops/printers/00M09ABC/status"
-    assert "value_json.state" in state["value_template"]
-    assert len(state["availability"]) == 2  # relay online + printer connected
-
-    temp = next(e for e in entities if e["object_id"].endswith("_nozzle_temp"))
-    assert temp["device_class"] == "temperature"
-    assert temp["unit_of_measurement"] == "°C"
-
-    events = [e for e in entities if e["component"] == "event"]
-    event_topics = {e["state_topic"] for e in events}
-    assert "printops/printers/00M09ABC/print/started" in event_topics
-    assert "printops/printers/00M09ABC/filament/low" in event_topics
-
-
-def test_node_id_lowercase():
-    assert node_id_for_serial("ABC123") == "printops_abc123"
-
-
-# --- service behavior --------------------------------------------------------
-
-
-def test_configure_enables_only_with_relay(discovery):
-    relay = make_relay()
-    assert discovery.configure({"ha_discovery_enabled": True, "ha_discovery_prefix": "homeassistant"}, relay) is None
-    assert discovery.enabled is True
-    relay.enabled = False
-    discovery.configure({"ha_discovery_enabled": True}, relay)
-    assert discovery.enabled is False
+    events = [item for item in components.values() if item["platform"] == "event"]
+    assert {item["state_topic"].split(f"printops/printers/{SERIAL}/")[1] for item in events} == {
+        "print/started",
+        "print/completed",
+        "print/failed",
+        "error",
+        "filament/low",
+    }
+    for event in events:
+        assert json.loads(render(event["value_template"], {"filename": "part.3mf"})) == {
+            "event_type": event["event_types"][0],
+            "filename": "part.3mf",
+        }
 
 
-def test_configure_rejects_prefix_equal_topic(discovery):
-    relay = make_relay()
-    err = discovery.configure({"ha_discovery_enabled": True, "ha_discovery_prefix": "printops"}, relay)
-    assert err is not None
-    assert discovery.enabled is False
+def test_invalid_configuration_url_does_not_invalidate_device():
+    config = printer_device_config(topic_prefix="printops", serial=SERIAL, name="X1C", external_url="invalid-url")
+    assert "configuration_url" not in config["device"]
 
 
-def test_announce_publishes_retained_config(discovery):
-    relay = make_relay()
-    discovery.configure({"ha_discovery_enabled": True, "ha_discovery_prefix": "homeassistant"}, relay)
-    ok = discovery.announce_printer(serial="00M09ABC", name="X1C", model="BL-P001", firmware="1.0")
-    assert ok is True
-    relay._publish.assert_called_once()
-    topic, payload = relay._publish.call_args.args[:2]
-    assert topic == "homeassistant/device/printops_00m09abc/config"
-    assert relay._publish.call_args.kwargs.get("retain") is True
-    assert payload["device"]["name"] == "X1C"
-    assert "printops_00m09abc_state" in [e["object_id"] for e in payload["entities"]]
+@pytest.mark.parametrize("unit_id", [0, 128])
+def test_ams_templates_select_units_and_sparse_trays_by_id(unit_id):
+    unit = {**AMS_UNIT, "id": unit_id}
+    config = ams_device_config(topic_prefix="printops", printer_serial=SERIAL, printer_name="X1C", unit=unit)
+    assert config["device"]["via_device"] == PRINTER_NODE
+    assert config["device"]["model"] == "AMS HT"
+    prefix = f"{PRINTER_NODE}_ams_{unit_id}"
+    payload = {"ams": [{"id": 3, "humidity": 42, "trays": [{"id": 0, "type": "PETG"}]}, unit]}
+    humidity = config["components"][f"{prefix}_humidity"]
+    slot = config["components"][f"{prefix}_slot_2"]
+    assert render(humidity["value_template"], payload) == "12"
+    assert render(slot["value_template"], payload) == "PLA"
+    assert render(slot["value_template"], {"ams": [{"id": unit_id, "trays": []}]}) == "empty"
+    assert render(slot["value_template"], {}) == "empty"
+    assert json.loads(render(slot["json_attributes_template"], payload)) == {
+        "color": "FF0000FF",
+        "remaining": 80,
+        "brand": "Bambu",
+        "name": "A00-Y2",
+    }
 
 
-def test_announce_noop_when_disabled(discovery):
-    relay = make_relay()
-    discovery.configure({"ha_discovery_enabled": False}, relay)
-    assert discovery.announce_printer(serial="S", name="P") is False
-    relay._publish.assert_not_called()
+@pytest.mark.asyncio
+async def test_announce_and_replay_config_on_home_assistant_birth(relay):
+    await relay.configure(SETTINGS)
+    client = relay.client
+    client.subscribe.assert_called_once_with("homeassistant/status")
+    state = PrinterState(connected=True, firmware_version="1.0", raw_data={"ams": [ams_raw(AMS_UNIT)]})
+    await relay.on_printer_status(1, state, "X1C", SERIAL)
+    assert json.loads(messages(client, STATUS)[0])["ams"][0]["id"] == 128
+    assert json.loads(messages(client, PRINTER_CONFIG)[0])["device"]["sw_version"] == "1.0"
+    assert json.loads(messages(client, AMS_CONFIG)[0])["device"]["via_device"] == PRINTER_NODE
+    assert json.loads(messages(client, AVAILABILITY)[0])["status"] == "online"
+
+    client.publish.reset_mock()
+    await relay.on_printer_status(1, state, "X1C", SERIAL)
+    assert not messages(client, PRINTER_CONFIG)
+    assert not messages(client, AMS_CONFIG)
+    relay.discovery.handle_message("homeassistant/status", "online")
+    assert messages(client, PRINTER_CONFIG)
+    assert messages(client, AMS_CONFIG)
+    assert all(call.kwargs["retain"] for call in client.publish.call_args_list)
 
 
-def test_remove_printer_publishes_empty_payload(discovery):
-    relay = make_relay()
-    discovery.configure({"ha_discovery_enabled": True}, relay)
-    discovery.announce_printer(serial="00M09ABC", name="X1C")
-    relay._publish.reset_mock()
-    assert discovery.remove_printer("00M09ABC") is True
-    topic, payload = relay._publish.call_args.args[:2]
-    assert topic == "homeassistant/device/printops_00m09abc/config"
-    assert payload == ""
-    assert "printops_00m09abc" not in discovery._devices
+@pytest.mark.asyncio
+async def test_printer_loss_during_broker_outage_recovers_as_offline(relay):
+    await relay.configure(SETTINGS)
+    state = PrinterState(connected=True)
+    await relay.on_printer_status(1, state, "X1C", SERIAL)
+    client = relay.client
+
+    relay.connected = False
+    assert not await relay.on_printer_offline(1, "X1C", SERIAL)
+    client.publish.reset_mock()
+    relay._on_connect(client, None, {}, 0)
+    assert json.loads(messages(client, AVAILABILITY)[-1])["status"] == "offline"
+    assert messages(client, PRINTER_CONFIG)
+    await relay.on_printer_status(1, state, "X1C", SERIAL)
+    assert json.loads(messages(client, AVAILABILITY)[-1])["status"] == "online"
 
 
-def test_remove_queues_when_broker_down(discovery):
-    relay = make_relay(connected=False)
-    discovery.configure({"ha_discovery_enabled": True}, relay)
-    discovery._devices["printops_x"] = {"device": {}}
-    assert discovery.remove_printer("X") is False
-    assert "printops_x" in discovery._pending_removals
+@pytest.mark.asyncio
+async def test_removed_printer_retried_after_outage_and_failed_publish(relay):
+    await relay.configure(SETTINGS)
+    state = PrinterState(connected=True, raw_data={"ams": [ams_raw(AMS_UNIT)]})
+    await relay.on_printer_status(1, state, "X1C", SERIAL)
+    client = relay.client
+
+    relay.connected = False
+    relay.discovery.remove_printer(SERIAL)
+    client.publish.reset_mock()
+    client.publish.return_value = Mock(rc=MQTT_ERR_NO_CONN)
+    relay._on_connect(client, None, {}, 0)
+    assert messages(client, PRINTER_CONFIG) == [b""]
+
+    client.publish.reset_mock()
+    client.publish.return_value = Mock(rc=MQTT_ERR_SUCCESS)
+    client.publish.return_value.is_published.return_value = True
+    relay._on_connect(client, None, {}, 0)
+    assert messages(client, PRINTER_CONFIG) == [b""]
+    assert messages(client, AMS_CONFIG) == [b""]
+    assert messages(client, AVAILABILITY) == [b""]
+    assert all(call.kwargs == {"qos": 1, "retain": True} for call in client.publish.call_args_list)
+    relay._on_connect(client, None, {}, 0)
+    assert messages(client, PRINTER_CONFIG) == [b""]
 
 
-def test_reannounce_on_birth_message(discovery):
-    relay = make_relay()
-    discovery.configure({"ha_discovery_enabled": True}, relay)
-    discovery.announce_printer(serial="00M09ABC", name="X1C")
-    relay._publish.reset_mock()
-    discovery.handle_message("homeassistant/status", "online")
-    relay._publish.assert_called_once()
-    assert relay._publish.call_args.args[0] == "homeassistant/device/printops_00m09abc/config"
-    relay._publish.reset_mock()
-    discovery.handle_message("homeassistant/status", "offline")
-    relay._publish.assert_not_called()
+@pytest.mark.asyncio
+async def test_removed_ams_and_trays_and_partial_status(relay):
+    await relay.configure(SETTINGS)
+    client = relay.client
+    state = PrinterState(connected=True, raw_data={"ams": [ams_raw(AMS_UNIT)]})
+    await relay.on_printer_status(1, state, "X1C", SERIAL)
+    state.raw_data = {"ams": {"tray_now": 255}}
+    await relay.on_printer_status(1, state, "X1C", SERIAL)
+    assert len(messages(client, AMS_CONFIG)) == 1
+
+    state.raw_data = {"ams": [ams_raw({**AMS_UNIT, "trays": []})]}
+    await relay.on_printer_status(1, state, "X1C", SERIAL)
+    components = json.loads(messages(client, AMS_CONFIG)[-1])["components"]
+    assert components[f"{PRINTER_NODE}_ams_128_slot_2"] == {"platform": "sensor"}
+
+    state.raw_data = {"ams": []}
+    await relay.on_printer_status(1, state, "X1C", SERIAL)
+    assert messages(client, AMS_CONFIG)[-1] == b""
 
 
-def test_on_broker_connect_subscribes_and_reannounces(discovery):
-    relay = make_relay()
-    discovery.configure({"ha_discovery_enabled": True}, relay)
-    discovery.announce_printer(serial="00M09ABC", name="X1C")
-    relay._publish.reset_mock()
-    discovery.on_broker_connect()
-    relay.client.subscribe.assert_called_once_with("homeassistant/status")
-    relay._publish.assert_called_once()
-
-
-def test_clear_all_retracts_every_device(discovery):
-    relay = make_relay()
-    discovery.configure({"ha_discovery_enabled": True}, relay)
-    discovery.announce_printer(serial="AAA", name="A")
-    discovery.announce_printer(serial="BBB", name="B")
-    relay._publish.reset_mock()
-    discovery.clear_all()
-    assert relay._publish.call_count == 2
-    for call in relay._publish.call_args_list:
-        assert call.args[1] == ""
-        assert call.kwargs.get("retain") is True
-    assert discovery._devices == {}
-
-
-# --- AMS sub-devices -----------------------------------------------------------
-
-
-AMS_UNIT = {
-    "id": 1,
-    "humidity": 12,
-    "temp": 31.5,
-    "dry_time": 45,
-    "dry_status": 2,
-    "serial_number": "AMS01",
-    "sw_ver": "01.02.00",
-    "is_ams_ht": False,
-    "module_type": "AMS",
-    "trays": [
-        {
-            "id": 0,
-            "type": "PLA",
-            "color": "#FF0000",
-            "remain": 80,
-            "brand": "Bambu PLA Basic",
-            "name": "A00-Y2",
-            "exists": True,
-            "state": 11,
-        },
-        {"id": 1, "type": None, "color": None, "remain": 0, "brand": None, "name": None, "exists": False, "state": 9},
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"ha_discovery_enabled": False},
+        {"mqtt_enabled": False},
+        {"ha_discovery_prefix": "ha"},
+        {"mqtt_topic_prefix": "new"},
     ],
-}
+)
+async def test_reconfigure_retracts_on_old_connection(relay, change):
+    await relay.configure(SETTINGS)
+    await relay.on_printer_status(1, PrinterState(connected=True), "X1C", SERIAL)
+    old_client = relay.client
+
+    await relay.configure({**SETTINGS, **change})
+    assert messages(old_client, PRINTER_CONFIG)[-1] == b""
+    assert messages(old_client, AVAILABILITY)[-1] == b""
+    old_client.publish.return_value.wait_for_publish.assert_called()
+    old_client.disconnect.assert_called()
+    if relay.discovery.enabled:
+        await relay.on_printer_status(1, PrinterState(connected=True), "X1C", SERIAL)
+        prefix = change.get("ha_discovery_prefix", "homeassistant")
+        new_payload = json.loads(messages(relay.client, f"{prefix}/device/{PRINTER_NODE}/config")[0])
+        assert new_payload["components"][f"{PRINTER_NODE}_state"]["state_topic"].startswith(
+            change.get("mqtt_topic_prefix", "printops") + "/"
+        )
 
 
-def test_ams_device_config_structure():
-    cfg = ams_device_config(
-        topic_prefix="printops",
-        printer_serial="00M09ABC",
-        printer_name="X1C",
-        unit=AMS_UNIT,
-    )
-    device = cfg["device"]
-    assert device["identifiers"] == ["printops_00m09abc_ams_1"]
-    assert device["name"] == "X1C AMS 1"
-    assert device["via_device"] == "printops_00m09abc"
-    assert device["model"] == "AMS"
-    assert device["sw_version"] == "01.02.00"
-
-    humidity = next(e for e in cfg["entities"] if e["object_id"].endswith("_ams_1_humidity"))
-    assert humidity["unit_of_measurement"] == "%"
-    assert "value_json.ams[0].humidity" in humidity["value_template"]
-
-    slot = next(e for e in cfg["entities"] if e["object_id"].endswith("_ams_1_slot_0"))
-    assert slot["name"] == "Slot 1"
-    assert "value_json.ams[0].trays[0].type or 'empty'" in slot["value_template"]
-    assert "json_attributes_template" in slot
+@pytest.mark.asyncio
+async def test_queued_removal_targets_old_broker_and_prefix(relay):
+    await relay.configure(SETTINGS)
+    await relay.on_printer_status(1, PrinterState(connected=True), "X1C", SERIAL)
+    relay.connected = False
+    await relay.configure({**SETTINGS, "mqtt_broker": "other.local", "ha_discovery_prefix": "new"})
+    assert not messages(relay.client, PRINTER_CONFIG)
+    await relay.configure({**SETTINGS, "ha_discovery_enabled": False, "ha_discovery_prefix": "new"})
+    assert messages(relay.client, PRINTER_CONFIG) == [b""]
+    relay.client.subscribe.assert_not_called()
 
 
-def test_sync_ams_units_announces_and_retracts(discovery):
-    relay = make_relay()
-    discovery.configure({"ha_discovery_enabled": True}, relay)
-    discovery.announce_printer(serial="00M09ABC", name="X1C")
-    relay._publish.reset_mock()
-
-    discovery.sync_ams_units(printer_serial="00M09ABC", printer_name="X1C", units=[AMS_UNIT])
-    assert relay._publish.call_count == 1
-    topic, payload = relay._publish.call_args.args[:2]
-    assert topic == "homeassistant/device/printops_00m09abc_ams_1/config"
-    assert payload["device"]["name"] == "X1C AMS 1"
-
-    # Same unit again: no change. A removed unit: retracted.
-    relay._publish.reset_mock()
-    discovery.sync_ams_units(printer_serial="00M09ABC", printer_name="X1C", units=[AMS_UNIT])
-    relay._publish.assert_not_called()
-    discovery.sync_ams_units(printer_serial="00M09ABC", printer_name="X1C", units=[])
-    assert relay._publish.call_count == 1
-    assert relay._publish.call_args.args[1] == ""
-    assert "printops_00m09abc_ams_1" not in discovery._devices
+@pytest.mark.asyncio
+async def test_shutdown_retracts_owned_devices(relay):
+    await relay.configure(SETTINGS)
+    await relay.on_printer_status(1, PrinterState(connected=True), "X1C", SERIAL)
+    client = relay.client
+    await relay.disconnect(shutdown=True)
+    assert messages(client, PRINTER_CONFIG)[-1] == b""
+    assert json.loads(messages(client, "printops/status")[-1])["status"] == "offline"
 
 
-def test_remove_printer_retracts_ams_devices(discovery):
-    relay = make_relay()
-    discovery.configure({"ha_discovery_enabled": True}, relay)
-    discovery.announce_printer(serial="00M09ABC", name="X1C")
-    discovery.sync_ams_units(printer_serial="00M09ABC", printer_name="X1C", units=[AMS_UNIT])
-    relay._publish.reset_mock()
-
-    assert discovery.remove_printer("00M09ABC") is True
-    assert relay._publish.call_count == 2
-    topics = {call.args[0] for call in relay._publish.call_args_list}
-    assert "homeassistant/device/printops_00m09abc/config" in topics
-    assert "homeassistant/device/printops_00m09abc_ams_1/config" in topics
-    assert discovery._devices == {}
-
-
-def test_relay_status_payload_includes_ams():
-    """The relay status topic carries the AMS summary discovery templates read."""
-    from types import SimpleNamespace
-
-    from backend.app.services.mqtt_relay import MQTTRelayService
-
-    relay = MQTTRelayService()
-    relay.enabled = True
-    relay.connected = True
-    relay.topic_prefix = "printops"
-    relay.client = MagicMock()
-
-    captured = {}
-
-    def fake_publish(topic, payload, retain=False):
-        captured["topic"] = topic
-        captured["payload"] = payload
-        return True
-
-    relay._publish = fake_publish
-
-    state = SimpleNamespace(
-        raw_data={},
-        connected=True,
-        state="RUNNING",
-        progress=10.0,
-        remaining_time=5,
-        layer_num=1,
-        total_layers=10,
-        current_print="x",
-        subtask_name="y",
-        gcode_file="z.3mf",
-        temperatures={"nozzle": 200},
-        wifi_signal=-50,
-        chamber_light=True,
-        speed_level=2,
-        cooling_fan_speed=30,
-        big_fan1_speed=40,
-        big_fan2_speed=50,
-        heatbreak_fan_speed=60,
-    )
-    import asyncio
-
-    asyncio.run(relay.on_printer_status(1, state, "X1C", "00M09ABC"))
-    assert captured["topic"] == "printops/printers/00M09ABC/status"
-    assert "ams" in captured["payload"]
-    assert isinstance(captured["payload"]["ams"], list)
+@pytest.mark.asyncio
+async def test_disabled_discovery_keeps_status_payload(relay):
+    await relay.configure({**SETTINGS, "ha_discovery_enabled": False})
+    await relay.on_printer_status(1, PrinterState(connected=True), "X1C", SERIAL)
+    assert json.loads(messages(relay.client, STATUS)[0])["ams"] == []
+    assert not messages(relay.client, PRINTER_CONFIG)
+    assert not messages(relay.client, AVAILABILITY)

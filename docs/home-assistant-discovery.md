@@ -12,14 +12,14 @@ events, but cannot control the printer through discovery.
 
 ## Requirements
 
-- The MQTT relay is set up and connected (Settings → Network → MQTT Publishing).
+- The MQTT relay is set up and connected (Settings → Integrations → Smart Home → MQTT Publishing).
 - Home Assistant's MQTT integration is connected to the **same broker**.
 - MQTT discovery is on in Home Assistant (default: Settings → Devices &
   services → MQTT → Configure).
 
 ## Turning it on
 
-1. Settings → Network → **MQTT Publishing**.
+1. Settings → Integrations → Smart Home → **MQTT Publishing**.
 2. Enable MQTT publishing and connect.
 3. Turn on **Home Assistant Discovery**.
 4. Leave the **Discovery prefix** at `homeassistant` unless you changed it in
@@ -30,17 +30,18 @@ events, but cannot control the printer through discovery.
 | Home Assistant discovery | Publish one device discovery message per printer | Off |
 | Discovery prefix | Prefix Home Assistant listens on for discovery | `homeassistant` |
 
-The discovery prefix must differ from the topic prefix and must not contain
-`+` or `#`; the settings save rejects invalid combinations. Run only one
-PrintOps instance per topic prefix on a broker — two instances would retract
-each other's devices.
+Use a nonempty discovery prefix that differs from the relay topic prefix and
+contains no MQTT wildcards. On a shared broker, give PrintOps instances
+different relay topic prefixes and avoid registering the same printer serial
+under the same discovery prefix.
 
 ## What appears in Home Assistant
 
 Each printer becomes a device (manufacturer Bambu Lab, model, serial, firmware;
 links to the external URL if set). Entities read the existing retained status
 topic `printops/printers/{serial}/status` and are available only while the
-relay is online and the printer is connected.
+relay is online and the printer is connected. The Online sensor remains
+available while the relay is online and reports whether the printer is connected.
 
 Sensors: state, stage, progress, remaining time, current print, layer, nozzle /
 nozzle target / bed / bed target / chamber temperature, WiFi signal (disabled
@@ -68,10 +69,13 @@ unit appears as a device, a removed unit is retracted.
 - Devices are re-announced when the broker reconnects and when Home Assistant
   sends its birth message (`homeassistant/status` = `online`); configs are
   retained, so HA also finds them after its own restart.
-- Deleting a printer, disabling discovery, disabling MQTT, or changing either
-  prefix retracts the devices (empty retained config). If the broker is
-  unreachable at that moment, the removal is queued and executed once the
-  broker is reachable again, including after a restart.
+- Deleting a printer, disabling discovery or MQTT, changing brokers or either
+  prefix, and clean shutdown retract affected devices with empty retained config
+  messages. If the original broker is unreachable, PrintOps retries the
+  removals when it reconnects to that broker during the same process.
+- The retained `printops/printers/{serial}/availability` topic carries the
+  printer's connection status and current stage while discovery is enabled.
+  A broker last will marks the relay offline if it loses its connection.
 
 ## Troubleshooting
 
@@ -79,5 +83,5 @@ unit appears as a device, a removed unit is retracted.
 | --- | --- |
 | No device appears | Relay shows connected; HA MQTT integration uses the same broker; discovery prefix matches; printer has reported at least one status |
 | `mosquitto_sub -t "homeassistant/device/#" -v` shows nothing | Discovery is off, or discovery prefix == topic prefix (rejected at save) |
-| Device stays after removal | Delete it in HA (Settings → Devices & services → MQTT) or clear the retained config on the broker |
+| Device stays after removal | Clear its retained config on the original broker if PrintOps restarted before it could send the removal |
 | All entities unavailable | PrintOps or the printer is offline — see the availability rules above |
