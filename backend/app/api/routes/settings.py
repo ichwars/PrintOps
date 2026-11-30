@@ -742,7 +742,8 @@ async def create_backup_zip(output_path: Path | None = None) -> tuple[Path, str]
                         for table in metadata.tables.values():
                             columns = ", ".join(column.name for column in table.columns)
                             placeholders = ", ".join("?" for _ in table.columns)
-                            insert_sql = f"INSERT INTO {table.name} ({columns}) VALUES ({placeholders})"  # noqa: S608
+                            # Identifiers come from ORM metadata; executemany binds every value.
+                            insert_sql = f"INSERT INTO {table.name} ({columns}) VALUES ({placeholders})"  # nosec B608  # noqa: S608
                             async with conn.stream(table.select()) as result:
                                 async for rows in result.partitions(512):
                                     await dst.executemany(
@@ -888,10 +889,11 @@ async def _import_sqlite_to_postgres(sqlite_path: Path, postgres_url: str):
 
             # Load and validate within the same transaction as the schema swap.
             for table_name in sorted_tables:
-                async with src.execute(f"SELECT * FROM {table_name}") as cursor:  # noqa: S608
+                pg_table = metadata.tables[table_name]
+                # Use the canonical ORM identifier after intersecting the table names above.
+                async with src.execute(f"SELECT * FROM {pg_table.name}") as cursor:  # noqa: S608  # nosec B608
                     # Filter to columns that exist in the Postgres table
                     src_columns = [column[0] for column in cursor.description]
-                    pg_table = metadata.tables[table_name]
                     pg_columns = pg_table.columns.keys()
                     restored_columns = [c for c in src_columns if c in pg_columns]
                     value_fixes = project_fields if table_name == "projects" else {}
@@ -903,9 +905,10 @@ async def _import_sqlite_to_postgres(sqlite_path: Path, postgres_url: str):
                     col_list = ", ".join(columns)
                     param_list = ", ".join(f":{c}" for c in columns)
                     # ON CONFLICT DO NOTHING handles duplicate rows from SQLite (which doesn't enforce unique constraints)
+                    # Only ORM columns and fixed project fields enter the statement; row values are bound.
                     insert_sql = text(
-                        f"INSERT INTO {table_name} ({col_list}) VALUES ({param_list}) ON CONFLICT DO NOTHING"
-                    )  # noqa: S608  # nosec B608
+                        f"INSERT INTO {pg_table.name} ({col_list}) VALUES ({param_list}) ON CONFLICT DO NOTHING"  # nosec B608
+                    )  # noqa: S608
 
                     # Identify columns that need type conversion (SQLite stores booleans
                     # as int and datetimes as str — asyncpg requires native Python types)
