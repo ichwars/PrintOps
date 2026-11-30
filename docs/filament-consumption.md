@@ -66,6 +66,11 @@ interne Zuordnungen bleiben bei einem Moduswechsel erhalten, beeinflussen aber
 weder Slotanzeigen noch Spoolman-Bestände. Auch bei unterbrochener Verbindung
 wird keine interne Zuordnung als Ersatz angeboten.
 
+Der Schalter „Unbekannte RFID-Spulen automatisch hinzufügen“ wird direkt
+gespeichert. Die Anzeige übernimmt den vom Server bestätigten Wert. Ist die
+Option ausgeschaltet, kann eine unbekannte Spule weiterhin bewusst aus ihrem
+AMS-Slot hinzugefügt werden.
+
 Liest ein neuer Slot den bekannten RFID-Tag einer Spule, entfernt PrintOps ihre
 alten Slotzuordnungen. Ein bloßer Material- oder Farbtreffer reicht dafür nicht.
 Melden zwei Slots gleichzeitig denselben Tag, bleiben beide Zuordnungen
