@@ -183,6 +183,12 @@ Vorwarnung je Anbieter einschalten. Der Vorlauf ist zwischen einer und
 speichert pro Drucklauf die zuletzt gemeldete Schicht. Eine nach Neustart
 weiterlaufende Platte löst dafür keine zweite Vorwarnung aus.
 
+Erkennt PrintOps anhand des Druckerstatus eine erreichte programmierte
+Slicer-Pause, verwendet es die eigene Vorlage **Slicer Pause Reached**.
+Die Meldung geht an die für den Drucker aktivierten Fehlerkanäle und
+erscheint in Webhooks als `print_pause_scripted`. Gleichzeitig gemeldete
+Druckerfehler werden weiterhin als Fehler zugestellt.
+
 ## Wartung pro Drucker
 
 Für Wartungsaufgaben gilt das eingestellte Intervall je Drucker, auch

@@ -9174,6 +9174,7 @@ useEmbeddedHint: 'Esegue lo slicing come impostato dal designer (pareti, riempim
       print_progress: 'Avanzamento',
       printer_offline: 'Stampante offline',
       printer_error: 'Errore stampante',
+      print_pause_scripted: 'Pausa dello slicer raggiunta',
       filament_low: 'Filamento scarso',
       maintenance_due: 'Manutenzione necessaria',
       test: 'Prova',

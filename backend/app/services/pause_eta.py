@@ -14,7 +14,7 @@ from backend.app.schemas.settings import DEFAULT_PAUSE_WARNING_MINUTES, MAX_PAUS
 from backend.app.utils.gcode_pause_points import PausePoint, extract_pause_points
 
 if TYPE_CHECKING:
-    from backend.app.services.bambu_mqtt import PrinterState
+    from backend.app.services.bambu_state import HMSError, PrinterState
     from backend.app.services.printer_manager import PrinterManager
 
 
@@ -30,6 +30,21 @@ class PauseTracking:
 
 def _identity(state: PrinterState) -> tuple[str | None, str | None, str | None]:
     return (state.subtask_id, state.subtask_name, state.gcode_file)
+
+
+def scripted_pause_filename(state: PrinterState) -> str | None:
+    # Studio's stage 5 confirms the M400 pause. The print-error code alone
+    # can also describe a manual pause on some printer models.
+    if state.connected and state.state == "PAUSE" and state.stg_cur == 5:
+        return state.subtask_name or state.gcode_file or "Unknown"
+    return None
+
+
+def partition_scripted_pause(errors: list[HMSError], pause_filename: str | None) -> tuple[str | None, list[HMSError]]:
+    if pause_filename is None:
+        return None, errors
+    faults = [error for error in errors if error.full_code != "03008001"]
+    return (pause_filename if len(faults) != len(errors) else None), faults
 
 
 def next_pause(state: PrinterState) -> dict | None:

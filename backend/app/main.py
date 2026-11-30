@@ -97,6 +97,8 @@ from backend.app.services import (
     active_print_provenance as print_provenance,
     business_runtime,
     fallback_archive_recovery as fallback_recovery,
+    notification_pauses,
+    pause_eta,
     slot_unlink_grace,
 )
 from backend.app.services.ams_assignment_lock import get_ams_assignment_lock
@@ -130,7 +132,6 @@ from backend.app.services.mqtt_relay import mqtt_relay
 from backend.app.services.mqtt_smart_plug import mqtt_smart_plug_service
 from backend.app.services.notification_service import notification_service
 from backend.app.services.obico_detection import obico_detection_service
-from backend.app.services.pause_eta import observe as observe_scheduled_pause
 from backend.app.services.print_completion_identity import (
     bump_library_file_usage_if_completed as _bump_library_file_usage_if_completed,
     update_queue_status_for_completion,
@@ -1260,7 +1261,7 @@ async def on_printer_status_change(printer_id: int, state: PrinterState):
             pending.cancel()
         await _relay_printer_reconnect(printer_id)
 
-    observe_scheduled_pause(printer_id, state, printer_manager)
+    pause_eta.observe(printer_id, state, printer_manager)
 
     # Only broadcast if something meaningful changed (reduce WebSocket spam)
     # Include rounded temperatures to detect meaningful temp changes (within 1 degree)
@@ -1392,13 +1393,7 @@ async def on_printer_status_change(printer_id: int, state: PrinterState):
         _last_progress_milestone[printer_id] = 0
         _first_layer_notified[printer_id] = False
 
-    # HMS error codes that should not trigger notifications even though they
-    # have known descriptions (e.g. user-initiated actions, not real errors).
-    _HMS_NOTIFICATION_SUPPRESS = {
-        "0500_400E",  # Printing was cancelled (user action, not an error)
-    }
-
-    # Check for new HMS errors and send notifications
+    pause_filename = pause_eta.scripted_pause_filename(state)
     current_hms_errors = getattr(state, "hms_errors", []) or []
     new_errors = await _take_new_hms_faults_and_save(
         printer_id, current_hms_errors, state.state if state.connected else None
@@ -1408,33 +1403,28 @@ async def on_printer_status_change(printer_id: int, state: PrinterState):
             async with async_session() as db:
                 from backend.app.models.printer import Printer
 
-                result = await db.execute(select(Printer).where(Printer.id == printer_id))
-                printer = result.scalar_one_or_none()
+                printer = await db.get(Printer, printer_id)
                 printer_name = printer.name if printer else f"Printer {printer_id}"
+                image = await _capture_snapshot_for_notification(printer_id, printer, logging.getLogger(__name__))
 
-                # Capture camera snapshot once for all error notifications
-                error_image_data = await _capture_snapshot_for_notification(
-                    printer_id, printer, logging.getLogger(__name__)
-                )
+                scripted, faults = pause_eta.partition_scripted_pause(new_errors, pause_filename)
+                if scripted is not None:
+                    await notification_pauses.send_scripted_pause(
+                        notification_service, printer_id, printer_name, scripted, db, image
+                    )
 
                 sent_count = 0
-                for error in new_errors:
-                    # Build short code like "0700_8010"
-                    # Mask to 16 bits to handle printers that send larger values
-                    error_code_int = int(error.code.replace("0x", ""), 16) if error.code else 0
-                    error_code_masked = error_code_int & 0xFFFF
-                    short_code = f"{(error.attr >> 16) & 0xFFFF:04X}_{error_code_masked:04X}"
-
-                    # The parser resolves the full manufacturer identifier once.
-                    description = error.description
-                    if not description or short_code in _HMS_NOTIFICATION_SUPPRESS:
+                for error in faults:
+                    # Cancelled prints can still report a user-action echo.
+                    if not error.description or _hms_short_code(error.attr, error.code) == "0500_400E":
                         continue
-
-                    error_type = _hms_error_title(error.module)
-                    error_detail = description
-
                     await notification_service.on_printer_error(
-                        printer_id, printer_name, error_type, db, error_detail, image_data=error_image_data
+                        printer_id,
+                        printer_name,
+                        _hms_error_title(error.module),
+                        db,
+                        error.description,
+                        image_data=image,
                     )
                     sent_count += 1
 
@@ -1445,7 +1435,7 @@ async def on_printer_status_change(printer_id: int, state: PrinterState):
 
                 # Also publish to MQTT relay
                 printer_info = printer_manager.get_printer(printer_id)
-                if printer_info:
+                if printer_info and faults:
                     errors_data = [
                         {
                             "code": e.code,
@@ -1457,7 +1447,7 @@ async def on_printer_status_change(printer_id: int, state: PrinterState):
                             "actions": e.actions,
                             "job_id": e.job_id,
                         }
-                        for e in new_errors
+                        for e in faults
                     ]
                     await mqtt_relay.on_printer_error(
                         printer_id, printer_info.name, printer_info.serial_number, errors_data
