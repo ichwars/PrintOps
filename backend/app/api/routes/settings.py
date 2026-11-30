@@ -689,7 +689,7 @@ async def create_backup_zip(output_path: Path | None = None) -> tuple[Path, str]
     Returns (zip_path, filename).
     """
     import aiosqlite
-    from sqlalchemy import type_coerce
+    from sqlalchemy import Numeric, type_coerce
     from sqlalchemy.types import NullType
 
     from backend.app.core.database import Base, engine
@@ -732,14 +732,22 @@ async def create_backup_zip(output_path: Path | None = None) -> tuple[Path, str]
                         cols.append(f"PRIMARY KEY ({', '.join(pk_cols)})")
                     await dst.execute(f"CREATE TABLE IF NOT EXISTS {table.name} ({', '.join(cols)})")  # noqa: S608
 
-                def serialize_value(value):
+                def serialize_value(value, scale):
                     if isinstance(value, (list, dict)):
                         return json.dumps(value)
                     if isinstance(value, Decimal):
                         numeric = float(value)
-                        if not value.is_finite() or Decimal(str(numeric)) != value:
+                        if (
+                            not value.is_finite()
+                            or Decimal(str(numeric)) != value
+                            or (scale is not None and Decimal(format(numeric, f".{scale}f")) != value)
+                        ):
                             raise ValueError("A decimal value cannot be preserved in this portable SQLite backup")
                         return numeric
+                    if isinstance(value, datetime):
+                        if value.tzinfo is not None:
+                            value = value.astimezone(timezone.utc).replace(tzinfo=None)
+                        return value.isoformat(sep=" ", timespec="microseconds")
                     if isinstance(value, date):
                         return value.isoformat()
                     return value
@@ -755,10 +763,21 @@ async def create_backup_zip(output_path: Path | None = None) -> tuple[Path, str]
                             insert_sql = f"INSERT INTO {table.name} ({columns}) VALUES ({placeholders})"  # nosec B608  # noqa: S608
                             # Preserve persisted values from TypeDecorator columns such as scaled warehouse quantities.
                             stored_values = select(*(type_coerce(column, NullType()) for column in table.columns))
+                            scales = [
+                                column.type.scale if isinstance(column.type, Numeric) else None
+                                for column in table.columns
+                            ]
                             async with conn.stream(stored_values) as result:
                                 async for rows in result.partitions(512):
                                     await dst.executemany(
-                                        insert_sql, [tuple(serialize_value(value) for value in row) for row in rows]
+                                        insert_sql,
+                                        [
+                                            tuple(
+                                                serialize_value(value, scale)
+                                                for value, scale in zip(row, scales, strict=True)
+                                            )
+                                            for row in rows
+                                        ],
                                     )
 
                 await dst.commit()
@@ -1085,7 +1104,7 @@ async def _restore_full_backup(file: UploadFile):
     from backend.app.core.auth_sessions import handle_restored_sessions
     from backend.app.core.database import close_all_connections, init_db, reinitialize_database
     from backend.app.core.db_dialect import is_sqlite
-    from backend.app.core.restore_write_guard import pause_api_writes
+    from backend.app.core.restore_api_guard import pause_api_requests
     from backend.app.services.full_backup_files import (
         backup_directories,
         copy_sqlite,
@@ -1118,6 +1137,7 @@ async def _restore_full_backup(file: UploadFile):
             verify_restored_document_artifacts,
         )
 
+        await restore_scope.enter_async_context(pause_api_requests())
         document_manifest_present = (temp_path / "document-evidence" / "document-layout-manifest.json").is_file()
         document_integrity_issues = await run_in_threadpool(
             verify_restored_document_artifacts,
@@ -1126,7 +1146,6 @@ async def _restore_full_backup(file: UploadFile):
             destination_root=resolve_data_dir(),
         )
 
-        await restore_scope.enter_async_context(pause_api_writes())
         previous_key: bytes | None = None
         installed_key: Path | None = None
         database_restored = False

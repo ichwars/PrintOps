@@ -1,4 +1,4 @@
-"""Keep HTTP mutations away from the database and files during full restore."""
+"""Keep data API requests away from the database and files during full restore."""
 
 from contextlib import asynccontextmanager
 
@@ -8,15 +8,15 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from backend.app.core.config import settings
 
-_writes = 0
+_active_requests = 0
 _restoring = False
 
 
 @asynccontextmanager
-async def pause_api_writes():
+async def pause_api_requests():
     global _restoring
-    if _writes:
-        raise HTTPException(409, "API changes are in progress. Retry the restore after they finish")
+    if _active_requests:
+        raise HTTPException(409, "API requests are in progress. Retry the restore after they finish")
     _restoring = True
     try:
         yield
@@ -24,13 +24,13 @@ async def pause_api_writes():
         _restoring = False
 
 
-class RestoreWriteGuard:
+class RestoreApiGuard:
     def __init__(self, app: ASGIApp):
         self.app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        global _writes
-        if scope["type"] != "http" or scope["method"] in {"GET", "HEAD", "OPTIONS"}:
+        global _active_requests
+        if scope["type"] != "http" or scope["method"] == "OPTIONS":
             await self.app(scope, receive, send)
             return
 
@@ -47,8 +47,8 @@ class RestoreWriteGuard:
             await JSONResponse({"detail": "A full restore is in progress"}, status_code=409)(scope, receive, send)
             return
 
-        _writes += 1
+        _active_requests += 1
         try:
             await self.app(scope, receive, send)
         finally:
-            _writes -= 1
+            _active_requests -= 1

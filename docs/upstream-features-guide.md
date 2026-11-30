@@ -239,11 +239,12 @@ Verweise auf externe Bibliotheksordner bleiben erhalten. Die Dateien dieser
 externen Ordner sicherst du separat.
 
 PrintOps verarbeitet ZIP-Dateien im Hintergrund, damit die Oberfläche während
-der Archivarbeit erreichbar bleibt. Während PrintOps die Datenbank und die
-Dateien wiederherstellt, sind neue Änderungen über die API vorübergehend
-gesperrt. Warte laufende Uploads oder andere Änderungen ab und wiederhole die
-Wiederherstellung, falls PrintOps einen Konflikt meldet. Starte PrintOps
-nach einer erfolgreichen Wiederherstellung neu.
+der Archivarbeit erreichbar bleibt. Beim Austausch der Datenbank und der
+Dateien pausiert PrintOps vorübergehend den Zugriff auf Anwendungsdaten.
+Das schützt auch Dateiverweise, die PrintOps beim Abruf aktualisiert. Warte
+laufende Zugriffe ab und wiederhole die Wiederherstellung, falls PrintOps
+einen Konflikt meldet. Starte PrintOps nach einer erfolgreichen
+Wiederherstellung neu.
 
 Ein PostgreSQL-Export bricht ab, wenn die portable SQLite-Datei einen
 Dezimalwert nur gerundet speichern könnte. Die bisherige Sicherung bleibt

@@ -83,15 +83,18 @@ async def restore_backup(
     _: User | None = RequirePermissionIfAuthEnabled(Permission.SETTINGS_RESTORE),
 ):
     """Restore from a scheduled backup file on the server."""
-    settings = await local_backup_service._load_settings()
-    file_path = local_backup_service.resolve_backup_file(settings["path"], filename)
-    if file_path is None:
-        return JSONResponse(status_code=404, content={"success": False, "message": "Backup not found"})
+    from backend.app.api.routes.settings import _restore_full_backup
+    from backend.app.services.full_backup_files import finish_restore_on_cancel, full_backup_operation
 
-    from backend.app.api.routes.settings import restore_backup as settings_restore_backup
+    async with full_backup_operation():
+        settings = await local_backup_service._load_settings()
+        file_path = local_backup_service.resolve_backup_file(settings["path"], filename)
+        if file_path is None:
+            return JSONResponse(status_code=404, content={"success": False, "message": "Backup not found"})
 
-    with await run_in_threadpool(file_path.open, "rb") as backup:
-        return await settings_restore_backup(file=UploadFile(filename=filename, file=backup))
+        with await run_in_threadpool(file_path.open, "rb") as backup:
+            upload = UploadFile(filename=filename, file=backup)
+            return await finish_restore_on_cancel(_restore_full_backup(upload))
 
 
 @router.delete("/backups/{filename}")

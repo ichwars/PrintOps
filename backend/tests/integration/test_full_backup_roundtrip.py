@@ -177,6 +177,10 @@ async def test_postgres_backup_and_restore_preserves_cyclic_archive_links(
     with zipfile.ZipFile(zip_path) as backup:
         portable_db = tmp_path / "portable.db"
         portable_db.write_bytes(backup.read("printops.db"))
+    with closing(sqlite3.connect(portable_db)) as portable:
+        assert portable.execute(
+            "SELECT stock_checked_at FROM warehouse_articles WHERE stock_checked_at < '2026-02-09 09:00:00.000000'"
+        ).fetchall() == [("2026-02-09 08:12:00.000000",)]
     await _import_sqlite_to_postgres(portable_db, settings.database_url)
 
     async with test_engine.connect() as connection:
@@ -188,16 +192,21 @@ async def test_postgres_backup_and_restore_preserves_cyclic_archive_links(
             )
         )
         assert restored.one() == (archive_id, file_id, folder_id, {"fixture": ["kept"]})
-        assert (
-            await connection.scalar(
-                text(
-                    "SELECT count(*) FROM pg_constraint WHERE contype = 'f' AND convalidated "
-                    "AND conrelid IN ('print_archives'::regclass, 'library_files'::regclass, 'library_folders'::regclass) "
-                    "AND array_length(conkey, 1) = 1"
-                )
+        equipment = await connection.execute(text("SELECT acquisition_date, acquisition_value FROM equipment"))
+        assert equipment.one() == (acquired, Decimal("1234.56"))
+        warehouse = await connection.execute(text("SELECT sale_price, stock_checked_at FROM warehouse_articles"))
+        assert warehouse.one() == (2_000_001, checked_at)
+        valid_links = await connection.execute(
+            text(
+                "SELECT conrelid::regclass::text, confrelid::regclass::text FROM pg_constraint "
+                "WHERE contype = 'f' AND convalidated"
             )
-            >= 3
         )
+        assert {
+            ("print_archives", "library_files"),
+            ("library_files", "library_folders"),
+            ("library_folders", "print_archives"),
+        }.issubset(set(valid_links))
 
 
 @pytest.mark.parametrize("prior_key", [None, b"prior-test-key"])
@@ -283,13 +292,20 @@ async def test_cancelled_restore_keeps_database_and_key_in_sync(tmp_path, monkey
         assert restored.execute("SELECT value FROM restored_sample").fetchone() == ("new",)
 
 
+@pytest.mark.parametrize(
+    "amount, unit_price",
+    [
+        (Decimal("1234567890123456.78"), Decimal("1")),
+        (Decimal("1.00"), Decimal("123456789012.12346")),
+    ],
+)
 async def test_portable_backup_preserves_previous_archive_if_decimal_would_round(
-    tmp_path, db_session, test_engine, monkeypatch
+    tmp_path, db_session, test_engine, monkeypatch, amount, unit_price
 ):
     if is_sqlite():
         pytest.skip("Requires isolated PostgreSQL")
     from backend.app.models.business_profile import BusinessProfile
-    from backend.app.models.commercial_document import CommercialDocument
+    from backend.app.models.commercial_document import CommercialDocument, CommercialDocumentLine
 
     monkeypatch.setattr(database, "engine", test_engine)
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
@@ -308,7 +324,19 @@ async def test_portable_backup_preserves_previous_archive_if_decimal_would_round
             business_profile_id=profile.id,
             language="de",
             currency="EUR",
-            total_amount=Decimal("1234567890123456.78"),
+            total_amount=amount,
+            lines=[
+                CommercialDocumentLine(
+                    position=1,
+                    description="Precision fixture",
+                    quantity=Decimal("1"),
+                    unit_code="C62",
+                    unit_price=unit_price,
+                    net_amount=amount,
+                    tax_category_code="S",
+                    tax_rate=Decimal("19"),
+                )
+            ],
         )
     )
     await db_session.commit()
@@ -317,3 +345,26 @@ async def test_portable_backup_preserves_previous_archive_if_decimal_would_round
         await create_backup_zip(tmp_path)
     assert list(tmp_path.glob("*.zip")) == [previous]
     assert previous.read_bytes() == b"previous backup fixture"
+
+
+async def test_saved_backup_route_passes_an_open_file_through_restore_guard(async_client, tmp_path, monkeypatch):
+    from backend.app.api.routes import settings as routes
+    from backend.app.core.restore_api_guard import pause_api_requests
+    from backend.app.services.local_backup import local_backup_service
+
+    filename = "printops-backup-20261130-010101.zip"
+    path = tmp_path / filename
+    path.write_bytes(b"saved backup fixture")
+    monkeypatch.setattr(local_backup_service, "_load_settings", AsyncMock(return_value={"path": str(tmp_path)}))
+
+    async def verify_upload(upload):
+        assert upload.filename == filename
+        assert upload.file.name == str(path)
+        async with pause_api_requests():
+            assert await upload.read() == b"saved backup fixture"
+        return {"success": True}
+
+    monkeypatch.setattr(routes, "_restore_full_backup", verify_upload)
+    response = await async_client.post(f"{settings.api_prefix}/local-backup/backups/{filename}/restore")
+    assert response.status_code == 200, response.text
+    assert response.json() == {"success": True}
