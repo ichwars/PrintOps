@@ -576,14 +576,44 @@ class TestSliceLibraryFile:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
+    @pytest.mark.parametrize(
+        ("source_printer", "target_printer", "should_retry"),
+        [
+            ("Bambu Lab X1 Carbon", "X1C", True),
+            ("Bambu Lab P1S", "X1C", False),
+            (None, "X1C", False),
+            ("Unknown model", "Unknown model", False),
+        ],
+    )
     async def test_3mf_falls_back_to_embedded_settings_on_cli_failure(
-        self, async_client: AsyncClient, db_session, slice_test_setup
+        self,
+        async_client: AsyncClient,
+        db_session,
+        slice_test_setup,
+        monkeypatch,
+        source_printer,
+        target_printer,
+        should_retry,
     ):
-        # When the slicer CLI fails on the --load-settings path (segfault
-        # on complex H2D models), PrintOps retries with no profile triplet
-        # so the CLI uses the file's embedded settings.
+        from backend.app.services import preset_resolver
+
+        resolve_preset_ref = preset_resolver.resolve_preset_ref
+        printer_profile_reads = []
+
+        async def resolve_once(db, user, ref, slot):
+            resolved = await resolve_preset_ref(db, user, ref, slot)
+            if slot == "printer":
+                printer_profile_reads.append(resolved)
+            return resolved
+
+        monkeypatch.setattr(preset_resolver, "resolve_preset_ref", resolve_once)
         src_3mf_path = slice_test_setup["tmp_path"] / "library" / "files" / "complex.3mf"
-        src_3mf_path.write_bytes(_make_3mf_with_settings({"prime_tower_brim_width": "-1"}))
+        printer = await db_session.get(LocalPreset, slice_test_setup["printer_id"])
+        printer.setting = json.dumps({"printer_model": target_printer})
+        settings_payload = {"prime_tower_brim_width": "-1"}
+        if source_printer is not None:
+            settings_payload["printer_model"] = source_printer
+        src_3mf_path.write_bytes(_make_3mf_with_settings(settings_payload))
         threemf = LibraryFile(
             filename="complex.3mf",
             file_path=str(src_3mf_path.relative_to(slice_test_setup["tmp_path"])),
@@ -627,6 +657,12 @@ class TestSliceLibraryFile:
         assert response.status_code == 202
 
         final = await _wait_for_job(async_client, response.json()["job_id"])
+        assert len(printer_profile_reads) == 1
+        if not should_retry:
+            assert final["status"] == "failed", final
+            assert final["error_status"] == 502
+            assert call_count["n"] == 1
+            return
         assert final["status"] == "completed", final
         assert final["result"]["used_embedded_settings"] is True
         assert call_count["n"] == 2  # primary + fallback retry
@@ -1957,47 +1993,9 @@ class TestNozzleClassGuard:
         return type("_Req", (), {})()
 
     @pytest.mark.asyncio
-    async def test_single_to_dual_is_allowed(self, monkeypatch):
-        """Cross-class re-slice: handled by the two-pass converter, so the
-        guard does NOT raise."""
-        import backend.app.api.routes.library as lib
-
-        async def _target(_db, _user, _request):
-            return "H2D"
-
-        monkeypatch.setattr(lib, "_resolve_target_printer_model", _target)
-        # No raise — the converter handles this case now.
-        await guard_nozzle_class_reslice(None, None, self._request(), "X1C")
-
-    @pytest.mark.asyncio
-    async def test_dual_to_single_is_allowed(self, monkeypatch):
-        import backend.app.api.routes.library as lib
-
-        async def _target(_db, _user, _request):
-            return "X1C"
-
-        monkeypatch.setattr(lib, "_resolve_target_printer_model", _target)
-        await guard_nozzle_class_reslice(None, None, self._request(), "H2D")
-
-    @pytest.mark.asyncio
-    async def test_same_nozzle_class_is_allowed(self, monkeypatch):
-        import backend.app.api.routes.library as lib
-
-        async def _target(_db, _user, _request):
-            return "P1S"
-
-        monkeypatch.setattr(lib, "_resolve_target_printer_model", _target)
-        await guard_nozzle_class_reslice(None, None, self._request(), "X1C")
-
-    @pytest.mark.asyncio
-    async def test_no_source_model_is_a_noop(self, monkeypatch):
-        import backend.app.api.routes.library as lib
-
-        async def _target(_db, _user, _request):
-            return "H2D"
-
-        monkeypatch.setattr(lib, "_resolve_target_printer_model", _target)
-        await guard_nozzle_class_reslice(None, None, self._request(), None)
+    @pytest.mark.parametrize("source_model", ["X1C", "H2D", None])
+    async def test_source_model_does_not_block_reslice(self, source_model):
+        await guard_nozzle_class_reslice(None, None, self._request(), source_model)
 
     @pytest.mark.asyncio
     async def test_null_request_is_a_noop(self):
@@ -2061,6 +2059,10 @@ async def test_real_slice_and_retry_sanitize_project_indexes_before_sidecar_uplo
     from backend.app.api.routes.library import _run_slicer_with_fallback
     from backend.app.schemas.slicer import SliceRequest
 
+    printer = await db_session.get(LocalPreset, slice_test_setup["printer_id"])
+    printer.setting = json.dumps({"printer_model": "Bambu Lab X1 Carbon"})
+    await db_session.commit()
+
     observed = []
 
     def sidecar(request):
@@ -2083,6 +2085,7 @@ async def test_real_slice_and_retry_sanitize_project_indexes_before_sidecar_uplo
         db_session,
         model_bytes=_make_3mf_with_settings(
             {
+                "printer_model": "Bambu Lab X1 Carbon",
                 "wall_filament": "0",
                 "sparse_infill_filament": 0,
                 "solid_infill_filament": "0",
@@ -2108,6 +2111,7 @@ async def test_real_slice_and_retry_sanitize_project_indexes_before_sidecar_uplo
     assert all(
         config
         == {
+            "printer_model": "Bambu Lab X1 Carbon",
             "support_filament": "0",
             "support_interface_filament": "0",
             "layer_height": "0.2",

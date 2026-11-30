@@ -3085,6 +3085,7 @@ async def _run_slicer_with_fallback(
         SlicerApiUnavailableError,
         SlicerInputError,
     )
+    from backend.app.utils.printer_models import PRINTER_MODEL_MAP
 
     is_3mf = model_filename.lower().endswith(".3mf")
     if request.use_embedded_settings and not is_3mf:
@@ -3177,6 +3178,7 @@ async def _run_slicer_with_fallback(
     # orthogonal so this decision doesn't interact with the #1337 build-
     # plate override.
     cross_class_arrange = False
+    source_model = target_model = None
     if is_3mf and not embedded_mode:
         from backend.app.services.slicer_3mf_convert import (
             extract_source_printer_model,
@@ -3184,7 +3186,7 @@ async def _run_slicer_with_fallback(
         from backend.app.utils.printer_models import is_dual_nozzle_model
 
         source_model = extract_source_printer_model(primary_bytes)
-        target_model = await _resolve_target_printer_model(db, user, request)
+        target_model = _printer_model_from_preset(presets["printer"])
         if source_model and target_model and is_dual_nozzle_model(source_model) != is_dual_nozzle_model(target_model):
             logger.info(
                 "Cross-nozzle-class re-slice (%s -> %s): enabling --arrange so BS reconciles "
@@ -3404,13 +3406,9 @@ async def _run_slicer_with_fallback(
                 raise HTTPException(status_code=400, detail=rejection) from exc
             if not is_3mf or embedded_mode:
                 raise
-            if use_arrange_slice_all:
-                # The fallback is a single ``--slice 0`` call, and with
-                # arrange on that collapses every plate onto one bed — the
-                # exact outcome the per-plate loop above exists to avoid.
-                # Retrying would hand back a one-plate result for a job the
-                # user asked to slice as N, which reads as a Bambuddy bug
-                # rather than a slicer failure. Surface the error instead.
+            # Slice-all arrange needs the per-plate loop. Embedded settings
+            # also require a known source that matches the requested printer.
+            if use_arrange_slice_all or source_model != target_model or source_model not in PRINTER_MODEL_MAP.values():
                 raise
             logger.warning(
                 "Slicer CLI failed on the --load-settings path for %s (%s); retrying with embedded settings",
@@ -3493,26 +3491,15 @@ def _canonical_printer_model(raw: str | None) -> str | None:
     return normalize_printer_model(cleaned) if cleaned else None
 
 
-async def _resolve_target_printer_model(db: AsyncSession, user: User | None, request: SliceRequest) -> str | None:
-    """Best-effort: the printer model a slice request targets.
-
-    Returns ``None`` when it can't be determined (the nozzle-class guard
-    then simply doesn't fire — fail-open, never blocks a slice spuriously).
-    """
-    from backend.app.services.preset_resolver import resolve_preset_ref
-
-    if request.printer_preset is None:
-        return None
+def _printer_model_from_preset(printer_json: str) -> str | None:
+    """Derive model identity from the same resolved profile sent to the slicer."""
     try:
-        printer_json = await resolve_preset_ref(db, user, request.printer_preset, "printer")
         data = json.loads(printer_json)
-        if not isinstance(data, dict):
-            return None
-        return _canonical_printer_model(
-            data.get("printer_model") or data.get("printer_settings_id") or data.get("name")
-        )
-    except Exception:
+    except (ValueError, RecursionError):
         return None
+    if not isinstance(data, dict):
+        return None
+    return _canonical_printer_model(data.get("printer_model") or data.get("printer_settings_id") or data.get("name"))
 
 
 async def guard_nozzle_class_reslice(

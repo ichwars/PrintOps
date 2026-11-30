@@ -163,6 +163,18 @@ async def test_get_spool_by_tag_by_uid(db_session):
 
 
 @pytest.mark.asyncio
+async def test_get_spool_by_tag_distinguishes_full_uids_with_the_same_suffix(db_session):
+    first = Spool(material="PLA", tag_uid="AABBCCDDEEFF12345678")
+    second = Spool(material="PETG", tag_uid="CCBBCCDDEEFF12345678")
+    db_session.add_all([first, second])
+    await db_session.commit()
+
+    assert await get_spool_by_tag(db_session, second.tag_uid, "") == second
+    assert await get_spool_by_tag(db_session, first.tag_uid, "") == first
+    assert await get_spool_by_tag(db_session, "EEBBCCDDEEFF12345678", "") is None
+
+
+@pytest.mark.asyncio
 async def test_get_spool_by_tag_skips_archived(db_session):
     """Archived spools are not returned."""
     from datetime import datetime

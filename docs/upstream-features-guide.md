@@ -4,6 +4,18 @@ Diese Anleitung beschreibt die wichtigsten Bedienänderungen aus dem
 [Upstream-Abgleich](upstream-implementation-2026-10-11.md). Bestehende Aufträge,
 Reservierungen, Beschaffungsregeln und Kalkulationen bleiben maßgeblich.
 
+## Eingebettete Slicer-Profile und Plattentemperatur prüfen
+
+Scheitert der Slicer mit den ausgewählten Profilen, verwendet PrintOps für
+einen automatischen zweiten Versuch die eingebetteten Einstellungen nur
+bei eindeutig passendem Druckermodell. Die Fehlermeldung des Slicers zeigt,
+wenn der ausgewählte Auftrag nicht verarbeitet werden kann.
+
+Bei einem Mehrplattenprojekt liest PrintOps den Plattentyp der ausgewählten
+Platte aus der 3MF. Für das Vorheizen nutzt es die passende Temperatur der
+tatsächlich verwendeten Filamente. Bei fehlenden eindeutigen Angaben bleibt
+der aus der 3MF abgeleitete Sollwert offen.
+
 ## Qualität eines abgeschlossenen Drucklaufs bestätigen
 
 Nach einem abgeschlossenen Druck kann PrintOps eine Qualitätsbestätigung
@@ -260,6 +272,18 @@ wieder dem ursprünglichen Wochentag zur eingestellten lokalen Uhrzeit.
 Fällt die Zeit im Frühjahr in die übersprungene Stunde, beginnt die
 Sicherung nach der Umstellung. Im Herbst gilt beim Zurückstellen die erste
 der beiden gleichlautenden Uhrzeiten.
+
+## Erste Git-Sicherung erstellen
+
+Wähle ein privates GitHub-Repository und lege den gewünschten Backup-Branch in
+PrintOps fest. PrintOps schreibt ausschließlich in diesen Branch. Bei einem
+leeren Repository versucht PrintOps, ihn beim ersten Backup zu initialisieren.
+Wenn GitHub die Initialisierung ablehnt, bricht die Sicherung mit einer Meldung
+ab, die den Branch und den HTTP-Status nennt. Lege den gewünschten Branch mit
+einem ersten Commit an und starte die Sicherung erneut. Nach einem erfolgreichen
+Backup stehen die gesicherten Kategorien im konfigurierten Branch für die
+Wiederherstellung zur Verfügung. Ein unveränderter zweiter Lauf erzeugt keinen
+weiteren Backup-Commit.
 
 ## Git-Sicherung wiederherstellen
 
@@ -591,3 +615,13 @@ separaten Linux-Rechner betreiben oder den lokalen Desktop-Slicer verwenden.
 
 Die Ergebnisse und Grenzen aller ausgewählten optionalen Erweiterungen stehen
 im [optionalen Umsetzungsbericht](optional-upstream-implementation-2026-10-14.md).
+
+## MQTT-Steckdosen als Stromzähler verwenden
+
+Eine als MQTT konfigurierte Steckdose liefert weiterhin ihre Messwerte. Zum
+automatischen Aufwecken oder Abschalten eines Druckers braucht PrintOps eine
+separat konfigurierbare Steckdose mit Schaltfunktion. Wird eine schaltbare
+Steckdose auf MQTT umgestellt, verwirft PrintOps ihre ausstehende Abschaltung.
+PrintOps prüft den gespeicherten Steckdosentyp unmittelbar vor dem
+Schaltaufruf. Ein bereits gestarteter Schaltaufruf kann während der Umstellung
+noch am Gerät ankommen.

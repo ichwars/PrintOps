@@ -1,5 +1,8 @@
 """Shared helpers for normalizing RFID tag and tray identifiers."""
 
+LEGACY_TAG_UID_LENGTH = 16
+MAX_TAG_UID_LENGTH = 32
+
 
 def normalize_hex(value: str | None) -> str:
     if not value:
@@ -10,10 +13,8 @@ def normalize_hex(value: str | None) -> str:
 
 def normalize_tag_uid(value: str | None) -> str:
     uid = normalize_hex(value)
-    # DB column is VARCHAR(16), so keep the least-significant bytes if longer.
-    if len(uid) > 16:
-        uid = uid[-16:]
-    return uid
+    # Older spool rows can contain only the least-significant bytes.
+    return uid[-LEGACY_TAG_UID_LENGTH:]
 
 
 def normalize_tray_uuid(value: str | None) -> str:

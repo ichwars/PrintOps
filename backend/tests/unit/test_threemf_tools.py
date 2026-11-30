@@ -14,6 +14,7 @@ import pytest
 import backend.app.utils.threemf_tools as threemf_tools
 from backend.app.utils.archive_budget import ArchiveBudgetError
 from backend.app.utils.threemf_tools import (
+    extract_bed_temperature_from_3mf,
     extract_bed_type_from_3mf,
     extract_embedded_presets_from_3mf,
     extract_filament_usage_from_3mf,
@@ -817,6 +818,41 @@ class TestExtractBedTypeFrom3mf:
         file_path.write_bytes(create_mock_3mf(xml_content).read())
 
         assert extract_bed_type_from_3mf(file_path, plate_id=99) is None
+
+    @pytest.mark.parametrize(
+        ("override", "expected_bed", "expected_temperature"),
+        [
+            ("Cool Plate", "Cool Plate", 35),
+            ("Default Plate", "Textured PEI Plate", 50),
+            ("3D Effect Plate", "3D Effect Plate", 60),
+        ],
+    )
+    def test_model_settings_override_selects_the_actual_preheat_temperature(
+        self, tmp_path, override, expected_bed, expected_temperature
+    ):
+        file_path = tmp_path / "two-beds.3mf"
+        with zipfile.ZipFile(file_path, "w") as zf:
+            zf.writestr(
+                "Metadata/model_settings.config",
+                '<config><plate><metadata key="plater_id" value="2"/>'
+                f'<metadata key="bed_type" value="{override}"/></plate></config>',
+            )
+            zf.writestr(
+                "Metadata/slice_info.config",
+                '<config><plate><metadata key="index" value="1"/>'
+                '<metadata key="curr_bed_type" value="Textured PEI Plate"/><filament id="1" used_g="4"/></plate>'
+                '<plate><metadata key="index" value="2"/>'
+                '<metadata key="curr_bed_type" value="Textured PEI Plate"/><filament id="2" used_g="7"/></plate></config>',
+            )
+            zf.writestr(
+                "Metadata/project_settings.config",
+                '{"curr_bed_type":"Textured PEI Plate","textured_plate_temp_initial_layer":["55","50"],'
+                '"cool_plate_temp_initial_layer":["95","35"],"effect_plate_temp_initial_layer":["70","60"]}',
+            )
+
+        assert extract_bed_type_from_3mf(file_path, plate_id=2) == expected_bed
+        assert extract_bed_temperature_from_3mf(file_path, plate_id=1) == 55
+        assert extract_bed_temperature_from_3mf(file_path, plate_id=2) == expected_temperature
 
     def test_plate_without_bed_type_returns_none(self, tmp_path):
         # Older slicers may export a plate without curr_bed_type. The
