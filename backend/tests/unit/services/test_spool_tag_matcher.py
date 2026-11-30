@@ -96,6 +96,20 @@ async def test_create_spool_from_tray_weight_from_remain(db_session):
 
 
 @pytest.mark.asyncio
+async def test_new_rfid_spool_accepts_followup_weight_after_transient_zero(db_session):
+    from types import SimpleNamespace
+
+    from backend.app.services.ams_weight_sync import sync_automatic_weight
+
+    spool = await create_spool_from_tray(db_session, {**SAMPLE_TRAY, "remain": 0})
+    assert spool.weight_used == 0.0
+    assignment = SimpleNamespace(spool=spool)
+    assert not await sync_automatic_weight(db_session, assignment, {"remain": 0})
+    assert await sync_automatic_weight(db_session, assignment, {"remain": 80})
+    assert spool.weight_used == 200.0
+
+
+@pytest.mark.asyncio
 async def test_create_spool_from_tray_relationships_loaded(db_session):
     """Both k_profiles and assignments must be eagerly initialized.
 
