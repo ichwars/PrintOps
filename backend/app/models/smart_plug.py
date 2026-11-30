@@ -39,6 +39,9 @@ class SmartPlug(Base):
     mqtt_energy_topic: Mapped[str | None] = mapped_column(String(200), nullable=True)  # Topic for energy data
     mqtt_energy_path: Mapped[str | None] = mapped_column(String(100), nullable=True)  # e.g., "energy_l1"
     mqtt_energy_multiplier: Mapped[float] = mapped_column(Float, default=1.0)  # Unit conversion for energy
+    mqtt_energy_total_path: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    mqtt_energy_total_multiplier: Mapped[float] = mapped_column(Float, server_default="1.0")
+    mqtt_meter_config_changed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     # State monitoring
     mqtt_state_topic: Mapped[str | None] = mapped_column(String(200), nullable=True)  # Topic for state data

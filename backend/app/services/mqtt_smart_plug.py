@@ -14,6 +14,7 @@ from typing import Any
 
 import paho.mqtt.client as mqtt
 
+from backend.app.utils.local_time import to_naive_utc, utcnow_naive
 from backend.app.utils.paho_teardown import retire_paho_client
 
 logger = logging.getLogger(__name__)
@@ -30,6 +31,8 @@ class SmartPlugMQTTData:
     last_seen: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
     power_at: datetime | None = None
     energy_at: datetime | None = None
+    energy_total: float | None = None
+    energy_total_at: datetime | None = None
 
 
 @dataclass
@@ -281,14 +284,18 @@ class MQTTSmartPlugService:
                     except (ValueError, TypeError):
                         pass  # Ignore unparseable power reading from MQTT
 
-                elif data_type == "energy":
+                elif data_type in {"energy", "energy_total"}:
                     try:
                         energy = float(raw_value) * config.multiplier
                         if not math.isfinite(energy):
                             continue
-                        data.energy = energy
-                        data.energy_at = data.last_seen
-                        logger.debug("MQTT smart plug %s: energy=%s", plug_id, data.energy)
+                        if data_type == "energy_total":
+                            if math.isfinite(energy) and energy >= 0:
+                                data.energy_total = energy
+                                data.energy_total_at = data.last_seen
+                        else:
+                            data.energy = energy
+                            data.energy_at = data.last_seen
                     except (ValueError, TypeError):
                         pass  # Ignore unparseable energy reading from MQTT
 
@@ -363,6 +370,9 @@ class MQTTSmartPlugService:
         # Legacy: single topic/path/multiplier (for backward compatibility)
         topic: str | None = None,
         multiplier: float = 1.0,
+        *,
+        energy_total_path: str | None = None,
+        energy_total_multiplier: float = 1.0,
     ):
         """Subscribe to MQTT topics for a plug.
 
@@ -402,6 +412,15 @@ class MQTTSmartPlugService:
                 )
                 self.plug_configs[plug_id]["energy"] = config
                 self._add_subscription(plug_id, effective_energy_topic, "energy")
+
+            total_topic = effective_energy_topic or effective_power_topic
+            if total_topic and energy_total_path:
+                self.plug_configs[plug_id]["energy_total"] = MQTTDataSourceConfig(
+                    topic=total_topic,
+                    path=energy_total_path,
+                    multiplier=energy_total_multiplier,
+                )
+                self._add_subscription(plug_id, total_topic, "energy_total")
 
             # Configure state subscription (path is optional - empty means use raw payload)
             if effective_state_topic:
@@ -523,6 +542,7 @@ def subscribe_plug_to_mqtt(service: "MQTTSmartPlugService", plug: Any) -> list[s
         return []
 
     legacy_mult = plug.mqtt_multiplier or 1.0
+    lifetime_path = getattr(plug, "mqtt_energy_total_path", None)
     service.subscribe(
         plug_id=plug.id,
         power_topic=power_topic,
@@ -534,8 +554,41 @@ def subscribe_plug_to_mqtt(service: "MQTTSmartPlugService", plug: Any) -> list[s
         state_topic=state_topic,
         state_path=plug.mqtt_state_path,
         state_on_value=plug.mqtt_state_on_value,
+        **(
+            {"energy_total_path": lifetime_path.strip(), "energy_total_multiplier": plug.mqtt_energy_total_multiplier}
+            if isinstance(lifetime_path, str) and lifetime_path.strip()
+            else {}
+        ),
     )
     return [t for t in {power_topic, energy_topic, state_topic} if t]
+
+
+def mqtt_meter_definition(plug) -> tuple | None:
+    if plug.plug_type != "mqtt":
+        return None
+    energy_topic = plug.mqtt_energy_topic or plug.mqtt_topic
+    total_path = (plug.mqtt_energy_total_path or "").strip()
+    if total_path:
+        return ("total", energy_topic or plug.mqtt_power_topic, total_path, plug.mqtt_energy_total_multiplier)
+    return ("today", energy_topic, plug.mqtt_energy_path, plug.mqtt_energy_multiplier, plug.mqtt_multiplier)
+
+
+def mqtt_meter_reading(plug, data, *, allow_legacy_total: bool = False) -> dict | None:
+    if data is None:
+        return None
+    path = getattr(plug, "mqtt_energy_total_path", None)
+    changed_at = to_naive_utc(getattr(plug, "mqtt_meter_config_changed_at", None))
+    total = None
+    if isinstance(path, str) and path.strip():
+        total_at = to_naive_utc(data.energy_total_at)
+        cutoff = utcnow_naive() - timedelta(minutes=MQTTSmartPlugService.REACHABLE_TIMEOUT_MINUTES)
+        if total_at is not None and total_at >= cutoff and (changed_at is None or total_at >= changed_at):
+            total = data.energy_total
+    elif allow_legacy_total:
+        energy_at = to_naive_utc(getattr(data, "energy_at", None))
+        if changed_at is None or (energy_at is not None and energy_at >= changed_at):
+            total = data.energy
+    return {"power": data.power, "today": data.energy, "total": total}
 
 
 # Global instance

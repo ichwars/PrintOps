@@ -1299,6 +1299,7 @@ async def _sum_live_plug_totals(db: AsyncSession, visibility: RowVisibility) -> 
     from backend.app.models.smart_plug import SmartPlug
     from backend.app.services.homeassistant import homeassistant_service
     from backend.app.services.mqtt_relay import mqtt_relay
+    from backend.app.services.mqtt_smart_plug import mqtt_meter_reading
     from backend.app.services.rest_smart_plug import rest_smart_plug_service
     from backend.app.services.tasmota import tasmota_service
 
@@ -1307,7 +1308,6 @@ async def _sum_live_plug_totals(db: AsyncSession, visibility: RowVisibility) -> 
 
     ha_settings = await get_homeassistant_settings(db)
     homeassistant_service.configure(ha_settings["ha_url"], ha_settings["ha_token"])
-
     total = 0.0
     for plug in plugs:
         if plug.plug_type == "tasmota":
@@ -1319,10 +1319,10 @@ async def _sum_live_plug_totals(db: AsyncSession, visibility: RowVisibility) -> 
             if energy and energy.get("total") is not None:
                 total += energy["total"]
         elif plug.plug_type == "mqtt":
-            # MQTT plugs only expose today's counter, not lifetime.
-            mqtt_data = mqtt_relay.smart_plug_service.get_plug_data(plug.id)
-            if mqtt_data and mqtt_data.energy is not None:
-                total += mqtt_data.energy
+            data = mqtt_relay.smart_plug_service.get_plug_data(plug.id)
+            energy = mqtt_meter_reading(plug, data, allow_legacy_total=True)
+            if energy and energy.get("total") is not None:
+                total += energy["total"]
         elif plug.plug_type == "rest":
             energy = await rest_smart_plug_service.get_energy(plug)
             if energy and energy.get("today") is not None:

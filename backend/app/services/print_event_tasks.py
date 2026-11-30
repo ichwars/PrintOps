@@ -133,6 +133,7 @@ async def calculate_print_energy(
     from backend.app.api.routes.settings import get_setting
     from backend.app.models.archive import PrintArchive
     from backend.app.models.print_log import PrintLogEntry
+    from backend.app.utils.local_time import to_naive_utc
 
     if run_id is None:
         return
@@ -155,7 +156,12 @@ async def calculate_print_energy(
             )
             if selected is None:
                 return
-            _, energy = selected
+            plug, energy = selected
+            meter_changed = to_naive_utc(getattr(plug, "mqtt_meter_config_changed_at", None))
+            started_at = to_naive_utc(run.started_at)
+            if meter_changed is not None and (started_at is None or meter_changed > started_at):
+                logger.warning("[ENERGY-BG] MQTT meter configuration changed during run %s", run_id)
+                return
             energy_used = round(energy["total"] - starting_kwh, 4)
             if energy_used < 0:
                 logger.warning("[ENERGY-BG] Counter decreased during run %s", run_id)

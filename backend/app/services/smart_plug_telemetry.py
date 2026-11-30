@@ -9,6 +9,7 @@ from sqlalchemy import select
 
 from backend.app.models.smart_plug import SmartPlug
 from backend.app.services.mqtt_relay import mqtt_relay
+from backend.app.services.mqtt_smart_plug import mqtt_meter_reading
 from backend.app.services.notification_service import notification_service
 from backend.app.services.smart_plug_selection import is_script_plug
 from backend.app.utils.local_time import to_naive_utc, utcnow_naive
@@ -68,10 +69,13 @@ class SmartPlugTelemetry:
         cutoff = utcnow_naive() - timedelta(minutes=subscriber.REACHABLE_TIMEOUT_MINUTES)
         power_at = to_naive_utc(data.power_at)
         energy_at = to_naive_utc(data.energy_at)
-        reading = {
-            "power": data.power if power_at is not None and power_at >= cutoff else None,
-            "today": data.energy if energy_at is not None and energy_at >= cutoff else None,
-        }
+        reading = mqtt_meter_reading(plug, data)
+        if reading is None:
+            return None
+        if power_at is None or power_at < cutoff:
+            reading["power"] = None
+        if energy_at is None or energy_at < cutoff:
+            reading["today"] = None
         return reading if any(value is not None for value in reading.values()) else None
 
     async def _check_power(self, plug, power: float | None, db):

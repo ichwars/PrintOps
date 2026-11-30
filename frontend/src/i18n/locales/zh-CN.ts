@@ -8896,6 +8896,7 @@ useEmbedded: '使用文件内置设置',
     onValue: 'ON值',
     mqttPowerHint: 'JSON路径从JSON负载中提取值（例如"power_l1"）。如果主题发布原始数值，请留空。\n乘数：mW→W使用0.001，kW→W使用1000。',
     mqttEnergyHint: 'JSON路径从JSON负载中提取值。原始值请留空。\n乘数：Wh→kWh使用0.001，MWh→kWh使用1000。',
+    mqttEnergyTotalHint: "要跟踪跨午夜的能耗，请使用 MQTT 消息中的累计计数值。",
     mqttStateHint: 'JSON路径从JSON负载中提取值。原始值请留空。\nON值：表示"ON"的确切字符串。留空以自动检测（ON、true、1）。',
     // REST smart plug
     restControl: '控制',
