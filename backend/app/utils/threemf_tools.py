@@ -852,9 +852,7 @@ def _model_settings_bed_type(zf: zipfile.ZipFile, plate_id: int) -> str | None:
         except ValueError:
             continue
         bed_type = plate.find("metadata[@key='bed_type']")
-        value = bed_type.get("value", "").strip() if bed_type is not None else ""
-        # "Default Plate" inherits the concrete bed from slice_info.
-        return value if value and _normalized_bed_type(value) != "default plate" else None
+        return _concrete_bed_type(bed_type.get("value")) if bed_type is not None else None
     return None
 
 
@@ -870,8 +868,7 @@ def extract_bed_type_from_3mf(file_path: Path, plate_id: int | None = None) -> s
 
     Args:
         file_path: Path to the 3MF file
-        plate_id: Plate index to filter for; if None, returns the first plate's
-            ``curr_bed_type`` (matches the archive-level capture).
+        plate_id: Plate index to filter for. Without an index, use the first plate.
 
     Returns:
         Bed type string (e.g. "Textured PEI Plate"), or None if not found.
@@ -879,31 +876,21 @@ def extract_bed_type_from_3mf(file_path: Path, plate_id: int | None = None) -> s
     try:
         with zipfile.ZipFile(file_path, "r") as zf:
             validate_zip_archive(zf)
-            if plate_id is not None and (override := _model_settings_bed_type(zf, plate_id)):
-                return override
             if "Metadata/slice_info.config" not in zf.namelist():
                 return None
+            if plate_id is None:
+                root = read_xml_member(zf, "Metadata/slice_info.config")
+                plate = root.find(".//plate")
+                meta = plate.find("metadata[@key='curr_bed_type']") if plate is not None else None
+                return _concrete_bed_type(meta.get("value")) if meta is not None else None
 
-            root = read_xml_member(zf, "Metadata/slice_info.config")
-
-            for plate_elem in root.findall(".//plate"):
-                plate_index = None
-                bed_value: str | None = None
-                for meta in plate_elem.findall("metadata"):
-                    key = meta.get("key")
-                    if key == "index":
-                        try:
-                            plate_index = int(meta.get("value", "0"))
-                        except ValueError:
-                            pass  # Skip plate with unparseable index
-                    elif key == "curr_bed_type" and meta.get("value"):
-                        bed_value = (meta.get("value") or "").strip()
-
-                if plate_id is None:
-                    # First plate wins when no plate_id is requested.
-                    return bed_value
-                if plate_index == plate_id:
-                    return bed_value
+            bed_type, _, ambiguous = _bed_context_for_plate(zf, plate_id)
+            if ambiguous:
+                return None
+            if bed_type is not None or "Metadata/project_settings.config" not in zf.namelist():
+                return bed_type
+            data = read_json_member(zf, "Metadata/project_settings.config")
+            return _concrete_bed_type(data.get("curr_bed_type"))
     except Exception:
         pass  # Return None on any failure rather than raising — caller decides
 
@@ -931,6 +918,12 @@ def _positive_temperature(value: object, filament_ids: set[int] | None = None) -
 
 def _normalized_bed_type(value: object) -> str:
     return re.sub(r"[^a-z0-9]+", " ", str(value).strip().lower()).strip()
+
+
+def _concrete_bed_type(value: object) -> str | None:
+    if not isinstance(value, str) or _normalized_bed_type(value) in {"", "default plate"}:
+        return None
+    return value.strip()
 
 
 def bed_temperature_from_config(
@@ -961,37 +954,49 @@ def _bed_context_for_plate(zf: zipfile.ZipFile, plate_id: int | None) -> tuple[s
     plates = root.findall(".//plate")
     if plate_id is None and len(plates) != 1:
         return None, None, True
+
+    matches: list[tuple[XmlElement, int | None]] = []
     for plate in plates:
-        index: int | None = None
-        bed_type: str | None = None
-        for meta in plate.findall("metadata"):
-            if meta.get("key") == "index":
-                try:
-                    index = int(meta.get("value", ""))
-                except ValueError:
-                    pass
-            elif meta.get("key") == "curr_bed_type":
-                bed_type = (meta.get("value") or "").strip() or None
-        if plate_id is None or index == plate_id:
-            if index is not None:
-                bed_type = _model_settings_bed_type(zf, index) or bed_type
-            if plate_id is not None and bed_type is None:
+        index_metadata = plate.findall("metadata[@key='index']")
+        indices = []
+        for meta in index_metadata:
+            try:
+                indices.append(int(meta.get("value", "")))
+            except ValueError:
+                continue
+
+        if plate_id is None:
+            index = indices[0] if len(index_metadata) == len(indices) == 1 else None
+            matches.append((plate, index))
+            break
+        if plate_id in indices:
+            if len(index_metadata) != 1:
                 return None, None, True
-            used_filament_ids: set[int] = set()
-            for filament in plate.findall("filament"):
-                try:
-                    if float(filament.get("used_g", "0")) <= 0:
-                        continue
-                    filament_id = int(filament.get("id", "0"))
-                except (TypeError, ValueError):
-                    continue
-                if filament_id > 0:
-                    used_filament_ids.add(filament_id)
-            # Known used slots always scope the array. In a multi-plate project,
-            # an empty set intentionally refuses unscoped arrays.
-            filament_scope = used_filament_ids if used_filament_ids or len(plates) > 1 else None
-            return bed_type, filament_scope, False
-    return None, None, True
+            matches.append((plate, plate_id))
+
+    if len(matches) != 1:
+        return None, None, True
+    plate, index = matches[0]
+    bed_type = _model_settings_bed_type(zf, index) if index is not None else None
+    if bed_type is None:
+        bed_meta = plate.find("metadata[@key='curr_bed_type']")
+        if bed_meta is not None:
+            bed_type = _concrete_bed_type(bed_meta.get("value"))
+
+    used_filament_ids: set[int] = set()
+    for filament in plate.findall("filament"):
+        try:
+            if float(filament.get("used_g", "0")) <= 0:
+                continue
+            filament_id = int(filament.get("id", "0"))
+        except (TypeError, ValueError):
+            continue
+        if filament_id > 0:
+            used_filament_ids.add(filament_id)
+    # Known used slots always scope the array. In a multi-plate project,
+    # an empty set intentionally refuses unscoped arrays.
+    filament_scope = used_filament_ids if used_filament_ids or len(plates) > 1 else None
+    return bed_type, filament_scope, False
 
 
 def extract_bed_temperature_from_3mf(file_path: Path, plate_id: int | None = None) -> int | None:
@@ -1005,6 +1010,9 @@ def extract_bed_temperature_from_3mf(file_path: Path, plate_id: int | None = Non
             if ambiguous:
                 return None
             data = read_json_member(zf, "Metadata/project_settings.config")
+            bed_type = bed_type or _concrete_bed_type(data.get("curr_bed_type"))
+            if plate_id is not None and bed_type is None:
+                return None
             return bed_temperature_from_config(data, bed_type, filament_ids)
     except Exception:
         return None
