@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { TextField } from './ui';
+import { NumberField, TextField } from './ui';
 
 interface MqttEnergyFieldsProps {
   mqttEnergyTopic: string;
@@ -74,8 +74,7 @@ export function MqttEnergyFields({
         </label>
         <label className="text-sm text-table-secondary">
           {t('smartPlugs.restEnergyTotalMultiplier')}
-          <TextField
-            type="number"
+          <NumberField
             min={0.0001}
             max={10000}
             step="any"
