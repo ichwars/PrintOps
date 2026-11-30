@@ -90,6 +90,30 @@ describe('ProjectDetailPage', () => {
     );
   });
 
+  it.each([
+    { dueDate: '2026-12-05T00:00:00', today: 5, status: 'Due today' },
+    { dueDate: '2026-12-05T00:00:00Z', today: 3, status: '2 days left' },
+    { dueDate: '2026-12-05', today: 6, status: 'Overdue' },
+    { dueDate: '2026-12-05T00:00:00+14:00', today: 5, status: 'Due today' },
+  ])('shows the stored due day and $status for $dueDate', async ({ dueDate, today, status }) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 11, today, 18));
+    server.use(http.get('/api/v1/projects/:id', () => HttpResponse.json({
+      ...mockProject,
+      due_date: dueDate,
+    })));
+    try {
+      render(<ProjectDetailPage />);
+      const expectedDate = new Date('2026-12-05T00:00:00Z').toLocaleDateString(undefined, {
+        year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC',
+      });
+      expect(await screen.findByText(expectedDate)).toBeInTheDocument();
+      expect(screen.getByText(`(${status})`)).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   describe('isSlicedFilename — conditional print button', () => {
     it('shows print button for .gcode files', async () => {
       server.use(

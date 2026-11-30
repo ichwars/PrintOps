@@ -6,11 +6,13 @@ import shutil
 from sqlalchemy import select
 
 from backend.app.models.archive import PrintArchive
-from backend.app.services.running_print_archive import local_archive_file
+from backend.app.services.running_print_archive import job_id, local_archive_file
 from backend.app.services.threemf_identity import candidate_3mf_conflict, expected_plate_from_paths
 
 
-async def archived_repeat_source(db, printer_id, subtask_name, gcode_file, total_layers, *, base_dir, ams_mapping=None):
+async def archived_repeat_source(
+    db, printer_id, subtask_name, gcode_file, total_layers, *, base_dir, ams_mapping=None, subtask_id=None
+):
     if not subtask_name or not gcode_file:
         return None
     rows = (
@@ -32,6 +34,9 @@ async def archived_repeat_source(db, printer_id, subtask_name, gcode_file, total
     )
     await db.close()
     for archive in rows:
+        # A new slicer submission may reuse the same name, plate and layer count.
+        if subtask_id is not None and job_id(archive.subtask_id) != subtask_id:
+            continue
         extra = archive.extra_data if isinstance(archive.extra_data, dict) else {}
         run = extra.get("_print_data")
         if not isinstance(run, dict) or run.get("subtask_name") != subtask_name or run.get("filename") != gcode_file:

@@ -9,7 +9,7 @@ import jwt as _jwt
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request, Response, status
 from fastapi.security import HTTPAuthorizationCredentials
 from jwt.exceptions import PyJWTError
-from sqlalchemy import delete, select
+from sqlalchemy import delete, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -245,7 +245,12 @@ async def setup_auth(request: SetupRequest, db: AsyncSession = DB_SESSION):
 
         if request.auth_enabled:
             # Check if admin users already exist
-            admin_users_result = await db.execute(select(User).where(User.role == "admin"))
+            admin_users_result = await db.execute(
+                select(User).where(
+                    User.is_active.is_(True),
+                    or_(User.role == "admin", User.groups.any(Group.name == "Administrators")),
+                )
+            )
             existing_admin_users = list(admin_users_result.scalars().all())
             has_admin_users = len(existing_admin_users) > 0
 
@@ -1470,8 +1475,19 @@ async def _sync_ldap_user(db: AsyncSession, user: User, ldap_user, ldap_config) 
         user.groups = new_groups
         changed = True
 
+    revoked_legacy_role = (
+        "Administrators" in ldap_managed_names
+        and user.role == "admin"
+        and not any(group.name == "Administrators" for group in new_groups)
+    )
+    if revoked_legacy_role:
+        user.role = "user"
+        changed = True
+
     if changed:
         await db.commit()
+        if current_group_ids != new_group_ids or revoked_legacy_role:
+            await ws_manager.refresh_live_access(user_id=user.id)
         logger.info("Synced LDAP user attributes: %s", user.username)
 
 

@@ -357,7 +357,23 @@ The easiest way to run tests is with the provided scripts in the project root:
 ./test_security.sh    # Security scans (bandit, pip-audit, npm-audit)
 ```
 
-`test_docker.sh` supports flags like `--backend-only`, `--skip-integration`, `--fresh` — run with `--help` for details.
+For a committed editorial change, use the same checker as the PR:
+
+```bash
+git fetch origin main
+base=$(git merge-base origin/main HEAD)
+python3 tools/check_pr_scope.py profile "$base"
+python3 tools/check_pr_scope.py docs "$base"
+```
+
+The docs command applies to the `docs` profile. It verifies newly added relative
+Markdown links, heading anchors, whitespace, and the current changelog structure.
+The `full` profile covers code, dependencies, migrations, CI, security and
+maintenance policy, as well as changes outside the editorial allowlist.
+
+`test_docker.sh` runs the complete backend suite once, then checks the running
+production image. Use `--integration-only` to run the production checks and
+the integration pytest suite on their own. See `--help` for the other flags.
 
 `test_security.sh` runs fast scans by default. Use `--full` for the complete suite (CodeQL, Trivy, etc.) or specify individual scans like `./test_security.sh bandit codeql`.
 
@@ -403,7 +419,17 @@ Pull requests trigger automated CI checks via GitHub Actions (`.github/workflows
 - **Docker**: Full image build, backend/frontend tests in Docker, integration health checks
 - **Security**: CodeQL analysis, dependency audits
 
-All checks must pass before merging. Run `./test_all.sh` locally before pushing to catch issues early.
+Run the editorial docs check locally before pushing docs-only changes. For
+changes to the app, run `./test_all.sh` before pushing. For CI-only changes,
+run the relevant workflow checks locally and verify the pull request on GitHub.
+
+The profile and production HTTP checks run alongside the existing GitHub
+checks during the pilot. Once the repository variable `PRINTOPS_CI_FAST_PATH`
+is `enabled`, editorial pull requests run the docs check and the required
+`PrintOps PR Validation` job. Full changes still run the complete backend
+suite in the Docker test jobs. The production Docker job checks the running
+image over HTTP and verifies its runtime privileges. Main and release commits
+still run the full profile.
 
 ## Submitting Changes
 
@@ -413,7 +439,7 @@ All checks must pass before merging. Run `./test_all.sh` locally before pushing 
    ```
 
 2. **Create a Pull Request** on GitHub:
-   - **Always target the `dev` branch** as the base branch (not `main`)
+   - Target the protected `main` branch
    - Use a clear, descriptive title
    - Fill out the PR template completely
    - Link any related issues

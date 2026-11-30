@@ -229,9 +229,16 @@ async def release_app_engine_after_test():
 
 
 @pytest.fixture
-async def test_engine():
+async def test_engine(request, tmp_path_factory):
     """Create a test database engine."""
-    engine = _create_engine(TEST_PG_URL) if TEST_PG_URL else create_async_engine(TEST_DATABASE_URL, echo=False)
+    if TEST_PG_URL:
+        engine = _create_engine(TEST_PG_URL)
+    elif getattr(request, "param", None) == "file":
+        # Separate connections cannot get independent transactions in the in-memory database.
+        database_path = tmp_path_factory.mktemp("sqlite") / "test.db"
+        engine = _create_engine(f"sqlite+aiosqlite:///{database_path}")
+    else:
+        engine = create_async_engine(TEST_DATABASE_URL, echo=False)
 
     load_all_models()
 

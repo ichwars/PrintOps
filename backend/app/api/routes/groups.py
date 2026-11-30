@@ -5,6 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from backend.app.core.administrator_access import has_other_active_admin
 from backend.app.core.auth import RequireAdminIfAuthEnabled, RequirePermissionIfAuthEnabled
 from backend.app.core.database import DB_SESSION
 from backend.app.core.permissions import (
@@ -12,6 +13,7 @@ from backend.app.core.permissions import (
     PERMISSION_CATEGORIES,
     Permission,
 )
+from backend.app.core.user_printer_scope import prepare_printer_scope_write
 from backend.app.core.websocket import ws_manager
 from backend.app.models.group import Group
 from backend.app.models.user import User
@@ -269,8 +271,10 @@ async def add_user_to_group(
     db: AsyncSession = DB_SESSION,
 ):
     """Add a user to a group."""
-    # Get group with users
-    result = await db.execute(select(Group).where(Group.id == group_id).options(selectinload(Group.users)))
+    await prepare_printer_scope_write(db)
+    result = await db.execute(
+        select(Group).where(Group.id == group_id).with_for_update().options(selectinload(Group.users))
+    )
     group = result.scalar_one_or_none()
     if not group:
         raise HTTPException(
@@ -308,8 +312,10 @@ async def remove_user_from_group(
     db: AsyncSession = DB_SESSION,
 ):
     """Remove a user from a group."""
-    # Get group with users
-    result = await db.execute(select(Group).where(Group.id == group_id).options(selectinload(Group.users)))
+    await prepare_printer_scope_write(db)
+    result = await db.execute(
+        select(Group).where(Group.id == group_id).with_for_update().options(selectinload(Group.users))
+    )
     group = result.scalar_one_or_none()
     if not group:
         raise HTTPException(
@@ -333,6 +339,10 @@ async def remove_user_from_group(
             detail="User is not in this group",
         )
 
+    if group.name == "Administrators":
+        if user.is_active and not await has_other_active_admin(db, user_id):
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Cannot change role of the last admin user")
+        user.role = "user"
     group.users.remove(user)
     await db.commit()
     await ws_manager.refresh_live_access(user_id=user_id)

@@ -309,6 +309,7 @@ export function BugReportBubble() {
     <>
       <button
         onClick={handleOpen}
+        data-bug-report-trigger
         className="fixed bottom-4 right-4 z-40 w-12 h-12 rounded-full bg-red-500 hover:bg-red-600 text-white shadow-lg transition-colors duration-200 flex items-center justify-center"
         title={t('bugReport.title')}
       >

@@ -64,6 +64,20 @@ failed transfers, printer cooldowns and transfer deadlines produce distinct
 errors. Cancellation requests stop the FTP worker cooperatively; cleanup has a
 bounded waiting period. An overdue worker does not trigger a second transfer.
 
+## 3MF recovery after a slicer resend
+
+A slicer can send a new run with the same model name and plate. When the
+printer reports a different job ID, the new archive waits for the current
+3MF. If the file becomes available during the print, the printer preview
+can recover it into the existing archive. Completion also checks the local
+download cache before clearing it. The project link and run history stay
+attached to the original archive rows. With a stock destination configured,
+project completion receives the confirmed good parts once per print run.
+
+## Filament profiles for a 3MF plate
+
+When PrintOps prepares a selected plate for slicing, it uses both object and part assignments and painted triangles to identify the filament slots in use. This includes meshes stored directly in the 3MF model as well as referenced component files. A painted slot is kept even when the object's default filament uses another slot.
+
 ## Unreadable cards and automatic attachment
 
 Automatic attachment requires a trustworthy snapshot of the card from before
@@ -138,6 +152,8 @@ Each camera view releases its connection when closed. Minimizing the
 floating viewer also releases its image or video connection. Other viewers
 of that printer keep their live picture. Sideways feeds fit the space
 available inside the tile, viewer or overlay.
+
+Open the floating camera viewer with the camera button in the sidebar header. It appears to the right of the PrintOps logo in the expanded sidebar and below the icon when collapsed. On a small screen, use the camera button in the top bar.
 
 The camera wall and floating viewer reopen their feed after a picture error.
 PrintOps closes the old connection before opening a replacement.
