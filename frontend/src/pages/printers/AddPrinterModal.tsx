@@ -78,8 +78,17 @@ export function AddPrinterModal({
   // Filter out already-added printers
   const newPrinters = discovered.filter(p => !existingSerials.includes(p.serial));
 
+  const updateConnection = (field: 'ip_address' | 'serial_number' | 'access_code', value: string) => {
+    setSaveWarning(null);
+    setForm((current) => ({ ...current, [field]: value }));
+  };
+
   const handleAddSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (checkingSave) return;
+
+    const previousWarning = saveWarning;
+    setSaveWarning(null);
     setCheckingSave(true);
     try {
       const result = await api.diagnoseConnection({
@@ -92,7 +101,12 @@ export function AddPrinterModal({
         return;
       }
     } catch {
-      // Diagnostic infrastructure failed — never block the save on it.
+      // A failed retry must not turn a known warning into an implicit save.
+      if (previousWarning) {
+        setSaveWarning(previousWarning);
+        return;
+      }
+      // Keep the initial save available when the diagnostic service is unavailable.
     } finally {
       setCheckingSave(false);
     }
@@ -186,6 +200,9 @@ export function AddPrinterModal({
   // Reuse module-level mapModelCode
 
   const selectPrinter = (printer: DiscoveredPrinter) => {
+    if (checkingSave) return;
+    setSaveWarning(null);
+
     // Don't pre-fill serial if it's a placeholder (unknown-*) - user needs to enter actual serial
     const serialNumber = printer.serial.startsWith('unknown-') ? '' : printer.serial;
     setForm({
@@ -375,7 +392,8 @@ export function AddPrinterModal({
                 pattern="(\d{1,3}(\.\d{1,3}){3}|[a-zA-Z0-9]([a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?)*)"
                 className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
                 value={form.ip_address}
-                onChange={(e) => setForm({ ...form, ip_address: e.target.value })}
+                disabled={checkingSave}
+                onChange={(e) => updateConnection('ip_address', e.target.value)}
                 placeholder="192.168.1.100 or printer.local"
               />
             </div>
@@ -386,7 +404,8 @@ export function AddPrinterModal({
                 required
                 className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
                 value={form.serial_number}
-                onChange={(e) => setForm({ ...form, serial_number: e.target.value })}
+                disabled={checkingSave}
+                onChange={(e) => updateConnection('serial_number', e.target.value)}
                 placeholder="01P00A000000000"
               />
             </div>
@@ -397,7 +416,8 @@ export function AddPrinterModal({
                 required
                 className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
                 value={form.access_code}
-                onChange={(e) => setForm({ ...form, access_code: e.target.value })}
+                disabled={checkingSave}
+                onChange={(e) => updateConnection('access_code', e.target.value)}
                 placeholder={t('printers.modal.fromPrinterSettings')}
               />
             </div>
@@ -483,7 +503,7 @@ export function AddPrinterModal({
             <button
               type="button"
               onClick={() => setShowDiagnostic(true)}
-              disabled={!form.ip_address.trim()}
+              disabled={checkingSave || !form.ip_address.trim()}
               className="w-full flex items-center justify-center gap-2 px-3 py-2 text-sm text-bambu-gray hover:text-white disabled:opacity-40 disabled:cursor-not-allowed border border-bambu-dark-tertiary rounded-lg transition-colors"
             >
               <Stethoscope className="w-4 h-4" />
@@ -493,19 +513,24 @@ export function AddPrinterModal({
               <div className="rounded-lg bg-amber-50 dark:bg-amber-500/10 border border-amber-300 dark:border-amber-500/30 p-3 space-y-3">
                 <div className="flex items-start gap-2">
                   <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0 text-amber-600 dark:text-amber-400" />
-                  <p className="text-sm text-amber-700 dark:text-amber-300">{t('printers.addPreflight.warning')}</p>
+                  <p role="status" className="text-sm text-amber-700 dark:text-amber-300">{t('printers.addPreflight.warning')}</p>
                 </div>
                 <DiagnosticChecklist result={saveWarning} />
                 <div className="flex gap-3">
                   <Button
-                    type="button"
+                    type="submit"
                     variant="secondary"
-                    onClick={() => setSaveWarning(null)}
                     className="flex-1"
                   >
-                    {t('printers.addPreflight.back')}
+                    {t('common.retry')}
                   </Button>
-                  <Button type="button" onClick={() => onAdd(form)} className="flex-1">
+                  <Button
+                    type="button"
+                    onClick={(event) => {
+                      if (event.currentTarget.form?.reportValidity()) onAdd(form);
+                    }}
+                    className="flex-1"
+                  >
                     {t('printers.addPreflight.saveAnyway')}
                   </Button>
                 </div>

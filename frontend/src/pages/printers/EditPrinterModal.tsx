@@ -73,8 +73,17 @@ export function EditPrinterModal({
     updateMutation.mutate(data);
   };
 
+  const updateConnection = (field: 'ip_address' | 'access_code', value: string) => {
+    setSaveWarning(null);
+    setForm((current) => ({ ...current, [field]: value }));
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (checkingSave || updateMutation.isPending) return;
+
+    const previousWarning = saveWarning;
+    setSaveWarning(null);
     setCheckingSave(true);
     try {
       const result = await api.diagnoseConnection({
@@ -87,7 +96,12 @@ export function EditPrinterModal({
         return;
       }
     } catch {
-      // Diagnostic infrastructure failed — never block the save on it.
+      // A failed retry must not turn a known warning into an implicit save.
+      if (previousWarning) {
+        setSaveWarning(previousWarning);
+        return;
+      }
+      // Keep the initial save available when the diagnostic service is unavailable.
     } finally {
       setCheckingSave(false);
     }
@@ -122,7 +136,8 @@ export function EditPrinterModal({
                 pattern="(\d{1,3}(\.\d{1,3}){3}|[a-zA-Z0-9]([a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?)*)"
                 className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
                 value={form.ip_address}
-                onChange={(e) => setForm({ ...form, ip_address: e.target.value })}
+                disabled={checkingSave}
+                onChange={(e) => updateConnection('ip_address', e.target.value)}
                 placeholder="192.168.1.100 or printer.local"
               />
             </div>
@@ -142,7 +157,8 @@ export function EditPrinterModal({
                 type="password"
                 className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
                 value={form.access_code}
-                onChange={(e) => setForm({ ...form, access_code: e.target.value })}
+                disabled={checkingSave}
+                onChange={(e) => updateConnection('access_code', e.target.value)}
                 placeholder={t('printers.accessCodePlaceholder')}
               />
             </div>
@@ -248,21 +264,23 @@ export function EditPrinterModal({
               <div className="rounded-lg bg-amber-50 dark:bg-amber-500/10 border border-amber-300 dark:border-amber-500/30 p-3 space-y-3">
                 <div className="flex items-start gap-2">
                   <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0 text-amber-600 dark:text-amber-400" />
-                  <p className="text-sm text-amber-700 dark:text-amber-300">{t('printers.addPreflight.warning')}</p>
+                  <p role="status" className="text-sm text-amber-700 dark:text-amber-300">{t('printers.addPreflight.warning')}</p>
                 </div>
                 <DiagnosticChecklist result={saveWarning} />
                 <div className="flex gap-3">
                   <Button
-                    type="button"
+                    type="submit"
                     variant="secondary"
-                    onClick={() => setSaveWarning(null)}
+                    disabled={updateMutation.isPending}
                     className="flex-1"
                   >
-                    {t('printers.addPreflight.back')}
+                    {t('common.retry')}
                   </Button>
                   <Button
                     type="button"
-                    onClick={doSave}
+                    onClick={(event) => {
+                      if (event.currentTarget.form?.reportValidity()) doSave();
+                    }}
                     className="flex-1"
                     disabled={updateMutation.isPending}
                   >

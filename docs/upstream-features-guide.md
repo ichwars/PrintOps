@@ -203,6 +203,15 @@ Pausencode und die Pausenstufe nacheinander übermittelt, wartet PrintOps
 mit der Zuordnung des Pausencodes auf die Stufenangabe. Gleichzeitig
 gemeldete Druckerfehler werden weiterhin als Fehler zugestellt.
 
+## Drucker-Verbindungsprüfung wiederholen
+
+Beim Anlegen oder Bearbeiten eines Druckers zeigt PrintOps fehlgeschlagene
+Verbindungsprüfungen im Formular an. Über **Erneut versuchen** prüfst du die
+aktuellen Angaben noch einmal. Wenn du Adresse, Seriennummer oder Zugangscode
+änderst, verschwindet die alte Warnung und der nächste Speicherversuch prüft die
+neuen Angaben. Die Seriennummer lässt sich beim Anlegen ändern. Mit **Trotzdem
+speichern** übernimmst du die angezeigten Angaben bewusst trotz der Warnung.
+
 ## Wartung pro Drucker
 
 Für Wartungsaufgaben gilt das eingestellte Intervall je Drucker, auch

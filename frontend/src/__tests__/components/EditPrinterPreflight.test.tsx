@@ -64,23 +64,60 @@ describe('EditPrinterModal pre-flight', () => {
     );
   });
 
-  it('warns instead of saving when a connection check fails', async () => {
+  it.each([
+    ['address', '192.0.2.56', 'ip_address'],
+    ['access code', 'changed-code', 'access_code'],
+  ])('retries directly and invalidates the warning after the %s changes', async (_field, value, key) => {
+    const probes: Record<string, string>[] = [];
+    const updates: Record<string, string>[] = [];
     server.use(
-      http.post('/api/v1/printers/diagnostic', () =>
-        HttpResponse.json({
+      http.post('/api/v1/printers/diagnostic', async ({ request }) => {
+        const input = await request.json() as Record<string, string>;
+        probes.push(input);
+        if (probes.length === 3) return HttpResponse.error();
+        return HttpResponse.json({
           printer_id: null,
-          ip_address: '192.168.1.100',
+          ip_address: input.ip_address,
           overall: 'problems',
           checks: [{ id: 'developer_mode', status: 'fail', params: {} }],
-        }),
-      ),
+        });
+      }),
+      http.patch('/api/v1/printers/:id', async ({ request }) => {
+        updates.push(await request.json() as Record<string, string>);
+        return HttpResponse.json(mockPrinter);
+      }),
     );
 
     await openEditModal();
     await userEvent.click(screen.getByRole('button', { name: /save changes/i }));
-
     expect(await screen.findByText(/Some connection checks failed/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /save anyway/i })).toBeInTheDocument();
+    expect(updates).toHaveLength(0);
+
+    await userEvent.click(screen.getByRole('button', { name: /^retry$/i }));
+    await screen.findByRole('button', { name: /save anyway/i });
+    expect(probes).toHaveLength(2);
+    expect(probes[1]).toEqual(probes[0]);
+    expect(updates).toHaveLength(0);
+
+    await userEvent.click(screen.getByRole('button', { name: /^retry$/i }));
+    await screen.findByRole('button', { name: /save anyway/i });
+    expect(probes).toHaveLength(3);
+    expect(updates).toHaveLength(0);
+
+    const input = key === 'access_code'
+      ? document.querySelector<HTMLInputElement>('form input[type="password"]')!
+      : screen.getByPlaceholderText('192.168.1.100 or printer.local');
+    await userEvent.clear(input);
+    await userEvent.type(input, value);
+    expect(screen.queryByRole('button', { name: /save anyway/i })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /save changes/i }));
+    const saveAnyway = await screen.findByRole('button', { name: /save anyway/i });
+    expect(probes[3][key]).toBe(value);
+    expect(updates).toHaveLength(0);
+
+    await userEvent.click(saveAnyway);
+    await waitFor(() => expect(updates).toHaveLength(1));
+    expect(updates[0][key]).toBe(value);
   });
 
   it('saves directly when all connection checks pass', async () => {
