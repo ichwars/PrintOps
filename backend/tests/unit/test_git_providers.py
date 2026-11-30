@@ -5,6 +5,7 @@ import hashlib
 import json
 from unittest.mock import AsyncMock, MagicMock
 
+import httpx
 import pytest
 
 from backend.app.services.git_providers.factory import get_provider_backend
@@ -273,6 +274,87 @@ class TestGitHubBackendPushFiles:
         self.backend._push_files.assert_awaited_once_with(
             self.repo_url, self.token, self.branch, files, client, _allow_empty_seed=False
         )
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("empty_repository", [True, False])
+    async def test_backup_preserves_branch_with_url_special_characters(self, empty_repository):
+        branch = "backup/nightly#run%2F2026"
+        ref_path = b"/git/refs/heads/backup/nightly%23run%252F2026"
+        requests: list[httpx.Request] = []
+        target_ref = iter(
+            [
+                (409, {"message": "Git Repository is empty."}) if empty_repository else (404, {}),
+                (200, {"object": {"sha": "initial-commit"}}),
+            ]
+        )
+        replies = {
+            ("GET", b""): (200, {"default_branch": "main#stable"}),
+            ("GET", b"/git/refs/heads/main%23stable"): (200, {"object": {"sha": "initial-commit"}}),
+            ("PUT", b"/contents/.printops-backup-initialized"): (201, {}),
+            ("POST", b"/git/refs"): (201, {}),
+            ("GET", b"/git/commits/initial-commit"): (200, {"tree": {"sha": "initial-tree"}}),
+            ("GET", b"/git/trees/initial-tree?recursive=1"): (200, {"tree": []}),
+            ("POST", b"/git/blobs"): (201, {"sha": "backup-blob"}),
+            ("POST", b"/git/trees"): (201, {"sha": "backup-tree"}),
+            ("POST", b"/git/commits"): (201, {"sha": "backup-commit"}),
+            ("PATCH", ref_path): (200, {}),
+        }
+
+        def respond(request: httpx.Request) -> httpx.Response:
+            requests.append(request)
+            key = (request.method, request.url.raw_path.removeprefix(b"/repos/owner/repo"))
+            status, body = next(target_ref) if key == ("GET", ref_path) else replies.get(key, (404, {}))
+            return httpx.Response(status, json=body)
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            result = await self.backend.push_files(self.repo_url, self.token, branch, {"a.json": {}}, client)
+
+        assert result["status"] == "success", result
+        expected_ref_reads = [ref_path, ref_path]
+        if not empty_repository:
+            expected_ref_reads.insert(1, b"/git/refs/heads/main%23stable")
+        assert [
+            request.url.raw_path.removeprefix(b"/repos/owner/repo")
+            for request in requests
+            if request.method == "GET" and "/git/refs/heads/" in request.url.path
+        ] == expected_ref_reads
+        branch_writes = [
+            json.loads(request.content)
+            for request in requests
+            if request.method == "PUT" or (request.method == "POST" and request.url.path.endswith("/git/refs"))
+        ]
+        if empty_repository:
+            assert len(branch_writes) == 1
+            assert branch_writes[0]["branch"] == branch
+        else:
+            assert branch_writes == [{"ref": f"refs/heads/{branch}", "sha": "initial-commit"}]
+        assert [request.url.raw_path for request in requests if request.method == "PATCH"] == [
+            b"/repos/owner/repo" + ref_path
+        ]
+
+    @pytest.mark.asyncio
+    async def test_restore_reads_exact_ref_with_url_special_characters(self):
+        ref = "backup/nightly#run%2F2026"
+        replies = {
+            b"/repos/owner/repo/commits/backup/nightly%23run%252F2026": {"sha": "backup-commit"},
+            b"/repos/owner/repo/git/trees/backup/nightly%23run%252F2026?recursive=1": {
+                "tree": [{"type": "blob", "path": "a.json", "sha": "backup-blob"}],
+            },
+        }
+
+        def respond(request: httpx.Request) -> httpx.Response:
+            assert request.method == "GET"
+            body = replies.get(request.url.raw_path)
+            return httpx.Response(200, json=body) if body else httpx.Response(404)
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            commit = await self.backend.get_commit(self.repo_url, self.token, ref, client)
+            tree = await self.backend.list_tree(self.repo_url, self.token, ref, client)
+
+        assert commit["success"], commit
+        assert commit["commit"]["sha"] == "backup-commit"
+        assert tree["success"], tree
+        assert tree["blob_shas"] == {"a.json": "backup-blob"}
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("status_code", [403, 404, 409, 422])

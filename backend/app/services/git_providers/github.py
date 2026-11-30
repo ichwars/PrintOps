@@ -4,6 +4,7 @@ import base64
 import logging
 import re
 from datetime import datetime, timezone
+from urllib.parse import quote
 
 import httpx
 
@@ -202,7 +203,7 @@ class GitHubBackend(GitProviderBackend):
         commit's tree in one request rather than commit -> tree -> list.
         """
         response = await client.get(
-            f"{api_base}/repos/{owner}/{repo}/git/trees/{ref}?recursive=1",
+            f"{api_base}/repos/{owner}/{repo}/git/trees/{quote(ref)}?recursive=1",
             headers=headers,
         )
         if response.status_code == 404:
@@ -236,7 +237,7 @@ class GitHubBackend(GitProviderBackend):
             api_base = self.get_api_base(repo_url)
             headers = self.get_headers(token)
 
-            response = await client.get(f"{api_base}/repos/{owner}/{repo}/commits/{ref}", headers=headers)
+            response = await client.get(f"{api_base}/repos/{owner}/{repo}/commits/{quote(ref)}", headers=headers)
             if response.status_code == 404:
                 return {"success": False, "message": f"Commit '{ref}' not found in the repository", "commit": None}
             if response.status_code != 200:
@@ -393,7 +394,8 @@ class GitHubBackend(GitProviderBackend):
             api_base = self.get_api_base(repo_url)
             headers = self.get_headers(token)
 
-            ref_response = await client.get(f"{api_base}/repos/{owner}/{repo}/git/refs/heads/{branch}", headers=headers)
+            branch_ref_url = f"{api_base}/repos/{owner}/{repo}/git/refs/heads/{quote(branch)}"
+            ref_response = await client.get(branch_ref_url, headers=headers)
 
             if _allow_branch_create and _allow_empty_seed and self._empty_repository(ref_response):
                 return await self._seed_empty_repository(
@@ -543,7 +545,7 @@ class GitHubBackend(GitProviderBackend):
                 return {"status": "failed", "message": msg}
 
             ref_update = await client.patch(
-                f"{api_base}/repos/{owner}/{repo}/git/refs/heads/{branch}",
+                branch_ref_url,
                 headers=headers,
                 json={"sha": new_commit_sha},
             )
@@ -591,7 +593,7 @@ class GitHubBackend(GitProviderBackend):
                 return {"status": "failed", "message": msg}
 
             ref_response = await client.get(
-                f"{api_base}/repos/{owner}/{repo}/git/refs/heads/{default_branch}", headers=headers
+                f"{api_base}/repos/{owner}/{repo}/git/refs/heads/{quote(default_branch)}", headers=headers
             )
             if ref_response.status_code != 200:
                 return await self._create_initial_commit(client, headers, api_base, owner, repo, branch, files)
