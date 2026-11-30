@@ -141,7 +141,7 @@ const surface = {
 };
 
 const toneClasses: Record<Tone, { text: string; bar: string }> = {
-  green: { text: 'text-green-700 dark:text-green-400', bar: 'bg-[#00ae42]' },
+  green: { text: 'text-green-700 dark:text-green-400', bar: 'bg-status-ok' },
   blue: { text: 'text-blue-700 dark:text-blue-300', bar: 'bg-blue-500' },
   amber: { text: 'text-amber-800 dark:text-amber-300', bar: 'bg-status-warning' },
   red: { text: 'text-red-700 dark:text-red-300', bar: 'bg-status-error' },

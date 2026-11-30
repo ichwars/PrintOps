@@ -302,11 +302,11 @@ verfügbar; die Anleitung bleibt daher im vorhandenen Dokumentationsverzeichnis.
 
 ## O06: Streaming-Overlay und OBS-URL
 
-Unter **Einstellungen → Integrationen → API & Metriken → Kamera-API-Tokens**
+Unter **Einstellungen → Geräteverwaltung → Kameras → Kamera-API-Tokens**
 steht der Streaming-Overlay-Builder für Nutzer mit Drucker-Lesezugriff und
 Kameraberechtigung. Wähle Drucker, Schriftgröße, Bildrate und die gewünschten
-Felder. Modell und Temperaturen sowie die PrintOps-Gestaltung im Hoch- oder
-Querformat sind optional; bestehende Overlay-URLs behalten ihre Darstellung.
+Felder. Modell und Temperaturen sind optional. Das Overlay verwendet die
+rahmenlose Darstellung auch bei bestehenden URLs mit dem Parameter `artwork`.
 Die Vorschau ist zunächst ausgeschaltet. Ein Klick startet sie, eine Änderung
 der Optionen schließt sie wieder. Kopiere die Overlay-URL über den Kopierbutton neben dem URL-Feld in eine
 OBS-Browserquelle. Der bestehende Kamera-Quell-URL-Builder bleibt separat.
