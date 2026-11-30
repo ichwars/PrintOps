@@ -6,7 +6,7 @@ import time
 from datetime import date, datetime, timezone
 from typing import TYPE_CHECKING
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.tasks import spawn_background_task
@@ -16,7 +16,7 @@ from backend.app.services.homeassistant import homeassistant_service
 from backend.app.services.preheat_ownership import preheat_ownership
 from backend.app.services.printer_manager import printer_manager
 from backend.app.services.rest_smart_plug import rest_smart_plug_service
-from backend.app.services.smart_plug_selection import is_script_plug
+from backend.app.services.smart_plug_selection import can_be_switched, is_script_plug
 from backend.app.services.smart_plug_telemetry import SmartPlugTelemetry
 from backend.app.services.tasmota import tasmota_service
 from backend.app.utils.local_time import next_local_hour, to_naive_utc, utcnow_naive
@@ -54,6 +54,10 @@ class SmartPlugManager:
         if self._power_off_blocked(printer_id) or printer_id in preheat_ownership.power_off_in_progress:
             return False
         if not printer_id or not controls_printer_power:
+            if getattr(plug, "id", None) is not None and await self.is_mqtt_meter(plug.id, db):
+                return False
+            if self._power_off_blocked(printer_id) or printer_id in preheat_ownership.power_off_in_progress:
+                return False
             with preheat_ownership.power_off_window(printer_id):
                 return await service.turn_off(plug)
         if db is None:
@@ -66,6 +70,7 @@ class SmartPlugManager:
         async with printer_operation(db, printer_id):
             if (
                 await has_drying_reservation(db, printer_id)
+                or (getattr(plug, "id", None) is not None and await self.is_mqtt_meter(plug.id, db))
                 or self._power_off_blocked(printer_id)
                 or printer_id in preheat_ownership.power_off_in_progress
             ):
@@ -82,6 +87,17 @@ class SmartPlugManager:
                 await db.commit()
             return result
 
+    async def is_mqtt_meter(self, plug_id: int, db: AsyncSession | None = None) -> bool:
+        """Check the persisted type before a delayed or previously selected switch."""
+        from backend.app.core.database import async_session
+        from backend.app.models.smart_plug import SmartPlug
+
+        statement = select(SmartPlug.plug_type).where(SmartPlug.id == plug_id)
+        if db is not None:
+            return (await db.scalar(statement)) == "mqtt"
+        async with async_session() as session:
+            return (await session.scalar(statement)) == "mqtt"
+
     async def get_service_for_plug(self, plug: "SmartPlug", db: AsyncSession | None = None):
         """Get the appropriate service for the plug type.
 
@@ -93,6 +109,8 @@ class SmartPlugManager:
             return homeassistant_service
         if plug.plug_type == "rest":
             return rest_smart_plug_service
+        if plug.plug_type == "mqtt":
+            raise ValueError("MQTT plugs are monitor-only")
         return tasmota_service
 
     async def on_plug_switched(
@@ -295,6 +313,10 @@ class SmartPlugManager:
             switched = []
 
             for plug in plugs:
+                if plug.plug_type == "mqtt" or current_time not in (plug.schedule_on_time, plug.schedule_off_time):
+                    continue
+                if await self.is_mqtt_meter(plug.id, db):
+                    continue
                 service = await self.get_service_for_plug(plug, db)
 
                 # Check if we should turn on
@@ -354,6 +376,8 @@ class SmartPlugManager:
             # with auto_on disabled kept its pending off and cut power mid-print.
             self._cancel_pending_off(plug.id)
 
+            if plug.plug_type == "mqtt":
+                continue
             if not plug.auto_on:
                 logger.debug("Smart plug '%s' auto_on is disabled", plug.name)
                 continue
@@ -362,6 +386,8 @@ class SmartPlugManager:
             logger.info("Print started on printer %s, turning on plug '%s'", printer_id, plug.name)
             try:
                 service = await self.get_service_for_plug(plug, db)
+                if await self.is_mqtt_meter(plug.id, db):
+                    continue
                 success = await service.turn_on(plug)
 
                 if success:
@@ -405,9 +431,7 @@ class SmartPlugManager:
                 logger.debug("Smart plug '%s' auto_off is disabled", plug.name)
                 continue
 
-            # Skip auto-off for HA script entities (scripts can only be triggered, not turned off)
-            if plug.plug_type == "homeassistant" and plug.ha_entity_id and plug.ha_entity_id.startswith("script."):
-                logger.debug("Smart plug '%s' is a HA script entity, skipping auto-off", plug.name)
+            if not can_be_switched(plug):
                 continue
 
             logger.info(
@@ -440,8 +464,7 @@ class SmartPlugManager:
         The print-queue "auto off after this job" toggle (`auto_off_after`) is
         a per-job override, independent of the plug's global ``auto_off`` flag —
         so unlike :meth:`on_print_complete` this does NOT gate on ``plug.auto_off``.
-        It still honours ``enabled`` and skips HA-script entities (which can only
-        be triggered, not turned off), and uses each plug's configured off
+        It still honours ``enabled`` and the ability to switch off, and uses each plug's configured off
         strategy via :meth:`_schedule_off_per_mode`. Replaces the three inline
         ``wait_for_cooldown(50°C, 600s)`` blocks that ignored plug settings,
         fired on the cooldown *timeout* regardless of print state, and could not
@@ -452,8 +475,7 @@ class SmartPlugManager:
             if not plug.enabled:
                 logger.debug("Smart plug '%s' is disabled, skipping queue auto-off", plug.name)
                 continue
-            if plug.plug_type == "homeassistant" and plug.ha_entity_id and plug.ha_entity_id.startswith("script."):
-                logger.debug("Smart plug '%s' is a HA script entity, skipping queue auto-off", plug.name)
+            if not can_be_switched(plug):
                 continue
             logger.info(
                 "Queue job finished on printer %s, scheduling turn-off for plug '%s'",
@@ -487,10 +509,7 @@ class SmartPlugManager:
                 logger.debug("Smart plug '%s' auto_off_after_drying is disabled, skipping", plug.name)
                 continue
 
-            # HA script entities can only be triggered, not turned off — same
-            # guard the print-finish path uses.
-            if plug.plug_type == "homeassistant" and plug.ha_entity_id and plug.ha_entity_id.startswith("script."):
-                logger.debug("Smart plug '%s' is a HA script entity, skipping drying auto-off", plug.name)
+            if not can_be_switched(plug):
                 continue
 
             logger.info(
@@ -564,6 +583,9 @@ class SmartPlugManager:
                     getattr(printer_manager.get_status(printer_id), "state", "unknown"),
                 )
                 await self._mark_auto_off_pending(plug_id, False)
+                return
+
+            if await self.is_mqtt_meter(plug_id):
                 return
 
             # Create a minimal plug-like object for the service
@@ -698,6 +720,9 @@ class SmartPlugManager:
                             elapsed += check_interval
                             continue
 
+                        if await self.is_mqtt_meter(plug_id):
+                            return
+
                         # All nozzles are below threshold, turn off
                         class PlugInfo:
                             def __init__(self):
@@ -752,13 +777,16 @@ class SmartPlugManager:
             from backend.app.models.smart_plug import SmartPlug
 
             async with async_session() as db:
-                result = await db.execute(select(SmartPlug).where(SmartPlug.id == plug_id))
-                plug = result.scalar_one_or_none()
-                if plug:
-                    plug.auto_off_pending = pending
-                    plug.auto_off_pending_since = utcnow_naive() if pending else None
-                    await db.commit()
-                    logger.debug("Marked plug %s auto_off_pending=%s", plug_id, pending)
+                statement = update(SmartPlug).where(SmartPlug.id == plug_id)
+                if pending:
+                    statement = statement.where(SmartPlug.plug_type != "mqtt")
+                await db.execute(
+                    statement.values(
+                        auto_off_pending=pending,
+                        auto_off_pending_since=utcnow_naive() if pending else None,
+                    )
+                )
+                await db.commit()
         except Exception as e:
             logger.warning("Failed to update plug %s pending state: %s", plug_id, e)
 
@@ -834,6 +862,12 @@ class SmartPlugManager:
                 pending_plugs = result.scalars().all()
 
                 for plug in pending_plugs:
+                    if plug.plug_type == "mqtt":
+                        plug.auto_off_pending = False
+                        plug.auto_off_pending_since = None
+                        await db.commit()
+                        continue
+
                     # Check how long it's been pending (timeout after 2 hours)
                     if plug.auto_off_pending_since:
                         pending_since = plug.auto_off_pending_since

@@ -7,6 +7,7 @@ from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.attributes import flag_modified
 
 from backend.app.api.routes.settings import get_homeassistant_settings, get_setting
 from backend.app.core.auth import (
@@ -601,10 +602,13 @@ async def update_smart_plug(
     for field, value in update_data.items():
         setattr(plug, field, value)
 
-    if printer_changed:
+    if printer_changed or (old_plug_type != "mqtt" and plug.plug_type == "mqtt"):
         smart_plug_manager.cancel_pending_off(plug.id)
         plug.auto_off_pending = False
         plug.auto_off_pending_since = None
+        # A delayed task may have written these fields after we read the plug.
+        flag_modified(plug, "auto_off_pending")
+        flag_modified(plug, "auto_off_pending_since")
 
     await db.commit()
     await db.refresh(plug)

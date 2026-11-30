@@ -686,7 +686,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
                     # If printer not connected, try to power on via smart plug
                     if not printer_connected:
                         plugs = await plugs_for_printer(db, item.printer_id)
-                        auto_on_plugs = [p for p in plugs if p.auto_on and p.enabled]
+                        auto_on_plugs = [p for p in plugs if p.auto_on and p.enabled and p.plug_type != "mqtt"]
                         if auto_on_plugs:
                             logger.info("Printer %s offline, attempting to power on via smart plug(s)", item.printer_id)
                             primary_plug = select_power_plug(auto_on_plugs) or auto_on_plugs[0]
@@ -696,6 +696,8 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
                                 for extra_plug in [p for p in auto_on_plugs if p.id != primary_plug.id]:
                                     try:
                                         service = await smart_plug_manager.get_service_for_plug(extra_plug, db)
+                                        if await smart_plug_manager.is_mqtt_meter(extra_plug.id, db):
+                                            continue
                                         await service.turn_on(extra_plug)
                                         logger.info(
                                             "Also powered on plug '%s' for printer %s", extra_plug.name, item.printer_id
@@ -2293,6 +2295,8 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
 
         switched = status.get("state") != "ON"
         if switched:
+            if await smart_plug_manager.is_mqtt_meter(plug.id, db):
+                return False
             success = await service.turn_on(plug)
             if not success:
                 logger.warning("Failed to turn on smart plug '%s'", plug.name)
