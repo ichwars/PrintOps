@@ -10,19 +10,15 @@ import { Button } from './Button';
 import { ConfirmModal } from './ConfirmModal';
 import { useToast } from '../contexts/ToastContext';
 
+type SpoolmanFormDraft = Omit<Parameters<typeof api.updateSpoolmanSettings>[0], 'auto_add_unknown_rfid'>;
+
 export function SpoolmanSettings() {
   const { t: translateInterface } = useTranslation();
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { showToast } = useToast();
-  const [localEnabled, setLocalEnabled] = useState(false);
-  const [localUrl, setLocalUrl] = useState('');
-  const [localSyncMode, setLocalSyncMode] = useState('auto');
-  const [localDisableWeightSync, setLocalDisableWeightSync] = useState(false);
-  const [localReportPartialUsage, setLocalReportPartialUsage] = useState(true);
-  const [localAutoAddUnknownRfid, setLocalAutoAddUnknownRfid] = useState(true);
+  const [formDraft, setFormDraft] = useState<SpoolmanFormDraft>({});
   const [selectedPrinterId, setSelectedPrinterId] = useState<number | 'all'>('all');
-  const [isInitialized, setIsInitialized] = useState(false);
   const [showAllSkipped, setShowAllSkipped] = useState(false);
   const [showAmsSyncConfirm, setShowAmsSyncConfirm] = useState(false);
   const [showSpoolmanAmsSyncConfirm, setShowSpoolmanAmsSyncConfirm] = useState(false);
@@ -46,59 +42,56 @@ export function SpoolmanSettings() {
     queryFn: api.getPrinters,
   });
 
-  // Initialize local state from settings
-  useEffect(() => {
-    if (settings) {
-      setLocalEnabled(settings.spoolman_enabled === 'true');
-      setLocalUrl(settings.spoolman_url || '');
-      setLocalSyncMode(settings.spoolman_sync_mode || 'auto');
-      setLocalDisableWeightSync(settings.spoolman_disable_weight_sync === 'true');
-      setLocalReportPartialUsage(settings.spoolman_report_partial_usage !== 'false');
-      setLocalAutoAddUnknownRfid(settings.auto_add_unknown_rfid !== 'false');
-      setIsInitialized(true);
-    }
-  }, [settings]);
+  const localEnabled = (formDraft.spoolman_enabled ?? settings?.spoolman_enabled) === 'true';
+  const localUrl = formDraft.spoolman_url ?? settings?.spoolman_url ?? '';
+  const localSyncMode = formDraft.spoolman_sync_mode ?? (settings?.spoolman_sync_mode || 'auto');
+  const localDisableWeightSync = (formDraft.spoolman_disable_weight_sync ?? settings?.spoolman_disable_weight_sync) === 'true';
+  const localReportPartialUsage = (formDraft.spoolman_report_partial_usage ?? settings?.spoolman_report_partial_usage) !== 'false';
 
-  // Auto-save when settings change (after initial load)
-  // Intentionally omit saveMutation and settings from deps to avoid infinite loops
-  useEffect(() => {
-    if (!isInitialized || !settings) return;
+  function editFormSetting(key: keyof SpoolmanFormDraft, value: string) {
+    setFormDraft(current => (current[key] ?? settings?.[key]) === value ? current : { ...current, [key]: value });
+  }
 
-    const hasChanges =
-      (settings.spoolman_enabled === 'true') !== localEnabled ||
-      (settings.spoolman_url || '') !== localUrl ||
-      (settings.spoolman_sync_mode || 'auto') !== localSyncMode ||
-      (settings.spoolman_disable_weight_sync === 'true') !== localDisableWeightSync ||
-      (settings.spoolman_report_partial_usage !== 'false') !== localReportPartialUsage ||
-      (settings.auto_add_unknown_rfid !== 'false') !== localAutoAddUnknownRfid;
-
-    if (hasChanges) {
-      const timeoutId = setTimeout(() => {
-        saveMutation.mutate();
-      }, 500);
-      return () => clearTimeout(timeoutId);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [localEnabled, localUrl, localSyncMode, localDisableWeightSync, localReportPartialUsage, localAutoAddUnknownRfid, isInitialized]);
-
-  // Save mutation
-  const saveMutation = useMutation({
-    mutationFn: () =>
-      api.updateSpoolmanSettings({
-        spoolman_enabled: localEnabled ? 'true' : 'false',
-        spoolman_url: localUrl,
-        spoolman_sync_mode: localSyncMode,
-        spoolman_disable_weight_sync: localDisableWeightSync ? 'true' : 'false',
-        spoolman_report_partial_usage: localReportPartialUsage ? 'true' : 'false',
-        auto_add_unknown_rfid: localAutoAddUnknownRfid ? 'true' : 'false',
-      }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['spoolman-settings'] });
+  const { mutate: saveForm, isPending: isSavingForm } = useMutation({
+    mutationFn: (draft: SpoolmanFormDraft) => api.updateSpoolmanSettings(draft),
+    scope: { id: 'spoolman-settings-form' },
+    onSuccess: async (updated, submitted) => {
+      await queryClient.cancelQueries({ queryKey: ['spoolman-settings'] });
+      queryClient.setQueryData<typeof updated>(['spoolman-settings'], (current) =>
+        current ? { ...current, ...submitted } : updated,
+      );
+      // An older save must leave edits made while it was in flight in the form.
+      setFormDraft(current => current === submitted ? {} : current);
       queryClient.invalidateQueries({ queryKey: ['spoolman-status'] });
       queryClient.invalidateQueries({ queryKey: ['spool-assignments'] });
       queryClient.invalidateQueries({ queryKey: ['settings'] });
       queryClient.invalidateQueries({ queryKey: ['spoolman-inventory-filaments'] });
       showToast(t('settings.toast.settingsSaved'));
+      await queryClient.invalidateQueries({ queryKey: ['spoolman-settings'] });
+    },
+    onError: () => {
+      showToast(t('settings.toast.saveFailed'), 'error');
+    },
+  });
+
+  const settingsLoaded = settings !== undefined;
+  useEffect(() => {
+    if (!settingsLoaded || Object.keys(formDraft).length === 0) return;
+    const timeoutId = setTimeout(() => saveForm(formDraft), 500);
+    return () => clearTimeout(timeoutId);
+  }, [formDraft, saveForm, settingsLoaded]);
+
+  const saveRfidMutation = useMutation({
+    mutationFn: (enabled: boolean) =>
+      api.updateSpoolmanSettings({ auto_add_unknown_rfid: enabled ? 'true' : 'false' }),
+    onSuccess: async (updated) => {
+      await queryClient.cancelQueries({ queryKey: ['spoolman-settings'] });
+      queryClient.setQueryData<typeof updated>(['spoolman-settings'], (current) =>
+        current ? { ...current, auto_add_unknown_rfid: updated.auto_add_unknown_rfid } : updated,
+      );
+      queryClient.invalidateQueries({ queryKey: ['settings'] });
+      showToast(t('settings.toast.settingsSaved'));
+      await queryClient.invalidateQueries({ queryKey: ['spoolman-settings'] });
     },
     onError: () => {
       showToast(t('settings.toast.saveFailed'), 'error');
@@ -226,7 +219,7 @@ export function SpoolmanSettings() {
             <Database className="w-5 h-5 text-bambu-green" />
             <h2 className="text-lg font-semibold text-white">{t('settings.filamentTracking')}</h2>
           </div>
-          {saveMutation.isPending && (
+          {isSavingForm && (
             <Loader2 className="w-4 h-4 text-bambu-green animate-spin" />
           )}
         </div>
@@ -242,7 +235,7 @@ export function SpoolmanSettings() {
           <Button variant="unstyled"
             type="button"
             aria-pressed={!localEnabled}
-            onClick={() => setLocalEnabled(false)}
+            onClick={() => editFormSetting('spoolman_enabled', 'false')}
             className={`p-3 rounded-lg border-2 text-left transition-colors ${
               !localEnabled
                 ? 'border-accent-foreground bg-bambu-green/10'
@@ -270,7 +263,7 @@ export function SpoolmanSettings() {
           <Button variant="unstyled"
             type="button"
             aria-pressed={localEnabled}
-            onClick={() => setLocalEnabled(true)}
+            onClick={() => editFormSetting('spoolman_enabled', 'true')}
             className={`p-3 rounded-lg border-2 text-left transition-colors ${
               localEnabled
                 ? 'border-accent-foreground bg-bambu-green/10'
@@ -305,8 +298,9 @@ export function SpoolmanSettings() {
           </div>
           <Switch
             ariaLabel={t('settings.autoAddUnknownRfid')}
-            checked={localAutoAddUnknownRfid}
-            onCheckedChange={setLocalAutoAddUnknownRfid}
+            checked={settings?.auto_add_unknown_rfid !== 'false'}
+            onCheckedChange={(enabled) => saveRfidMutation.mutate(enabled)}
+            disabled={!settings || saveRfidMutation.isPending}
             className="shrink-0"
           />
         </div>
@@ -375,7 +369,7 @@ export function SpoolmanSettings() {
                 type="text"
                 placeholder="http://192.168.1.100:7912"
                 value={localUrl}
-                onChange={(e) => setLocalUrl(e.target.value)}
+                onChange={(e) => editFormSetting('spoolman_url', e.target.value)}
                 className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white placeholder-bambu-gray/50 focus:border-bambu-green focus:outline-none"
               />
               <p className="text-xs text-table-secondary mt-1">
@@ -390,7 +384,7 @@ export function SpoolmanSettings() {
               </label>
               <LegacySelect
                 value={localSyncMode}
-                onChange={(e) => setLocalSyncMode(e.target.value)}
+                onChange={(e) => editFormSetting('spoolman_sync_mode', e.target.value)}
                 className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
               >
                 <option value="auto">{t('settings.syncModeAuto')}</option>
@@ -415,7 +409,7 @@ export function SpoolmanSettings() {
                 <Switch
                   ariaLabel={t('spoolman.disableWeightSync')}
                   checked={localDisableWeightSync}
-                  onCheckedChange={setLocalDisableWeightSync}
+                  onCheckedChange={(enabled) => editFormSetting('spoolman_disable_weight_sync', enabled ? 'true' : 'false')}
                   className="shrink-0"
                 />
               </div>
@@ -433,7 +427,7 @@ export function SpoolmanSettings() {
                 <Switch
                   ariaLabel={t('spoolman.reportPartialUsage')}
                   checked={localReportPartialUsage}
-                  onCheckedChange={setLocalReportPartialUsage}
+                  onCheckedChange={(enabled) => editFormSetting('spoolman_report_partial_usage', enabled ? 'true' : 'false')}
                   className="shrink-0"
                 />
               </div>
