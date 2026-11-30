@@ -4,6 +4,18 @@ Diese Anleitung beschreibt die wichtigsten Bedienänderungen aus dem
 [Upstream-Abgleich](upstream-implementation-2026-10-11.md). Bestehende Aufträge,
 Reservierungen, Beschaffungsregeln und Kalkulationen bleiben maßgeblich.
 
+## Eingebettete Slicer-Profile und Plattentemperatur prüfen
+
+Scheitert der Slicer mit den ausgewählten Profilen, verwendet PrintOps für
+einen automatischen zweiten Versuch die eingebetteten Einstellungen nur
+bei eindeutig passendem Druckermodell. Die Fehlermeldung des Slicers zeigt,
+wenn der ausgewählte Auftrag nicht verarbeitet werden kann.
+
+Bei einem Mehrplattenprojekt liest PrintOps den Plattentyp der ausgewählten
+Platte aus der 3MF. Für das Vorheizen nutzt es die passende Temperatur der
+tatsächlich verwendeten Filamente. Bei fehlenden eindeutigen Angaben bleibt
+der aus der 3MF abgeleitete Sollwert offen.
+
 ## Qualität eines abgeschlossenen Drucklaufs bestätigen
 
 Nach einem abgeschlossenen Druck kann PrintOps eine Qualitätsbestätigung

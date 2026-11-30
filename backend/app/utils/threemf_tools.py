@@ -55,6 +55,7 @@ MIN_TEMP_FREE_RESERVE_BYTES = 64 * 1024 * 1024
 _BED_TEMPERATURE_KEYS: dict[str, tuple[str, str]] = {
     "cool plate": ("cool_plate_temp_initial_layer", "cool_plate_temp"),
     "engineering plate": ("eng_plate_temp_initial_layer", "eng_plate_temp"),
+    "3d effect plate": ("effect_plate_temp_initial_layer", "effect_plate_temp"),
     "high temp plate": ("hot_plate_temp_initial_layer", "hot_plate_temp"),
     "smooth pei plate": ("hot_plate_temp_initial_layer", "hot_plate_temp"),
     "textured pei": ("textured_plate_temp_initial_layer", "textured_plate_temp"),
@@ -835,6 +836,28 @@ def extract_print_time_from_3mf(file_path: Path, plate_id: int | None = None) ->
     return None
 
 
+def _model_settings_bed_type(zf: zipfile.ZipFile, plate_id: int) -> str | None:
+    member = "Metadata/model_settings.config"
+    if member not in zf.namelist():
+        return None
+    try:
+        root = read_xml_member(zf, member)
+    except (ET.ParseError, OSError):
+        return None
+    for plate in root.findall(".//plate"):
+        index = plate.find("metadata[@key='plater_id']")
+        try:
+            if index is None or int(index.get("value", "")) != plate_id:
+                continue
+        except ValueError:
+            continue
+        bed_type = plate.find("metadata[@key='bed_type']")
+        value = bed_type.get("value", "").strip() if bed_type is not None else ""
+        # "Default Plate" inherits the concrete bed from slice_info.
+        return value if value and _normalized_bed_type(value) != "default plate" else None
+    return None
+
+
 def extract_bed_type_from_3mf(file_path: Path, plate_id: int | None = None) -> str | None:
     """Extract the build plate type (`curr_bed_type`) for a specific plate (#1281).
 
@@ -856,6 +879,8 @@ def extract_bed_type_from_3mf(file_path: Path, plate_id: int | None = None) -> s
     try:
         with zipfile.ZipFile(file_path, "r") as zf:
             validate_zip_archive(zf)
+            if plate_id is not None and (override := _model_settings_bed_type(zf, plate_id)):
+                return override
             if "Metadata/slice_info.config" not in zf.namelist():
                 return None
 
@@ -948,6 +973,8 @@ def _bed_context_for_plate(zf: zipfile.ZipFile, plate_id: int | None) -> tuple[s
             elif meta.get("key") == "curr_bed_type":
                 bed_type = (meta.get("value") or "").strip() or None
         if plate_id is None or index == plate_id:
+            if index is not None:
+                bed_type = _model_settings_bed_type(zf, index) or bed_type
             if plate_id is not None and bed_type is None:
                 return None, None, True
             used_filament_ids: set[int] = set()
