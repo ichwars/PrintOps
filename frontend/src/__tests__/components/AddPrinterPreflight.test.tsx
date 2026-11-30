@@ -32,6 +32,8 @@ describe('AddPrinterModal pre-flight', () => {
     const user = userEvent.setup();
     const probes: Record<string, string>[] = [];
     let saves = 0;
+    let finishSave = () => {};
+    const saveResponse = new Promise<void>((resolve) => { finishSave = resolve; });
     server.use(
       http.post('/api/v1/printers/diagnostic', async ({ request }) => {
         const input = await request.json() as Record<string, string>;
@@ -43,8 +45,9 @@ describe('AddPrinterModal pre-flight', () => {
           checks: [{ id: 'developer_mode', status: 'fail', params: {} }],
         });
       }),
-      http.post('/api/v1/printers/', () => {
+      http.post('/api/v1/printers/', async () => {
         saves++;
+        await saveResponse;
         return HttpResponse.json({ id: 9, name: 'Test Printer' });
       }),
     );
@@ -73,8 +76,19 @@ describe('AddPrinterModal pre-flight', () => {
     expect(probes[1][key]).toBe(value);
     expect(saves).toBe(0);
 
-    await user.click(saveAnyway);
-    await waitFor(() => expect(saves).toBe(1));
+    try {
+      await user.click(saveAnyway);
+      await waitFor(() => expect(saves).toBe(1));
+      const retry = screen.getByRole('button', { name: /^retry$/i });
+      expect(retry).toBeDisabled();
+      expect(saveAnyway).toBeDisabled();
+      await user.click(retry);
+      expect(probes).toHaveLength(2);
+      expect(saves).toBe(1);
+    } finally {
+      finishSave();
+    }
+    await waitFor(() => expect(saveAnyway).not.toBeInTheDocument());
   });
 
   it('saves directly when all connection checks pass', async () => {

@@ -12,10 +12,12 @@ import { mapModelCode } from './printer-status';
 export function AddPrinterModal({
   onClose,
   onAdd,
+  isSaving = false,
   existingSerials,
 }: {
   onClose: () => void;
   onAdd: (data: PrinterCreate) => void;
+  isSaving?: boolean;
   existingSerials: string[];
 }) {
   const { t } = useTranslation();
@@ -53,6 +55,7 @@ export function AddPrinterModal({
   // failed result awaiting an explicit "save anyway".
   const [checkingSave, setCheckingSave] = useState(false);
   const [saveWarning, setSaveWarning] = useState<PrinterDiagnosticResult | null>(null);
+  const isBusy = checkingSave || isSaving;
 
   // Fetch discovery info on mount + restore the last custom CIDR the user
   // typed (kept in localStorage so they don't retype `10.1.1.0/24` every
@@ -85,7 +88,7 @@ export function AddPrinterModal({
 
   const handleAddSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (checkingSave) return;
+    if (isBusy) return;
 
     const previousWarning = saveWarning;
     setSaveWarning(null);
@@ -200,7 +203,7 @@ export function AddPrinterModal({
   // Reuse module-level mapModelCode
 
   const selectPrinter = (printer: DiscoveredPrinter) => {
-    if (checkingSave) return;
+    if (isBusy) return;
     setSaveWarning(null);
 
     // Don't pre-fill serial if it's a placeholder (unknown-*) - user needs to enter actual serial
@@ -392,7 +395,7 @@ export function AddPrinterModal({
                 pattern="(\d{1,3}(\.\d{1,3}){3}|[a-zA-Z0-9]([a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?)*)"
                 className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
                 value={form.ip_address}
-                disabled={checkingSave}
+                disabled={isBusy}
                 onChange={(e) => updateConnection('ip_address', e.target.value)}
                 placeholder="192.168.1.100 or printer.local"
               />
@@ -404,7 +407,7 @@ export function AddPrinterModal({
                 required
                 className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
                 value={form.serial_number}
-                disabled={checkingSave}
+                disabled={isBusy}
                 onChange={(e) => updateConnection('serial_number', e.target.value)}
                 placeholder="01P00A000000000"
               />
@@ -416,7 +419,7 @@ export function AddPrinterModal({
                 required
                 className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
                 value={form.access_code}
-                disabled={checkingSave}
+                disabled={isBusy}
                 onChange={(e) => updateConnection('access_code', e.target.value)}
                 placeholder={t('printers.modal.fromPrinterSettings')}
               />
@@ -503,7 +506,7 @@ export function AddPrinterModal({
             <button
               type="button"
               onClick={() => setShowDiagnostic(true)}
-              disabled={checkingSave || !form.ip_address.trim()}
+              disabled={isBusy || !form.ip_address.trim()}
               className="w-full flex items-center justify-center gap-2 px-3 py-2 text-sm text-bambu-gray hover:text-white disabled:opacity-40 disabled:cursor-not-allowed border border-bambu-dark-tertiary rounded-lg transition-colors"
             >
               <Stethoscope className="w-4 h-4" />
@@ -520,6 +523,7 @@ export function AddPrinterModal({
                   <Button
                     type="submit"
                     variant="secondary"
+                    disabled={isBusy}
                     className="flex-1"
                   >
                     {t('common.retry')}
@@ -529,6 +533,7 @@ export function AddPrinterModal({
                     onClick={(event) => {
                       if (event.currentTarget.form?.reportValidity()) onAdd(form);
                     }}
+                    disabled={isBusy}
                     className="flex-1"
                   >
                     {t('printers.addPreflight.saveAnyway')}
@@ -540,8 +545,12 @@ export function AddPrinterModal({
                 <Button type="button" variant="secondary" onClick={onClose} className="flex-1">
                   {t('common.cancel')}
                 </Button>
-                <Button type="submit" disabled={checkingSave} className="flex-1">
-                  {checkingSave ? t('printers.addPreflight.checking') : t('printers.addPrinter')}
+                <Button type="submit" disabled={isBusy} className="flex-1">
+                  {checkingSave
+                    ? t('printers.addPreflight.checking')
+                    : isSaving
+                      ? t('common.saving')
+                      : t('printers.addPrinter')}
                 </Button>
               </div>
             )}
