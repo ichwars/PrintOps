@@ -600,7 +600,6 @@ export interface PrintBatchCreate {
 
 export interface PrintBatchUpdate {
   name?: string;
-  status?: 'active' | 'cancelled';
   plates?: PrintBatchPlateTarget[];
   project_id?: number | null;
   due_date?: string | null;

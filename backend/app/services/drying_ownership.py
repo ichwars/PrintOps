@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.database import DB_SESSION
 from backend.app.models.drying_schedule import DryingScheduleRun
+from backend.app.models.print_batch import PrintBatch
 from backend.app.models.print_queue import PrintQueueItem
 from backend.app.models.printer import Printer
 from backend.app.services.drying_telemetry import invalidate_drying_availability
@@ -67,6 +68,7 @@ async def claim_queue_item(db: AsyncSession, item_id: int, selected_printer_id: 
                 PrintQueueItem.printer_id == printer_id,
                 PrintQueueItem.status == "pending",
                 PrintQueueItem.dispatching_at.is_(None),
+                ~PrintQueueItem.batch.has(PrintBatch.status == "cancelled"),
             )
             .where(~select(DryingScheduleRun.id).where(DryingScheduleRun.active_printer_id == printer_id).exists())
             .values(dispatching_at=datetime.now(timezone.utc))

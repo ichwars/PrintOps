@@ -19,6 +19,7 @@ from backend.app.core.tasks import spawn_background_task
 from backend.app.core.websocket import ws_manager
 from backend.app.models.archive import PrintArchive
 from backend.app.models.library import LibraryFile
+from backend.app.models.print_batch import PrintBatch
 from backend.app.models.print_queue import PrintQueueItem, PrintQueueVariant
 from backend.app.models.printer import Printer
 from backend.app.models.settings import Settings
@@ -476,38 +477,26 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
         # Check if shortest-job-first scheduling is enabled
         sjf_enabled = await self._get_bool_setting(db, "queue_shortest_first")
 
-        # Get all pending items in global position or shortest-job-first order
+        pending = (
+            select(PrintQueueItem)
+            .options(
+                selectinload(PrintQueueItem.archive),
+                selectinload(PrintQueueItem.library_file),
+                selectinload(PrintQueueItem.variants).selectinload(PrintQueueVariant.library_file),
+            )
+            .where(
+                PrintQueueItem.status == "pending",
+                PrintQueueItem.dispatching_at.is_(None),
+                ~PrintQueueItem.batch.has(PrintBatch.status == "cancelled"),
+            )
+        )
         if sjf_enabled:
-            # SJF: items already jumped get top priority (starvation guard),
-            # then sort by print_time ascending. Items with no print time go last.
-            result = await db.execute(
-                select(PrintQueueItem)
-                .options(
-                    selectinload(PrintQueueItem.archive),
-                    selectinload(PrintQueueItem.library_file),
-                    selectinload(PrintQueueItem.variants).selectinload(PrintQueueVariant.library_file),
-                )
-                .where(PrintQueueItem.status == "pending")
-                .where(PrintQueueItem.dispatching_at.is_(None))
-                .order_by(
-                    PrintQueueItem.been_jumped.desc(),
-                    PrintQueueItem.print_time_seconds.asc().nullslast(),
-                    PrintQueueItem.position,
-                    PrintQueueItem.id,
-                )
+            # Previously jumped items retain priority to prevent starvation.
+            pending = pending.order_by(
+                PrintQueueItem.been_jumped.desc(),
+                PrintQueueItem.print_time_seconds.asc().nullslast(),
             )
-        else:
-            result = await db.execute(
-                select(PrintQueueItem)
-                .options(
-                    selectinload(PrintQueueItem.archive),
-                    selectinload(PrintQueueItem.library_file),
-                    selectinload(PrintQueueItem.variants).selectinload(PrintQueueVariant.library_file),
-                )
-                .where(PrintQueueItem.status == "pending")
-                .where(PrintQueueItem.dispatching_at.is_(None))
-                .order_by(PrintQueueItem.position, PrintQueueItem.id)
-            )
+        result = await db.execute(pending.order_by(PrintQueueItem.position, PrintQueueItem.id))
         items = list(result.scalars().all())
 
         if self._inflight:

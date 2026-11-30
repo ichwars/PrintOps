@@ -29,6 +29,18 @@ Platz. Bereits zum Druckstart übernommene Aufträge lassen sich dabei nicht
 mehr verschieben. Druckerrechte und die eigenen Batch-Zuordnungen bleiben
 wirksam.
 
+## Druckbatch abbrechen
+
+Nutze die Abbruchaktion des Batches oder `DELETE /api/v1/queue/batches/{id}`.
+Der Batch und seine wartenden Druckjobs werden gemeinsam als abgebrochen
+gespeichert. Bereits gestartete Drucke laufen weiter. Bei älteren
+abgebrochenen Batches mit verbliebenen wartenden Jobs lässt der Scheduler
+diese Jobs aus. Ein erneuter Abbruch räumt die wartenden Einträge auf.
+
+Das Feld `status` in der Batch-Antwort ist schreibgeschützt. Eine
+`PATCH`-Anfrage mit `status` wird mit HTTP 400 abgelehnt. Andere Angaben
+derselben Anfrage werden dabei ebenfalls verworfen.
+
 ## Warteschlangenverlauf durchsuchen und leeren
 
 Öffne in der Warteschlange den Reiter **Verlauf**. Drucker, Standort und Status
