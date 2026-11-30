@@ -706,6 +706,8 @@ async def create_backup_zip(output_path: Path | None = None) -> tuple[Path, str]
             # Snapshot through the active connection so SQLite includes the WAL.
             async with engine.connect() as connection, aiosqlite.connect(temp_path / "printops.db") as destination:
                 source_connection = (await connection.get_raw_connection()).driver_connection
+                if not isinstance(source_connection, aiosqlite.Connection):
+                    raise RuntimeError("SQLite backup requires an active aiosqlite connection")
                 await source_connection.backup(destination)
         else:
             # Export to a portable SQLite file that both database backends can restore.
