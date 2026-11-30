@@ -39,6 +39,14 @@ Zusammengehörige Einträge eines Auftrags erscheinen in derselben Gruppe.
 Einträge, für die dein Konto Lese- und Löschrechte hat. Ein Eintrag, den PrintOps
 als Quelle zum erneuten Anlegen einer Auftragsgruppe braucht, bleibt erhalten.
 
+## Material-Wartemeldungen auswerten
+
+Aktiviere im gewünschten Benachrichtigungskanal **Auftrag wartet**.
+Bei zu wenig Filament nennt PrintOps den Drucker, das Material, den Slot und die
+benötigte Menge. Ist die Restmenge bekannt, steht sie ebenfalls in der Meldung.
+Bei einem generischen Webhook enthält `waiting_reason` weiterhin den Code
+`filament_short`. Der lesbare Grund steht in `waiting_detail`.
+
 ## Projektfälligkeit verwenden
 
 Wähle im Projektformular den Fälligkeitstag. Die Projektübersicht und die

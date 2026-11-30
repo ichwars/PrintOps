@@ -47,6 +47,7 @@ from backend.app.services.printer_manager import printer_tray_layout
 from backend.app.services.spoolman_costs import nonnegative_finite_number, spoolman_usage_cost
 from backend.app.utils.filament_ids import normalize_slicer_filament
 from backend.app.utils.safe_path import PathTraversalError, safe_join_under
+from backend.app.utils.tray_ids import slot_label_from_global_tray
 
 logger = logging.getLogger(__name__)
 
@@ -71,6 +72,27 @@ class FilamentDeficit:
             "required_grams": self.required_grams,
             "remaining_grams": self.remaining_grams,
         }
+
+
+def describe_filament_shortage(
+    deficits: list[FilamentDeficit], printer_id: int | None, printer_name: str | None
+) -> str:
+    """Describe the missing material for a queue-wait notification."""
+    layout = printer_tray_layout(printer_id)
+    slots = []
+    for deficit in deficits:
+        if deficit.ams_id is not None and deficit.tray_id is not None:
+            tray = layout.tray_from_slot_key(deficit.ams_id, deficit.tray_id)
+            slot = slot_label_from_global_tray(tray, layout)
+        else:
+            slot = f"slicer slot {deficit.slot_id}"
+        material = deficit.filament_type.strip() or "Filament"
+        amount = f"needs {deficit.required_grams:g} g"
+        if deficit.remaining_grams is not None:
+            amount = f"{deficit.remaining_grams:g} g left, {amount}"
+        slots.append(f"{material} in {slot} ({amount})")
+    printer = f" on {printer_name}" if printer_name else ""
+    return f"Not enough filament{printer}: " + ", ".join(slots)
 
 
 def _global_to_ams_key(global_tray_id: int) -> tuple[int, int]:

@@ -15,12 +15,10 @@ from backend.app.models.spoolman_slot_assignment import SpoolmanSlotAssignment
 from backend.app.services.filament_low_state import FilamentLowState, provider_identity, spool_identity
 from backend.app.services.inventory_mode import spoolman_owns_assignments
 from backend.app.services.notification_service import notification_service
-from backend.app.services.spool_assignment_notifications import (
-    _global_tray_from_assignment,
-    _slot_label_from_global_tray,
-)
+from backend.app.services.spool_assignment_notifications import _global_tray_from_assignment
 from backend.app.services.spoolman import get_spoolman_client
 from backend.app.services.stock_alert_monitor import setting_value
+from backend.app.utils.tray_ids import slot_label_from_global_tray
 
 logger = logging.getLogger(__name__)
 
@@ -87,7 +85,7 @@ class FilamentLowMonitor:
                 if percent >= _threshold(value("low_stock_threshold_pct"), threshold):
                     continue
                 active.add(key)
-                slot = _slot_label_from_global_tray(_global_tray_from_assignment(assignment.ams_id, assignment.tray_id))
+                slot = slot_label_from_global_tray(_global_tray_from_assignment(assignment.ams_id, assignment.tray_id))
                 if relay and key not in self._relayed:
                     try:
                         if await mqtt_relay.on_printer_filament_low(

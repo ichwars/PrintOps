@@ -14,6 +14,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from backend.app.models.print_queue import PrintQueueItem
+from backend.app.models.printer import Printer
 from backend.app.services.filament_deficit import FilamentDeficit
 from backend.app.services.print_scheduler import PrintScheduler
 
@@ -49,19 +50,27 @@ def queue_item(db_session, printer_factory):
 @pytest.mark.asyncio
 async def test_blocks_on_deficit_promotes_to_manual_start(scheduler, db_session, queue_item):
     item = await queue_item()
-    with patch(
-        "backend.app.services.print_scheduler.compute_deficit_for_queue_item",
-        AsyncMock(
-            return_value=[
-                FilamentDeficit(
-                    slot_id=1,
-                    ams_id=0,
-                    tray_id=0,
-                    filament_type="PLA",
-                    required_grams=270.0,
-                    remaining_grams=200.0,
-                ),
-            ]
+    printer = await db_session.get(Printer, item.printer_id)
+    send_waiting = AsyncMock()
+    with (
+        patch("backend.app.services.print_scheduler.notification_service.on_queue_job_waiting", send_waiting),
+        patch(
+            "backend.app.services.print_scheduler.compute_deficit_for_queue_item",
+            AsyncMock(
+                return_value=[
+                    FilamentDeficit(
+                        slot_id=1,
+                        ams_id=0,
+                        tray_id=0,
+                        filament_type="PLA",
+                        required_grams=270.0,
+                        remaining_grams=200.0,
+                    ),
+                    FilamentDeficit(2, 255, 1, "", 40.0, None),
+                    FilamentDeficit(3, 128, 0, "ABS", 18.5, 0.0),
+                    FilamentDeficit(4, None, None, "PETG", 32.5, None),
+                ]
+            ),
         ),
     ):
         blocked = await scheduler._block_on_filament_deficit(db_session, item)
@@ -70,6 +79,17 @@ async def test_blocks_on_deficit_promotes_to_manual_start(scheduler, db_session,
     await db_session.refresh(item)
     assert item.manual_start is True
     assert item.filament_short is True
+
+    send_waiting.assert_awaited_once()
+    payload = send_waiting.await_args.kwargs
+    assert payload["waiting_reason"] == "filament_short"
+    assert payload["target_model"] == printer.model
+    assert payload["printer_id"] == printer.id
+    assert payload["reason_detail"] == (
+        f"Not enough filament on {printer.name}: "
+        "PLA in A1 (200 g left, needs 270 g), Filament in Ext-R (needs 40 g), "
+        "ABS in HT-A (0 g left, needs 18.5 g), PETG in slicer slot 4 (needs 32.5 g)"
+    )
 
 
 @pytest.mark.asyncio
