@@ -338,7 +338,21 @@ class TestInventoryCsvReviewFollowups:
         restored_second = await db_session.scalar(select(Spool).where(Spool.spool_number == "SP-00002"))
         assert restored_second.tag_uid == "CCBBCCDDEEFF12345678"
         restored_formatted = await db_session.scalar(select(Spool).where(Spool.spool_number == quoted_spool_number))
-        assert restored_formatted.tag_uid == "04:AB:CD:EF:01:23:45"
+        assert restored_formatted.tag_uid == "04ABCDEF012345"
+
+        for uid, spool_id in (
+            ("04:AB:CD:EF:01:23:45", restored_formatted.id),
+            ("AABBCCDDEEFF12345678", restored.id),
+            ("CCBBCCDDEEFF12345678", restored_second.id),
+        ):
+            by_tag = await async_client.get("/api/v1/inventory/spools/by-tag", params={"tag_uid": uid})
+            assert by_tag.status_code == 200, by_tag.text
+            assert by_tag.json()["id"] == spool_id
+
+        conflict = await async_client.patch(
+            f"/api/v1/inventory/spools/{restored.id}/link-tag", json={"tag_uid": "04:AB:CD:EF:01:23:45"}
+        )
+        assert conflict.status_code == 409, conflict.text
 
         duplicate = await async_client.post("/api/v1/inventory/spools/import", files=_csv_upload(exported.text))
         assert duplicate.status_code == 200, duplicate.text

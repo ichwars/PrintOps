@@ -85,6 +85,7 @@ from backend.app.services.spool_relocation import INTERNAL, lock_spool_assignmen
 from backend.app.services.spool_slot_release import announce_freed_slots, release_slots
 from backend.app.services.spoolman import SpoolmanClient, get_spoolman_client, init_spoolman_client
 from backend.app.services.tag_conflict import tag_conflict
+from backend.app.services.warehouse_number_sequence import lock_material_numbers
 from backend.app.utils.filament_finish import finish_generic_id
 from backend.app.utils.filament_ids import (
     filament_id_to_setting_id,
@@ -96,7 +97,7 @@ from backend.app.utils.filament_types import (
     printer_filament_type,
     tray_sub_brand,
 )
-from backend.app.utils.tag_normalization import normalize_tag_uid, normalize_tray_uuid
+from backend.app.utils.tag_normalization import normalize_hex, normalize_tag_uid, normalize_tray_uuid
 from backend.app.utils.tray_ids import external_tray_id
 
 logger = logging.getLogger(__name__)
@@ -1268,16 +1269,9 @@ async def get_spool_by_tag(
     db: AsyncSession = DB_SESSION,
     _: User | None = RequireAnyPermissionIfAuthEnabled(Permission.INVENTORY_READ, Permission.INVENTORY_UPDATE),
 ):
-    """Find a single spool by its NFC ``tray_uuid`` and/or ``tag_uid``.
+    """Try tray UUID, full tag UID, then the legacy shortened UID.
 
-    Lets NFC inventory integrations dedupe a scan without listing the whole
-    inventory. ``tray_uuid`` is the primary identifier (it matches the value the
-    AMS reports over MQTT), so it is tried first; ``tag_uid`` is the fallback.
-    At least one identifier must be supplied. Returns 404 when nothing matches.
-
-    Accepts ``inventory:read`` OR ``inventory:update`` so a Manage-Inventory API
-    key (which has ``inventory:update`` via ``can_manage_inventory``) can read a
-    spool back without widening the global ``INVENTORY_READ`` scope mapping (#1663).
+    Manage-Inventory API keys can read a scan back with inventory:update (#1663).
     """
     normalized_tray_uuid = normalize_tray_uuid(tray_uuid) or None
     normalized_tag_uid = normalize_tag_uid(tag_uid) or None
@@ -1289,9 +1283,12 @@ async def get_spool_by_tag(
     if not include_archived:
         base_query = base_query.where(Spool.archived_at.is_(None))
 
-    for column, value in (
-        (Spool.tray_uuid, normalized_tray_uuid),
-        (Spool.tag_uid, normalized_tag_uid),
+    for column, value in dict.fromkeys(
+        (
+            (Spool.tray_uuid, normalized_tray_uuid),
+            (Spool.tag_uid, normalize_hex(tag_uid)),
+            (Spool.tag_uid, normalized_tag_uid),
+        )
     ):
         if not value:
             continue
@@ -2099,6 +2096,8 @@ async def link_tag_to_spool(
     _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_UPDATE),
 ):
     """Link an RFID tag_uid/tray_uuid to an existing spool."""
+    if data.tag_uid or data.tray_uuid:
+        await lock_material_numbers(db)
     result = await db.execute(select(Spool).options(selectinload(Spool.k_profiles)).where(Spool.id == spool_id))
     spool = result.scalar_one_or_none()
     if not spool:
@@ -2114,10 +2113,11 @@ async def link_tag_to_spool(
 
     # Check for conflicts: tag already linked to another active spool
     if normalized_tag_uid:
+        tag_candidates = {normalized_tag_uid, normalize_hex(data.tag_uid)}
         conflict = await db.execute(
             select(Spool)
             .where(
-                func.upper(Spool.tag_uid) == normalized_tag_uid,
+                func.upper(Spool.tag_uid).in_(tag_candidates),
                 Spool.id != spool_id,
                 Spool.archived_at.is_(None),
             )

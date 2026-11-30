@@ -278,7 +278,6 @@ _FORMATTED_TAG = re.compile(r"[0-9A-Fa-f][0-9A-Fa-f:\- ]*")
 
 def _tag_identity(value: str | None) -> str:
     value = (value or "").strip()
-    # Preserve the stored text for round-trips but compare standard hex spellings alike.
     return normalize_hex(value) if _FORMATTED_TAG.fullmatch(value) else value.casefold()
 
 
@@ -541,6 +540,10 @@ async def parse_and_validate(raw_bytes: bytes, db: AsyncSession) -> ImportPrevie
         spool_data = spool.model_dump()
         identities_in_use.update(_identity_keys(identities))
         spool_data.update({field: value for field, value in identities.items() if value})
+        for field in ("tag_uid", "tray_uuid"):
+            value = identities[field].strip()
+            if _FORMATTED_TAG.fullmatch(value):
+                spool_data[field] = normalize_hex(value)
         if last_used is not None:
             # last_used isn't a SpoolCreate field; graft it onto the persisted
             # dict so the ORM object carries it.
