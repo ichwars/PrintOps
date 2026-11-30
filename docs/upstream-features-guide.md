@@ -273,6 +273,18 @@ Fällt die Zeit im Frühjahr in die übersprungene Stunde, beginnt die
 Sicherung nach der Umstellung. Im Herbst gilt beim Zurückstellen die erste
 der beiden gleichlautenden Uhrzeiten.
 
+## Erste Git-Sicherung erstellen
+
+Wähle ein privates GitHub-Repository und lege den gewünschten Backup-Branch in
+PrintOps fest. PrintOps schreibt ausschließlich in diesen Branch. Bei einem
+leeren Repository versucht PrintOps, ihn beim ersten Backup zu initialisieren.
+Wenn GitHub die Initialisierung ablehnt, bricht die Sicherung mit einer Meldung
+ab, die den Branch und den HTTP-Status nennt. Lege den gewünschten Branch mit
+einem ersten Commit an und starte die Sicherung erneut. Nach einem erfolgreichen
+Backup stehen die gesicherten Kategorien im konfigurierten Branch für die
+Wiederherstellung zur Verfügung. Ein unveränderter zweiter Lauf erzeugt keinen
+weiteren Backup-Commit.
+
 ## Git-Sicherung wiederherstellen
 
 Die Git-Sicherung des nativen Spulenbestands enthält den letzten Druckeinsatz
