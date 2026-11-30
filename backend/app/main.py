@@ -1353,8 +1353,9 @@ async def on_printer_status_change(printer_id: int, state: PrinterState):
     try:
         printer_info = printer_manager.get_printer(printer_id)
         if printer_info:
+            model = printer_manager.get_model(printer_id)
             await mqtt_relay.on_printer_status(
-                printer_id, state, printer_info.name, printer_info.serial_number, model=printer_info.model
+                printer_id, state, printer_info.name, printer_info.serial_number, model=model
             )
     except Exception:
         pass  # Don't fail status callback if MQTT fails
