@@ -139,6 +139,7 @@ def _source_3mf() -> bytes:
             _SETTINGS,
             json.dumps(
                 {
+                    "printer_model": "Bambu Lab A1 mini",
                     "enable_support": "1",
                     "support_type": "tree(auto)",
                     "filament_settings_id": ["Bambu PLA Basic @BBL A1M"],
