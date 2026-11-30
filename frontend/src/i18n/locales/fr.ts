@@ -9176,6 +9176,7 @@ useEmbeddedHint: 'Découpe comme le concepteur l\'a configuré (parois, rempliss
       print_progress: 'Progression',
       printer_offline: 'Imprimante hors ligne',
       printer_error: 'Erreur de l\'imprimante',
+      print_pause_scripted: 'Pause du trancheur atteinte',
       filament_low: 'Filament bas',
       maintenance_due: 'Maintenance requise',
       test: 'Tester',

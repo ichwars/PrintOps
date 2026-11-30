@@ -8895,6 +8895,7 @@ useEmbedded: '파일의 내장 설정 사용',
       print_progress: '진행률',
       printer_offline: '프린터 오프라인',
       printer_error: '프린터 오류',
+      print_pause_scripted: '슬라이서 일시 중지 지점 도달',
       filament_low: '필라멘트 부족',
       maintenance_due: '유지 관리 필요',
       test: '테스트'

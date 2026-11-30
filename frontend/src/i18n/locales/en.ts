@@ -9273,6 +9273,7 @@ export default {
       print_progress: 'Progress',
       printer_offline: 'Printer Offline',
       printer_error: 'Printer Error',
+      print_pause_scripted: 'Slicer Pause Reached',
       filament_low: 'Low Filament',
       maintenance_due: 'Maintenance Due',
       test: 'Test',

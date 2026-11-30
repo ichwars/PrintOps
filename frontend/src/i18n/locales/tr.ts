@@ -9131,6 +9131,7 @@ useEmbeddedHint: 'Yukarıdaki profiller yerine tasarımcının ayarlarıyla (duv
       print_progress: 'İlerleme',
       printer_offline: 'Yazıcı Çevrimdışı',
       printer_error: 'Yazıcı Hatası',
+      print_pause_scripted: 'Dilimleyici duraklatma noktasına ulaşıldı',
       filament_low: 'Az Filament',
       maintenance_due: 'Bakım Zamanı',
       test: 'Test',

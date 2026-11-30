@@ -9275,6 +9275,7 @@ export default {
       print_progress: "Voortgang",
       printer_offline: "Printer offline",
       printer_error: "Printerfout",
+      print_pause_scripted: "Slicerpauze bereikt",
       filament_low: "Weinig filament",
       maintenance_due: "Onderhoud nodig",
       test: "Testen",
