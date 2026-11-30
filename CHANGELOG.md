@@ -2,6 +2,10 @@
 
 All notable changes to PrintOps will be documented in this file.
 
+## Unreleased
+
+- Enable Home Assistant MQTT discovery under Settings → Integrations → Smart Home → MQTT Publishing. Home Assistant finds printers and AMS units with sensors and print events on the configured broker. See the [MQTT discovery guide](docs/home-assistant-discovery.md).
+
 ## [1.2.8.5] - 2026-11-28
 
 ### Warehouse and production

@@ -1035,7 +1035,7 @@ async def _maybe_notify_printer_offline(printer_id: int) -> None:
                     printer_id,
                 )
                 return
-            if mqtt_relay.enabled and mqtt_relay.connected:
+            if mqtt_relay.enabled:
                 try:
                     if await mqtt_relay.on_printer_offline(printer_id, printer.name, printer.serial_number):
                         _printer_offline_published.add(printer_id)
@@ -1353,7 +1353,10 @@ async def on_printer_status_change(printer_id: int, state: PrinterState):
     try:
         printer_info = printer_manager.get_printer(printer_id)
         if printer_info:
-            await mqtt_relay.on_printer_status(printer_id, state, printer_info.name, printer_info.serial_number)
+            model = printer_manager.get_model(printer_id)
+            await mqtt_relay.on_printer_status(
+                printer_id, state, printer_info.name, printer_info.serial_number, model=model
+            )
     except Exception:
         pass  # Don't fail status callback if MQTT fails
 
@@ -5727,6 +5730,9 @@ async def lifespan(app: FastAPI):
             "mqtt_password": await get_setting(db, "mqtt_password") or "",
             "mqtt_topic_prefix": await get_setting(db, "mqtt_topic_prefix") or "printops",
             "mqtt_use_tls": (await get_setting(db, "mqtt_use_tls") or "false") == "true",
+            "ha_discovery_enabled": (await get_setting(db, "ha_discovery_enabled") or "false") == "true",
+            "ha_discovery_prefix": await get_setting(db, "ha_discovery_prefix") or "homeassistant",
+            "external_url": await get_setting(db, "external_url"),
         }
         await mqtt_relay.configure(mqtt_settings)
 
@@ -5895,7 +5901,7 @@ async def lifespan(app: FastAPI):
 
     await mqtt_smart_plug_service.disconnect(timeout=2)
 
-    await mqtt_relay.disconnect(timeout=2)
+    await mqtt_relay.disconnect(timeout=2, shutdown=True)
 
     await wled_manager.shutdown()
 
