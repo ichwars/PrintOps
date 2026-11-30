@@ -39,6 +39,32 @@ Zusammengehörige Einträge eines Auftrags erscheinen in derselben Gruppe.
 Einträge, für die dein Konto Lese- und Löschrechte hat. Ein Eintrag, den PrintOps
 als Quelle zum erneuten Anlegen einer Auftragsgruppe braucht, bleibt erhalten.
 
+## Projektfälligkeit verwenden
+
+Wähle im Projektformular den Fälligkeitstag. Die Projektübersicht und die
+Detailansicht öffnen das Formular mit dem gespeicherten Kalendertag.
+Die Detailansicht zeigt denselben Tag in jeder Zeitzone an. Der Hinweis zur
+Fälligkeit zählt die Kalendertage ab dem heutigen Tag im Browser.
+
+## Wiederholte Drucke im Projektverlauf sehen
+
+Öffne das Projekt und scrolle zum Aktivitätsverlauf. Abgeschlossene und
+fehlgeschlagene Druckläufe einer Datei erscheinen dort als einzelne Einträge
+mit ihrer Abschlusszeit. Der Verlauf zeigt die Druckläufe, die du gemäß
+den Archiv- und Druckerrechten sehen darfst. Ältere Archive ohne separate
+Drucklaufhistorie behalten ihren bisherigen Eintrag.
+
+## Statistiken für einen Zeitraum exportieren
+
+Wähle im Dashboard den Zeitraum aus und öffne **Statistiken exportieren**.
+CSV, Excel und die Fehleranalyse übernehmen dieselbe Auswahl und gegebenenfalls
+den gewählten Benutzerfilter. Ein Anfangs- oder Enddatum gilt einschließlich
+des ganzen Tages in der Zeitzone des Browsers.
+
+**Gesamt** bezieht alle passenden Druckläufe in die Kennzahlen ein.
+Die wöchentliche Aufschlüsselung in den Exporten zeigt bis zu 104 Wochen am Ende
+des gewählten Zeitraums.
+
 ## Materialnummern und Bestandswarnungen
 
 In der Filamentübersicht lassen sich Spulen nach Materialidentität gruppieren.

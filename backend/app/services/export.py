@@ -1,6 +1,6 @@
 import csv
 import io
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy import and_, case, func, or_, select
@@ -204,17 +204,26 @@ class ExportService:
         created_by_id: int | None = None,
         allowed_printer_ids: set[int] | None = None,
         include_unassigned: bool = True,
+        *,
+        date_from: date | None = None,
+        date_to: date | None = None,
+        tz: str | None = None,
+        all_time: bool = False,
     ) -> tuple[bytes, str, str]:
         """Export statistics summary to CSV or Excel format.
 
         Args:
             format: Export format ('csv' or 'xlsx')
-            days: Number of days to include in stats
+            days: Rolling period when calendar dates and all_time are omitted.
             printer_id: Filter by printer
             project_id: Filter by project
             created_by_id: Filter by user who created the print (-1 for no user)
             allowed_printer_ids: Optional printer scope for the caller.
             include_unassigned: Include printer-less runs when applying a printer scope.
+            date_from: First local calendar day (inclusive).
+            date_to: Last local calendar day (inclusive).
+            tz: IANA timezone for the calendar dates.
+            all_time: Include the entire history when no date bounds are given.
 
         Returns:
             Tuple of (file_bytes, filename, content_type)
@@ -225,6 +234,10 @@ class ExportService:
         analysis_service = FailureAnalysisService(self.db)
         analysis = await analysis_service.analyze_failures(
             days=days,
+            date_from=date_from,
+            date_to=date_to,
+            tz=tz,
+            all_time=all_time,
             printer_id=printer_id,
             project_id=project_id,
             created_by_id=created_by_id,
@@ -301,17 +314,13 @@ class ExportService:
 
     def _generate_csv(self, headers: list[str], rows: list[list]) -> bytes:
         """Generate CSV file content."""
-        output = io.StringIO()
-        writer = csv.writer(output)
-        writer.writerow(headers)
-        writer.writerows([_sanitize_cell(cell) if isinstance(cell, str) else cell for cell in row] for row in rows)
-        return output.getvalue().encode("utf-8")
+        return self._generate_csv_simple([headers, *rows])
 
     def _generate_csv_simple(self, rows: list[list]) -> bytes:
         """Generate CSV file content from simple rows (no separate headers)."""
         output = io.StringIO()
         writer = csv.writer(output)
-        writer.writerows(rows)
+        writer.writerows([_sanitize_cell(value) if isinstance(value, str) else value for value in row] for row in rows)
         return output.getvalue().encode("utf-8")
 
     def _generate_xlsx(self, headers: list[str], rows: list[list], fields: list[str]) -> bytes:
@@ -335,6 +344,7 @@ class ExportService:
         # Write headers
         for col, header in enumerate(headers, 1):
             cell = ws.cell(row=1, column=col, value=header)
+            cell.data_type = "s"
             cell.font = header_font
             cell.fill = header_fill
             cell.alignment = header_alignment
@@ -380,6 +390,8 @@ class ExportService:
         for row_idx, row in enumerate(rows, 1):
             for col_idx, value in enumerate(row, 1):
                 cell = ws.cell(row=row_idx, column=col_idx, value=value)
+                if isinstance(value, str):
+                    cell.data_type = "s"
                 # Bold section headers
                 if col_idx == 1 and value and isinstance(value, str) and value.endswith(":"):
                     cell.font = bold_font

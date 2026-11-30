@@ -8,6 +8,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     Numeric,
     String,
@@ -64,6 +65,7 @@ class SmallPart(Base):
     default_consumption_reason: Mapped[str] = mapped_column(String(120), nullable=False, default="Produktion")
     internal_notes: Mapped[str | None] = mapped_column(Text)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, index=True)
+    stock_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
@@ -84,6 +86,7 @@ class SmallPartLedgerEntry(Base):
             name="ck_small_part_ledger_kind",
         ),
         UniqueConstraint("idempotency_key", name="uq_small_part_ledger_idempotency"),
+        Index("ix_small_part_ledger_reference", "reference_type", "reference_id"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -94,6 +97,7 @@ class SmallPartLedgerEntry(Base):
     physical_delta: Mapped[Decimal] = mapped_column(Numeric(18, 6), nullable=False, default=Decimal("0"))
     reserved_delta: Mapped[Decimal] = mapped_column(Numeric(18, 6), nullable=False, default=Decimal("0"))
     reason: Mapped[str] = mapped_column(Text, nullable=False)
+    receipt_number: Mapped[str | None] = mapped_column(String(100), unique=True, index=True)
     reference_type: Mapped[str | None] = mapped_column(String(32))
     reference_id: Mapped[int | None] = mapped_column(Integer)
     actor_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))

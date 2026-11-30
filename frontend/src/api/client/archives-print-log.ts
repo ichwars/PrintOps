@@ -24,8 +24,8 @@ import {
   withMediaToken,
 } from './core';
 
-function setCalendarDates(params: URLSearchParams, from?: string, to?: string) {
-  if (!from && !to) return;
+function setCalendarDates(params: URLSearchParams, from?: string, to?: string, allTime = false) {
+  if (!from && !to && !allTime) return;
   if (from) params.set('date_from', from);
   if (to) params.set('date_to', to);
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -185,10 +185,19 @@ export const archivesPrintLogMethods = {
   recalculateCosts: () =>
     request<{ message: string; updated: number; usage_repriced?: number; spoolman_unreachable?: number }>('/archives/recalculate-costs', { method: 'POST' }),
 
-  getFailureAnalysis: (options?: { days?: number; dateFrom?: string; dateTo?: string; printerId?: number; projectId?: number; createdById?: number }) => {
+  getFailureAnalysis: (options?: {
+    days?: number;
+    dateFrom?: string;
+    dateTo?: string;
+    allTime?: boolean;
+    printerId?: number;
+    projectId?: number;
+    createdById?: number;
+  }) => {
     const params = new URLSearchParams();
     if (options?.days) params.set('days', String(options.days));
-    setCalendarDates(params, options?.dateFrom, options?.dateTo);
+    if (options?.allTime) params.set('all_time', 'true');
+    setCalendarDates(params, options?.dateFrom, options?.dateTo, options?.allTime);
     if (options?.printerId) params.set('printer_id', String(options.printerId));
     if (options?.projectId) params.set('project_id', String(options.projectId));
     if (options?.createdById !== undefined) params.set('created_by_id', String(options.createdById));
@@ -245,6 +254,9 @@ export const archivesPrintLogMethods = {
   exportStats: async (options?: {
     format?: 'csv' | 'xlsx';
     days?: number;
+    dateFrom?: string;
+    dateTo?: string;
+    allTime?: boolean;
     printerId?: number;
     projectId?: number;
     createdById?: number;
@@ -252,6 +264,8 @@ export const archivesPrintLogMethods = {
     const params = new URLSearchParams();
     if (options?.format) params.set('format', options.format);
     if (options?.days) params.set('days', String(options.days));
+    if (options?.allTime) params.set('all_time', 'true');
+    setCalendarDates(params, options?.dateFrom, options?.dateTo, options?.allTime);
     if (options?.printerId) params.set('printer_id', String(options.printerId));
     if (options?.projectId) params.set('project_id', String(options.projectId));
     if (options?.createdById !== undefined) params.set('created_by_id', String(options.createdById));
