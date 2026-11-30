@@ -251,6 +251,32 @@ class TestGitHubBackendPushFiles:
         assert result["status"] == "failed"
         assert "a.json" in result["message"]
 
+    @pytest.mark.asyncio
+    async def test_empty_github_repo_is_seeded_through_contents_then_published(self):
+        client = AsyncMock()
+        empty = _make_mock_response(409, {"message": "Git Repository is empty."})
+        client.get.side_effect = [empty, _make_mock_response(200, {"default_branch": "main"}), empty]
+        client.put.side_effect = [_make_mock_response(404, {}), _make_mock_response(201, {})]
+        continued = {"status": "success", "files_changed": 2}
+        original_push = self.backend.push_files
+        self.backend.push_files = AsyncMock(return_value=continued)
+
+        files = {"backup_metadata.json": {"k": "v"}}
+        result = await original_push(self.repo_url, self.token, self.branch, files, client)
+
+        assert result == continued
+        attempts = client.put.await_args_list
+        assert len(attempts) == 2
+        assert attempts[0].args[0].endswith("/contents/.printops-backup-initialized")
+        assert attempts[0].kwargs["json"]["branch"] == self.branch
+        assert "branch" not in attempts[1].kwargs["json"]
+        assert (
+            base64.b64decode(attempts[1].kwargs["json"]["content"]) == b"Repository initialized for PrintOps backups.\n"
+        )
+        self.backend.push_files.assert_awaited_once_with(
+            self.repo_url, self.token, self.branch, files, client, _allow_empty_seed=False
+        )
+
 
 class TestGitHubBackendRobustness:
     """Coverage for the B18-B26 PR feedback round: GitHub backend.

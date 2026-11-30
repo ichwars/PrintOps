@@ -10,6 +10,7 @@ import httpx
 from backend.app.services.git_providers.base import GitProviderBackend
 
 logger = logging.getLogger(__name__)
+_BOOTSTRAP_FILE = ".printops-backup-initialized"
 
 
 class GitHubBackend(GitProviderBackend):
@@ -368,6 +369,7 @@ class GitHubBackend(GitProviderBackend):
         files: dict,
         client: httpx.AsyncClient,
         _allow_branch_create: bool = True,
+        _allow_empty_seed: bool = True,
     ) -> dict:
         """Push files to the repository using the Git Data API."""
         try:
@@ -377,7 +379,8 @@ class GitHubBackend(GitProviderBackend):
 
             ref_response = await client.get(f"{api_base}/repos/{owner}/{repo}/git/refs/heads/{branch}", headers=headers)
 
-            if ref_response.status_code == 404:
+            empty = self._empty_repository(ref_response)
+            if ref_response.status_code == 404 or (empty and _allow_empty_seed):
                 if not _allow_branch_create:
                     return {
                         "status": "failed",
@@ -387,7 +390,7 @@ class GitHubBackend(GitProviderBackend):
                         ),
                     }
                 return await self._create_branch_and_push(
-                    client, headers, api_base, owner, repo, branch, files, repo_url, token
+                    client, headers, api_base, owner, repo, branch, files, repo_url, token, _allow_empty_seed
                 )
 
             if ref_response.status_code != 200:
@@ -551,6 +554,7 @@ class GitHubBackend(GitProviderBackend):
         files: dict,
         repo_url: str,
         token: str,
+        allow_empty_seed: bool,
     ) -> dict:
         """Create branch (from default branch or as initial commit) then push."""
         try:
@@ -570,6 +574,12 @@ class GitHubBackend(GitProviderBackend):
             ref_response = await client.get(
                 f"{api_base}/repos/{owner}/{repo}/git/refs/heads/{default_branch}", headers=headers
             )
+            if self._empty_repository(ref_response):
+                if not allow_empty_seed:
+                    return {"status": "failed", "message": "GitHub has not made the initial commit visible yet"}
+                return await self._seed_empty_repository(
+                    client, headers, api_base, owner, repo, branch, default_branch, files, repo_url, token
+                )
             if ref_response.status_code != 200:
                 return await self._create_initial_commit(client, headers, api_base, owner, repo, branch, files)
 
@@ -595,6 +605,51 @@ class GitHubBackend(GitProviderBackend):
         except Exception as e:
             logger.exception("_create_branch_and_push failed for %s/%s branch=%s", owner, repo, branch)
             return {"status": "failed", "message": str(e), "error": str(e)}
+
+    @staticmethod
+    def _empty_repository(response: httpx.Response) -> bool:
+        if response.status_code != 409:
+            return False
+        try:
+            details = response.json()
+        except ValueError:
+            return False
+        return isinstance(details, dict) and "repository is empty" in str(details.get("message", "")).casefold()
+
+    async def _seed_empty_repository(
+        self,
+        client: httpx.AsyncClient,
+        headers: dict,
+        api_base: str,
+        owner: str,
+        repo: str,
+        branch: str,
+        default_branch: str,
+        files: dict,
+        repo_url: str,
+        token: str,
+    ) -> dict:
+        """Initialize through Contents before using Git Data on the new branch."""
+        if all(data is None for data in files.values()):
+            return {"status": "failed", "message": "No files to initialize the backup repository"}
+
+        endpoint = f"{api_base}/repos/{owner}/{repo}/contents/{_BOOTSTRAP_FILE}"
+        payload = {
+            "message": "Initialize PrintOps backup",
+            # Leave no backup data on the default branch if the configured branch differs.
+            "content": base64.b64encode(b"Repository initialized for PrintOps backups.\n").decode(),
+        }
+        response = await client.put(endpoint, headers=headers, json={**payload, "branch": branch})
+        if response.status_code in (404, 422) and branch != default_branch:
+            response = await client.put(endpoint, headers=headers, json=payload)
+        if response.status_code in (201, 409, 422):
+            # The seed may already exist after a concurrent initialization.
+            # Try the normal push only once with seeding disabled.
+            return await self.push_files(repo_url, token, branch, files, client, _allow_empty_seed=False)
+        return {
+            "status": "failed",
+            "message": f"Could not initialize the empty backup repository (HTTP {response.status_code})",
+        }
 
     async def _create_initial_commit(
         self,
