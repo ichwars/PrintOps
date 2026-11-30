@@ -1,7 +1,8 @@
 import json
 import logging
 import os
-from datetime import datetime, timezone
+from contextlib import AsyncExitStack
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 from typing import get_args
@@ -688,20 +689,22 @@ async def create_backup_zip(output_path: Path | None = None) -> tuple[Path, str]
     Returns (zip_path, filename).
     """
     import aiosqlite
+    from sqlalchemy import type_coerce
+    from sqlalchemy.types import NullType
 
     from backend.app.core.database import Base, engine
     from backend.app.core.db_dialect import is_sqlite
     from backend.app.core.paths import resolve_data_dir
     from backend.app.services.full_backup_files import (
         backup_directories,
-        full_backup_lock,
+        full_backup_operation,
         temporary_backup_directory,
         write_backup_zip,
     )
 
     filename = f"printops-backup-{datetime.now().strftime('%Y%m%d-%H%M%S')}.zip"
 
-    async with full_backup_lock, temporary_backup_directory() as temp_path:
+    async with full_backup_operation(), temporary_backup_directory() as temp_path:
         if is_sqlite():
             # Snapshot through the active connection so SQLite includes the WAL.
             async with engine.connect() as connection, aiosqlite.connect(temp_path / "printops.db") as destination:
@@ -733,7 +736,12 @@ async def create_backup_zip(output_path: Path | None = None) -> tuple[Path, str]
                     if isinstance(value, (list, dict)):
                         return json.dumps(value)
                     if isinstance(value, Decimal):
-                        return str(value)
+                        numeric = float(value)
+                        if not value.is_finite() or Decimal(str(numeric)) != value:
+                            raise ValueError("A decimal value cannot be preserved in this portable SQLite backup")
+                        return numeric
+                    if isinstance(value, date):
+                        return value.isoformat()
                     return value
 
                 # Keep one consistent PostgreSQL snapshot and bound memory by batch size.
@@ -745,7 +753,9 @@ async def create_backup_zip(output_path: Path | None = None) -> tuple[Path, str]
                             placeholders = ", ".join("?" for _ in table.columns)
                             # Identifiers come from ORM metadata; executemany binds every value.
                             insert_sql = f"INSERT INTO {table.name} ({columns}) VALUES ({placeholders})"  # nosec B608  # noqa: S608
-                            async with conn.stream(table.select()) as result:
+                            # Preserve persisted values from TypeDecorator columns such as scaled warehouse quantities.
+                            stored_values = select(*(type_coerce(column, NullType()) for column in table.columns))
+                            async with conn.stream(stored_values) as result:
                                 async for rows in result.partitions(512):
                                     await dst.executemany(
                                         insert_sql, [tuple(serialize_value(value) for value in row) for row in rows]
@@ -778,6 +788,8 @@ async def create_backup(
             media_type="application/zip",
             background=BackgroundTask(lambda: zip_file.unlink(missing_ok=True)),
         )
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error("Backup failed: %s", e, exc_info=True)
         return JSONResponse(
@@ -793,7 +805,7 @@ async def _import_sqlite_to_postgres(sqlite_path: Path, postgres_url: str):
     Reads all tables from the SQLite file and bulk-inserts into Postgres.
     """
     import aiosqlite
-    from sqlalchemy import MetaData, text
+    from sqlalchemy import DateTime, MetaData, Numeric, text
     from sqlalchemy.exc import IntegrityError
     from sqlalchemy.schema import AddConstraint, ColumnDefault, DefaultClause
 
@@ -903,20 +915,15 @@ async def _import_sqlite_to_postgres(sqlite_path: Path, postgres_url: str):
                     if not columns:
                         continue
 
-                    col_list = ", ".join(columns)
-                    param_list = ", ".join(f":{c}" for c in columns)
-                    # ON CONFLICT DO NOTHING handles duplicate rows from SQLite (which doesn't enforce unique constraints)
-                    # Only ORM columns and fixed project fields enter the statement; row values are bound.
-                    insert_sql = text(
-                        f"INSERT INTO {pg_table.name} ({col_list}) VALUES ({param_list}) ON CONFLICT DO NOTHING"  # nosec B608
-                    )  # noqa: S608
-
                     # Identify columns that need type conversion (SQLite stores booleans
                     # as int and datetimes as str — asyncpg requires native Python types)
                     from datetime import datetime as dt
 
                     bool_columns = set()
                     datetime_columns = set()
+                    zoned_datetime_columns = set()
+                    date_columns = set()
+                    decimal_columns = set()
                     not_null_defaults = {}  # col_name -> default value for NOT NULL columns
                     if pg_table is not None:
                         for col in pg_table.columns:
@@ -925,8 +932,14 @@ async def _import_sqlite_to_postgres(sqlite_path: Path, postgres_url: str):
                             col_type = str(col.type)
                             if col_type == "BOOLEAN":
                                 bool_columns.add(col.name)
+                            elif col_type == "DATE":
+                                date_columns.add(col.name)
+                            elif isinstance(col.type, Numeric) and col.type.asdecimal:
+                                decimal_columns.add(col.name)
                             elif col_type in ("DATETIME", "TIMESTAMP WITHOUT TIME ZONE", "TIMESTAMP WITH TIME ZONE"):
                                 datetime_columns.add(col.name)
+                                if isinstance(col.type, DateTime) and col.type.timezone:
+                                    zoned_datetime_columns.add(col.name)
                             # Track NOT NULL columns with defaults — older backups may have NULL
                             # for columns added after the backup was created
                             if not col.nullable:
@@ -943,6 +956,17 @@ async def _import_sqlite_to_postgres(sqlite_path: Path, postgres_url: str):
                                         # Try to extract literal server default
                                         not_null_defaults[col.name] = str(col.server_default.arg)
 
+                    col_list = ", ".join(columns)
+                    param_list = ", ".join(
+                        f"CAST(CAST(:{c} AS TEXT) AS TIMESTAMPTZ)" if c in zoned_datetime_columns else f":{c}"
+                        for c in columns
+                    )
+                    # ON CONFLICT DO NOTHING handles duplicate rows from SQLite (which doesn't enforce unique constraints)
+                    # Only ORM columns and fixed project fields enter the statement; row values are bound.
+                    insert_sql = text(
+                        f"INSERT INTO {pg_table.name} ({col_list}) VALUES ({param_list}) ON CONFLICT DO NOTHING"  # nosec B608
+                    )  # noqa: S608
+
                     now = dt.now(timezone.utc).replace(tzinfo=None)
 
                     def _convert_row(
@@ -950,6 +974,9 @@ async def _import_sqlite_to_postgres(sqlite_path: Path, postgres_url: str):
                         cols=restored_columns,
                         bools=bool_columns,
                         dts=datetime_columns,
+                        zoned_dts=zoned_datetime_columns,
+                        dates=date_columns,
+                        decimals=decimal_columns,
                         nn_defaults=not_null_defaults,
                         _now=now,
                         fixes=value_fixes,
@@ -962,6 +989,16 @@ async def _import_sqlite_to_postgres(sqlite_path: Path, postgres_url: str):
                             if val is not None:
                                 if c in bools:
                                     val = bool(val)
+                                elif c in dates and isinstance(val, str):
+                                    val = date.fromisoformat(val)
+                                elif c in decimals:
+                                    val = Decimal(str(val))
+                                elif c in zoned_dts:
+                                    timestamp = dt.fromisoformat(val) if isinstance(val, str) else val
+                                    if timestamp.tzinfo is None:
+                                        timestamp = timestamp.replace(tzinfo=timezone.utc)
+                                    # A text bind preserves the offset despite the engine's general datetime hook.
+                                    val = timestamp.isoformat()
                                 elif c in dts and isinstance(val, str):
                                     try:
                                         val = dt.fromisoformat(val)
@@ -1020,8 +1057,13 @@ async def _import_sqlite_to_postgres(sqlite_path: Path, postgres_url: str):
         try:
             if src is not None:
                 await src.close()
+        except Exception:
+            logger.exception("Could not close the portable SQLite database after import")
         finally:
-            await pg_engine.dispose()
+            try:
+                await pg_engine.dispose()
+            except Exception:
+                logger.exception("Could not dispose the PostgreSQL restore engine")
 
 
 @router.post("/restore")
@@ -1032,15 +1074,22 @@ async def restore_backup(
     _: User | None = RequirePermissionIfAuthEnabled(Permission.SETTINGS_RESTORE),
 ):
     """Replace the database and data directories from a full backup. Restart after restoring."""
+    from backend.app.services.full_backup_files import finish_restore_on_cancel, full_backup_operation
+
+    async with full_backup_operation():
+        return await finish_restore_on_cancel(_restore_full_backup(file))
+
+
+async def _restore_full_backup(file: UploadFile):
     from backend.app.api.routes.cloud import forget_all_cloud_presets
     from backend.app.core.auth_sessions import handle_restored_sessions
     from backend.app.core.database import close_all_connections, init_db, reinitialize_database
     from backend.app.core.db_dialect import is_sqlite
+    from backend.app.core.restore_write_guard import pause_api_writes
     from backend.app.services.full_backup_files import (
         backup_directories,
         copy_sqlite,
         extract_backup_zip,
-        full_backup_lock,
         replace_restore_key,
         restore_directories,
         temporary_backup_directory,
@@ -1049,7 +1098,7 @@ async def restore_backup(
 
     base_dir = app_settings.base_dir
 
-    async with full_backup_lock, temporary_backup_directory() as temp_path:
+    async with temporary_backup_directory() as temp_path, AsyncExitStack() as restore_scope:
         if not file.filename or not file.filename.endswith(".zip"):
             raise HTTPException(400, "Invalid backup file: must be a .zip file")
 
@@ -1077,6 +1126,7 @@ async def restore_backup(
             destination_root=resolve_data_dir(),
         )
 
+        await restore_scope.enter_async_context(pause_api_writes())
         previous_key: bytes | None = None
         installed_key: Path | None = None
         database_restored = False

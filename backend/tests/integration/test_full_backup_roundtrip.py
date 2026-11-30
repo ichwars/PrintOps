@@ -1,15 +1,18 @@
 """Round trips of full backup data using disposable SQLite/PostgreSQL databases."""
 
+import asyncio
 import hashlib
 import io
 import sqlite3
 import threading
 import zipfile
 from contextlib import closing
+from datetime import date, datetime, timezone
+from decimal import Decimal
 from unittest.mock import AsyncMock
 
 import pytest
-from fastapi import UploadFile
+from fastapi import HTTPException, UploadFile
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
@@ -18,7 +21,10 @@ from backend.app.core import auth_sessions, database, db_dialect
 from backend.app.core.config import settings
 from backend.app.core.db_dialect import is_sqlite
 from backend.app.models.archive import PrintArchive
+from backend.app.models.equipment import Equipment
 from backend.app.models.library import LibraryFile, LibraryFolder
+from backend.app.models.warehouse_article import WarehouseArticle
+from backend.app.services import full_backup_files
 
 
 @pytest.mark.sqlite_only
@@ -115,6 +121,30 @@ async def test_postgres_backup_and_restore_preserves_cyclic_archive_links(
     monkeypatch.setattr(settings, "base_dir", tmp_path)
     monkeypatch.setattr(settings, "archive_dir", tmp_path / "archive")
 
+    await db_session.execute(
+        text(
+            "INSERT INTO small_part_units (code, label, decimal_places, is_active) VALUES ('backup-unit', 'Fixture', 6, true)"
+        )
+    )
+    acquired = date(2026, 2, 9)
+    db_session.add(
+        Equipment(
+            name="Backup fixture",
+            acquisition_date=acquired,
+            acquisition_value=Decimal("1234.56"),
+            service_years=Decimal("10"),
+            annual_hours=Decimal("500"),
+        )
+    )
+    db_session.add(
+        WarehouseArticle(
+            name="Backup article",
+            sku="BACKUP-FIXTURE",
+            kind="finished",
+            unit_code="backup-unit",
+            sale_price=Decimal("2.000001"),
+        )
+    )
     folder = LibraryFolder(name="Backup library")
     db_session.add(folder)
     await db_session.flush()
@@ -136,6 +166,12 @@ async def test_postgres_backup_and_restore_preserves_cyclic_archive_links(
     folder.archive_id = print_archive.id
     await db_session.commit()
     archive_id, file_id, folder_id = print_archive.id, library_file.id, folder.id
+    checked_at = datetime(2026, 2, 9, 8, 12, tzinfo=timezone.utc)
+    async with test_engine.begin() as connection:
+        await connection.execute(
+            text("UPDATE warehouse_articles SET stock_checked_at = CAST(CAST(:value AS TEXT) AS TIMESTAMPTZ)"),
+            {"value": checked_at.isoformat()},
+        )
 
     zip_path, _ = await create_backup_zip(tmp_path)
     with zipfile.ZipFile(zip_path) as backup:
@@ -191,3 +227,93 @@ async def test_full_restore_reverts_key_when_database_import_fails(tmp_path, mon
         assert not key.exists()
     else:
         assert key.read_bytes() == prior_key
+
+
+@pytest.mark.sqlite_only
+async def test_cancelled_restore_keeps_database_and_key_in_sync(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(settings, "base_dir", tmp_path)
+    monkeypatch.setattr(settings, "archive_dir", tmp_path / "archive")
+    monkeypatch.setattr(settings, "database_url", f"sqlite+aiosqlite:///{tmp_path / 'live.db'}")
+    monkeypatch.setattr(database, "close_all_connections", AsyncMock())
+    monkeypatch.setattr(database, "reinitialize_database", AsyncMock())
+    monkeypatch.setattr(database, "init_db", AsyncMock())
+    monkeypatch.setattr(auth_sessions, "handle_restored_sessions", AsyncMock())
+    key = tmp_path / ".mfa_encryption_key"
+    key.write_bytes(b"prior-test-key")
+    backup_path = tmp_path / "backup.zip"
+    backup_db = tmp_path / "fixture.db"
+    with closing(sqlite3.connect(backup_db)) as source:
+        source.execute("CREATE TABLE restored_sample (value TEXT)")
+        source.execute("INSERT INTO restored_sample VALUES ('new')")
+        source.commit()
+    with zipfile.ZipFile(backup_path, "w") as backup:
+        backup.write(backup_db, "printops.db")
+        backup.writestr(".mfa_encryption_key", b"backup-test-key")
+
+    started = asyncio.Event()
+    release = threading.Event()
+    loop = asyncio.get_running_loop()
+    original_copy = full_backup_files.copy_sqlite
+
+    def wait_for_cancel(source, target):
+        loop.call_soon_threadsafe(started.set)
+        if not release.wait(10):
+            raise RuntimeError("Test did not release the SQLite worker")
+        original_copy(source, target)
+
+    monkeypatch.setattr(full_backup_files, "copy_sqlite", wait_for_cancel)
+    with backup_path.open("rb") as upload:
+        task = asyncio.create_task(restore_backup(file=UploadFile(upload, filename="backup.zip")))
+        try:
+            await asyncio.wait_for(started.wait(), timeout=5)
+            task.cancel()
+            await asyncio.sleep(0.02)
+            assert not task.done()
+            with pytest.raises(HTTPException) as conflict:
+                await asyncio.wait_for(create_backup_zip(tmp_path), timeout=1)
+            assert conflict.value.status_code == 409
+        finally:
+            release.set()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+
+    assert key.read_bytes() == b"backup-test-key"
+    with closing(sqlite3.connect(tmp_path / "live.db")) as restored:
+        assert restored.execute("SELECT value FROM restored_sample").fetchone() == ("new",)
+
+
+async def test_portable_backup_preserves_previous_archive_if_decimal_would_round(
+    tmp_path, db_session, test_engine, monkeypatch
+):
+    if is_sqlite():
+        pytest.skip("Requires isolated PostgreSQL")
+    from backend.app.models.business_profile import BusinessProfile
+    from backend.app.models.commercial_document import CommercialDocument
+
+    monkeypatch.setattr(database, "engine", test_engine)
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(settings, "base_dir", tmp_path)
+    monkeypatch.setattr(settings, "archive_dir", tmp_path / "archive")
+    previous = tmp_path / "printops-backup-previous.zip"
+    previous.write_bytes(b"previous backup fixture")
+    profile = BusinessProfile(
+        name="Backup fixture", legal_name="Backup fixture", country_code="DE", default_currency="EUR"
+    )
+    db_session.add(profile)
+    await db_session.flush()
+    db_session.add(
+        CommercialDocument(
+            document_type="invoice",
+            business_profile_id=profile.id,
+            language="de",
+            currency="EUR",
+            total_amount=Decimal("1234567890123456.78"),
+        )
+    )
+    await db_session.commit()
+
+    with pytest.raises(ValueError, match="decimal value cannot be preserved"):
+        await create_backup_zip(tmp_path)
+    assert list(tmp_path.glob("*.zip")) == [previous]
+    assert previous.read_bytes() == b"previous backup fixture"

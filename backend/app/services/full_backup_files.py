@@ -7,10 +7,12 @@ import shutil
 import sqlite3
 import tempfile
 import zipfile
+from collections.abc import Coroutine
 from contextlib import asynccontextmanager, closing
 from pathlib import Path
-from typing import BinaryIO
+from typing import Any, BinaryIO, TypeVar
 
+from anyio import CancelScope
 from fastapi import HTTPException
 from starlette.concurrency import run_in_threadpool
 
@@ -20,8 +22,34 @@ from backend.app.services.local_backup import stage_document_evidence
 from backend.app.utils.safe_path import safe_join_under
 
 logger = logging.getLogger(__name__)
-# Keep a backup from observing a partially completed restore.
-full_backup_lock = asyncio.Lock()
+_operation_lock = asyncio.Lock()
+T = TypeVar("T")
+
+
+@asynccontextmanager
+async def full_backup_operation():
+    # Requests already authorized against the old database must not wait behind a restore.
+    if _operation_lock.locked():
+        raise HTTPException(409, "A full backup or restore is already in progress")
+    async with _operation_lock:
+        yield
+
+
+async def finish_restore_on_cancel(operation: Coroutine[Any, Any, T]) -> T:
+    """Keep staged files and the operation lock alive until restore reaches a result."""
+    task = asyncio.create_task(operation)
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        with CancelScope(shield=True):
+            while not task.done():
+                try:
+                    await asyncio.wait({task})
+                except asyncio.CancelledError:
+                    continue
+        if not task.cancelled() and (error := task.exception()) is not None:
+            logger.error("Restore ended with an error after the request was cancelled", exc_info=error)
+        raise
 
 
 @asynccontextmanager
