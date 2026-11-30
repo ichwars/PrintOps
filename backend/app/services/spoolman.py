@@ -1289,7 +1289,7 @@ class SpoolmanClient:
                 extra.update(_tray_preset_extra(tray))
             spool = await self.create_spool(
                 filament_id=filament_id,
-                remaining_weight=remaining,
+                remaining_weight=remaining if tray.remain != 0 else inventory_remaining,
                 comment="Created by PrintOps",
                 extra=extra,
                 initial_weight=tray.tray_weight if tray.tray_weight > 0 else None,
