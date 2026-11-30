@@ -171,9 +171,10 @@ async def create_spool_from_tray(db: AsyncSession, tray_data: dict) -> Spool:
         remain_pct = int(remain_raw) if remain_raw is not None else 100
     except (TypeError, ValueError):
         remain_pct = 100
-    # Clamp to valid range: negative means unknown, >100 is invalid
-    if remain_pct < 0 or remain_pct > 100:
-        remain_pct = 100  # Unknown → assume full
+    # A newly detected tag may report zero before the AMS has measured it.
+    # Only a positive measurement can establish its initial used weight.
+    if not 1 <= remain_pct <= 100:
+        remain_pct = 100
     weight_used = round(label_weight * (100 - remain_pct) / 100.0, 1)
 
     spool = Spool(
