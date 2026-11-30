@@ -119,7 +119,7 @@ FUNCTION_ALLOWLIST = {
     "backend/app/api/routes/mfa.py::oidc_callback": 401,
     "backend/app/api/routes/printers_ams.py::configure_ams_slot": 343,
     "backend/app/api/routes/print_queue.py::add_to_queue": 7,
-    "backend/app/api/routes/settings.py::restore_backup": 296,
+    "backend/app/api/routes/settings.py::restore_backup": 218,
     "backend/app/api/routes/support.py::_collect_support_info": 446,
     "backend/app/api/routes/updates.py::_perform_update": 274,
     "backend/app/core/database.py::run_migrations": 2555,

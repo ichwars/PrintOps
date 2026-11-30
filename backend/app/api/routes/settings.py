@@ -1,8 +1,6 @@
-import io
 import json
 import logging
 import os
-import zipfile
 from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -13,6 +11,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
 
 from backend.app.core.auth import (
     OwnershipAccess,
@@ -688,138 +687,74 @@ async def create_backup_zip(output_path: Path | None = None) -> tuple[Path, str]
     Otherwise a temporary file is created (caller must clean up).
     Returns (zip_path, filename).
     """
-    import shutil
-    import tempfile
-
     from backend.app.core.db_dialect import is_sqlite
+    from backend.app.core.paths import resolve_data_dir
+    from backend.app.services.full_backup_files import (
+        backup_directories,
+        copy_sqlite,
+        full_backup_lock,
+        temporary_backup_directory,
+        write_backup_zip,
+    )
 
-    base_dir = app_settings.base_dir
     filename = f"printops-backup-{datetime.now().strftime('%Y%m%d-%H%M%S')}.zip"
 
-    with tempfile.TemporaryDirectory() as temp_dir:
-        temp_path = Path(temp_dir)
-
+    async with full_backup_lock, temporary_backup_directory() as temp_path:
         if is_sqlite():
-            from sqlalchemy import text
-
-            from backend.app.core.database import engine
-
             db_path = Path(app_settings.database_url.replace("sqlite+aiosqlite:///", ""))
-
-            # Checkpoint WAL to ensure all data is in main db file
-            async with engine.begin() as conn:
-                await conn.execute(text("PRAGMA wal_checkpoint(TRUNCATE)"))
-
-            # Copy database file
-            shutil.copy2(db_path, temp_path / "printops.db")
+            await run_in_threadpool(copy_sqlite, db_path, temp_path / "printops.db")
         else:
             # PostgreSQL: export to a portable SQLite file via SQLAlchemy.
             # This makes backups restorable on both SQLite and Postgres installs.
-            import json
-            import sqlite3
+            import aiosqlite
 
             from backend.app.core.database import Base, engine
 
             backup_db_path = temp_path / "printops.db"
-            dst = sqlite3.connect(str(backup_db_path))
-            metadata = Base.metadata
+            async with aiosqlite.connect(backup_db_path) as dst:
+                metadata = Base.metadata
 
-            # Create tables in SQLite backup (simplified — just column names and types)
-            for table in metadata.sorted_tables:
-                cols = []
-                pk_cols = [col.name for col in table.columns if col.primary_key]
-                for col in table.columns:
-                    col_type = _sqlalchemy_type_to_sqlite_type(str(col.type))
-                    # Only inline PRIMARY KEY for single-column PKs
-                    pk = " PRIMARY KEY" if col.primary_key and len(pk_cols) == 1 else ""
-                    cols.append(f"{col.name} {col_type}{pk}")
-                # Add composite primary key constraint if needed
-                if len(pk_cols) > 1:
-                    cols.append(f"PRIMARY KEY ({', '.join(pk_cols)})")
-                dst.execute(f"CREATE TABLE IF NOT EXISTS {table.name} ({', '.join(cols)})")  # noqa: S608
+                # Create tables in SQLite backup (simplified — just column names and types)
+                for table in metadata.tables.values():
+                    cols = []
+                    pk_cols = [col.name for col in table.columns if col.primary_key]
+                    for col in table.columns:
+                        col_type = _sqlalchemy_type_to_sqlite_type(str(col.type))
+                        # Only inline PRIMARY KEY for single-column PKs
+                        pk = " PRIMARY KEY" if col.primary_key and len(pk_cols) == 1 else ""
+                        cols.append(f"{col.name} {col_type}{pk}")
+                    # Add composite primary key constraint if needed
+                    if len(pk_cols) > 1:
+                        cols.append(f"PRIMARY KEY ({', '.join(pk_cols)})")
+                    await dst.execute(f"CREATE TABLE IF NOT EXISTS {table.name} ({', '.join(cols)})")  # noqa: S608
 
-            # Export data from Postgres to SQLite
-            async with engine.connect() as conn:
-                for table in metadata.sorted_tables:
-                    result = await conn.execute(table.select())
-                    rows = result.fetchall()
-                    if not rows:
-                        continue
-                    columns = list(result.keys())
-                    placeholders = ", ".join(["?"] * len(columns))
-                    col_list = ", ".join(columns)
-                    insert_sql = f"INSERT INTO {table.name} ({col_list}) VALUES ({placeholders})"  # noqa: S608  # nosec B608 — table/column names from ORM metadata, not user input
+                def serialize_value(value):
+                    if isinstance(value, (list, dict)):
+                        return json.dumps(value)
+                    if isinstance(value, Decimal):
+                        return str(value)
+                    return value
 
-                    def _serialize_row(row):
-                        return tuple(json.dumps(v) if isinstance(v, (list, dict)) else v for v in row)
+                # Keep one consistent PostgreSQL snapshot and bound memory by batch size.
+                async with engine.connect() as conn:
+                    await conn.execution_options(isolation_level="REPEATABLE READ")
+                    async with conn.begin():
+                        for table in metadata.tables.values():
+                            columns = ", ".join(column.name for column in table.columns)
+                            placeholders = ", ".join("?" for _ in table.columns)
+                            insert_sql = f"INSERT INTO {table.name} ({columns}) VALUES ({placeholders})"  # noqa: S608
+                            async with conn.stream(table.select()) as result:
+                                async for rows in result.partitions(512):
+                                    await dst.executemany(
+                                        insert_sql, [tuple(serialize_value(value) for value in row) for row in rows]
+                                    )
 
-                    dst.executemany(insert_sql, [_serialize_row(row) for row in rows])
+                await dst.commit()
+                logger.info("PostgreSQL backup exported to portable SQLite format")
 
-            dst.commit()
-            dst.close()
-            logger.info("PostgreSQL backup exported to portable SQLite format")
-
-        # Copy data directories (if they exist)
-        dirs_to_backup = [
-            ("archive", base_dir / "archive"),
-            ("virtual_printer", base_dir / "virtual_printer"),
-            ("plate_calibration", app_settings.plate_calibration_dir),
-            ("icons", base_dir / "icons"),
-            ("projects", base_dir / "projects"),
-        ]
-
-        for name, src_dir in dirs_to_backup:
-            if src_dir.exists() and any(src_dir.iterdir()):
-                try:
-                    shutil.copytree(
-                        src_dir, temp_path / name
-                    )  # SEC-PATH-OK: name iterates the dirs_to_backup tuple of constant strings ("archive", "virtual_printer", ...)
-                except shutil.Error as e:
-                    logger.warning("Some files in %s could not be copied: %s", name, e)
-                except PermissionError as e:
-                    logger.warning("Permission denied copying %s: %s", name, e)
-
-        # Include the MFA encryption key as a ZIP top-level entry alongside
-        # printops.db. Without it, encrypted client_secret / TOTP secret rows
-        # would be unrecoverable after restore on a host without MFA_ENCRYPTION_KEY set.
-        from backend.app.core.paths import resolve_data_dir
-
-        mfa_key_src = resolve_data_dir() / ".mfa_encryption_key"
-        if mfa_key_src.exists() and mfa_key_src.is_file():
-            try:
-                shutil.copy2(mfa_key_src, temp_path / ".mfa_encryption_key")
-            except OSError as exc:
-                logger.error(
-                    "Could not include MFA encryption key in backup (%s). "
-                    "The backup ZIP will not contain the key — restore on a "
-                    "keyless host will fail for encrypted secrets.",
-                    exc,
-                )
-                raise
-
-        # Commercial document rows, immutable snapshots, audit entries and
-        # number reservations are already contained in printops.db. Stage the
-        # externally stored XML artifacts and the exact validation ruleset
-        # receipt alongside it so the evidence set is complete.
-        from backend.app.services.local_backup import stage_document_evidence
-
-        stage_document_evidence(temp_path, resolve_data_dir())
-
-        # Create ZIP
-        if output_path is not None:
-            zip_file = (
-                output_path / filename
-            )  # SEC-PATH-OK: filename = f"printops-backup-{datetime.now()...}.zip" generated in create_backup_zip itself
-        else:
-            fd, tmp = tempfile.mkstemp(suffix=".zip")
-            os.close(fd)
-            zip_file = Path(tmp)
-
-        with zipfile.ZipFile(zip_file, "w", zipfile.ZIP_DEFLATED) as zf:
-            for file_path in temp_path.rglob("*"):
-                if file_path.is_file():
-                    arcname = file_path.relative_to(temp_path)
-                    zf.write(file_path, arcname)
+        zip_file = await run_in_threadpool(
+            write_backup_zip, temp_path, resolve_data_dir(), backup_directories(), output_path, filename
+        )
 
     return zip_file, filename
 
@@ -855,15 +790,16 @@ async def _import_sqlite_to_postgres(sqlite_path: Path, postgres_url: str):
     Used for cross-database restore (SQLite backup → PostgreSQL).
     Reads all tables from the SQLite file and bulk-inserts into Postgres.
     """
-    import sqlite3
-
+    import aiosqlite
     from sqlalchemy import MetaData, text
+    from sqlalchemy.exc import IntegrityError
+    from sqlalchemy.schema import AddConstraint, ColumnDefault, DefaultClause
 
     from backend.app.core.database import Base, _create_engine
     from backend.app.core.identity_sequence_migration import IDENTITY_TABLES, raise_postgres_identity_sequences
     from backend.app.core.print_log_legacy_migration import backfill_legacy_print_log
-    from backend.app.core.spool_k_profile_migration import validate_restore_contexts
     from backend.app.models.project import normalize_project_priority, normalize_project_status
+    from backend.app.services.full_backup_files import validate_sqlite_restore_contexts
 
     project_fields = {
         "priority": normalize_project_priority,
@@ -871,27 +807,26 @@ async def _import_sqlite_to_postgres(sqlite_path: Path, postgres_url: str):
     }
 
     # Create a temporary engine for the import (current engine was disposed)
-    pg_engine = _create_engine()
+    pg_engine = _create_engine(postgres_url)
     src = None
 
     try:
-        # Open SQLite file directly (sync — it's a local file read)
-        src = sqlite3.connect(str(sqlite_path))
-        src.row_factory = sqlite3.Row
-        validate_restore_contexts(src)
+        await run_in_threadpool(validate_sqlite_restore_contexts, sqlite_path)
+        src = await aiosqlite.connect(sqlite_path)
+        src.row_factory = aiosqlite.Row
 
-        # Get list of tables from SQLite (skip internal/FTS tables)
-        cursor = src.execute(
+        # Skip SQLite-internal and FTS tables.
+        tables = await src.execute_fetchall(
             "SELECT name FROM sqlite_master WHERE type='table' "
             "AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'archive_fts%'"
         )
-        src_tables = {row["name"] for row in cursor.fetchall()}
-        legacy_print_log = "print_log_entries" in src_tables and all(
-            row["name"] != "archive_id" for row in src.execute("PRAGMA table_info(print_log_entries)")
-        )
+        src_tables = {row["name"] for row in tables}
+        log_columns = await src.execute_fetchall("PRAGMA table_info(print_log_entries)")
+        legacy_print_log = bool(log_columns) and all(row["name"] != "archive_id" for row in log_columns)
         source_floors = {}
-        if src.execute("SELECT 1 FROM sqlite_schema WHERE name = 'sqlite_sequence'").fetchone():
-            source_floors = {row["name"]: row["seq"] for row in src.execute("SELECT name, seq FROM sqlite_sequence")}
+        if await src.execute_fetchall("SELECT 1 FROM sqlite_schema WHERE name = 'sqlite_sequence'"):
+            sequences = await src.execute_fetchall("SELECT name, seq FROM sqlite_sequence")
+            source_floors = {row["name"]: row["seq"] for row in sequences}
 
         # Get Postgres tables from our ORM models
         metadata = MetaData(naming_convention=Base.metadata.naming_convention)
@@ -901,17 +836,23 @@ async def _import_sqlite_to_postgres(sqlite_path: Path, postgres_url: str):
 
         # Only import tables that exist in both source and destination
         tables_to_import = src_tables & pg_tables
-        sorted_tables = [t.name for t in metadata.sorted_tables if t.name in tables_to_import]
+        sorted_tables = sorted(tables_to_import)
 
-        # Phase 1: Drop all tables and recreate WITHOUT foreign keys.
-        # This avoids all FK ordering/orphan issues during import.
-        saved_fks = {}
-        for table in metadata.sorted_tables:
-            fks = list(table.foreign_key_constraints)
-            if fks:
-                saved_fks[table.name] = fks
-                for fk in fks:
-                    table.constraints.discard(fk)
+        # Omit all FK edges while building the replacement schema. SQLAlchemy
+        # also keeps each edge on the table and its column, and would otherwise
+        # emit cycle-breaking ALTER TABLE statements before the data import.
+        saved_fks = []
+        for table in metadata.tables.values():
+            auto_column = table.autoincrement_column
+            for column in table.primary_key.columns:
+                if column is not auto_column and column.autoincrement == "auto":
+                    column.autoincrement = False
+            for constraint in table.foreign_key_constraints:
+                saved_fks.append(constraint)
+                table.constraints.remove(constraint)
+                for edge in constraint.elements:
+                    table.foreign_keys.discard(edge)
+                    edge.parent.foreign_keys.discard(edge)
 
         async with pg_engine.begin() as conn:
             # Cap how long DROP TABLE will wait for AccessExclusiveLock so
@@ -945,102 +886,95 @@ async def _import_sqlite_to_postgres(sqlite_path: Path, postgres_url: str):
             )
             await conn.run_sync(metadata.create_all)
 
-        # Restore FK definitions in metadata (needed for re-adding later)
-        for table_name, fks in saved_fks.items():
-            table_obj = metadata.tables[table_name]
-            for fk in fks:
-                table_obj.constraints.add(fk)
-
-        # Phase 2: Import data (no FKs to worry about)
-        async with pg_engine.begin() as conn:
-            # Import each table in dependency order (parents before children)
+            # Load and validate within the same transaction as the schema swap.
             for table_name in sorted_tables:
-                rows = src.execute(f"SELECT * FROM {table_name}").fetchall()  # noqa: S608  # nosec B608
-                if not rows:
-                    continue
+                async with src.execute(f"SELECT * FROM {table_name}") as cursor:  # noqa: S608
+                    # Filter to columns that exist in the Postgres table
+                    src_columns = [column[0] for column in cursor.description]
+                    pg_table = metadata.tables[table_name]
+                    pg_columns = pg_table.columns.keys()
+                    restored_columns = [c for c in src_columns if c in pg_columns]
+                    value_fixes = project_fields if table_name == "projects" else {}
+                    columns = list(dict.fromkeys([*restored_columns, *value_fixes]))
 
-                # Filter to columns that exist in the Postgres table
-                src_columns = rows[0].keys()
-                pg_table = metadata.tables.get(table_name)
-                pg_columns = {c.name for c in pg_table.columns} if pg_table is not None else set()
-                restored_columns = [c for c in src_columns if c in pg_columns]
-                value_fixes = project_fields if table_name == "projects" else {}
-                columns = list(dict.fromkeys([*restored_columns, *value_fixes]))
+                    if not columns:
+                        continue
 
-                if not columns:
-                    continue
+                    col_list = ", ".join(columns)
+                    param_list = ", ".join(f":{c}" for c in columns)
+                    # ON CONFLICT DO NOTHING handles duplicate rows from SQLite (which doesn't enforce unique constraints)
+                    insert_sql = text(
+                        f"INSERT INTO {table_name} ({col_list}) VALUES ({param_list}) ON CONFLICT DO NOTHING"
+                    )  # noqa: S608  # nosec B608
 
-                col_list = ", ".join(columns)
-                param_list = ", ".join(f":{c}" for c in columns)
-                # ON CONFLICT DO NOTHING handles duplicate rows from SQLite (which doesn't enforce unique constraints)
-                insert_sql = text(f"INSERT INTO {table_name} ({col_list}) VALUES ({param_list}) ON CONFLICT DO NOTHING")  # noqa: S608  # nosec B608
+                    # Identify columns that need type conversion (SQLite stores booleans
+                    # as int and datetimes as str — asyncpg requires native Python types)
+                    from datetime import datetime as dt
 
-                # Identify columns that need type conversion (SQLite stores booleans
-                # as int and datetimes as str — asyncpg requires native Python types)
-                from datetime import datetime as dt
+                    bool_columns = set()
+                    datetime_columns = set()
+                    not_null_defaults = {}  # col_name -> default value for NOT NULL columns
+                    if pg_table is not None:
+                        for col in pg_table.columns:
+                            if col.name not in columns:
+                                continue
+                            col_type = str(col.type)
+                            if col_type == "BOOLEAN":
+                                bool_columns.add(col.name)
+                            elif col_type in ("DATETIME", "TIMESTAMP WITHOUT TIME ZONE", "TIMESTAMP WITH TIME ZONE"):
+                                datetime_columns.add(col.name)
+                            # Track NOT NULL columns with defaults — older backups may have NULL
+                            # for columns added after the backup was created
+                            if not col.nullable:
+                                if isinstance(col.default, ColumnDefault):
+                                    default = col.default.arg
+                                    if callable(default):
+                                        default = default(None)
+                                    not_null_defaults[col.name] = default
+                                elif isinstance(col.server_default, DefaultClause):
+                                    # server_default=func.now() → use current timestamp
+                                    if col.name in datetime_columns:
+                                        not_null_defaults[col.name] = "__now__"
+                                    else:
+                                        # Try to extract literal server default
+                                        not_null_defaults[col.name] = str(col.server_default.arg)
 
-                bool_columns = set()
-                datetime_columns = set()
-                not_null_defaults = {}  # col_name -> default value for NOT NULL columns
-                if pg_table is not None:
-                    for col in pg_table.columns:
-                        if col.name not in columns:
-                            continue
-                        col_type = str(col.type)
-                        if col_type == "BOOLEAN":
-                            bool_columns.add(col.name)
-                        elif col_type in ("DATETIME", "TIMESTAMP WITHOUT TIME ZONE", "TIMESTAMP WITH TIME ZONE"):
-                            datetime_columns.add(col.name)
-                        # Track NOT NULL columns with defaults — older backups may have NULL
-                        # for columns added after the backup was created
-                        if not col.nullable:
-                            if col.default is not None:
-                                default = col.default.arg
-                                if callable(default):
-                                    default = default(None)
-                                not_null_defaults[col.name] = default
-                            elif col.server_default is not None:
-                                # server_default=func.now() → use current timestamp
-                                if col.name in datetime_columns:
-                                    not_null_defaults[col.name] = "__now__"
-                                else:
-                                    # Try to extract literal server default
-                                    sd = str(col.server_default.arg) if hasattr(col.server_default, "arg") else None
-                                    if sd is not None:
-                                        not_null_defaults[col.name] = sd
+                    now = dt.now(timezone.utc).replace(tzinfo=None)
 
-                now = dt.now(timezone.utc).replace(tzinfo=None)
+                    def _convert_row(
+                        row,
+                        cols=restored_columns,
+                        bools=bool_columns,
+                        dts=datetime_columns,
+                        nn_defaults=not_null_defaults,
+                        _now=now,
+                        fixes=value_fixes,
+                    ):
+                        result = {}
+                        for c in cols:
+                            val = row[c]
+                            if val is None and c in nn_defaults:
+                                val = _now if nn_defaults[c] == "__now__" else nn_defaults[c]
+                            if val is not None:
+                                if c in bools:
+                                    val = bool(val)
+                                elif c in dts and isinstance(val, str):
+                                    try:
+                                        val = dt.fromisoformat(val)
+                                    except ValueError:
+                                        pass
+                            result[c] = val
+                        for c, normalize in fixes.items():
+                            result[c] = normalize(result.get(c))
+                        return result
 
-                def _convert_row(
-                    row,
-                    cols=restored_columns,
-                    bools=bool_columns,
-                    dts=datetime_columns,
-                    nn_defaults=not_null_defaults,
-                    _now=now,
-                    fixes=value_fixes,
-                ):
-                    result = {}
-                    for c in cols:
-                        val = row[c]
-                        if val is None and c in nn_defaults:
-                            val = _now if nn_defaults[c] == "__now__" else nn_defaults[c]
-                        if val is not None:
-                            if c in bools:
-                                val = bool(val)
-                            elif c in dts and isinstance(val, str):
-                                try:
-                                    val = dt.fromisoformat(val)
-                                except ValueError:
-                                    pass
-                        result[c] = val
-                    for c, normalize in fixes.items():
-                        result[c] = normalize(result.get(c))
-                    return result
-
-                batch = [_convert_row(row) for row in rows]
-                await conn.execute(insert_sql, batch)
-                logger.info("Imported %d rows into %s", len(batch), table_name)
+                    row_count = 0
+                    while rows := await cursor.fetchmany(512):
+                        batch = [_convert_row(row) for row in rows]
+                        await conn.execute(insert_sql, batch)
+                        row_count += len(batch)
+                    if row_count:
+                        logger.info("Imported %d rows into %s", row_count, table_name)
 
             if legacy_print_log:
                 await backfill_legacy_print_log(conn)
@@ -1060,32 +994,30 @@ async def _import_sqlite_to_postgres(sqlite_path: Path, postgres_url: str):
                 except Exception:
                     pass  # Table may not have an id column or sequence
 
-        src.close()
+            unvalidated_fks = []
+            for constraint in saved_fks:
+                try:
+                    async with conn.begin_nested():
+                        await conn.execute(AddConstraint(constraint))
+                except IntegrityError as error:
+                    if getattr(error.orig, "sqlstate", None) != "23503":
+                        raise
+                    # Preserve legacy orphaned rows while still enforcing the
+                    # original FK for every new write.
+                    constraint.dialect_options["postgresql"]["not_valid"] = True
+                    await conn.execute(AddConstraint(constraint))
+                    unvalidated_fks.append(f"{constraint.table.name}.{constraint.name}")
+            if unvalidated_fks:
+                logger.warning("Restored FKs with legacy orphaned rows: %s", ", ".join(unvalidated_fks))
+
         logger.info("Cross-database import complete: %d tables imported", len(tables_to_import))
 
-        # Recreate FK constraints from ORM metadata (not from saved definitions).
-        # Use individual transactions so orphaned SQLite data doesn't block valid FKs.
-        from sqlalchemy.schema import AddConstraint
-
-        failed_fks = []
-        for table in metadata.sorted_tables:
-            for fk in table.foreign_key_constraints:
-                try:
-                    async with pg_engine.begin() as fk_conn:
-                        await fk_conn.execute(AddConstraint(fk))
-                except Exception:
-                    failed_fks.append(f"{table.name}.{fk.name}")
-        if failed_fks:
-            logger.warning(
-                "Could not restore %d FK constraints (orphaned data in SQLite): %s",
-                len(failed_fks),
-                ", ".join(failed_fks),
-            )
-
     finally:
-        if src is not None:
-            src.close()
-        await pg_engine.dispose()
+        try:
+            if src is not None:
+                await src.close()
+        finally:
+            await pg_engine.dispose()
 
 
 @router.post("/restore")
@@ -1096,46 +1028,28 @@ async def restore_backup(
     _: User | None = RequirePermissionIfAuthEnabled(Permission.SETTINGS_RESTORE),
 ):
     """Replace the database and data directories from a full backup. Restart after restoring."""
-    import shutil
-    import tempfile
-
     from backend.app.api.routes.cloud import forget_all_cloud_presets
     from backend.app.core.auth_sessions import handle_restored_sessions
     from backend.app.core.database import close_all_connections, init_db, reinitialize_database
     from backend.app.core.db_dialect import is_sqlite
+    from backend.app.services.full_backup_files import (
+        backup_directories,
+        copy_sqlite,
+        extract_backup_zip,
+        full_backup_lock,
+        replace_restore_key,
+        restore_directories,
+        temporary_backup_directory,
+    )
     from backend.app.services.virtual_printer import virtual_printer_manager
 
     base_dir = app_settings.base_dir
 
-    with tempfile.TemporaryDirectory() as temp_dir:
-        temp_path = Path(temp_dir)
-
-        # 1. Read and extract ZIP
-        content = await file.read()
-
-        # Check if it's a valid ZIP
+    async with full_backup_lock, temporary_backup_directory() as temp_path:
         if not file.filename or not file.filename.endswith(".zip"):
             raise HTTPException(400, "Invalid backup file: must be a .zip file")
 
-        try:
-            with zipfile.ZipFile(io.BytesIO(content), "r") as zf:
-                for name in zf.namelist():
-                    # Reject path-traversal payloads: any entry whose resolved
-                    # path escapes temp_path would allow writing arbitrary files
-                    # on the host (ZipSlip / CVE-2006-5456).
-                    dest = (
-                        temp_path / name
-                    ).resolve()  # SEC-PATH-OK: is_relative_to containment check below before extractall
-                    # is_relative_to (Python 3.9+) covers both relative
-                    # path-traversal (../etc/passwd) and absolute-path overrides
-                    # (/etc/passwd) — str.startswith was vulnerable to
-                    # prefix-collision attacks (e.g. /tmp/abc_evil/file passing
-                    # a /tmp/abc prefix check).
-                    if not dest.is_relative_to(temp_path.resolve()):
-                        raise HTTPException(400, f"Invalid backup: unsafe path in ZIP: {name!r}")
-                zf.extractall(temp_path)
-        except zipfile.BadZipFile:
-            raise HTTPException(400, "Invalid backup file: not a valid ZIP")
+        await run_in_threadpool(extract_backup_zip, file.file, temp_path)
 
         # 2. Validate backup
         backup_db = temp_path / "printops.db"
@@ -1152,12 +1066,16 @@ async def restore_backup(
         )
 
         document_manifest_present = (temp_path / "document-evidence" / "document-layout-manifest.json").is_file()
-        document_integrity_issues = verify_restored_document_artifacts(
+        document_integrity_issues = await run_in_threadpool(
+            verify_restored_document_artifacts,
             temp_path,
             backup_db,
             destination_root=resolve_data_dir(),
         )
 
+        previous_key: bytes | None = None
+        installed_key: Path | None = None
+        database_restored = False
         try:
             import asyncio
 
@@ -1202,25 +1120,15 @@ async def restore_backup(
             # DB swap would leave the database with rows encrypted under the
             # backup's key but the running install holding only the old key —
             # every encrypted secret becomes unrecoverable.
-            from backend.app.core.paths import resolve_data_dir
-
             mfa_key_src = temp_path / ".mfa_encryption_key"
             if mfa_key_src.exists() and mfa_key_src.is_file():
                 dst_key = resolve_data_dir() / ".mfa_encryption_key"
-                tmp_key = dst_key.parent / ".mfa_encryption_key.restore-tmp"
                 try:
-                    dst_key.parent.mkdir(parents=True, exist_ok=True)
-                    # S1: atomic write with restrictive mode from creation.
-                    # O_TRUNC because a stale tmp may exist from a prior
-                    # failed restore attempt — we want to overwrite it.
-                    fd = os.open(str(tmp_key), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-                    try:
-                        os.write(fd, mfa_key_src.read_bytes())
-                    finally:
-                        os.close(fd)
-                    # POSIX rename(2) — atomic when source/dest are on the
-                    # same filesystem (we're staying inside dst_key.parent).
-                    os.replace(str(tmp_key), str(dst_key))
+                    if dst_key.is_file():
+                        previous_key = await run_in_threadpool(dst_key.read_bytes)
+                    backup_key = await run_in_threadpool(mfa_key_src.read_bytes)
+                    await run_in_threadpool(replace_restore_key, dst_key, backup_key)
+                    installed_key = dst_key
                     # S9: warn if the FS doesn't enforce 0o600
                     actual_mode = dst_key.stat().st_mode & 0o777
                     if actual_mode != 0o600:
@@ -1248,51 +1156,16 @@ async def restore_backup(
             logger.info("Restoring database from backup...")
             if is_sqlite():
                 db_path = Path(app_settings.database_url.replace("sqlite+aiosqlite:///", ""))
-                # Use SQLite's online backup API instead of shutil.copy2.
-                # The pragma at database.py:19 runs the live DB in WAL mode,
-                # which means a naive file copy is unsafe: anything written
-                # to the live DB before this call that hasn't been
-                # checkpointed yet (seed_default_groups + init_db on first
-                # start, plus whatever background heartbeats wrote during
-                # the request window) sits in printops.db-wal with valid
-                # checksums. The route handler's own `db: DB_SESSION`
-                # session also keeps a connection checked out across
-                # engine.dispose(), holding fds to the WAL inode. With
-                # `shutil.copy2` SQLite finds the stale WAL on the next
-                # open and silently re-applies those page-level writes on
-                # top of the restored DB, partially clobbering it with
-                # fresh-install state — the user sees a "successful"
-                # restore where most rows and settings have reverted to
-                # defaults (#1211 / #668). The page-by-page backup API
-                # opens both DBs as real SQLite connections, takes the
-                # right locks, and routes new pages through the live DB's
-                # own WAL — so concurrent open sessions see their own
-                # snapshot until they close (transaction isolation) but
-                # can't corrupt the restored state.
-                import sqlite3
-
-                src_conn = sqlite3.connect(str(backup_db))
-                try:
-                    dst_conn = sqlite3.connect(str(db_path))
-                    try:
-                        src_conn.backup(dst_conn)
-                    finally:
-                        dst_conn.close()
-                finally:
-                    src_conn.close()
+                # Replace live data through SQLite, including existing WAL frames.
+                await run_in_threadpool(copy_sqlite, backup_db, db_path)
             else:
                 # Import SQLite backup into PostgreSQL
                 logger.info("Importing SQLite backup into PostgreSQL...")
                 await _import_sqlite_to_postgres(backup_db, app_settings.database_url)
+            database_restored = True
             forget_all_cloud_presets()
 
-            dirs_to_restore = [
-                ("archive", base_dir / "archive"),
-                ("virtual_printer", base_dir / "virtual_printer"),
-                ("plate_calibration", app_settings.plate_calibration_dir),
-                ("icons", base_dir / "icons"),
-                ("projects", base_dir / "projects"),
-            ]
+            dirs_to_restore = backup_directories()
             if not document_manifest_present:
                 dirs_to_restore.extend(
                     [
@@ -1303,38 +1176,10 @@ async def restore_backup(
                     ]
                 )
 
-            skipped_dirs = []
-            for name, dest_dir in dirs_to_restore:
-                src_dir = (
-                    temp_path / name
-                )  # SEC-PATH-OK: name iterates the dirs_to_restore tuple of constant strings ("archive", "virtual_printer", ...)
-                if src_dir.exists():
-                    logger.info("Restoring %s directory...", name)
-                    try:
-                        # Clear destination contents (not the dir itself - may be Docker mount)
-                        if dest_dir.exists():
-                            for item in dest_dir.iterdir():
-                                try:
-                                    if item.is_dir():
-                                        shutil.rmtree(item)
-                                    else:
-                                        item.unlink()
-                                except OSError as e:
-                                    logger.warning("Could not delete %s: %s", item, e)
-                        else:
-                            dest_dir.mkdir(parents=True, exist_ok=True)
-                        # Copy contents from backup
-                        for item in src_dir.iterdir():
-                            dest_item = dest_dir / item.name
-                            if item.is_dir():
-                                shutil.copytree(item, dest_item)
-                            else:
-                                shutil.copy2(item, dest_item)
-                    except OSError as e:
-                        logger.warning("Could not restore %s directory: %s", name, e)
-                        skipped_dirs.append(name)
+            skipped_dirs = await run_in_threadpool(restore_directories, temp_path, dirs_to_restore)
 
-            document_evidence_report = restore_document_evidence_files(
+            document_evidence_report = await run_in_threadpool(
+                restore_document_evidence_files,
                 temp_path,
                 resolve_data_dir(),
                 document_integrity_issues,
@@ -1385,6 +1230,15 @@ async def restore_backup(
                 status_code=500,
                 content={"success": False, "message": "Restore failed. Check server logs for details."},
             )
+        finally:
+            if installed_key is not None and not database_restored:
+                try:
+                    if previous_key is None:
+                        await run_in_threadpool(installed_key.unlink, missing_ok=True)
+                    else:
+                        await run_in_threadpool(replace_restore_key, installed_key, previous_key)
+                except OSError:
+                    logger.critical("Could not roll back the restore encryption key", exc_info=True)
 
 
 @router.get("/network-interfaces")

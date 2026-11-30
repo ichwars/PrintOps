@@ -1,0 +1,193 @@
+"""Round trips of full backup data using disposable SQLite/PostgreSQL databases."""
+
+import hashlib
+import io
+import sqlite3
+import threading
+import zipfile
+from contextlib import closing
+from unittest.mock import AsyncMock
+
+import pytest
+from fastapi import UploadFile
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
+
+from backend.app.api.routes.settings import _import_sqlite_to_postgres, create_backup_zip, restore_backup
+from backend.app.core import auth_sessions, database, db_dialect
+from backend.app.core.config import settings
+from backend.app.core.db_dialect import is_sqlite
+from backend.app.models.archive import PrintArchive
+from backend.app.models.library import LibraryFile, LibraryFolder
+
+
+@pytest.mark.sqlite_only
+async def test_full_backup_roundtrips_wal_and_custom_archive_off_event_loop(tmp_path, monkeypatch):
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    archive = tmp_path / "separate-archive"
+    (archive / "library").mkdir(parents=True)
+    fixture = archive / "library" / "sample.3mf"
+    fixture.write_bytes(bytes(range(256)) * 8192)
+    with fixture.open("rb") as file:
+        digest = hashlib.file_digest(file, "sha256").hexdigest()
+    source = data_dir / "printops.db"
+    url = f"sqlite+aiosqlite:///{source}"
+    monkeypatch.setenv("DATA_DIR", str(data_dir))
+    monkeypatch.setattr(settings, "database_url", url)
+    monkeypatch.setattr(settings, "base_dir", data_dir)
+    monkeypatch.setattr(settings, "archive_dir", archive)
+    engine = database._create_engine(url)
+    monkeypatch.setattr(database, "engine", engine)
+    loop_thread = threading.get_ident()
+    writer_threads = set()
+    extractor_threads = set()
+    original_extract = zipfile.ZipFile.extractall
+    original_write = zipfile.ZipFile.write
+
+    def record_writer(zip_file, *args, **kwargs):
+        writer_threads.add(threading.get_ident())
+        return original_write(zip_file, *args, **kwargs)
+
+    def record_extract(zip_file, *args, **kwargs):
+        extractor_threads.add(threading.get_ident())
+        return original_extract(zip_file, *args, **kwargs)
+
+    monkeypatch.setattr(zipfile.ZipFile, "write", record_writer)
+    monkeypatch.setattr(zipfile.ZipFile, "extractall", record_extract)
+    monkeypatch.setattr(database, "reinitialize_database", AsyncMock())
+    monkeypatch.setattr(database, "init_db", AsyncMock())
+    monkeypatch.setattr(auth_sessions, "handle_restored_sessions", AsyncMock())
+    monkeypatch.setattr(settings, "plate_calibration_dir", data_dir / "plate_calibration")
+    try:
+        with closing(sqlite3.connect(source)) as writer:
+            writer.execute("PRAGMA journal_mode = WAL")
+            writer.execute("CREATE TABLE backup_sample (name TEXT)")
+            writer.execute("INSERT INTO backup_sample VALUES ('committed in WAL')")
+            writer.commit()
+            backup_path, _ = await create_backup_zip(tmp_path)
+
+        await engine.dispose()
+        source.unlink()
+        fixture.unlink()
+        with backup_path.open("rb") as backup:
+            restored = await restore_backup(file=UploadFile(backup, filename=backup_path.name))
+        assert restored["success"] is True
+        with fixture.open("rb") as file:
+            assert hashlib.file_digest(file, "sha256").hexdigest() == digest
+        with closing(sqlite3.connect(source)) as restored_db:
+            assert restored_db.execute("SELECT name FROM backup_sample").fetchall() == [("committed in WAL",)]
+        assert writer_threads and loop_thread not in writer_threads
+        assert extractor_threads and loop_thread not in extractor_threads
+    finally:
+        await engine.dispose()
+
+
+async def test_failed_postgres_import_preserves_existing_database(tmp_path, test_engine, monkeypatch):
+    if is_sqlite():
+        pytest.skip("Requires isolated PostgreSQL")
+    monkeypatch.setattr(settings, "database_url", test_engine.url.render_as_string(hide_password=False))
+    source = tmp_path / "failed-import.db"
+    with closing(sqlite3.connect(source)) as backup:
+        backup.execute("CREATE TABLE settings (key TEXT, value TEXT)")
+        backup.execute("INSERT INTO settings VALUES (NULL, 'invalid required field')")
+        backup.commit()
+
+    async with test_engine.begin() as connection:
+        await connection.execute(text("INSERT INTO settings (key, value) VALUES ('before_restore', 'present')"))
+
+    with pytest.raises(IntegrityError, match="not-null|NotNullViolation"):
+        await _import_sqlite_to_postgres(source, settings.database_url)
+
+    async with test_engine.connect() as connection:
+        previous = await connection.scalar(text("SELECT value FROM settings WHERE key = 'before_restore'"))
+        assert previous == "present"
+
+
+async def test_postgres_backup_and_restore_preserves_cyclic_archive_links(
+    tmp_path, db_session, test_engine, monkeypatch
+):
+    if is_sqlite():
+        pytest.skip("Requires isolated PostgreSQL")
+    monkeypatch.setattr(settings, "database_url", test_engine.url.render_as_string(hide_password=False))
+    monkeypatch.setattr(database, "engine", test_engine)
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(settings, "base_dir", tmp_path)
+    monkeypatch.setattr(settings, "archive_dir", tmp_path / "archive")
+
+    folder = LibraryFolder(name="Backup library")
+    db_session.add(folder)
+    await db_session.flush()
+    library_file = LibraryFile(
+        folder_id=folder.id,
+        filename="example.3mf",
+        file_path="archive/library/example.3mf",
+        file_type="3mf",
+        file_size=15,
+        file_metadata={"fixture": ["kept"]},
+    )
+    db_session.add(library_file)
+    await db_session.flush()
+    print_archive = PrintArchive(
+        filename="example.3mf", file_path="archive/example.3mf", file_size=15, source_library_file_id=library_file.id
+    )
+    db_session.add(print_archive)
+    await db_session.flush()
+    folder.archive_id = print_archive.id
+    await db_session.commit()
+    archive_id, file_id, folder_id = print_archive.id, library_file.id, folder.id
+
+    zip_path, _ = await create_backup_zip(tmp_path)
+    with zipfile.ZipFile(zip_path) as backup:
+        portable_db = tmp_path / "portable.db"
+        portable_db.write_bytes(backup.read("printops.db"))
+    await _import_sqlite_to_postgres(portable_db, settings.database_url)
+
+    async with test_engine.connect() as connection:
+        restored = await connection.execute(
+            text(
+                "SELECT a.id, f.id, d.id, f.file_metadata "
+                "FROM print_archives a JOIN library_files f ON a.source_library_file_id = f.id "
+                "JOIN library_folders d ON f.folder_id = d.id AND d.archive_id = a.id"
+            )
+        )
+        assert restored.one() == (archive_id, file_id, folder_id, {"fixture": ["kept"]})
+        assert (
+            await connection.scalar(
+                text(
+                    "SELECT count(*) FROM pg_constraint WHERE contype = 'f' AND convalidated "
+                    "AND conrelid IN ('print_archives'::regclass, 'library_files'::regclass, 'library_folders'::regclass) "
+                    "AND array_length(conkey, 1) = 1"
+                )
+            )
+            >= 3
+        )
+
+
+@pytest.mark.parametrize("prior_key", [None, b"prior-test-key"])
+async def test_full_restore_reverts_key_when_database_import_fails(tmp_path, monkeypatch, prior_key):
+    from backend.app.api.routes import settings as routes
+
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(settings, "base_dir", tmp_path)
+    monkeypatch.setattr(db_dialect, "is_sqlite", lambda: False)
+    monkeypatch.setattr(database, "close_all_connections", AsyncMock())
+    key = tmp_path / ".mfa_encryption_key"
+    if prior_key is not None:
+        key.write_bytes(prior_key)
+
+    async def fail_import(*args):
+        assert key.read_bytes() == b"backup-test-key"
+        raise RuntimeError("simulated database import failure")
+
+    monkeypatch.setattr(routes, "_import_sqlite_to_postgres", fail_import)
+    with io.BytesIO() as upload:
+        with zipfile.ZipFile(upload, "w") as archive:
+            archive.writestr("printops.db", b"test fixture")
+            archive.writestr(".mfa_encryption_key", b"backup-test-key")
+        response = await restore_backup(file=UploadFile(upload, filename="backup.zip"))
+    assert response.status_code == 500
+    if prior_key is None:
+        assert not key.exists()
+    else:
+        assert key.read_bytes() == prior_key

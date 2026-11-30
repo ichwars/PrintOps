@@ -230,6 +230,18 @@ Unbekannte Fehler bleiben mit ihrem vollständigen Code einsehbar. Eigene
 Aktionsdaten und die Zuordnung zum Druckauftrag bleiben erhalten. Die zwölf
 bisherigen Oberflächensprachen werden weiterhin unterstützt.
 
+## Vollbackup und Wiederherstellung
+
+Unter **Einstellungen → Backup** kannst du ein Vollbackup herunterladen oder
+eine Sicherung wiederherstellen. Die Sicherung enthält die Datenbank sowie
+das konfigurierte Archivverzeichnis einschließlich der verwalteten Bibliothek.
+Verweise auf externe Bibliotheksordner bleiben erhalten. Die Dateien dieser
+externen Ordner sicherst du separat.
+
+PrintOps verarbeitet ZIP-Dateien im Hintergrund, damit die Oberfläche während
+der Archivarbeit erreichbar bleibt. Lass den Vorgang bis zur Rückmeldung
+laufen. Starte PrintOps nach einer erfolgreichen Wiederherstellung neu.
+
 ## Wöchentliche lokale Sicherung
 
 PrintOps plant die erste wöchentliche Sicherung für denselben Wochentag
