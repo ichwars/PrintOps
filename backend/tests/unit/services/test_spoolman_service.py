@@ -170,6 +170,32 @@ class TestSpoolmanClient:
             assert call_kwargs["remaining_weight"] == 500.0  # 50% of 1000g
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("inventory_remaining", [None, 215.5, 0.0])
+    async def test_sync_ams_tray_new_rfid_zero_uses_inventory_weight(
+        self, client, sample_tray, mock_filament, inventory_remaining
+    ):
+        sample_tray.remain = 0
+        with (
+            patch.object(client, "find_spool_by_tag", AsyncMock(return_value=None)),
+            patch.object(client, "_find_or_create_filament", AsyncMock(return_value=mock_filament)),
+            patch.object(client, "create_spool", AsyncMock(return_value={"id": 99})) as create,
+        ):
+            await client.sync_ams_tray(sample_tray, "TestPrinter", inventory_remaining=inventory_remaining)
+
+        assert create.await_args.kwargs["remaining_weight"] == inventory_remaining
+
+    @pytest.mark.asyncio
+    async def test_sync_ams_tray_existing_spool_with_zero_is_updated(self, client, sample_tray, existing_spool):
+        sample_tray.remain = 0
+        with (
+            patch.object(client, "find_spool_by_tag", AsyncMock(return_value=existing_spool)),
+            patch.object(client, "update_spool", AsyncMock(return_value={"id": 42})) as update,
+        ):
+            await client.sync_ams_tray(sample_tray, "TestPrinter")
+
+        assert update.await_args.kwargs["remaining_weight"] == 0
+
+    @pytest.mark.asyncio
     async def test_sync_ams_tray_does_not_write_location(self, client, sample_tray, existing_spool):
         """Verify sync_ams_tray never writes location= to Spoolman (user-managed field)."""
         with (
