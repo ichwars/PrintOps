@@ -1,8 +1,15 @@
 """Bounded side tasks for printer callbacks and application startup."""
 
 import logging
+from asyncio import sleep
+from datetime import timedelta
+from time import monotonic
 
 from sqlalchemy import select
+
+from backend.app.utils.local_time import to_naive_utc, utcnow_naive
+
+_MQTT_END_READING_WINDOW = timedelta(seconds=60)
 
 
 async def _announce_failed_plate_check(ws_manager, logger, printer_id, printer_name, reason):
@@ -126,63 +133,115 @@ async def calculate_print_energy(
     read_printer_energy,
     _get_plug_energy,
     run_id,
+    printer_is_active=None,
 ):
     """Measure and update the exact run that wrote its start reading."""
     from sqlalchemy import func, update
 
     from backend.app.api.routes.settings import get_setting
     from backend.app.models.archive import PrintArchive
-    from backend.app.models.print_log import PrintLogEntry
-    from backend.app.utils.local_time import to_naive_utc
+    from backend.app.models.print_log import INCLUDE_OPEN_RUNS, PrintLogEntry
+    from backend.app.models.smart_plug import SmartPlug
 
     if run_id is None:
         return
+    deadline = monotonic() + _MQTT_END_READING_WINDOW.total_seconds()
     try:
-        async with async_session() as db:
-            run = await db.get(PrintLogEntry, run_id)
-            if run is None or run.archive_id != archive_id or run.printer_id != printer_id:
-                return
-            starting_kwh, starting_plug_id = run.energy_start_kwh, run.energy_start_plug_id
-            if starting_kwh is None or starting_plug_id is None:
-                return
+        while True:
+            async with async_session() as db:
+                run = await db.get(PrintLogEntry, run_id)
+                if run is None or run.archive_id != archive_id or run.printer_id != printer_id:
+                    return
+                starting_kwh, starting_plug_id = run.energy_start_kwh, run.energy_start_plug_id
+                if starting_kwh is None or starting_plug_id is None or run.energy_kwh is not None:
+                    return
 
-            selected = await read_printer_energy(
-                db,
-                printer_id,
-                _get_plug_energy,
-                log_prefix="ENERGY-BG",
-                context=f"run {run_id}",
-                plug_id=starting_plug_id,
-            )
-            if selected is None:
-                return
-            plug, energy = selected
-            meter_changed = to_naive_utc(getattr(plug, "mqtt_meter_config_changed_at", None))
-            started_at = to_naive_utc(run.started_at)
-            if meter_changed is not None and (started_at is None or meter_changed > started_at):
-                logger.warning("[ENERGY-BG] MQTT meter configuration changed during run %s", run_id)
-                return
-            energy_used = round(energy["total"] - starting_kwh, 4)
-            if energy_used < 0:
-                logger.warning("[ENERGY-BG] Counter decreased during run %s", run_id)
-                return
-
-            energy_cost_per_kwh = await get_setting(db, "energy_cost_per_kwh")
-            cost_per_kwh = float(energy_cost_per_kwh) if energy_cost_per_kwh else 0.15
-            run.energy_kwh, run.energy_cost = energy_used, round(energy_used * cost_per_kwh, 3)
-
-            runs = await db.scalar(select(func.count(PrintLogEntry.id)).where(PrintLogEntry.archive_id == archive_id))
-            if runs == 1:
-                await db.execute(
-                    update(PrintArchive)
-                    .where(
-                        PrintArchive.id == archive_id,
-                        PrintArchive.printer_id == printer_id,
-                        PrintArchive.started_at == run.started_at,
+                plug = await db.get(SmartPlug, starting_plug_id)
+                end = to_naive_utc(run.completed_at)
+                started_at = to_naive_utc(run.started_at)
+                configured_meter = plug is not None and plug.plug_type == "mqtt" and bool(plug.mqtt_energy_total_path)
+                if configured_meter:
+                    if (
+                        plug is None
+                        or plug.printer_id != printer_id
+                        or end is None
+                        or started_at is None
+                        or (printer_is_active is not None and printer_is_active(printer_id))
+                    ):
+                        return
+                    energy = await _get_plug_energy(plug, db)
+                else:
+                    selected = await read_printer_energy(
+                        db,
+                        printer_id,
+                        _get_plug_energy,
+                        log_prefix="ENERGY-BG",
+                        context=f"run {run_id}",
+                        plug_id=starting_plug_id,
                     )
-                    .values(energy_kwh=run.energy_kwh, energy_cost=run.energy_cost)
-                )
-            await db.commit()
+                    if selected is None:
+                        return
+                    plug, energy = selected
+
+                meter_changed = to_naive_utc(getattr(plug, "mqtt_meter_config_changed_at", None))
+                if meter_changed is not None and (started_at is None or meter_changed > started_at):
+                    logger.warning("[ENERGY-BG] MQTT meter configuration changed during run %s", run_id)
+                    return
+
+                total_at = energy.get("total_at") if energy else None
+                if configured_meter and end is not None:
+                    if total_at is not None and total_at > end + _MQTT_END_READING_WINDOW:
+                        return
+                    if total_at is None or total_at < end:
+                        if utcnow_naive() >= end + _MQTT_END_READING_WINDOW or monotonic() >= deadline:
+                            return
+                        energy = None
+                    elif (
+                        await db.scalar(
+                            select(PrintLogEntry.id)
+                            .execution_options(**{INCLUDE_OPEN_RUNS: True})
+                            .where(
+                                PrintLogEntry.printer_id == printer_id,
+                                PrintLogEntry.id != run_id,
+                                PrintLogEntry.started_at > started_at,
+                                PrintLogEntry.started_at <= total_at,
+                            )
+                            .limit(1)
+                        )
+                        is not None
+                    ):
+                        return
+
+                if energy is not None:
+                    if configured_meter and printer_is_active is not None and printer_is_active(printer_id):
+                        return
+                    energy_used = round(energy["total"] - starting_kwh, 4)
+                    if energy_used < 0:
+                        logger.warning("[ENERGY-BG] Counter decreased during run %s", run_id)
+                        return
+
+                    energy_cost_per_kwh = await get_setting(db, "energy_cost_per_kwh")
+                    cost_per_kwh = float(energy_cost_per_kwh) if energy_cost_per_kwh else 0.15
+                    run.energy_kwh, run.energy_cost = energy_used, round(energy_used * cost_per_kwh, 3)
+
+                    runs = await db.scalar(
+                        select(func.count(PrintLogEntry.id)).where(PrintLogEntry.archive_id == archive_id)
+                    )
+                    if runs == 1:
+                        await db.execute(
+                            update(PrintArchive)
+                            .where(
+                                PrintArchive.id == archive_id,
+                                PrintArchive.printer_id == printer_id,
+                                PrintArchive.started_at == run.started_at,
+                            )
+                            .values(energy_kwh=run.energy_kwh, energy_cost=run.energy_cost)
+                        )
+                    await db.commit()
+                    return
+
+            # Do not keep a database transaction open while waiting for MQTT.
+            await sleep(min(2, max(0, deadline - monotonic())))
     except Exception:
         logger.warning("[ENERGY-BG] Failed for run %s", run_id, exc_info=True)
 

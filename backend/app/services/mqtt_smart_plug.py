@@ -8,7 +8,7 @@ import json
 import logging
 import math
 import threading
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -290,7 +290,7 @@ class MQTTSmartPlugService:
                         if not math.isfinite(energy):
                             continue
                         if data_type == "energy_total":
-                            if math.isfinite(energy) and energy >= 0:
+                            if energy >= 0 and getattr(msg, "retain", False) is not True:
                                 data.energy_total = energy
                                 data.energy_total_at = data.last_seen
                         else:
@@ -494,9 +494,10 @@ class MQTTSmartPlugService:
             self.plug_data.pop(plug_id, None)
 
     def get_plug_data(self, plug_id: int) -> SmartPlugMQTTData | None:
-        """Get latest data for a plug (called by status endpoint)."""
+        """Read a snapshot so a sample and its timestamp stay together."""
         with self._lock:
-            return self.plug_data.get(plug_id)
+            data = self.plug_data.get(plug_id)
+            return replace(data) if data is not None else None
 
     def is_reachable(self, plug_id: int) -> bool:
         """Check if a plug has received data recently."""
@@ -578,7 +579,7 @@ def mqtt_meter_reading(plug, data, *, allow_legacy_total: bool = False) -> dict 
         return None
     path = getattr(plug, "mqtt_energy_total_path", None)
     changed_at = to_naive_utc(getattr(plug, "mqtt_meter_config_changed_at", None))
-    total = None
+    total = total_at = None
     if isinstance(path, str) and path.strip():
         total_at = to_naive_utc(data.energy_total_at)
         cutoff = utcnow_naive() - timedelta(minutes=MQTTSmartPlugService.REACHABLE_TIMEOUT_MINUTES)
@@ -588,7 +589,12 @@ def mqtt_meter_reading(plug, data, *, allow_legacy_total: bool = False) -> dict 
         energy_at = to_naive_utc(getattr(data, "energy_at", None))
         if changed_at is None or (energy_at is not None and energy_at >= changed_at):
             total = data.energy
-    return {"power": data.power, "today": data.energy, "total": total}
+    return {
+        "power": data.power,
+        "today": data.energy,
+        "total": total,
+        "total_at": total_at if total is not None else None,
+    }
 
 
 # Global instance

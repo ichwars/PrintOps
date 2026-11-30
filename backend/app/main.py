@@ -4285,8 +4285,6 @@ async def on_print_complete(printer_id: int, data: dict):
 
     log_timing("Print log entry")
 
-    # Slow operations run in the background so completion does not freeze the UI.
-
     async def _background_energy_calculation():
         await calculate_print_energy(
             printer_id,
@@ -4296,6 +4294,7 @@ async def on_print_complete(printer_id: int, data: dict):
             read_printer_energy=read_printer_energy,
             _get_plug_energy=_get_plug_energy,
             run_id=completed_run_id if not previous_run else None,
+            printer_is_active=printer_manager.is_print_active,
         )
 
     async def _background_finish_photo() -> str | None:

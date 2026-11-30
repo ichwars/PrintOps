@@ -87,6 +87,10 @@ verglichen werden. Liegt der Endwert nach einem Zählerreset unter dem
 Startwert oder ändert sich die Messkonfiguration während des Drucks, bleibt
 der Verbrauch dieses Drucklaufs offen. Ohne konfigurierten Gesamtzähler nutzt
 die bisherige Laufbuchung den Tageszähler.
+Für den Druckabschluss wartet PrintOps im Hintergrund bis zu 60 Sekunden auf
+eine neue Gesamtzählermeldung. Bei fehlender Messung oder einem bereits
+gestarteten Folgedruck bleibt der Verbrauch des abgeschlossenen Laufs offen.
+
 
 ## Statistiken für einen Zeitraum exportieren
 
