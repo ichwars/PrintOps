@@ -7,6 +7,7 @@ from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.attributes import flag_modified
 
 from backend.app.api.routes.settings import get_homeassistant_settings, get_setting
 from backend.app.core.auth import (
@@ -606,10 +607,13 @@ async def update_smart_plug(
     for field, value in update_data.items():
         setattr(plug, field, value)
 
-    if printer_changed:
+    if printer_changed or (old_plug_type != "mqtt" and plug.plug_type == "mqtt"):
         smart_plug_manager.cancel_pending_off(plug.id)
         plug.auto_off_pending = False
         plug.auto_off_pending_since = None
+        # A delayed task may have written these fields after we read the plug.
+        flag_modified(plug, "auto_off_pending")
+        flag_modified(plug, "auto_off_pending_since")
 
     await db.commit()
     await db.refresh(plug)
@@ -710,14 +714,15 @@ async def control_smart_plug(
     if not plug:
         raise HTTPException(404, "Smart plug not found")
 
-    # MQTT plugs are monitor-only - cannot control them
-    if plug.plug_type == "mqtt":
-        raise HTTPException(
-            400,
-            "MQTT plugs are monitor-only. Use your MQTT broker or home automation system to control them.",
-        )
+    async def require_switchable() -> None:
+        if plug.plug_type == "mqtt" or await smart_plug_manager.is_mqtt_meter(plug.id, db):
+            raise HTTPException(
+                400,
+                "MQTT plugs are monitor-only. Use your MQTT broker or home automation system to control them.",
+            )
 
     service = await _get_service_for_plug(plug, db)
+    await require_switchable()
 
     if control.action == "on":
         success = await service.turn_on(plug)
@@ -726,7 +731,10 @@ async def control_smart_plug(
         success = await service.turn_off(plug)
         expected_state = "OFF"
     elif control.action == "toggle":
-        success = await service.toggle(plug)
+        if plug.plug_type == "rest":
+            success = await rest_smart_plug_service.toggle(plug, before_switch=require_switchable)
+        else:
+            success = await service.toggle(plug)
         expected_state = None
         if success:
             try:

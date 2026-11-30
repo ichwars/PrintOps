@@ -66,6 +66,11 @@ interne Zuordnungen bleiben bei einem Moduswechsel erhalten, beeinflussen aber
 weder Slotanzeigen noch Spoolman-Bestände. Auch bei unterbrochener Verbindung
 wird keine interne Zuordnung als Ersatz angeboten.
 
+Der Schalter „Unbekannte RFID-Spulen automatisch hinzufügen“ wird direkt
+gespeichert. Die Anzeige übernimmt den vom Server bestätigten Wert. Ist die
+Option ausgeschaltet, kann eine unbekannte Spule weiterhin bewusst aus ihrem
+AMS-Slot hinzugefügt werden.
+
 Liest ein neuer Slot den bekannten RFID-Tag einer Spule, entfernt PrintOps ihre
 alten Slotzuordnungen. Ein bloßer Material- oder Farbtreffer reicht dafür nicht.
 Melden zwei Slots gleichzeitig denselben Tag, bleiben beide Zuordnungen
@@ -148,3 +153,16 @@ automatische Gewichtsschätzung ausdrücklich wieder freigegeben wird. Eine
 explizit gesetzte Sperrwahl hat Vorrang. Negative Erfassungsgewichte werden
 abgewiesen. Eine allgemeine Bearbeitung in Spoolman verändert nicht den
 Zeitpunkt der letzten Druckverwendung (`last_used`).
+
+## Spulen aus einer CSV-Datei einlesen
+
+Der Export des Filamentlagers enthält Spulennummer, RFID-UID, Tray-UUID und
+Tag-Typ. Beim Import in ein leeres Inventar übernimmt PrintOps diese Werte.
+Bereits belegte Nummern und Tag-Kennungen erscheinen in der Vorschau als
+Zeilenfehler. Vorhandene Spulen und ihre Zuordnungen bleiben erhalten.
+
+Die CSV darf Kommas oder Semikolons als Feldtrenner verwenden. In
+semikolongetrennten Dateien sind Dezimalkommas zulässig. Zeigt die Zeile
+explizit null Gramm Restmenge an, bleibt auch ein Verbrauch über dem
+Nenngewicht erhalten. Die CSV enthält Spulendaten. Druckerzuordnungen und
+Buchungshistorie werden über das Backup gesichert.

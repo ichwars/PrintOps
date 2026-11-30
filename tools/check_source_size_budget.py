@@ -78,8 +78,8 @@ COMMENT_CHECK_PREFIXES = (
 
 FILE_ALLOWLIST = {
     "backend/app/api/routes/archives.py": 4684,
-    "backend/app/api/routes/inventory.py": 2536,
-    "backend/app/api/routes/library.py": 4796,
+    "backend/app/api/routes/inventory.py": 2528,
+    "backend/app/api/routes/library.py": 4783,
     "backend/app/api/routes/print_queue.py": 1979,
     "backend/app/api/routes/projects.py": 1981,
     "backend/app/api/routes/mfa.py": 2189,
@@ -87,7 +87,7 @@ FILE_ALLOWLIST = {
     "backend/app/main.py": 6565,
     "backend/app/services/bambu_mqtt.py": 5391,
     "backend/app/services/notification_service.py": 1925,
-    "backend/app/services/print_scheduler.py": 3472,
+    "backend/app/services/print_scheduler.py": 3471,
     "backend/tests/integration/test_mfa_api.py": 5084,
     "backend/tests/integration/test_printers_api.py": 4021,
     "backend/tests/unit/services/test_bambu_mqtt.py": 6568,
@@ -114,7 +114,7 @@ FILE_ALLOWLIST = {
 
 FUNCTION_ALLOWLIST = {
     "backend/app/api/routes/archives.py::get_archive_plates": 302,
-    "backend/app/api/routes/library.py::_run_slicer_with_fallback": 405,
+    "backend/app/api/routes/library.py::_run_slicer_with_fallback": 403,
     "backend/app/api/routes/metrics.py::get_metrics": 370,
     "backend/app/api/routes/mfa.py::oidc_callback": 401,
     "backend/app/api/routes/printers_ams.py::configure_ams_slot": 343,
