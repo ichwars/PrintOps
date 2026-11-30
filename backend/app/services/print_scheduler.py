@@ -42,7 +42,7 @@ from backend.app.services.bambu_ftp import (
 )
 from backend.app.services.bambu_print_identity import print_start_rejection
 from backend.app.services.drying_ownership import claim_queue_item, reserved_printers
-from backend.app.services.filament_deficit import compute_deficit_for_queue_item
+from backend.app.services.filament_deficit import compute_deficit_for_queue_item, describe_filament_shortage
 from backend.app.services.filament_low_monitor import FilamentLowMonitor
 from backend.app.services.ha_sensor_manager import ha_sensor_manager
 from backend.app.services.library_dispatch_archive import archive_library_dispatch
@@ -2465,6 +2465,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
                     job_name=job_name,
                     target_model=(printer.model if printer else "") or "",
                     waiting_reason="filament_short",
+                    reason_detail=describe_filament_shortage(deficit, item.printer_id, printer and printer.name),
                     db=db,
                     printer_id=item.printer_id,
                 )
@@ -2472,7 +2473,6 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
                 logger.debug("filament_short notification failed for item %s: %s", item.id, e)
             return True
 
-        # No deficit — clear any stale flag from a previous tick.
         if item.filament_short:
             item.filament_short = False
             await db.commit()

@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
     <!-- L-4: Restrict Referer header to origin-only on cross-origin navigation so
          sensitive tokens in query parameters are not leaked to third-party servers. -->
     <meta name="referrer" content="strict-origin-when-cross-origin" />
@@ -24,7 +24,26 @@
     <link rel="icon" type="image/png" sizes="32x32" href="/img/favicon-32x32.png" />
     <link rel="icon" type="image/png" sizes="512x512" href="/img/favicon.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/img/apple-touch-icon.png" />
-    <script type="module" crossorigin src="/assets/index-CBUeagxo.js"></script>
+
+    <!-- iOS splash screens (apple-touch-startup-image). One media query per
+         device class; iOS picks the first match. Generated from the brand
+         glyph on the PWA background_color so the standalone launch screen
+         matches the app instead of a blank white flash. -->
+    <link rel="apple-touch-startup-image" href="/img/splash/iphone-6.7-1290x2796.png" media="screen and (device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" />
+    <link rel="apple-touch-startup-image" href="/img/splash/iphone-6.7-1284x2778.png" media="screen and (device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" />
+    <link rel="apple-touch-startup-image" href="/img/splash/iphone-6.1-1179x2556.png" media="screen and (device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" />
+    <link rel="apple-touch-startup-image" href="/img/splash/iphone-6.1-1170x2532.png" media="screen and (device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" />
+    <link rel="apple-touch-startup-image" href="/img/splash/iphone-6.5-1242x2688.png" media="screen and (device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" />
+    <link rel="apple-touch-startup-image" href="/img/splash/iphone-5.8-1125x2436.png" media="screen and (device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" />
+    <link rel="apple-touch-startup-image" href="/img/splash/iphone-5.5-1242x2208.png" media="screen and (device-width: 414px) and (device-height: 736px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" />
+    <link rel="apple-touch-startup-image" href="/img/splash/iphone-4.7-750x1334.png" media="screen and (device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" />
+    <link rel="apple-touch-startup-image" href="/img/splash/iphone-4.0-640x1136.png" media="screen and (device-width: 320px) and (device-height: 568px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" />
+    <link rel="apple-touch-startup-image" href="/img/splash/ipad-12.9-2048x2732.png" media="screen and (device-width: 1024px) and (device-height: 1366px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" />
+    <link rel="apple-touch-startup-image" href="/img/splash/ipad-11-1668x2388.png" media="screen and (device-width: 834px) and (device-height: 1194px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" />
+    <link rel="apple-touch-startup-image" href="/img/splash/ipad-10.9-1640x2360.png" media="screen and (device-width: 820px) and (device-height: 1180px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" />
+    <link rel="apple-touch-startup-image" href="/img/splash/ipad-10.2-1620x2160.png" media="screen and (device-width: 810px) and (device-height: 1080px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" />
+    <link rel="apple-touch-startup-image" href="/img/splash/ipad-9.7-1536x2048.png" media="screen and (device-width: 768px) and (device-height: 1024px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" />
+    <script type="module" crossorigin src="/assets/index-CFnx-ORk.js"></script>
     <link rel="modulepreload" crossorigin href="/assets/rolldown-runtime-COiEfhsA.js">
     <link rel="modulepreload" crossorigin href="/assets/jsx-runtime-Cep7Dz2p.js">
     <link rel="modulepreload" crossorigin href="/assets/createLucideIcon-BWrnqXlW.js">
@@ -40,11 +59,11 @@
     <link rel="modulepreload" crossorigin href="/assets/bell-Bvx9pZXU.js">
     <link rel="modulepreload" crossorigin href="/assets/loader-circle-CO3cQm8u.js">
     <link rel="modulepreload" crossorigin href="/assets/Button-DewkcuSL.js">
-    <link rel="modulepreload" crossorigin href="/assets/ui-hHRWow1W.js">
+    <link rel="modulepreload" crossorigin href="/assets/ui-DVqrK7Hn.js">
     <link rel="modulepreload" crossorigin href="/assets/circle-alert-ByYIAHN8.js">
     <link rel="modulepreload" crossorigin href="/assets/circle-x-CYhEn94M.js">
     <link rel="modulepreload" crossorigin href="/assets/info-BFVDSAcB.js">
-    <link rel="modulepreload" crossorigin href="/assets/ToastContext-B2cbWEK2.js">
+    <link rel="modulepreload" crossorigin href="/assets/ToastContext-Wek8ZSbX.js">
     <link rel="modulepreload" crossorigin href="/assets/circle-check-B_rPM0xl.js">
     <link rel="modulepreload" crossorigin href="/assets/circle-minus-Js2BhcH6.js">
     <link rel="modulepreload" crossorigin href="/assets/arrow-down-CLssIV9L.js">
@@ -64,22 +83,22 @@
     <link rel="modulepreload" crossorigin href="/assets/triangle-alert-q71nBMJb.js">
     <link rel="modulepreload" crossorigin href="/assets/users-CPxmTHSo.js">
     <link rel="modulepreload" crossorigin href="/assets/wand-sparkles-C39oos-I.js">
-    <link rel="modulepreload" crossorigin href="/assets/client-CWvGMxBy.js">
-    <link rel="modulepreload" crossorigin href="/assets/AuthContext-KATyBNXo.js">
+    <link rel="modulepreload" crossorigin href="/assets/client-bNQI-YM7.js">
+    <link rel="modulepreload" crossorigin href="/assets/AuthContext-CFAHGrRe.js">
     <link rel="modulepreload" crossorigin href="/assets/dashboardStyles-tOU-xuOH.js">
     <link rel="modulepreload" crossorigin href="/assets/Card-CGYXjB-z.js">
     <link rel="modulepreload" crossorigin href="/assets/Button-Bm7STrIz.js">
     <link rel="modulepreload" crossorigin href="/assets/ConfirmModal-O4GbGElH.js">
     <link rel="modulepreload" crossorigin href="/assets/colors-D20wJCKf.js">
     <link rel="modulepreload" crossorigin href="/assets/currency-DFYmruDb.js">
-    <link rel="modulepreload" crossorigin href="/assets/useDisplayCurrency-CQ1GMpj_.js">
-    <link rel="modulepreload" crossorigin href="/assets/date-DPP4PihV.js">
-    <link rel="modulepreload" crossorigin href="/assets/amsHelpers-DPwNuAOJ.js">
+    <link rel="modulepreload" crossorigin href="/assets/useDisplayCurrency-BNi6X5VD.js">
+    <link rel="modulepreload" crossorigin href="/assets/date-BA65_HUd.js">
+    <link rel="modulepreload" crossorigin href="/assets/amsHelpers-D2NiFdfb.js">
     <link rel="modulepreload" crossorigin href="/assets/printer-BQWRjX_8.js">
-    <link rel="modulepreload" crossorigin href="/assets/PrintModal-C5QKlvra.js">
+    <link rel="modulepreload" crossorigin href="/assets/PrintModal-Dq1YNVqV.js">
     <link rel="modulepreload" crossorigin href="/assets/stethoscope-2wufDArC.js">
     <link rel="modulepreload" crossorigin href="/assets/queueItemName-UFY7kpjG.js">
-    <link rel="stylesheet" crossorigin href="/assets/index-Nwz9Aqp9.css">
+    <link rel="stylesheet" crossorigin href="/assets/index-Dpq8xvCd.css">
   </head>
   <body>
     <div id="root"></div>
