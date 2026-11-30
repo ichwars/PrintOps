@@ -729,13 +729,21 @@ async def camera_stream(
             return True
 
     async def generate() -> AsyncGenerator[bytes, None]:
-        while True:
+        while not restore_active():
             broadcaster = await get_or_create_broadcaster(fanout_key, factory, source_identity=source_identity)
+            if restore_active():
+                await shutdown_broadcaster(fanout_key, only_if_idle=True)
+                return
             try:
                 queue = await broadcaster.subscribe()
             except RuntimeError:
                 continue
+            if restore_active():
+                await broadcaster.unsubscribe(queue)
+                return
             break
+        else:
+            return
 
         _stream_fps_target[printer_id] = fps
         async with aclosing(

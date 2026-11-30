@@ -109,3 +109,23 @@ async def test_changing_the_camera_waits_until_the_old_device_is_released(usb_ca
                 if not replacement.done():
                     replacement.cancel()
                     await asyncio.gather(replacement, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+async def test_viewer_does_not_subscribe_when_restore_begins_during_startup(usb_camera, monkeypatch):
+    acquired = False
+    start_broadcaster = camera.get_or_create_broadcaster
+
+    async def acquire(*args, **kwargs):
+        nonlocal acquired
+        broadcaster = await start_broadcaster(*args, **kwargs)
+        acquired = True
+        return broadcaster
+
+    monkeypatch.setattr(camera, "get_or_create_broadcaster", acquire)
+    monkeypatch.setattr(camera, "restore_active", lambda: acquired)
+    async with aclosing(await viewer()) as frames:
+        with pytest.raises(StopAsyncIteration):
+            await asyncio.wait_for(anext(frames), 2)
+    assert acquired
+    assert usb_camera.started == []
