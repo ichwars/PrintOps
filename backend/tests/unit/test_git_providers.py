@@ -255,11 +255,11 @@ class TestGitHubBackendPushFiles:
     async def test_empty_github_repo_is_seeded_through_contents_then_published(self):
         client = AsyncMock()
         empty = _make_mock_response(409, {"message": "Git Repository is empty."})
-        client.get.side_effect = [empty, _make_mock_response(200, {"default_branch": "main"}), empty]
+        client.get.return_value = empty
         client.put.side_effect = [_make_mock_response(404, {}), _make_mock_response(201, {})]
-        continued = {"status": "success", "files_changed": 2}
-        original_push = self.backend.push_files
-        self.backend.push_files = AsyncMock(return_value=continued)
+        continued = {"status": "success", "files_changed": 1}
+        original_push = self.backend._push_files
+        self.backend._push_files = AsyncMock(return_value=continued)
 
         files = {"backup_metadata.json": {"k": "v"}}
         result = await original_push(self.repo_url, self.token, self.branch, files, client)
@@ -273,7 +273,7 @@ class TestGitHubBackendPushFiles:
         assert (
             base64.b64decode(attempts[1].kwargs["json"]["content"]) == b"Repository initialized for PrintOps backups.\n"
         )
-        self.backend.push_files.assert_awaited_once_with(
+        self.backend._push_files.assert_awaited_once_with(
             self.repo_url, self.token, self.branch, files, client, _allow_empty_seed=False
         )
 
