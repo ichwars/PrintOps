@@ -1242,6 +1242,21 @@ describe('SettingsPage', () => {
       });
     });
 
+    it('shows Home Assistant discovery inside the enabled MQTT settings', async () => {
+      setSettingsTabUrl('integrations', '&sub=smart-home');
+      render(<SettingsPage />);
+
+      const mqtt = await screen.findByRole('region', { name: 'MQTT Publishing' });
+      expect(within(mqtt).queryByRole('switch', { name: 'Home Assistant Discovery' })).not.toBeInTheDocument();
+      await userEvent.click(within(mqtt).getByRole('switch', { name: /enable mqtt/i }));
+
+      const discovery = within(mqtt).getByRole('switch', { name: 'Home Assistant Discovery' });
+      expect(discovery).not.toBeChecked();
+      expect(within(mqtt).queryByRole('textbox', { name: 'Discovery prefix' })).not.toBeInTheDocument();
+      await userEvent.click(discovery);
+      expect(within(mqtt).getByRole('textbox', { name: 'Discovery prefix' })).toHaveValue('homeassistant');
+    });
+
     it('can switch to Webhooks under Integrations', async () => {
       setSettingsTabUrl('integrations', '&sub=webhooks');
       render(<SettingsPage />);

@@ -330,6 +330,28 @@ class TestSettingsAPI:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
+    async def test_enabling_discovery_validates_stored_prefix(self, async_client: AsyncClient, monkeypatch):
+        configure = AsyncMock()
+        monkeypatch.setattr(mqtt_relay, "configure", configure)
+        response = await async_client.put(
+            "/api/v1/settings/", json={"mqtt_topic_prefix": "custom-ha", "ha_discovery_prefix": "/custom-ha/"}
+        )
+        assert response.status_code == 200
+        configure.reset_mock()
+
+        response = await async_client.put("/api/v1/settings/", json={"ha_discovery_enabled": True})
+        assert response.status_code == 400
+        configure.assert_not_awaited()
+
+        response = await async_client.put(
+            "/api/v1/settings/", json={"ha_discovery_enabled": True, "ha_discovery_prefix": "homeassistant"}
+        )
+        assert response.status_code == 200
+        assert configure.await_args.args[0]["ha_discovery_enabled"] is True
+        assert configure.await_args.args[0]["ha_discovery_prefix"] == "homeassistant"
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
     async def test_mqtt_status_endpoint(self, async_client: AsyncClient):
         """Verify MQTT status endpoint returns expected fields."""
         response = await async_client.get("/api/v1/settings/mqtt/status")
