@@ -45,7 +45,7 @@ from backend.app.schemas.smart_plug import (
 from backend.app.services.discovery import tasmota_scanner
 from backend.app.services.homeassistant import homeassistant_service
 from backend.app.services.mqtt_relay import mqtt_relay
-from backend.app.services.mqtt_smart_plug import subscribe_plug_to_mqtt
+from backend.app.services.mqtt_smart_plug import mqtt_meter_definition, mqtt_meter_reading, subscribe_plug_to_mqtt
 from backend.app.services.plug_energy_history import fill_derived_energy
 from backend.app.services.printer_manager import printer_manager
 from backend.app.services.rest_smart_plug import rest_smart_plug_service
@@ -576,7 +576,7 @@ async def update_smart_plug(
 
     merged = {field: update_data.get(field, getattr(plug, field)) for field in SmartPlugBase.model_fields}
     try:
-        SmartPlugBase.model_validate(merged)
+        validated_plug = SmartPlugBase.model_validate(merged)
     except ValidationError as error:
         raise RequestValidationError(
             [
@@ -584,6 +584,9 @@ async def update_smart_plug(
                 for issue in error.errors(include_url=False, include_input=False, include_context=False)
             ]
         ) from None
+
+    if mqtt_meter_definition(plug) != mqtt_meter_definition(validated_plug):
+        plug.mqtt_meter_config_changed_at = utcnow_naive()
 
     # Track old MQTT settings for comparison
     old_plug_type = plug.plug_type
@@ -594,6 +597,8 @@ async def update_smart_plug(
         "energy_topic": plug.mqtt_energy_topic or plug.mqtt_topic,
         "energy_path": plug.mqtt_energy_path,
         "energy_multiplier": plug.mqtt_energy_multiplier,
+        "energy_total_path": plug.mqtt_energy_total_path,
+        "energy_total_multiplier": plug.mqtt_energy_total_multiplier,
         "state_topic": plug.mqtt_state_topic or plug.mqtt_topic,
         "state_path": plug.mqtt_state_path,
         "state_on_value": plug.mqtt_state_on_value,
@@ -626,6 +631,8 @@ async def update_smart_plug(
             "energy_topic": plug.mqtt_energy_topic or plug.mqtt_topic,
             "energy_path": plug.mqtt_energy_path,
             "energy_multiplier": plug.mqtt_energy_multiplier,
+            "energy_total_path": plug.mqtt_energy_total_path,
+            "energy_total_multiplier": plug.mqtt_energy_total_multiplier,
             "state_topic": plug.mqtt_state_topic or plug.mqtt_topic,
             "state_path": plug.mqtt_state_path,
             "state_on_value": plug.mqtt_state_on_value,
@@ -783,15 +790,9 @@ async def get_plug_status(
                 await db.commit()
 
             energy_data = None
-            if data.power is not None or data.energy is not None:
-                energy = {
-                    "power": data.power,
-                    "today": data.energy,
-                }
-                energy = await fill_derived_energy(db, plug.id, energy)
-                energy_data = SmartPlugEnergy(
-                    **energy,
-                )
+            energy = mqtt_meter_reading(plug, data)
+            if energy and any(value is not None for value in energy.values()):
+                energy_data = SmartPlugEnergy(**energy)
 
             return SmartPlugStatus(
                 state=data.state,

@@ -143,3 +143,33 @@ def test_returns_unique_topic_list_when_same_topic_used_for_multiple_types():
     topics = subscribe_plug_to_mqtt(service, plug)
 
     assert topics == ["shared/topic"]
+
+
+def test_daily_reset_does_not_reset_the_lifetime_counter():
+    from backend.app.services.mqtt_smart_plug import MQTTSmartPlugService, mqtt_meter_reading
+
+    service = MQTTSmartPlugService()
+    plug = _plug(
+        mqtt_energy_topic="meter/telemetry",
+        mqtt_energy_path="ENERGY.Today",
+        mqtt_energy_total_path="ENERGY.Total",
+        mqtt_energy_total_multiplier=0.001,
+    )
+    subscribe_plug_to_mqtt(service, plug)
+
+    def receive(payload):
+        service._on_message(MagicMock(), None, SimpleNamespace(topic="meter/telemetry", payload=payload))
+        return mqtt_meter_reading(plug, service.get_plug_data(plug.id))
+
+    before = receive(b'{"ENERGY":{"Today":1.5,"Total":20000}}')
+    after = receive(b'{"ENERGY":{"Today":0.2,"Total":20700}}')
+    assert before["today"] == 1.5
+    assert after["today"] == 0.2
+    assert before["total"] == 20
+    assert after["total"] == 20.7
+
+    from datetime import timedelta
+
+    cached = service.get_plug_data(plug.id)
+    plug.mqtt_meter_config_changed_at = cached.energy_total_at + timedelta(seconds=1)
+    assert mqtt_meter_reading(plug, cached)["total"] is None

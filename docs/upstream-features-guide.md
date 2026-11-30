@@ -86,6 +86,24 @@ mit ihrer Abschlusszeit. Der Verlauf zeigt die Druckläufe, die du gemäß
 den Archiv- und Druckerrechten sehen darfst. Ältere Archive ohne separate
 Drucklaufhistorie behalten ihren bisherigen Eintrag.
 
+## MQTT-Energie über Mitternacht zuordnen
+
+Öffne die MQTT-Steckdose und trage im Bereich **Energie** den JSON-Pfad des
+Gesamtzählers ein. Die Tagesenergie kann aus demselben Topic kommen. Fehlt
+ein eigenes Energie-Topic, liest PrintOps den Gesamtzähler aus dem
+Leistungs-Topic. Gib mit dem Multiplikator die Umrechnung in kWh an.
+
+Der Gesamtzähler liefert Anfangs- und Endwert für den Drucklauf. Eine
+frische Zählermeldung kann nach dem Neustart mit dem gespeicherten Startwert
+verglichen werden. Liegt der Endwert nach einem Zählerreset unter dem
+Startwert oder ändert sich die Messkonfiguration während des Drucks, bleibt
+der Verbrauch dieses Drucklaufs offen. Ohne konfigurierten Gesamtzähler nutzt
+die bisherige Laufbuchung den Tageszähler.
+Für den Druckabschluss wartet PrintOps im Hintergrund bis zu 60 Sekunden auf
+eine neue Gesamtzählermeldung. Bei fehlender Messung oder einem bereits
+gestarteten Folgedruck bleibt der Verbrauch des abgeschlossenen Laufs offen.
+
+
 ## Statistiken für einen Zeitraum exportieren
 
 Wähle im Dashboard den Zeitraum aus und öffne **Statistiken exportieren**.

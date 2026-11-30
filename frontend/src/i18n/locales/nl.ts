@@ -8996,6 +8996,7 @@ export default {
     onValue: "AAN-waarde",
     mqttPowerHint: "JSON-pad haalt de waarde uit een JSON-payload (bijv. \"power_l1\"). Laat leeg als het topic ruwe numerieke waarden publiceert.\nGebruik vermenigvuldigingsfactor 0.001 voor mW→W, 1000 voor kW→W.",
     mqttEnergyHint: "JSON-pad haalt de waarde uit een JSON-payload. Laat leeg voor ruwe waarden.\nGebruik vermenigvuldigingsfactor 0.001 voor Wh→kWh, 1000 voor MWh→kWh.",
+    mqttEnergyTotalHint: "Gebruik een cumulatieve teller uit het MQTT-bericht om het energieverbruik rond middernacht te registreren.",
     mqttStateHint: "JSON-pad haalt de waarde uit een JSON-payload. Laat leeg voor ruwe waarden.\nAAN-waarde: de exacte tekenreeks die \"AAN\" betekent. Laat leeg voor automatische detectie (ON, true, 1).",
     // REST smart plug
     restControl: "Bedienen",

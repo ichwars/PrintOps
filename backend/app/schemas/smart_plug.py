@@ -36,6 +36,8 @@ class SmartPlugBase(BaseModel):
     mqtt_energy_topic: str | None = Field(default=None, max_length=200)  # Topic for energy data
     mqtt_energy_path: str | None = Field(default=None, max_length=100)  # e.g., "energy_l1"
     mqtt_energy_multiplier: float = Field(default=1.0, ge=0.0001, le=10000)  # Unit conversion for energy
+    mqtt_energy_total_path: str | None = Field(default=None, max_length=100)
+    mqtt_energy_total_multiplier: float = Field(default=1.0, ge=0.0001, le=10000)
 
     # State monitoring
     mqtt_state_topic: str | None = Field(default=None, max_length=200)  # Topic for state data
@@ -93,6 +95,13 @@ class SmartPlugBase(BaseModel):
     show_in_switchbar: bool = False
     show_on_printer_card: bool = True  # For scripts: show on printer card
 
+    @model_validator(mode="after")
+    def validate_mqtt_lifetime_meter_topic(self) -> "SmartPlugBase":
+        if self.plug_type == "mqtt" and (self.mqtt_energy_total_path or "").strip():
+            if not (self.mqtt_energy_topic or self.mqtt_power_topic or self.mqtt_topic):
+                raise ValueError("An MQTT energy or power topic is required for the lifetime energy counter")
+        return self
+
 
 class SmartPlugCreate(SmartPlugBase):
     @model_validator(mode="after")
@@ -142,6 +151,8 @@ class SmartPlugUpdate(IgnoresNullForRequiredColumns):
     mqtt_energy_topic: str | None = None
     mqtt_energy_path: str | None = None
     mqtt_energy_multiplier: float | None = Field(default=None, ge=0.0001, le=10000)
+    mqtt_energy_total_path: str | None = Field(default=None, max_length=100)
+    mqtt_energy_total_multiplier: float | None = Field(default=None, ge=0.0001, le=10000)
     # MQTT state fields
     mqtt_state_topic: str | None = None
     mqtt_state_path: str | None = None

@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { api } from '../api/client';
 import type { SmartPlug, SmartPlugCreate, SmartPlugUpdate, DiscoveredTasmotaDevice } from '../api/client';
 import { Button } from './Button';
+import { MqttEnergyFields } from './MqttEnergyFields';
 import { selectPlaceholderOnFocus } from '../utils/secrets';
 import { LegacySelect, Modal, NumberField, Switch, TextArea, TextField, TimeField } from './ui';
 
@@ -40,6 +41,10 @@ export function AddSmartPlugModal({ plug, onClose }: AddSmartPlugModalProps) {
   const [mqttEnergyPath, setMqttEnergyPath] = useState(plug?.mqtt_energy_path || '');
   const [mqttEnergyMultiplier, setMqttEnergyMultiplier] = useState<string>(
     (plug?.mqtt_energy_multiplier ?? 1).toString()
+  );
+  const [mqttEnergyTotalPath, setMqttEnergyTotalPath] = useState(plug?.mqtt_energy_total_path || '');
+  const [mqttEnergyTotalMultiplier, setMqttEnergyTotalMultiplier] = useState(
+    String(plug?.mqtt_energy_total_multiplier ?? 1)
   );
   // MQTT fields - State
   const [mqttStateTopic, setMqttStateTopic] = useState(plug?.mqtt_state_topic || '');
@@ -376,6 +381,8 @@ export function AddSmartPlugModal({ plug, onClose }: AddSmartPlugModalProps) {
       mqtt_energy_topic: plugType === 'mqtt' ? (mqttEnergyTopic.trim() || null) : null,
       mqtt_energy_path: plugType === 'mqtt' ? (mqttEnergyPath.trim() || null) : null,
       mqtt_energy_multiplier: plugType === 'mqtt' ? (parseFloat(mqttEnergyMultiplier) || 1) : 1,
+      mqtt_energy_total_path: plugType === 'mqtt' ? (mqttEnergyTotalPath.trim() || null) : null,
+      mqtt_energy_total_multiplier: plugType === 'mqtt' ? (parseFloat(mqttEnergyTotalMultiplier) || 1) : 1,
       // MQTT state fields
       mqtt_state_topic: plugType === 'mqtt' ? (mqttStateTopic.trim() || null) : null,
       mqtt_state_path: plugType === 'mqtt' ? (mqttStatePath.trim() || null) : null,
@@ -1017,45 +1024,13 @@ export function AddSmartPlugModal({ plug, onClose }: AddSmartPlugModalProps) {
                     </p>
                   </div>
 
-                  {/* Energy Section */}
-                  <div className="space-y-3 p-3 bg-bambu-dark rounded-lg border border-bambu-dark-tertiary">
-                    <p className="text-white font-medium text-sm">{t('smartPlugs.energyMonitoring')} <span className="text-table-secondary font-normal">({t('smartPlugs.optional')})</span></p>
-                    <div>
-                      <label className="block text-sm text-table-secondary mb-1">{t('smartPlugs.topic')}</label>
-                      <TextField
-                        type="text"
-                        value={mqttEnergyTopic}
-                        onChange={(e) => setMqttEnergyTopic(e.target.value)}
-                        placeholder={t("smartPlugs.addSmartPlug.placeholders.mqttSameAsPower")}
-                        className="w-full px-3 py-2 bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-lg text-white placeholder-bambu-gray focus:border-bambu-green focus:outline-none"
-                      />
-                    </div>
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-sm text-table-secondary mb-1">{t('smartPlugs.jsonPath')}</label>
-                        <TextField
-                          type="text"
-                          value={mqttEnergyPath}
-                          onChange={(e) => setMqttEnergyPath(e.target.value)}
-                          placeholder="energy_l1"
-                          className="w-full px-3 py-2 bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-lg text-white placeholder-bambu-gray focus:border-bambu-green focus:outline-none"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-sm text-table-secondary mb-1">{t('smartPlugs.multiplier')}</label>
-                        <TextField
-                          type="text"
-                          value={mqttEnergyMultiplier}
-                          onChange={(e) => setMqttEnergyMultiplier(e.target.value)}
-                          placeholder="1"
-                          className="w-full px-3 py-2 bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-lg text-white placeholder-bambu-gray focus:border-bambu-green focus:outline-none"
-                        />
-                      </div>
-                    </div>
-                    <p className="text-xs text-table-secondary" style={{ whiteSpace: 'pre-line' }}>
-                      {t('smartPlugs.mqttEnergyHint')}
-                    </p>
-                  </div>
+                  <MqttEnergyFields
+                    mqttEnergyTopic={mqttEnergyTopic} setMqttEnergyTopic={setMqttEnergyTopic}
+                    mqttEnergyPath={mqttEnergyPath} setMqttEnergyPath={setMqttEnergyPath}
+                    mqttEnergyMultiplier={mqttEnergyMultiplier} setMqttEnergyMultiplier={setMqttEnergyMultiplier}
+                    mqttEnergyTotalPath={mqttEnergyTotalPath} setMqttEnergyTotalPath={setMqttEnergyTotalPath}
+                    mqttEnergyTotalMultiplier={mqttEnergyTotalMultiplier} setMqttEnergyTotalMultiplier={setMqttEnergyTotalMultiplier}
+                  />
 
                   {/* State Section */}
                   <div className="space-y-3 p-3 bg-bambu-dark rounded-lg border border-bambu-dark-tertiary">
