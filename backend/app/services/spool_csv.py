@@ -29,7 +29,7 @@ from backend.app.schemas.spool import SpoolCreate
 from backend.app.services.filament_sku_identity import ensure_sku
 from backend.app.services.location_service import lock_entered_spool_weight
 from backend.app.services.warehouse_number_sequence import lock_material_numbers, reserve_number
-from backend.app.utils.tag_normalization import normalize_hex
+from backend.app.utils.tag_normalization import MAX_TAG_UID_LENGTH, normalize_hex, normalize_tag_uid
 
 # Fixed CSV header, in output order. Round-trips cleanly: export writes these
 # columns, import expects them. `material` is the only required field; the rest
@@ -281,29 +281,53 @@ def _tag_identity(value: str | None) -> str:
     return normalize_hex(value) if _FORMATTED_TAG.fullmatch(value) else value.casefold()
 
 
-def _identity_keys(row: Mapping[str, str | None]) -> set[tuple[str, str]]:
+def _identity_keys(row: Mapping[str, str | None]) -> dict[str, str]:
     fields = (
         ("spool_number", row.get("spool_number")),
         ("tag_uid", _tag_identity(row.get("tag_uid"))),
         ("tray_uuid", _tag_identity(row.get("tray_uuid"))),
     )
-    return {(field, value) for field, value in fields if value}
+    return {field: value for field, value in fields if value}
 
 
-async def _import_identities(db: AsyncSession) -> set[tuple[str, str]]:
+class _ImportIdentities:
+    def __init__(self):
+        self.keys: set[tuple[str, str]] = set()
+        self.long_uid_suffixes: set[str] = set()
+
+    def add(self, row: Mapping[str, str | None]) -> None:
+        keys = _identity_keys(row)
+        self.keys.update(keys.items())
+        uid = keys.get("tag_uid", "")
+        if _FORMATTED_TAG.fullmatch(uid) and (legacy_uid := normalize_tag_uid(uid)) != uid:
+            self.long_uid_suffixes.add(legacy_uid)
+
+    def conflict(self, row: Mapping[str, str | None]) -> str | None:
+        keys = _identity_keys(row)
+        conflicts = self.keys.intersection(keys.items())
+        uid = keys.get("tag_uid", "")
+        if _FORMATTED_TAG.fullmatch(uid):
+            legacy_uid = normalize_tag_uid(uid)
+            # A short tag can alias a full one. Full tags sharing a suffix are independent.
+            if (legacy_uid != uid and ("tag_uid", legacy_uid) in self.keys) or uid in self.long_uid_suffixes:
+                conflicts.add(("tag_uid", uid))
+        return min((field for field, _ in conflicts), default=None)
+
+
+async def _import_identities(db: AsyncSession) -> _ImportIdentities:
     rows = await db.execute(select(Spool.spool_number, Spool.tag_uid, Spool.tray_uuid))
-    existing = set()
+    existing = _ImportIdentities()
     for spool_number, tag_uid, tray_uuid in rows:
-        existing.update(_identity_keys({"spool_number": spool_number, "tag_uid": tag_uid, "tray_uuid": tray_uuid}))
+        existing.add({"spool_number": spool_number, "tag_uid": tag_uid, "tray_uuid": tray_uuid})
     return existing
 
 
-def _identity_error(identities: dict, occupied: set[tuple[str, str]]) -> str | None:
-    for field, limit in (("spool_number", 100), ("tag_uid", 32), ("tray_uuid", 32), ("tag_type", 20)):
+def _identity_error(identities: dict, occupied: _ImportIdentities) -> str | None:
+    for field, limit in (("spool_number", 100), ("tag_uid", MAX_TAG_UID_LENGTH), ("tray_uuid", 32), ("tag_type", 20)):
         value = identities[field]
         if len(value) > limit or chr(0) in value:
             return f"{field} must be at most {limit} characters and contain no null bytes"
-    for field, _ in sorted(_identity_keys(identities) & occupied):
+    if field := occupied.conflict(identities):
         return f"{field} already exists in this inventory or file"
     return None
 
@@ -384,7 +408,9 @@ async def parse_and_validate(raw_bytes: bytes, db: AsyncSession) -> ImportPrevie
     # issuing a SELECT per row.
     catalog = await _load_color_catalog(db)
     existing_keys = await _load_existing_spool_keys(db)
-    identities_in_use = await _import_identities(db) if any(field in col_index for field in _IDENTITY_FIELDS) else set()
+    identities_in_use = (
+        await _import_identities(db) if any(field in col_index for field in _IDENTITY_FIELDS) else _ImportIdentities()
+    )
 
     def cell(row: list[str], field: str) -> str:
         idx = col_index.get(field)
@@ -502,6 +528,10 @@ async def parse_and_validate(raw_bytes: bytes, db: AsyncSession) -> ImportPrevie
                     resolved_color = True
 
         identities = {field: cell(raw_row, field) for field in _IDENTITY_COLUMNS}
+        for field in ("tag_uid", "tray_uuid"):
+            value = identities[field].strip()
+            if _FORMATTED_TAG.fullmatch(value):
+                identities[field] = normalize_hex(value)
         if row_error is None:
             row_error = _identity_error(identities, identities_in_use)
 
@@ -538,12 +568,8 @@ async def parse_and_validate(raw_bytes: bytes, db: AsyncSession) -> ImportPrevie
             continue
 
         spool_data = spool.model_dump()
-        identities_in_use.update(_identity_keys(identities))
+        identities_in_use.add(identities)
         spool_data.update({field: value for field, value in identities.items() if value})
-        for field in ("tag_uid", "tray_uuid"):
-            value = identities[field].strip()
-            if _FORMATTED_TAG.fullmatch(value):
-                spool_data[field] = normalize_hex(value)
         if last_used is not None:
             # last_used isn't a SpoolCreate field; graft it onto the persisted
             # dict so the ORM object carries it.
@@ -658,11 +684,9 @@ async def persist_valid_rows(db: AsyncSession, preview: ImportPreview) -> int:
     for row in ordered:
         if row.status != "valid" or row.spool is None:
             continue
-        keys = _identity_keys(row.spool)
-        collisions = sorted(keys & occupied)
-        if collisions:
+        if field := occupied.conflict(row.spool):
             row.status = "error"
-            row.reason = f"{collisions[0][0]} already exists in this inventory"
+            row.reason = f"{field} already exists in this inventory"
             row.spool = None
             preview.valid_count -= 1
             preview.error_count += 1
@@ -672,8 +696,6 @@ async def persist_valid_rows(db: AsyncSession, preview: ImportPreview) -> int:
         if not spool.spool_number:
             spool.spool_number = await reserve_number(db, key="spool")
         db.add(spool)
-        occupied.update(
-            _identity_keys({"spool_number": spool.spool_number, "tag_uid": spool.tag_uid, "tray_uuid": spool.tray_uuid})
-        )
+        occupied.add({"spool_number": spool.spool_number, "tag_uid": spool.tag_uid, "tray_uuid": spool.tray_uuid})
         created += 1
     return created

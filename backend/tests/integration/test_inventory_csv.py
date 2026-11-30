@@ -366,12 +366,58 @@ class TestInventoryCsvReviewFollowups:
         assert imported.json()["created"] == 1
         assert "tag_uid" in imported.json()["error_rows"][0]["reason"]
 
-    async def test_identity_taken_after_preview_preserves_existing_spool(
-        self, db_session: AsyncSession, printer_factory
+    async def test_manual_link_keeps_full_uid_and_csv_rejects_the_same_tag(
+        self, async_client: AsyncClient, db_session: AsyncSession
     ):
-        preview = await parse_and_validate(b"material,spool_number,tag_uid\nPLA,SP-00001,AABB11\n", db_session)
+        first = Spool(material="PLA")
+        second = Spool(material="PETG")
+        db_session.add_all([first, second])
+        await db_session.commit()
+
+        for spool, uid in ((first, "AABBCCDDEEFF12345678"), (second, "CCBBCCDDEEFF12345678")):
+            linked = await async_client.patch(f"/api/v1/inventory/spools/{spool.id}/link-tag", json={"tag_uid": uid})
+            assert linked.status_code == 200, linked.text
+            assert linked.json()["tag_uid"] == uid
+
+        short_scan = await async_client.patch(
+            f"/api/v1/inventory/spools/{first.id}/link-tag", json={"tag_uid": "CCDDEEFF12345678"}
+        )
+        assert short_scan.status_code == 200, short_scan.text
+        assert short_scan.json()["tag_uid"] == "AABBCCDDEEFF12345678"
+
+        csv_text = "material,spool_number,tag_uid\nPLA,SP-00001,AABBCCDDEEFF12345678\n"
+        imported = await async_client.post("/api/v1/inventory/spools/import", files=_csv_upload(csv_text))
+        assert imported.status_code == 200, imported.text
+        assert imported.json()["created"] == 0
+        assert "tag_uid" in imported.json()["error_rows"][0]["reason"]
+
+    async def test_csv_normalizes_formatted_tray_uuid_before_checking_length(self, async_client: AsyncClient):
+        csv_text = "material,tray_uuid\nPLA,01234567-89ab-cdef-0123-456789abcdef\n"
+        imported = await async_client.post("/api/v1/inventory/spools/import", files=_csv_upload(csv_text))
+        assert imported.status_code == 200, imported.text
+        assert imported.json()["created"] == 1
+
+        by_tag = await async_client.get(
+            "/api/v1/inventory/spools/by-tag", params={"tray_uuid": "01234567-89AB-CDEF-0123-456789ABCDEF"}
+        )
+        assert by_tag.status_code == 200, by_tag.text
+        assert by_tag.json()["tray_uuid"] == "0123456789ABCDEF0123456789ABCDEF"
+
+    @pytest.mark.parametrize(
+        ("incoming_uid", "existing_uid"),
+        [
+            ("AABB11", "AABB11"),
+            ("AABBCCDDEEFF12345678", "CCDDEEFF12345678"),
+            ("CCDDEEFF12345678", "AABBCCDDEEFF12345678"),
+        ],
+    )
+    async def test_identity_taken_after_preview_preserves_existing_spool(
+        self, db_session: AsyncSession, printer_factory, incoming_uid, existing_uid
+    ):
+        payload = f"material,spool_number,tag_uid\nPLA,SP-00001,{incoming_uid}\n".encode()
+        preview = await parse_and_validate(payload, db_session)
         assert preview.valid_count == 1
-        existing = Spool(material="PETG", spool_number="SP-00002", tag_uid="AABB11", weight_used=321)
+        existing = Spool(material="PETG", spool_number="SP-00002", tag_uid=existing_uid, weight_used=321)
         db_session.add(existing)
         printer = await printer_factory()
         await db_session.flush()
@@ -379,6 +425,7 @@ class TestInventoryCsvReviewFollowups:
         db_session.add(assignment)
         await db_session.commit()
 
+        assert (await parse_and_validate(payload, db_session)).error_count == 1
         assert await persist_valid_rows(db_session, preview) == 0
         assert preview.error_count == 1
         assert "tag_uid" in preview.rows[0].reason

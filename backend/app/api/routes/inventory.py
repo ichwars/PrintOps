@@ -84,7 +84,7 @@ from backend.app.services.spool_filament_presets import resolve_spool_preset
 from backend.app.services.spool_relocation import INTERNAL, lock_spool_assignment
 from backend.app.services.spool_slot_release import announce_freed_slots, release_slots
 from backend.app.services.spoolman import SpoolmanClient, get_spoolman_client, init_spoolman_client
-from backend.app.services.tag_conflict import tag_conflict
+from backend.app.services.tag_conflict import linked_tag_uid, tag_conflict, validate_tag_input
 from backend.app.services.warehouse_number_sequence import lock_material_numbers
 from backend.app.utils.filament_finish import finish_generic_id
 from backend.app.utils.filament_ids import (
@@ -97,7 +97,12 @@ from backend.app.utils.filament_types import (
     printer_filament_type,
     tray_sub_brand,
 )
-from backend.app.utils.tag_normalization import normalize_hex, normalize_tag_uid, normalize_tray_uuid
+from backend.app.utils.tag_normalization import (
+    LEGACY_TAG_UID_LENGTH,
+    normalize_hex,
+    normalize_tag_uid,
+    normalize_tray_uuid,
+)
 from backend.app.utils.tray_ids import external_tray_id
 
 logger = logging.getLogger(__name__)
@@ -2072,22 +2077,6 @@ class LinkTagRequest(BaseModel):
     data_origin: str | None = "nfc_link"
 
 
-def _validate_tag_input(
-    raw_value: str | None, normalized_value: str | None, field_name: str, exact_len: int | None = None
-) -> None:
-    if raw_value is None:
-        return
-    raw = str(raw_value).strip()
-    if not raw:
-        return
-    if normalized_value is None:
-        raise HTTPException(422, f"{field_name} must contain hexadecimal characters")
-    if len(normalized_value) % 2 != 0:
-        raise HTTPException(422, f"{field_name} must have an even number of hex characters")
-    if exact_len is not None and len(normalized_value) != exact_len:
-        raise HTTPException(422, f"{field_name} must be exactly {exact_len} hex characters")
-
-
 @router.patch("/spools/{spool_id}/link-tag", response_model=SpoolResponse)
 async def link_tag_to_spool(
     spool_id: int,
@@ -2105,19 +2094,22 @@ async def link_tag_to_spool(
     if spool.archived_at:
         raise HTTPException(400, "Cannot link tag to archived spool")
 
-    normalized_tag_uid = (normalize_tag_uid(data.tag_uid) or None) if data.tag_uid is not None else None
+    normalized_tag_uid = linked_tag_uid(data.tag_uid, spool.tag_uid)
     normalized_tray_uuid = (normalize_tray_uuid(data.tray_uuid) or None) if data.tray_uuid is not None else None
 
-    _validate_tag_input(data.tag_uid, normalized_tag_uid, "tag_uid")
-    _validate_tag_input(data.tray_uuid, normalized_tray_uuid, "tray_uuid", exact_len=32)
+    validate_tag_input(data.tray_uuid, normalized_tray_uuid, "tray_uuid", exact_len=32)
 
     # Check for conflicts: tag already linked to another active spool
     if normalized_tag_uid:
-        tag_candidates = {normalized_tag_uid, normalize_hex(data.tag_uid)}
+        tag_candidates = {normalized_tag_uid, normalize_tag_uid(normalized_tag_uid)}
+        exact_or_legacy_uid = func.upper(Spool.tag_uid).in_(tag_candidates)
+        active_uid = exact_or_legacy_uid
+        if len(normalized_tag_uid) == LEGACY_TAG_UID_LENGTH:
+            active_uid = exact_or_legacy_uid | func.upper(Spool.tag_uid).endswith(normalized_tag_uid)
         conflict = await db.execute(
             select(Spool)
             .where(
-                func.upper(Spool.tag_uid).in_(tag_candidates),
+                active_uid,
                 Spool.id != spool_id,
                 Spool.archived_at.is_(None),
             )
@@ -2129,7 +2121,7 @@ async def link_tag_to_spool(
         # Auto-clear from archived spools (tag recycling)
         archived_with_tag = await db.execute(
             select(Spool).where(
-                func.upper(Spool.tag_uid) == normalized_tag_uid,
+                exact_or_legacy_uid,
                 Spool.id != spool_id,
                 Spool.archived_at.is_not(None),
             )
