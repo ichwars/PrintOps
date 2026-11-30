@@ -5,13 +5,17 @@ import (only valid rows persisted, atomically), and Color Catalog resolution
 of brand + color_name → rgba.
 """
 
+import asyncio
+
 import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from backend.app.models.color_catalog import ColorCatalogEntry
 from backend.app.models.spool import Spool
+from backend.app.models.spool_assignment import SpoolAssignment
+from backend.app.services.spool_csv import parse_and_validate, persist_valid_rows
 
 
 def _csv_upload(text: str):
@@ -277,6 +281,186 @@ class TestInventoryCsvReviewFollowups:
         data = response.json()
         assert data["error_count"] == 1
         assert "exceeds" in data["rows"][0]["reason"]
+
+    async def test_semicolon_and_decimal_comma_in_preview(self, async_client: AsyncClient):
+        csv_text = 'material;label_weight;weight_used;cost_per_kg;note\nPLA;1000;12,5;22,50;"A; B"\n'
+        response = await async_client.post("/api/v1/inventory/spools/import?dry_run=true", files=_csv_upload(csv_text))
+
+        assert response.status_code == 200, response.text
+        row = response.json()["rows"][0]
+        assert row["status"] == "valid"
+        assert row["spool"]["weight_used"] == 12.5
+        assert row["spool"]["cost_per_kg"] == 22.5
+        assert row["spool"]["note"] == "A; B"
+
+    async def test_native_csv_round_trips_overdrawn_weight(self, async_client: AsyncClient, db_session: AsyncSession):
+        spool = Spool(material="PLA", label_weight=1000, weight_used=1012.5)
+        db_session.add(spool)
+        await db_session.commit()
+        exported = await async_client.get("/api/v1/inventory/spools/export")
+        await db_session.delete(spool)
+        await db_session.commit()
+        response = await async_client.post("/api/v1/inventory/spools/import", files=_csv_upload(exported.text))
+
+        assert response.status_code == 200, response.text
+        assert response.json()["created"] == 1
+        restored = (await db_session.scalars(select(Spool))).one()
+        assert restored.weight_used == 1012.5
+
+    async def test_native_csv_preserves_number_and_tag_in_a_new_inventory(
+        self, async_client: AsyncClient, db_session: AsyncSession
+    ):
+        spool = Spool(
+            material="PLA",
+            spool_number="SP-00001",
+            tag_uid="AABBCCDDEEFF12345678",
+            tray_uuid="12" * 16,
+            tag_type="ntag",
+        )
+        second_spool = Spool(material="PETG", spool_number="SP-00002", tag_uid="CCBBCCDDEEFF12345678", tag_type="ntag")
+        quoted_spool_number = "'=SP-00003"
+        formatted_spool = Spool(material="ASA", spool_number=quoted_spool_number, tag_uid="04:AB:CD:EF:01:23:45")
+        db_session.add_all([spool, second_spool, formatted_spool])
+        await db_session.commit()
+        exported = await async_client.get("/api/v1/inventory/spools/export")
+        await db_session.delete(spool)
+        await db_session.delete(second_spool)
+        await db_session.delete(formatted_spool)
+        await db_session.commit()
+
+        imported = await async_client.post("/api/v1/inventory/spools/import", files=_csv_upload(exported.text))
+        assert imported.status_code == 200, imported.text
+        assert imported.json()["created"] == 3
+        restored = await db_session.scalar(select(Spool).where(Spool.spool_number == "SP-00001"))
+        assert restored.tag_uid == "AABBCCDDEEFF12345678"
+        assert restored.tray_uuid == "12" * 16
+        assert restored.tag_type == "ntag"
+        restored_second = await db_session.scalar(select(Spool).where(Spool.spool_number == "SP-00002"))
+        assert restored_second.tag_uid == "CCBBCCDDEEFF12345678"
+        restored_formatted = await db_session.scalar(select(Spool).where(Spool.spool_number == quoted_spool_number))
+        assert restored_formatted.tag_uid == "04ABCDEF012345"
+
+        for uid, spool_id in (
+            ("04:AB:CD:EF:01:23:45", restored_formatted.id),
+            ("AABBCCDDEEFF12345678", restored.id),
+            ("CCBBCCDDEEFF12345678", restored_second.id),
+        ):
+            by_tag = await async_client.get("/api/v1/inventory/spools/by-tag", params={"tag_uid": uid})
+            assert by_tag.status_code == 200, by_tag.text
+            assert by_tag.json()["id"] == spool_id
+
+        conflict = await async_client.patch(
+            f"/api/v1/inventory/spools/{restored.id}/link-tag", json={"tag_uid": "04:AB:CD:EF:01:23:45"}
+        )
+        assert conflict.status_code == 409, conflict.text
+
+        duplicate = await async_client.post("/api/v1/inventory/spools/import", files=_csv_upload(exported.text))
+        assert duplicate.status_code == 200, duplicate.text
+        assert duplicate.json()["created"] == 0
+        assert duplicate.json()["errors"] == 3
+
+    async def test_existing_tag_cannot_be_claimed_with_a_new_number(self, async_client: AsyncClient):
+        csv_text = "material,spool_number,tag_uid\nPLA,SP-00001,AABB11\nPETG,SP-00002,aa:bb:11\n"
+        imported = await async_client.post("/api/v1/inventory/spools/import", files=_csv_upload(csv_text))
+        assert imported.status_code == 200, imported.text
+        assert imported.json()["created"] == 1
+        assert "tag_uid" in imported.json()["error_rows"][0]["reason"]
+
+    async def test_manual_link_keeps_full_uid_and_csv_rejects_the_same_tag(
+        self, async_client: AsyncClient, db_session: AsyncSession
+    ):
+        first = Spool(material="PLA")
+        second = Spool(material="PETG")
+        db_session.add_all([first, second])
+        await db_session.commit()
+
+        for spool, uid in ((first, "AABBCCDDEEFF12345678"), (second, "CCBBCCDDEEFF12345678")):
+            linked = await async_client.patch(f"/api/v1/inventory/spools/{spool.id}/link-tag", json={"tag_uid": uid})
+            assert linked.status_code == 200, linked.text
+            assert linked.json()["tag_uid"] == uid
+
+        short_scan = await async_client.patch(
+            f"/api/v1/inventory/spools/{first.id}/link-tag", json={"tag_uid": "CCDDEEFF12345678"}
+        )
+        assert short_scan.status_code == 200, short_scan.text
+        assert short_scan.json()["tag_uid"] == "AABBCCDDEEFF12345678"
+
+        csv_text = "material,spool_number,tag_uid\nPLA,SP-00001,AABBCCDDEEFF12345678\n"
+        imported = await async_client.post("/api/v1/inventory/spools/import", files=_csv_upload(csv_text))
+        assert imported.status_code == 200, imported.text
+        assert imported.json()["created"] == 0
+        assert "tag_uid" in imported.json()["error_rows"][0]["reason"]
+
+    async def test_csv_normalizes_formatted_tray_uuid_before_checking_length(self, async_client: AsyncClient):
+        csv_text = "material,tray_uuid\nPLA,01234567-89ab-cdef-0123-456789abcdef\n"
+        imported = await async_client.post("/api/v1/inventory/spools/import", files=_csv_upload(csv_text))
+        assert imported.status_code == 200, imported.text
+        assert imported.json()["created"] == 1
+
+        by_tag = await async_client.get(
+            "/api/v1/inventory/spools/by-tag", params={"tray_uuid": "01234567-89AB-CDEF-0123-456789ABCDEF"}
+        )
+        assert by_tag.status_code == 200, by_tag.text
+        assert by_tag.json()["tray_uuid"] == "0123456789ABCDEF0123456789ABCDEF"
+
+    @pytest.mark.parametrize(
+        ("incoming_uid", "existing_uid"),
+        [
+            ("AABB11", "AABB11"),
+            ("AABBCCDDEEFF12345678", "CCDDEEFF12345678"),
+            ("CCDDEEFF12345678", "AABBCCDDEEFF12345678"),
+        ],
+    )
+    async def test_identity_taken_after_preview_preserves_existing_spool(
+        self, db_session: AsyncSession, printer_factory, incoming_uid, existing_uid
+    ):
+        payload = f"material,spool_number,tag_uid\nPLA,SP-00001,{incoming_uid}\n".encode()
+        preview = await parse_and_validate(payload, db_session)
+        assert preview.valid_count == 1
+        existing = Spool(material="PETG", spool_number="SP-00002", tag_uid=existing_uid, weight_used=321)
+        db_session.add(existing)
+        printer = await printer_factory()
+        await db_session.flush()
+        assignment = SpoolAssignment(spool_id=existing.id, printer_id=printer.id, ams_id=0, tray_id=2)
+        db_session.add(assignment)
+        await db_session.commit()
+
+        assert (await parse_and_validate(payload, db_session)).error_count == 1
+        assert await persist_valid_rows(db_session, preview) == 0
+        assert preview.error_count == 1
+        assert "tag_uid" in preview.rows[0].reason
+        assert (await db_session.scalars(select(Spool))).all() == [existing]
+        assert existing.weight_used == 321
+        assert (await db_session.scalars(select(SpoolAssignment))).all() == [assignment]
+
+    @pytest.mark.parametrize("test_engine", ["file"], indirect=True)
+    async def test_parallel_imports_can_claim_an_identity_only_once(self, test_engine):
+        sessions = async_sessionmaker(test_engine, expire_on_commit=False)
+
+        async def confirm(session, preview):
+            created = await persist_valid_rows(session, preview)
+            await session.commit()
+            return created, preview.error_count
+
+        async with sessions() as first, sessions() as second:
+            first_preview = await parse_and_validate(b"material,spool_number,tag_uid\nPLA,SP-00001,AABB11\n", first)
+            second_preview = await parse_and_validate(b"material,spool_number,tag_uid\nPLA,SP-00002,AABB11\n", second)
+            assert first_preview.valid_count == second_preview.valid_count == 1
+            outcomes = await asyncio.gather(confirm(first, first_preview), confirm(second, second_preview))
+
+        assert sorted(outcomes) == [(0, 1), (1, 0)]
+        async with sessions() as db:
+            assert (await db.scalars(select(Spool.tag_uid))).all() == ["AABB11"]
+
+    async def test_legacy_row_does_not_take_a_number_from_a_later_row(
+        self, async_client: AsyncClient, db_session: AsyncSession
+    ):
+        csv_text = "material,spool_number\nPLA,\nPETG,SP-00001\n"
+        imported = await async_client.post("/api/v1/inventory/spools/import", files=_csv_upload(csv_text))
+        assert imported.status_code == 200, imported.text
+        assert imported.json()["created"] == 2
+        spools = {spool.material: spool.spool_number for spool in (await db_session.scalars(select(Spool))).all()}
+        assert spools == {"PETG": "SP-00001", "PLA": "SP-00002"}
 
     async def test_export_neutralises_formula_injection(self, async_client: AsyncClient, db_session: AsyncSession):
         # A note starting with '=' must be prefixed with a quote on export so
