@@ -707,14 +707,15 @@ async def control_smart_plug(
     if not plug:
         raise HTTPException(404, "Smart plug not found")
 
-    # MQTT plugs are monitor-only - cannot control them
-    if plug.plug_type == "mqtt":
-        raise HTTPException(
-            400,
-            "MQTT plugs are monitor-only. Use your MQTT broker or home automation system to control them.",
-        )
+    async def require_switchable() -> None:
+        if plug.plug_type == "mqtt" or await smart_plug_manager.is_mqtt_meter(plug.id, db):
+            raise HTTPException(
+                400,
+                "MQTT plugs are monitor-only. Use your MQTT broker or home automation system to control them.",
+            )
 
     service = await _get_service_for_plug(plug, db)
+    await require_switchable()
 
     if control.action == "on":
         success = await service.turn_on(plug)
@@ -723,7 +724,10 @@ async def control_smart_plug(
         success = await service.turn_off(plug)
         expected_state = "OFF"
     elif control.action == "toggle":
-        success = await service.toggle(plug)
+        if plug.plug_type == "rest":
+            success = await rest_smart_plug_service.toggle(plug, before_switch=require_switchable)
+        else:
+            success = await service.toggle(plug)
         expected_state = None
         if success:
             try:

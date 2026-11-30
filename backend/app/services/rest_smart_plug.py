@@ -2,6 +2,7 @@
 
 import json
 import logging
+from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -146,9 +147,11 @@ class RESTSmartPlugService:
         logger.warning("Failed to turn OFF REST smart plug '%s'", plug.name)
         return False
 
-    async def toggle(self, plug: "SmartPlug") -> bool:
+    async def toggle(self, plug: "SmartPlug", *, before_switch: Callable[[], Awaitable[None]] | None = None) -> bool:
         """Toggle the plug state by checking status first."""
         status = await self.get_status(plug)
+        if before_switch is not None:
+            await before_switch()
         if status["state"] == "ON":
             return await self.turn_off(plug)
         else:

@@ -170,9 +170,8 @@ class SmartPlugManager:
             if not plug.enabled or not is_script_plug(plug) or not (plug.auto_on if on else plug.auto_off):
                 continue
             try:
-                service = await self.get_service_for_plug(plug, db)
-                if not await service.turn_on(plug):
-                    logger.warning("Home Assistant declined power script %s", plug.id)
+                if not await self.turn_on_plug(plug, db):
+                    logger.warning("Could not run power script %s", plug.id)
             except Exception:
                 logger.warning("Could not run power script %s", plug.id, exc_info=True)
 
@@ -322,16 +321,13 @@ class SmartPlugManager:
             for plug in plugs:
                 if plug.plug_type == "mqtt" or current_time not in (plug.schedule_on_time, plug.schedule_off_time):
                     continue
-                if await self.is_mqtt_meter(plug.id, db):
-                    continue
                 service = await self.get_service_for_plug(plug, db)
 
                 # Check if we should turn on
                 if plug.schedule_on_time == current_time:
                     if self._last_schedule_check.get((plug.id, True)) != today:
                         logger.info("Schedule: Turning on plug '%s' at %s", plug.name, current_time)
-                        success = await service.turn_on(plug)
-                        if success:
+                        if await self.turn_on_plug(plug, db, service=service):
                             plug.last_state = "ON"
                             plug.last_checked = utcnow_naive()
                             self._last_schedule_check[plug.id, True] = today
@@ -593,6 +589,7 @@ class SmartPlugManager:
             # Create a minimal plug-like object for the service
             class PlugInfo:
                 def __init__(self):
+                    self.id = plug_id
                     self.plug_type = plug_type
                     self.ip_address = ip_address
                     self.ha_entity_id = ha_entity_id
@@ -611,10 +608,9 @@ class SmartPlugManager:
                 await self._mark_auto_off_pending(plug_id, False)
                 return
             success = await self._turn_off_if_safe(service, plug_info, printer_id, controls_printer_power)
-            logger.info("Turned off plug %s after time delay", plug_id)
 
-            # Mark auto_off_executed in database and update printer status
             if success:
+                logger.info("Turned off plug %s after time delay", plug_id)
                 await self._mark_auto_off_executed(plug_id)
                 if controls_printer_power:
                     printer_manager.mark_printer_offline(printer_id)
@@ -728,6 +724,7 @@ class SmartPlugManager:
                         # All nozzles are below threshold, turn off
                         class PlugInfo:
                             def __init__(self):
+                                self.id = plug_id
                                 self.plug_type = plug_type
                                 self.ip_address = ip_address
                                 self.ha_entity_id = ha_entity_id
@@ -747,13 +744,13 @@ class SmartPlugManager:
                             elapsed += check_interval
                             continue
                         success = await self._turn_off_if_safe(service, plug_info, printer_id, controls_printer_power)
-                        logger.info(
-                            f"Turned off plug {plug_id} after nozzle temp dropped to "
-                            f"{max_nozzle_temp}°C (threshold: {temp_threshold}°C)"
-                        )
-
-                        # Mark auto_off_executed in database and update printer status
                         if success:
+                            logger.info(
+                                "Turned off plug %s after nozzle temp dropped to %s°C (threshold: %s°C)",
+                                plug_id,
+                                max_nozzle_temp,
+                                temp_threshold,
+                            )
                             await self._mark_auto_off_executed(plug_id)
                             if controls_printer_power:
                                 printer_manager.mark_printer_offline(printer_id)

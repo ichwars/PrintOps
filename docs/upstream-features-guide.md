@@ -598,3 +598,6 @@ Eine als MQTT konfigurierte Steckdose liefert weiterhin ihre Messwerte. Zum
 automatischen Aufwecken oder Abschalten eines Druckers braucht PrintOps eine
 separat konfigurierbare Steckdose mit Schaltfunktion. Wird eine schaltbare
 Steckdose auf MQTT umgestellt, verwirft PrintOps ihre ausstehende Abschaltung.
+PrintOps prüft den gespeicherten Steckdosentyp unmittelbar vor dem
+Schaltaufruf. Ein bereits gestarteter Schaltaufruf kann während der Umstellung
+noch am Gerät ankommen.
