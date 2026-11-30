@@ -615,3 +615,13 @@ separaten Linux-Rechner betreiben oder den lokalen Desktop-Slicer verwenden.
 
 Die Ergebnisse und Grenzen aller ausgewählten optionalen Erweiterungen stehen
 im [optionalen Umsetzungsbericht](optional-upstream-implementation-2026-10-14.md).
+
+## MQTT-Steckdosen als Stromzähler verwenden
+
+Eine als MQTT konfigurierte Steckdose liefert weiterhin ihre Messwerte. Zum
+automatischen Aufwecken oder Abschalten eines Druckers braucht PrintOps eine
+separat konfigurierbare Steckdose mit Schaltfunktion. Wird eine schaltbare
+Steckdose auf MQTT umgestellt, verwirft PrintOps ihre ausstehende Abschaltung.
+PrintOps prüft den gespeicherten Steckdosentyp unmittelbar vor dem
+Schaltaufruf. Ein bereits gestarteter Schaltaufruf kann während der Umstellung
+noch am Gerät ankommen.

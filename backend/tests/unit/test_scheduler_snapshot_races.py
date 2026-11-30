@@ -26,6 +26,7 @@ from backend.app.core.database import Base
 from backend.app.models.archive import PrintArchive
 from backend.app.models.print_queue import PrintQueueItem
 from backend.app.models.printer import Printer
+from backend.app.models.smart_plug import SmartPlug
 from backend.app.services.print_scheduler import PrintScheduler
 
 SCHEDULER_LOGGER = "backend.app.services.print_scheduler"
@@ -219,6 +220,42 @@ async def test_the_claim_requires_the_printer_the_item_was_selected_for(one_prin
     async with one_printer.session_maker() as db:
         assert not await scheduler._claim_for_dispatch(db, item_id, one_printer.printer_id + 1)
         assert await scheduler._claim_for_dispatch(db, item_id, one_printer.printer_id)
+
+
+@pytest.mark.asyncio
+async def test_fixed_printer_queue_never_uses_an_mqtt_meter_to_wake_printer(one_printer):  # noqa: F811
+    await one_printer.add_item()
+    async with one_printer.session_maker() as db:
+        db.add(SmartPlug(name="Meter", plug_type="mqtt", printer_id=one_printer.printer_id, auto_on=True))
+        await db.commit()
+
+    async with _scheduler(one_printer, idle=False) as scheduler:
+        with (
+            patch.object(scheduler_module.printer_manager, "is_connected", return_value=False),
+            patch.object(scheduler, "_power_on_and_wait", AsyncMock(return_value=False)) as wake,
+        ):
+            await scheduler.check_queue()
+
+    wake.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_wake_rechecks_the_plug_type_after_reading_status(one_printer):  # noqa: F811
+    async with one_printer.session_maker() as db:
+        plug = SmartPlug(name="Outlet", plug_type="tasmota", printer_id=one_printer.printer_id)
+        db.add(plug)
+        await db.commit()
+
+        async def read_status(_plug):
+            async with one_printer.session_maker() as writer:
+                await writer.execute(update(SmartPlug).where(SmartPlug.id == plug.id).values(plug_type="mqtt"))
+                await writer.commit()
+            return {"reachable": True, "state": "OFF"}
+
+        service = MagicMock(get_status=read_status, turn_on=AsyncMock(return_value=True))
+        with patch.object(scheduler_module.smart_plug_manager, "get_service_for_plug", AsyncMock(return_value=service)):
+            assert not await PrintScheduler()._power_on_and_wait(plug, one_printer.printer_id, db)
+        service.turn_on.assert_not_awaited()
 
 
 @pytest.mark.asyncio
