@@ -143,3 +143,16 @@ automatische Gewichtsschätzung ausdrücklich wieder freigegeben wird. Eine
 explizit gesetzte Sperrwahl hat Vorrang. Negative Erfassungsgewichte werden
 abgewiesen. Eine allgemeine Bearbeitung in Spoolman verändert nicht den
 Zeitpunkt der letzten Druckverwendung (`last_used`).
+
+## Spulen aus einer CSV-Datei einlesen
+
+Der Export des Filamentlagers enthält Spulennummer, RFID-UID, Tray-UUID und
+Tag-Typ. Beim Import in ein leeres Inventar übernimmt PrintOps diese Werte.
+Bereits belegte Nummern und Tag-Kennungen erscheinen in der Vorschau als
+Zeilenfehler. Vorhandene Spulen und ihre Zuordnungen bleiben erhalten.
+
+Die CSV darf Kommas oder Semikolons als Feldtrenner verwenden. In
+semikolongetrennten Dateien sind Dezimalkommas zulässig. Zeigt die Zeile
+explizit null Gramm Restmenge an, bleibt auch ein Verbrauch über dem
+Nenngewicht erhalten. Die CSV enthält Spulendaten. Druckerzuordnungen und
+Buchungshistorie werden über das Backup gesichert.
