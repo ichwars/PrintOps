@@ -7,18 +7,26 @@ import { setPageSelection, useTablePagination } from '../hooks/useTablePaginatio
 import { Button, LegacySelect, TextField, Checkbox , ColorInput, FileInput} from './ui';
 import { Fragment, useState, useEffect, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Palette, Plus, Trash2, RotateCcw, Loader2, Pencil, Check, X, Search, Download, Upload, Cloud } from 'lucide-react';
+import { Palette, Plus, Trash2, RotateCcw, Loader2, Check, X, Search, Download, Upload, Cloud } from 'lucide-react';
 import { api, getAuthToken } from '../api/client';
 import type { ColorCatalogEntry } from '../api/client';
 import { useToast } from '../contexts/ToastContext';
 import { Card, CardHeader, CardContent } from './Card';
 import { ConfirmModal } from './ConfirmModal';
+import { useActionFeedback } from '../hooks/useActionFeedback';
+import { CatalogActionStatus, CatalogRowControls } from './catalogRowControls';
+import { useCatalogRowFocus } from '../hooks/useCatalogRowFocus';
 import { FilamentSwatch } from './FilamentSwatch';
 import { FILAMENT_EFFECT_OPTIONS } from './filamentSwatchHelpers';
+
+const colorSubject = (entry: ColorCatalogEntry) =>
+  [entry.manufacturer, entry.material, entry.color_name, entry.hex_color].filter(Boolean).join(' · ');
 
 export function ColorCatalogSettings() {
   const { t } = useTranslation();
   const { showToast } = useToast();
+  const feedback = useActionFeedback();
+  const [deleting, setDeleting] = useState(false);
   const [catalog, setCatalog] = useState<ColorCatalogEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -65,7 +73,7 @@ export function ColorCatalogSettings() {
 
   const manufacturers = [...new Set(catalog.map(e => e.manufacturer))].sort();
 
-  const filteredCatalog = catalog.filter(entry => {
+  const filterCatalog = (entries: ColorCatalogEntry[]) => entries.filter(entry => {
     const matchesSearch = search === '' ||
       entry.manufacturer.toLowerCase().includes(search.toLowerCase()) ||
       entry.color_name.toLowerCase().includes(search.toLowerCase()) ||
@@ -74,7 +82,9 @@ export function ColorCatalogSettings() {
     return matchesSearch && matchesManufacturer;
   });
 
+  const filteredCatalog = filterCatalog(catalog);
   const pagination = useTablePagination(filteredCatalog, JSON.stringify([search, filterManufacturer]), 15);
+  const focus = useCatalogRowFocus(filteredCatalog, pagination.footer);
   const resetForm = () => {
     setFormManufacturer('');
     setFormColorName('');
@@ -125,6 +135,7 @@ export function ColorCatalogSettings() {
   };
 
   const cancelEdit = () => {
+    if (editingId !== null) focus.pending.current = { action: 'edit', id: editingId };
     setEditingId(null);
     resetForm();
   };
@@ -144,16 +155,15 @@ export function ColorCatalogSettings() {
         extra_colors: formExtraColors.trim() || null,
         effect_type: formEffectType.trim() || null,
       });
-      setCatalog(prev =>
-        prev.map(e => e.id === id ? updated : e).sort((a, b) =>
-          a.manufacturer.localeCompare(b.manufacturer) ||
-          (a.material || '').localeCompare(b.material || '') ||
-          a.color_name.localeCompare(b.color_name)
-        )
-      );
+      setCatalog(current => current.map(e => e.id === id ? updated : e).sort((a, b) =>
+        a.manufacturer.localeCompare(b.manufacturer) ||
+        (a.material || '').localeCompare(b.material || '') ||
+        a.color_name.localeCompare(b.color_name)
+      ));
+      focus.pending.current = { action: 'edit', id };
       setEditingId(null);
       resetForm();
-      showToast(t('settings.colorCatalog.colorUpdated'), 'success');
+      feedback.report(`${t('settings.colorCatalog.colorUpdated')} · ${colorSubject(updated)}`);
     } catch {
       showToast(t('settings.colorCatalog.updateFailed'), 'error');
     } finally {
@@ -162,14 +172,20 @@ export function ColorCatalogSettings() {
   };
 
   const handleDelete = async () => {
-    if (!deleteEntry) return;
+    if (!deleteEntry || deleting) return;
+    setDeleting(true);
     try {
       await api.deleteColorEntry(deleteEntry.id);
-      setCatalog(prev => prev.filter(e => e.id !== deleteEntry.id));
-      showToast(t('settings.colorCatalog.colorDeleted'), 'success');
+      const index = filteredCatalog.findIndex(entry => entry.id === deleteEntry.id);
+      const next = filteredCatalog.filter(entry => entry.id !== deleteEntry.id);
+      const target = (next[index] ?? next[index - 1])?.id;
+      focus.pending.current = { action: 'delete', id: target };
+      setCatalog(prev => prev.filter(entry => entry.id !== deleteEntry.id));
+      feedback.report(`${t('settings.colorCatalog.colorDeleted')} · ${colorSubject(deleteEntry)}`);
     } catch {
       showToast(t('settings.colorCatalog.deleteFailed'), 'error');
     } finally {
+      setDeleting(false);
       setDeleteEntry(null);
     }
   };
@@ -332,7 +348,7 @@ export function ColorCatalogSettings() {
   };
 
   return (
-    <Card id="card-color-catalog">
+    <Card id="card-color-catalog" ref={focus.panel} className="flex min-w-0 flex-col">
       <CardHeader>
         <div className="flex items-center gap-2 mb-3">
           <Palette className="w-5 h-5 text-table-secondary" />
@@ -378,6 +394,7 @@ export function ColorCatalogSettings() {
             <span className="hidden sm:inline">{t('common.reset')}</span>
           </Button>
           <Button variant="unstyled"
+            ref={focus.addButton}
             onClick={() => setShowAddForm(true)}
             className="px-3 py-1.5 text-sm bg-bambu-green text-black! rounded-lg hover:bg-bambu-green/80 transition-colors flex items-center gap-1.5"
           >
@@ -406,7 +423,7 @@ export function ColorCatalogSettings() {
           </div>
         )}
       </CardHeader>
-      <CardContent className="space-y-4">
+      <CardContent className="flex min-w-0 flex-1 flex-col gap-4">
         <p className="text-sm text-table-secondary">
           {t('settings.colorCatalog.description')}
         </p>
@@ -531,8 +548,8 @@ export function ColorCatalogSettings() {
             {t('common.loading')}
           </div>
         ) : (
-          <div className={tableFrameClass}>
-            <div className="max-h-[600px] overflow-auto">
+          <div className={`${tableFrameClass} flex flex-1 flex-col`}>
+            <div className="max-h-[600px] flex-1 overflow-auto">
               <table className="w-full text-sm">
                 <thead className="sticky top-0 z-20 bg-bambu-dark-secondary">
                   <tr className={`${tableHeaderClass} ${tableHeaderRowClass}`}>
@@ -547,9 +564,9 @@ export function ColorCatalogSettings() {
                     </th>
                     <th className={`${tableHeaderCellCompactClass} w-12`}></th>
                     <th scope="col" className={tableHeaderCellCompactClass}>{t('settings.colorCatalog.manufacturer')}</th>
-                    <th scope="col" className={tableHeaderCellCompactClass}>{t('inventory.material')}</th>
+                    <th scope="col" className={`${tableHeaderCellCompactClass} text-center`}>{t('inventory.material')}</th>
                     <th scope="col" className={tableHeaderCellCompactClass}>{t('settings.colorCatalog.colorName')}</th>
-                    <th className={`${tableHeaderCellCompactClass} w-24`}>{t('settings.colorCatalog.hex')}</th>
+                    <th scope="col" className={`${tableHeaderCellCompactClass} w-24 text-center`}>{t('settings.colorCatalog.hex')}</th>
                     <th className={tableStickyActionHeaderClass} />
                   </tr>
                 </thead>
@@ -584,6 +601,7 @@ export function ColorCatalogSettings() {
                               <TextField
                                 type="text"
                                 className="w-full px-2 py-1 bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded text-white text-sm focus:border-bambu-green focus:outline-none"
+                                ref={focus.editInput}
                                 value={formManufacturer}
                                 onChange={(e) => setFormManufacturer(e.target.value)}
                               />
@@ -622,7 +640,7 @@ export function ColorCatalogSettings() {
                                 >
                                   {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
                                 </Button>
-                                <Button variant="unstyled" aria-label={t('common.cancel')} onClick={cancelEdit} className="p-1.5 rounded hover:bg-bambu-dark-tertiary text-table-secondary">
+                                <Button variant="unstyled" aria-label={t('common.cancel')} onClick={cancelEdit} disabled={saving} className="p-1.5 rounded hover:bg-bambu-dark-tertiary text-table-secondary">
                                   <X className="w-4 h-4" />
                                 </Button>
                               </div>
@@ -649,26 +667,16 @@ export function ColorCatalogSettings() {
                               />
                             </td>
                             <td className="px-3 py-2 text-white">{entry.manufacturer}</td>
-                            <td className="px-3 py-2 text-table-secondary">{entry.material || '-'}</td>
+                            <td className="px-3 py-2 text-center text-table-secondary">{entry.material || '-'}</td>
                             <td className="px-3 py-2 text-white">{entry.color_name}</td>
-                            <td className="px-3 py-2 font-mono text-xs text-table-secondary">{entry.hex_color}</td>
+                            <td className="px-3 py-2 text-center font-mono text-xs text-table-secondary">{entry.hex_color}</td>
                             <td className={tableStickyActionCellClass}>
-                              <div className="flex justify-end gap-1">
-                                <Button variant="unstyled"
-                                  aria-label={t('common.edit')}
-                                  onClick={() => startEdit(entry)}
-                                  className="p-1.5 rounded hover:bg-bambu-dark-tertiary text-table-secondary hover:text-white"
-                                >
-                                  <Pencil className="w-4 h-4" />
-                                </Button>
-                                <Button variant="unstyled"
-                                  aria-label={t('common.delete')}
-                                  onClick={() => setDeleteEntry(entry)}
-                                  className="p-1.5 rounded bg-red-500/10 hover:bg-red-500/20 text-red-700 dark:text-red-400"
-                                >
-                                  <Trash2 className="w-4 h-4" />
-                                </Button>
-                              </div>
+                              <CatalogRowControls
+                                id={entry.id}
+                                subject={colorSubject(entry)}
+                                onEdit={() => startEdit(entry)}
+                                onDelete={() => setDeleteEntry(entry)}
+                              />
                             </td>
                           </>
                         )}
@@ -708,9 +716,10 @@ export function ColorCatalogSettings() {
                 </tbody>
               </table>
             </div>
-            <TablePagination {...pagination.footer} />
+            <div className="mt-auto"><TablePagination {...pagination.footer} /></div>
           </div>
         )}
+        <CatalogActionStatus message={feedback.message} announcement={feedback.announcement} />
       </CardContent>
 
       {/* Delete confirmation */}
@@ -720,6 +729,7 @@ export function ColorCatalogSettings() {
           message={t('settings.colorCatalog.deleteConfirm', { name: `${deleteEntry.manufacturer} - ${deleteEntry.color_name}` })}
           confirmText={t('common.delete')}
           variant="danger"
+          isLoading={deleting}
           onConfirm={handleDelete}
           onCancel={() => setDeleteEntry(null)}
         />

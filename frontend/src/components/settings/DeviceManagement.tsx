@@ -486,12 +486,13 @@ function DryerForm({
           label={tr('name')}
           value={draft.name}
           onValueChange={(value) => onChange({ ...draft, name: value })}
-          className={inputClass}
+          className={numberInputClass}
         />
       <DatePicker
           label={tr('acquisitionDate')}
           locale={locale}
           value={draft.acquisition_date}
+          controlClassName="h-10"
           onValueChange={(value) => onChange({ ...draft, acquisition_date: value })}
         />
       {fields.map(([key, label]) => (

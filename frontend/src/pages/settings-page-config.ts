@@ -624,7 +624,7 @@ export function resolveWarehouseMaterialSubTab(value: string | null): WarehouseM
 }
 
 export function warehouseMaterialSubTabUrlParam(subTab: WarehouseMaterialSubTab): string | null {
-  return subTab === 'filament' ? null : subTab;
+  return subTab === 'number-sequences' ? null : subTab;
 }
 
 export function orderManagementSubTabUrlParam(subTab: OrderManagementSubTab): string | null {

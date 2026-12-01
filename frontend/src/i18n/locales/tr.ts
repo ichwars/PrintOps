@@ -4925,6 +4925,8 @@ export default {
     tempFanPresetsChamber: 'Hazne sıcaklığı',
     tempFanPresetsFan: 'Fan hızı',
     tempFanPresetsReset: 'Varsayılanlara sıfırla',
+    tempFanPresetsResetRow: '{{row}} ön ayarlarını sıfırla',
+    tempFanPresetsResetDone: '{{row}} ön ayarları sıfırlandı',
     staggeredStart: 'Kademeli Başlatma',
     staggeredStartDescription: 'Çoklu yazıcı toplu başlatmaları kademelendirilirken varsayılan grup boyutu ve aralığı. Baskı modalinde yığın başına geçersiz kılınabilir.',
     preheatTitle: 'Ön Isıtma & Heat Soak',
