@@ -9,8 +9,8 @@ RUN python3 native_build.py wrapper /build
 WORKDIR /build/wrapper
 # Security-only metadata overlays; wrapper application source remains pinned.
 COPY package.json package-lock.json /build/wrapper/
-RUN echo "4f6a2758d521fd719f09f046888e612966fcba0b0746c623106d982dbaad876d  package.json" | sha256sum -c - \
-    && echo "0354a9687a59d93a924a4f229d9b81136bcf6f8966894908a299c757d65d31c7  package-lock.json" | sha256sum -c -
+RUN echo "fb1050e0cafc19981b1c5e8a729b119a9def1c409f9c6cd7891de4951f92bc0d  package.json" | sha256sum -c - \
+    && echo "e29019fb43965be47bec1a70b34d3209bcc2d6337855e21e16c10132a10f8bce  package-lock.json" | sha256sum -c -
 COPY tests/dependency-security.cjs /build/dependency-security.cjs
 RUN npm ci --ignore-scripts && npm audit \
     && node /build/dependency-security.cjs /build/wrapper && npm run build \
