@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Checkbox, LegacySelect, TextField } from '../../components/ui';
@@ -36,6 +36,7 @@ export function EditPrinterModal({
   // edit that breaks connectivity (e.g. a mistyped IP) is caught before save.
   const [checkingSave, setCheckingSave] = useState(false);
   const [saveWarning, setSaveWarning] = useState<PrinterDiagnosticResult | null>(null);
+  const pendingCheck = useRef<symbol | null>(null);
 
   const updateMutation = useMutation({
     mutationFn: (data: Partial<PrinterCreate>) => api.updatePrinter(printer.id, data),
@@ -47,14 +48,25 @@ export function EditPrinterModal({
     onError: (error: Error) => showToast(error.message || t('printers.toast.failedToUpdate'), 'error'),
   });
 
+  const isSaving = updateMutation.isPending;
+  const isBusy = checkingSave || isSaving;
+
+  useEffect(() => () => { pendingCheck.current = null; }, []);
+
+  const handleClose = useCallback(() => {
+    if (isSaving) return;
+    pendingCheck.current = null;
+    onClose();
+  }, [isSaving, onClose]);
+
   // Close on Escape key
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') handleClose();
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
+  }, [handleClose]);
 
   const doSave = () => {
     const data: Partial<PrinterCreate> = {
@@ -73,23 +85,34 @@ export function EditPrinterModal({
     updateMutation.mutate(data);
   };
 
+  const updateConnection = (field: 'ip_address' | 'access_code', value: string) => {
+    setSaveWarning(null);
+    setForm((current) => ({ ...current, [field]: value }));
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isBusy || pendingCheck.current !== null) return;
+
+    const check = Symbol();
+    pendingCheck.current = check;
+    const previousWarning = saveWarning;
+    setSaveWarning(null);
     setCheckingSave(true);
-    try {
-      const result = await api.diagnoseConnection({
-        ip_address: form.ip_address.trim(),
-        serial_number: printer.serial_number,
-        access_code: form.access_code || undefined,
-      });
-      if (result.checks.some((c) => c.status === 'fail')) {
-        setSaveWarning(result);
-        return;
-      }
-    } catch {
-      // Diagnostic infrastructure failed — never block the save on it.
-    } finally {
-      setCheckingSave(false);
+    const warning = await api.diagnoseConnection({
+      ip_address: form.ip_address.trim(),
+      serial_number: printer.serial_number,
+      access_code: form.access_code || undefined,
+    })
+      .then((result) => result.checks.some((entry) => entry.status === 'fail') ? result : null)
+      .catch(() => previousWarning);
+
+    if (pendingCheck.current !== check) return;
+    pendingCheck.current = null;
+    setCheckingSave(false);
+    if (warning) {
+      setSaveWarning(warning);
+      return;
     }
     doSave();
   };
@@ -97,7 +120,7 @@ export function EditPrinterModal({
   return (
     <div
       className="fixed inset-0 bg-black/50 flex items-start sm:items-center justify-center z-50 p-4 overflow-y-auto"
-      onClick={onClose}
+      onClick={handleClose}
     >
       <Card className="w-full max-w-md my-auto max-h-[calc(100vh-2rem)] overflow-y-auto" onClick={(e: React.MouseEvent) => e.stopPropagation()}>
         <CardContent>
@@ -110,6 +133,7 @@ export function EditPrinterModal({
                 required
                 className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
                 value={form.name}
+                disabled={isBusy}
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
                 placeholder={t('printers.modal.myPrinter')}
               />
@@ -122,7 +146,8 @@ export function EditPrinterModal({
                 pattern="(\d{1,3}(\.\d{1,3}){3}|[a-zA-Z0-9]([a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?)*)"
                 className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
                 value={form.ip_address}
-                onChange={(e) => setForm({ ...form, ip_address: e.target.value })}
+                disabled={isBusy}
+                onChange={(e) => updateConnection('ip_address', e.target.value)}
                 placeholder="192.168.1.100 or printer.local"
               />
             </div>
@@ -142,7 +167,8 @@ export function EditPrinterModal({
                 type="password"
                 className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
                 value={form.access_code}
-                onChange={(e) => setForm({ ...form, access_code: e.target.value })}
+                disabled={isBusy}
+                onChange={(e) => updateConnection('access_code', e.target.value)}
                 placeholder={t('printers.accessCodePlaceholder')}
               />
             </div>
@@ -151,6 +177,7 @@ export function EditPrinterModal({
               <LegacySelect
                 className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
                 value={form.model}
+                disabled={isBusy}
                 onChange={(e) => setForm({
                   ...form,
                   model: e.target.value,
@@ -193,6 +220,7 @@ export function EditPrinterModal({
                   required
                   className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
                   value={form.model_code}
+                  disabled={isBusy}
                   onChange={(e) => setForm({ ...form, model_code: e.target.value })}
                 >
                   <option value="">{t('printers.modal.selectRawModelCode', 'Select the code reported by the device')}</option>
@@ -210,6 +238,7 @@ export function EditPrinterModal({
                 type="text"
                 className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
                 value={form.location}
+                disabled={isBusy}
                 onChange={(e) => setForm({ ...form, location: e.target.value })}
                 placeholder={t('printers.modal.locationPlaceholder')}
               />
@@ -219,6 +248,7 @@ export function EditPrinterModal({
               <Checkbox
                 id="edit_auto_archive"
                 checked={form.auto_archive}
+                disabled={isBusy}
                 onChange={(e) => setForm({ ...form, auto_archive: e.target.checked })}
               />
               <label htmlFor="edit_auto_archive" className="text-sm text-bambu-gray">
@@ -233,6 +263,7 @@ export function EditPrinterModal({
                 <Checkbox
                   id="edit_maintenance_mode"
                   checked={!form.is_active}
+                  disabled={isBusy}
                   onChange={(e) => setForm({ ...form, is_active: !e.target.checked })}
                 />
                 <label htmlFor="edit_maintenance_mode" className="text-sm text-bambu-gray flex items-center gap-1.5">
@@ -248,21 +279,23 @@ export function EditPrinterModal({
               <div className="rounded-lg bg-amber-50 dark:bg-amber-500/10 border border-amber-300 dark:border-amber-500/30 p-3 space-y-3">
                 <div className="flex items-start gap-2">
                   <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0 text-amber-600 dark:text-amber-400" />
-                  <p className="text-sm text-amber-700 dark:text-amber-300">{t('printers.addPreflight.warning')}</p>
+                  <p role="status" className="text-sm text-amber-700 dark:text-amber-300">{t('printers.addPreflight.warning')}</p>
                 </div>
                 <DiagnosticChecklist result={saveWarning} />
                 <div className="flex gap-3">
                   <Button
-                    type="button"
+                    type="submit"
                     variant="secondary"
-                    onClick={() => setSaveWarning(null)}
+                    disabled={updateMutation.isPending}
                     className="flex-1"
                   >
-                    {t('printers.addPreflight.back')}
+                    {t('common.retry')}
                   </Button>
                   <Button
                     type="button"
-                    onClick={doSave}
+                    onClick={(event) => {
+                      if (event.currentTarget.form?.reportValidity()) doSave();
+                    }}
                     className="flex-1"
                     disabled={updateMutation.isPending}
                   >
@@ -272,13 +305,13 @@ export function EditPrinterModal({
               </div>
             ) : (
               <div className="flex gap-3 pt-4">
-                <Button type="button" variant="secondary" onClick={onClose} className="flex-1">
+                <Button type="button" variant="secondary" onClick={handleClose} disabled={isSaving} className="flex-1">
                   {t('common.cancel')}
                 </Button>
                 <Button
                   type="submit"
                   className="flex-1"
-                  disabled={updateMutation.isPending || checkingSave}
+                  disabled={isBusy}
                 >
                   {checkingSave
                     ? t('printers.addPreflight.checking')
