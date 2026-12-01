@@ -117,8 +117,9 @@ test('globstar preprocessing terminates for hostile patterns', { timeout: 10000 
     console.log(matcher.match('root/file.3mf'));
   `, createRequire(wrapperRequire.resolve('glob')).resolve('minimatch')], { encoding: 'utf8', timeout: 5000 });
   assert.ifError(result.error);
-  assert.equal(result.status, 0, result.stderr);
-  assert.equal(result.stdout.trim(), 'false');
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /^RangeError: optimizationLevel 2: too many patterns from /m);
+  assert.equal(result.stdout, '');
 });
 
 test('aborted glob traversal stops issuing filesystem reads', { timeout: 5000 }, async (t) => {
