@@ -533,8 +533,8 @@ describe('SettingsPage', () => {
       });
     });
 
-    it('shows Filament Checks in Warehouse & Material by default', async () => {
-      setSettingsTabUrl('warehouse-material');
+    it('opens Filament Checks on the explicit Warehouse & Material subpage', async () => {
+      setSettingsTabUrl('warehouse-material', '&sub=filament');
       render(<SettingsPage />);
 
       await waitFor(() => {
@@ -546,11 +546,11 @@ describe('SettingsPage', () => {
       });
     });
 
-    it('shows warehouse number sequences as a dedicated subpage before Filament', async () => {
+    it('selects warehouse number sequences by default and lists them before Filament', async () => {
       server.use(
         http.get('/api/v1/inventory/number-sequences', () => HttpResponse.json([])),
       );
-      setSettingsTabUrl('warehouse-material', '&sub=number-sequences');
+      setSettingsTabUrl('warehouse-material');
       render(<SettingsPage />);
 
       const numberSequencesTab = await screen.findByRole('button', { name: 'Number sequences' });
@@ -1325,7 +1325,7 @@ describe('SettingsPage', () => {
     });
 
     it('can switch to Warehouse & Material', async () => {
-      setSettingsTabUrl('warehouse-material');
+      setSettingsTabUrl('warehouse-material', '&sub=filament');
       render(<SettingsPage />);
 
       await waitFor(() => {
@@ -1357,7 +1357,7 @@ describe('SettingsPage', () => {
     });
 
     it('shows auto-drying settings on Warehouse & Material', async () => {
-      setSettingsTabUrl('warehouse-material');
+      setSettingsTabUrl('warehouse-material', '&sub=filament');
       render(<SettingsPage />);
 
       await waitFor(() => {
@@ -1366,7 +1366,7 @@ describe('SettingsPage', () => {
     });
 
     it('shows per-filament humidity threshold editor on Warehouse & Material (#1605)', async () => {
-      setSettingsTabUrl('warehouse-material');
+      setSettingsTabUrl('warehouse-material', '&sub=filament');
       render(<SettingsPage />);
 
       await waitFor(() => {

@@ -4985,6 +4985,8 @@ export default {
     tempFanPresetsChamber: "Kamertemperatuur",
     tempFanPresetsFan: "Ventilatorsnelheid",
     tempFanPresetsReset: "Standaardwaarden herstellen",
+    tempFanPresetsResetRow: 'Voorinstellingen voor {{row}} terugzetten',
+    tempFanPresetsResetDone: 'Voorinstellingen voor {{row}} teruggezet',
     staggeredStart: "Gespreide start",
     staggeredStartDescription: "Standaard groepsgrootte en interval bij gespreid starten van batches over meerdere printers. Kan per batch in het afdrukvenster worden overschreven.",
     preheatTitle: "Voorverwarmen en warmtestabilisatie",

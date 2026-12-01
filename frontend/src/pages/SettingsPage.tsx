@@ -15,7 +15,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { formatDateOnly } from '../utils/date';
 import { useDisplayCurrency } from '../hooks/useDisplayCurrency';
 import { checkPasswordComplexity } from '../utils/password';
-import { PRESET_CATEGORIES, parsePresetTriple } from '../utils/temperatureFanPresets';
+import { TemperatureFanPresets } from '../components/settings/TemperatureFanPresets';
 import { PreheatSettingsCard } from '../components/PreheatSettingsCard';
 import type { APIKey, AppSettings, AppSettingsUpdate, PrinterHASensor, SmartPlug, SmartPlugStatus, NotificationProvider, NotificationTemplate, UpdateStatus, UserCreate, UserUpdate, UserResponse, StorageUsageResponse } from '../api/client';
 import { Card, CardContent, CardDensityProvider, CardHeader } from '../components/Card';
@@ -201,8 +201,8 @@ export function SettingsPage() {
     useState<ProjectManagementSubTab>(initialProjectManagementSub);
   const initialWarehouseMaterialSub: WarehouseMaterialSubTab =
     initialTab === 'warehouse-material'
-      ? resolveWarehouseMaterialSubTab(subTabParam) ?? legacySubTabs.warehouseMaterialSubTab ?? 'filament'
-      : 'filament';
+      ? resolveWarehouseMaterialSubTab(subTabParam) ?? legacySubTabs.warehouseMaterialSubTab ?? 'number-sequences'
+      : 'number-sequences';
   const [warehouseMaterialSubTab, setWarehouseMaterialSubTab] =
     useState<WarehouseMaterialSubTab>(initialWarehouseMaterialSub);
   const initialOrderManagementSub: OrderManagementSubTab =
@@ -259,10 +259,10 @@ export function SettingsPage() {
       setWarehouseMaterialSubTab(
         resolveWarehouseMaterialSubTab(subTabParam) ??
           nextLegacySubTabs.warehouseMaterialSubTab ??
-          'filament',
+          'number-sequences',
       );
     } else {
-      setWarehouseMaterialSubTab('filament');
+      setWarehouseMaterialSubTab('number-sequences');
     }
 
     if (nextTab === 'orders-calculation') {
@@ -298,6 +298,7 @@ export function SettingsPage() {
 
   // Update URL when tab changes
   const handleTabChange = (tab: CanonicalSettingsTab) => {
+    if (tab === activeTab) return;
     setActiveTab(tab);
     const nextSearchParams = new URLSearchParams(searchParams);
     if (tab !== 'users-security') {
@@ -310,7 +311,7 @@ export function SettingsPage() {
       setProjectManagementSubTab('files');
     }
     if (tab !== 'warehouse-material') {
-      setWarehouseMaterialSubTab('filament');
+      setWarehouseMaterialSubTab('number-sequences');
     }
     if (tab !== 'orders-calculation') {
       setOrderManagementSubTab('business-profile');
@@ -4344,73 +4345,7 @@ export function SettingsPage() {
             </CardContent>
           </Card>
 
-          {/* Temperature & Fan Presets */}
-          <Card id="card-temp-fan-presets">
-            <CardHeader>
-              <h3 className="text-base font-semibold text-white flex items-center gap-2">
-                <Thermometer className="w-4 h-4 text-bambu-green" />
-                {t('settings.tempFanPresetsTitle', 'Temperature & Fan Presets')}
-              </h3>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <p className="text-xs text-table-secondary">
-                {t('settings.tempFanPresetsDescription', 'Customize the quick-select values shown in printer-card temperature and fan-speed popovers. The Off button is always shown.')}
-              </p>
-              {PRESET_CATEGORIES.map(category => {
-                const raw = localSettings?.[category.key] ?? '';
-                const triple = parsePresetTriple(raw, category.defaults, category.lo, category.hi);
-                const unitLabel = category.unit === 'C' ? '°C' : '%';
-                const labelKeyMap = {
-                  nozzle_temp_presets: 'tempFanPresetsNozzle',
-                  bed_temp_presets: 'tempFanPresetsBed',
-                  chamber_temp_presets: 'tempFanPresetsChamber',
-                  fan_speed_presets: 'tempFanPresetsFan',
-                } as const;
-                const fallbackLabels = {
-                  nozzle_temp_presets: 'Nozzle temperature',
-                  bed_temp_presets: 'Bed temperature',
-                  chamber_temp_presets: 'Chamber temperature',
-                  fan_speed_presets: 'Fan speed',
-                } as const;
-                const rowLabel = t(`settings.${labelKeyMap[category.key]}`, fallbackLabels[category.key]);
-                return (
-                  <div key={category.key}>
-                    <div className="flex items-center justify-between mb-1">
-                      <label className="text-sm text-white">
-                        {rowLabel} <span className="text-table-secondary text-xs">({unitLabel} · {category.lo}–{category.hi})</span>
-                      </label>
-                      <Button variant="unstyled"
-                        type="button"
-                        onClick={() => updateSetting(category.key, '')}
-                        title={t('settings.tempFanPresetsReset', 'Reset to defaults')}
-                        className="text-table-secondary hover:text-white transition-colors p-1 rounded hover:bg-bambu-dark-tertiary"
-                      >
-                        <RotateCcw className="w-3.5 h-3.5" />
-                      </Button>
-                    </div>
-                    <div className="flex gap-2">
-                      {[0, 1, 2].map(idx => (
-                        <NumberField
-                          key={idx}
-                          min={category.lo}
-                          max={category.hi}
-                          value={triple[idx]}
-                          onChange={(e) => {
-                            const next: [number, number, number] = [triple[0], triple[1], triple[2]];
-                            const parsedValue = parseInt(e.target.value, 10);
-                            const clamped = Math.max(category.lo, Math.min(category.hi, Number.isFinite(parsedValue) ? parsedValue : category.lo));
-                            next[idx] = clamped;
-                            updateSetting(category.key, JSON.stringify(next));
-                          }}
-                          className="min-w-0 flex-1 px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white text-sm focus:outline-none focus:border-bambu-green"
-                        />
-                      ))}
-                    </div>
-                  </div>
-                );
-              })}
-            </CardContent>
-          </Card>
+          <TemperatureFanPresets settings={localSettings} onChange={updateSetting} />
 
           {/* Staggered Batch Start */}
           <Card id="card-staggered">
@@ -4968,7 +4903,7 @@ export function SettingsPage() {
       )}
 
       {activeTab === 'warehouse-material' && warehouseMaterialSubTab === 'catalogs' && (
-        <div className="grid grid-cols-1 gap-4 2xl:grid-cols-2 2xl:items-start">
+        <div className="grid grid-cols-1 gap-4 2xl:grid-cols-2">
           <SpoolCatalogSettings />
           <ColorCatalogSettings />
           <FilamentProfileDefaults key={String(localSettings?.spoolman_enabled)} spoolman={localSettings?.spoolman_enabled ?? false} />

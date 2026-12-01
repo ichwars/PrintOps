@@ -4676,6 +4676,8 @@ export default {
     tempFanPresetsChamber: 'Temperatura camera',
     tempFanPresetsFan: 'Velocità ventola',
     tempFanPresetsReset: 'Ripristina valori predefiniti',
+    tempFanPresetsResetRow: 'Ripristina le preimpostazioni per {{row}}',
+    tempFanPresetsResetDone: 'Preimpostazioni ripristinate per {{row}}',
     staggeredStart: 'Avvio scaglionato',
     staggeredStartDescription: 'Dimensione gruppo e intervallo predefiniti per scaglionare avvii di batch multi-stampante. Sovrascrivibili per batch nella finestra di stampa.',
     preheatTitle: 'Preriscaldo & Heat Soak',

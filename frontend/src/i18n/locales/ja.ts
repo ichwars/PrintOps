@@ -4921,6 +4921,8 @@ export default {
     tempFanPresetsChamber: 'チャンバー温度',
     tempFanPresetsFan: 'ファン速度',
     tempFanPresetsReset: 'デフォルトにリセット',
+    tempFanPresetsResetRow: '{{row}}のプリセットをリセット',
+    tempFanPresetsResetDone: '{{row}}のプリセットをリセットしました',
     staggeredStart: '段階的開始',
     staggeredStartDescription: '複数プリンターのバッチ開始を段階的に行う際のデフォルトのグループサイズと間隔。プリントモーダルでバッチごとに上書き可能。',
     preheatTitle: 'プレヒート & ヒートソーク',

@@ -31,6 +31,8 @@ export type NumberFieldProps = Omit<
   suffix?: ReactNode;
   incrementLabel?: string;
   decrementLabel?: string;
+  stepperTabIndex?: -1;
+  compact?: boolean;
 };
 
 export const NumberField = forwardRef<HTMLInputElement, NumberFieldProps>(function NumberField(
@@ -49,6 +51,8 @@ export const NumberField = forwardRef<HTMLInputElement, NumberFieldProps>(functi
     onKeyDown,
     incrementLabel,
     decrementLabel,
+    stepperTabIndex,
+    compact = false,
     min,
     max,
     step,
@@ -104,7 +108,7 @@ export const NumberField = forwardRef<HTMLInputElement, NumberFieldProps>(functi
               [externalDescribedBy, describedBy].filter(Boolean).join(' ') || undefined
             }
             aria-invalid={invalid ? true : externalInvalid}
-            className={`${controlClass} [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none ${className} ${suffix ? 'pr-16 max-[768px]:pr-20' : 'pr-9 max-[768px]:pr-12'}`}
+            className={`${controlClass} [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none ${className} ${suffix ? 'pr-16 max-[768px]:pr-20' : compact ? 'pr-6' : 'pr-9 max-[768px]:pr-12'}`}
             onChange={(event) => {
               onValueChange?.(event.target.value);
               onChange?.(event);
@@ -126,9 +130,10 @@ export const NumberField = forwardRef<HTMLInputElement, NumberFieldProps>(functi
               {suffix}
             </span>
           ) : null}
-          <div className="absolute inset-y-px right-px grid w-8 grid-rows-2 overflow-hidden rounded-r-[7px] border-l border-bambu-dark-tertiary max-[768px]:w-11">
+          <div className={`absolute inset-y-px right-px grid grid-rows-2 overflow-hidden rounded-r-[7px] border-l border-bambu-dark-tertiary ${compact ? 'w-5' : 'w-8 max-[768px]:w-11'}`}>
             <button
               type="button"
+              tabIndex={stepperTabIndex}
               aria-label={incrementLabel ?? t('common.increaseValue')}
               disabled={
                 disabled ||
@@ -143,6 +148,7 @@ export const NumberField = forwardRef<HTMLInputElement, NumberFieldProps>(functi
             </button>
             <button
               type="button"
+              tabIndex={stepperTabIndex}
               aria-label={decrementLabel ?? t('common.decreaseValue')}
               disabled={
                 disabled ||

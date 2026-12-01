@@ -154,13 +154,7 @@ describe('ColorCatalogSettings — inline edit (#1154)', () => {
     render(<ColorCatalogSettings />);
     await waitFor(() => expect(screen.getByText('Galaxy')).toBeInTheDocument());
 
-    // Click the Edit button on the seeded row.
-    // The row's edit button has no accessible label so query by SVG-bearing
-    // button containing the Pencil icon — there's only one in the rendered tree.
-    const buttons = screen.getAllByRole('button');
-    const editButton = buttons.find((b) => b.querySelector('svg.lucide-pencil'));
-    expect(editButton).toBeDefined();
-    fireEvent.click(editButton!);
+    fireEvent.click(screen.getByRole('button', { name: /Edit.*Bambu Lab.*PLA.*Galaxy.*#1A2B3C/ }));
 
     // The extra-colors input should now be populated with the seeded value.
     const extraColorsInputs = screen.getAllByPlaceholderText(

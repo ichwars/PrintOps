@@ -48,6 +48,7 @@ Screenshots gehören nicht in das Repository.
 | Release | [Version 1.2.8.1](releases/1.2.8.1.md) | Security-Patch für Frontend, Python, Container und Windows-PDF-Renderer |
 | Release | [Version 1.2.8.0](releases/1.2.8.0.md) | Neuerungen seit 1.2.7.9, Upgrade-Hinweise, Grenzen und Veröffentlichungsschritte |
 | Browser | [Browser-Kompatibilität](browser-compatibility.md) | Safari-16-Syntaxbaseline, README-Markdown und Grenzen der PDF-Vorschau |
+| Bedienung | [Einstellungen, Übersicht und Business](settings-and-dashboard-controls.md) | Vorgaben, Kataloge, Zeiträume und Kartenlayouts (DE/EN) |
 | Bedienung | [Touch und Tastatur](touch-and-keyboard-controls.md) | Sichtbare Karten-/Zeilenaktionen, Ordnermenüs und Fokusnavigation |
 | Drucker | [Tägliche AMS-Trocknung](scheduled-ams-drying.md) | Fähigkeiten, Zeitzonen, Reservierungen und unbestätigte Starts |
 

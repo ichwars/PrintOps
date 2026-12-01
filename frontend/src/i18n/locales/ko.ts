@@ -4802,6 +4802,8 @@ export default {
     tempFanPresetsChamber: '챔버 온도',
     tempFanPresetsFan: '팬 속도',
     tempFanPresetsReset: '기본값으로 재설정',
+    tempFanPresetsResetRow: '{{row}} 사전 설정 초기화',
+    tempFanPresetsResetDone: '{{row}} 사전 설정을 초기화했습니다',
     staggeredStart: '엇갈린 시작',
     staggeredStartDescription: '다중 프린터 일괄 시작 시 기본 그룹 크기 및 간격. 인쇄 모달에서 배치별로 재정의할 수 있습니다.',
     preheatTitle: '예열 & 히트 소크',

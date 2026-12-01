@@ -4676,6 +4676,8 @@ export default {
     tempFanPresetsChamber: 'Temperatura da câmara',
     tempFanPresetsFan: 'Velocidade do ventilador',
     tempFanPresetsReset: 'Restaurar padrões',
+    tempFanPresetsResetRow: 'Redefinir predefinições de {{row}}',
+    tempFanPresetsResetDone: 'Predefinições de {{row}} redefinidas',
     staggeredStart: 'Início escalonado',
     staggeredStartDescription: 'Tamanho de grupo e intervalo padrão ao escalonar inícios de lotes multi-impressora. Pode ser sobrescrito por lote no modal de impressão.',
     preheatTitle: 'Pré-aquecimento & Heat Soak',

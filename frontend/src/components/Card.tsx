@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import type { ReactNode, MouseEvent, HTMLAttributes } from 'react';
+import type { ReactNode, MouseEvent, HTMLAttributes, Ref } from 'react';
 import { dashboardStyles } from './dashboardStyles';
 
 type CardDensity = 'normal' | 'dense';
@@ -16,6 +16,7 @@ export function CardDensityProvider({ density, dashboard = false, children }: { 
 interface CardProps extends HTMLAttributes<HTMLDivElement> {
   children: ReactNode;
   className?: string;
+  ref?: Ref<HTMLDivElement>;
   onClick?: (e: MouseEvent) => void;
   onContextMenu?: (e: MouseEvent) => void;
 }

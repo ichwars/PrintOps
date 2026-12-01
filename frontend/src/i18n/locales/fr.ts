@@ -4676,6 +4676,8 @@ export default {
     tempFanPresetsChamber: 'Température de la chambre',
     tempFanPresetsFan: 'Vitesse du ventilateur',
     tempFanPresetsReset: 'Rétablir les valeurs par défaut',
+    tempFanPresetsResetRow: 'Réinitialiser les préréglages pour {{row}}',
+    tempFanPresetsResetDone: 'Préréglages réinitialisés pour {{row}}',
     staggeredStart: 'Démarrage échelonné',
     staggeredStartDescription: 'Taille de groupe et intervalle par défaut lors de l\'échelonnement des démarrages de lots multi-imprimantes. Modifiable par lot dans la fenêtre d\'impression.',
     preheatTitle: 'Préchauffage & Heat Soak',
