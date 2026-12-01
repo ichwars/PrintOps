@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Checkbox, LegacySelect, TextField } from '../../components/ui';
 import { AlertTriangle, ChevronDown, Search, Loader2, Stethoscope } from 'lucide-react';
@@ -55,6 +55,7 @@ export function AddPrinterModal({
   // failed result awaiting an explicit "save anyway".
   const [checkingSave, setCheckingSave] = useState(false);
   const [saveWarning, setSaveWarning] = useState<PrinterDiagnosticResult | null>(null);
+  const pendingCheck = useRef<symbol | null>(null);
   const isBusy = checkingSave || isSaving;
 
   // Fetch discovery info on mount + restore the last custom CIDR the user
@@ -88,30 +89,27 @@ export function AddPrinterModal({
 
   const handleAddSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isBusy) return;
+    if (isBusy || pendingCheck.current !== null) return;
 
+    const check = Symbol();
+    pendingCheck.current = check;
     const previousWarning = saveWarning;
     setSaveWarning(null);
     setCheckingSave(true);
-    try {
-      const result = await api.diagnoseConnection({
-        ip_address: form.ip_address.trim(),
-        serial_number: form.serial_number.trim() || undefined,
-        access_code: form.access_code || undefined,
-      });
-      if (result.checks.some((c) => c.status === 'fail')) {
-        setSaveWarning(result);
-        return;
-      }
-    } catch {
-      // A failed retry must not turn a known warning into an implicit save.
-      if (previousWarning) {
-        setSaveWarning(previousWarning);
-        return;
-      }
-      // Keep the initial save available when the diagnostic service is unavailable.
-    } finally {
-      setCheckingSave(false);
+    const warning = await api.diagnoseConnection({
+      ip_address: form.ip_address.trim(),
+      serial_number: form.serial_number.trim() || undefined,
+      access_code: form.access_code || undefined,
+    })
+      .then((result) => result.checks.some((entry) => entry.status === 'fail') ? result : null)
+      .catch(() => previousWarning);
+
+    if (pendingCheck.current !== check) return;
+    pendingCheck.current = null;
+    setCheckingSave(false);
+    if (warning) {
+      setSaveWarning(warning);
+      return;
     }
     onAdd(form);
   };
@@ -228,20 +226,28 @@ export function AddPrinterModal({
     };
   }, []);
 
+  useEffect(() => () => { pendingCheck.current = null; }, []);
+
+  const handleClose = useCallback(() => {
+    if (isSaving) return;
+    pendingCheck.current = null;
+    onClose();
+  }, [isSaving, onClose]);
+
   // Close on Escape key
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') handleClose();
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
+  }, [handleClose]);
 
   return (
     <>
     <div
       className="fixed inset-0 bg-black/50 flex items-start sm:items-center justify-center z-50 p-4 overflow-y-auto"
-      onClick={onClose}
+      onClick={handleClose}
     >
       <Card className="w-full max-w-md my-auto max-h-[calc(100vh-2rem)] overflow-y-auto" onClick={(e: React.MouseEvent) => e.stopPropagation()}>
         <CardContent>
@@ -383,6 +389,7 @@ export function AddPrinterModal({
                 required
                 className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
                 value={form.name}
+                disabled={isBusy}
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
                 placeholder={t('printers.modal.myPrinter')}
               />
@@ -429,6 +436,7 @@ export function AddPrinterModal({
               <LegacySelect
                 className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
                 value={form.model || ''}
+                disabled={isBusy}
                 onChange={(e) => setForm({
                   ...form,
                   model: e.target.value,
@@ -471,6 +479,7 @@ export function AddPrinterModal({
                   required
                   className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
                   value={form.model_code || ''}
+                  disabled={isBusy}
                   onChange={(e) => setForm({ ...form, model_code: e.target.value })}
                 >
                   <option value="">{t('printers.modal.selectRawModelCode', 'Select the code reported by the device')}</option>
@@ -488,6 +497,7 @@ export function AddPrinterModal({
                 type="text"
                 className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
                 value={form.location || ''}
+                disabled={isBusy}
                 onChange={(e) => setForm({ ...form, location: e.target.value })}
                 placeholder={t('printers.modal.locationPlaceholder')}
               />
@@ -497,6 +507,7 @@ export function AddPrinterModal({
               <Checkbox
                 id="auto_archive"
                 checked={Boolean(form.auto_archive)}
+                disabled={isBusy}
                 onChange={(e) => setForm({ ...form, auto_archive: e.target.checked })}
               />
               <label htmlFor="auto_archive" className="text-sm text-bambu-gray">
@@ -542,7 +553,7 @@ export function AddPrinterModal({
               </div>
             ) : (
               <div className="flex gap-3 pt-2">
-                <Button type="button" variant="secondary" onClick={onClose} className="flex-1">
+                <Button type="button" variant="secondary" onClick={handleClose} disabled={isSaving} className="flex-1">
                   {t('common.cancel')}
                 </Button>
                 <Button type="submit" disabled={isBusy} className="flex-1">

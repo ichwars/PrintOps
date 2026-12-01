@@ -241,6 +241,8 @@ aktuellen Angaben noch einmal. Wenn du Adresse, Seriennummer oder Zugangscode
 änderst, verschwindet die alte Warnung und der nächste Speicherversuch prüft die
 neuen Angaben. Die Seriennummer lässt sich beim Anlegen ändern. Mit **Trotzdem
 speichern** übernimmst du die angezeigten Angaben bewusst trotz der Warnung.
+Während der Prüfung bleiben die Eingaben gesperrt. Mit **Abbrechen** schließt
+du den Dialog, ohne die Änderungen zu speichern.
 
 ## Wartung pro Drucker
 
