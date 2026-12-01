@@ -145,7 +145,9 @@ async def test_model_predrying_uses_current_creator_grants(queue_db, allowed):
     # Source validity is already covered by the queue candidate builder. Here
     # two candidate models exercise the union and the SQL scope intersection.
     scheduler = PrintScheduler()
-    scheduler._queue_model_candidates = MagicMock(return_value=[SimpleNamespace(target_model="X1C")])
+    scheduler._queue_model_candidates = MagicMock(
+        return_value=[SimpleNamespace(target_model="X1C", nozzle_diameter=None)]
+    )
     item = SimpleNamespace(
         printer_id=None,
         target_model="X1C",
@@ -161,6 +163,28 @@ async def test_model_predrying_uses_current_creator_grants(queue_db, allowed):
     assert scheduled == pending == expected
 
 
+async def test_predrying_ignores_a_known_incompatible_nozzle(queue_db):
+    scheduler = PrintScheduler()
+    scheduler._queue_model_candidates = MagicMock(
+        return_value=[SimpleNamespace(target_model="X1C", nozzle_diameter=0.6)]
+    )
+    item = SimpleNamespace(
+        printer_id=None,
+        target_model="X1C",
+        created_by_id=None,
+        target_location=None,
+        scheduled_time=datetime.now(timezone.utc) - timedelta(minutes=1),
+        manual_start=False,
+    )
+    statuses = {
+        1: SimpleNamespace(nozzles=[SimpleNamespace(nozzle_diameter="0.4")]),
+        2: SimpleNamespace(nozzles=[SimpleNamespace(nozzle_diameter="0.6")]),
+    }
+    async with queue_db.session_maker() as db:
+        with patch("backend.app.services.queue_drying.printer_manager.get_status", side_effect=statuses.get):
+            assert await queue_printer_sets(scheduler, db, [item]) == ({2, 3}, {2, 3})
+
+
 async def test_variants_count_for_each_model_without_widening_printer_grants(queue_db):
     async with queue_db.session_maker() as db:
         printer = await db.get(Printer, 3)
@@ -172,8 +196,8 @@ async def test_variants_count_for_each_model_without_widening_printer_grants(que
     scheduler = PrintScheduler()
     scheduler._queue_model_candidates = MagicMock(
         return_value=[
-            SimpleNamespace(target_model="X1C"),
-            SimpleNamespace(target_model="H2C"),
+            SimpleNamespace(target_model="X1C", nozzle_diameter=None),
+            SimpleNamespace(target_model="H2C", nozzle_diameter=None),
         ]
     )
     item = SimpleNamespace(

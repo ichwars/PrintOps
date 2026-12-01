@@ -95,6 +95,7 @@ from backend.app.utils.filament_types import (
     generic_filament_id,
     nozzle_temp_range,
     printer_filament_type,
+    support_slot_identity,
     tray_sub_brand,
 )
 from backend.app.utils.tag_normalization import (
@@ -182,14 +183,10 @@ async def apply_spool_to_slot_via_mqtt(
     orca_lookup_allowed: bool = True,
     orca_generic_fallback: bool = True,
 ) -> bool:
-    """Publish ams_filament_setting + extrusion_cali_sel for a spool on a slot.
+    """Publish AMS settings and calibration on assignment or deferred loading.
 
-    Shared by `assign_spool` and `on_ams_change`. Returns whether all MQTT
-    commands and the slot-preset update completed.
-
-    `current_tray_info_idx` / `current_tray_type` describe the live tray state
-    used as fallback hints when the spool's slicer_filament can't be resolved.
-    Freshly-loaded values are valid fallback hints on the deferred path.
+    Returns whether MQTT commands and the slot preset update completed.
+    Current tray fields provide fallback hints for unresolved presets.
     """
     from backend.app.services.printer_manager import printer_manager
 
@@ -276,6 +273,9 @@ async def apply_spool_to_slot_via_mqtt(
     if not effective_tray_info_idx and _ORCA_PROFILE_ID.fullmatch((preset.slicer_filament or "").removeprefix("orca_")):
         return False
 
+    tray_type, effective_tray_info_idx, effective_setting_id = support_slot_identity(
+        tray_type, effective_tray_info_idx, effective_setting_id, tray_sub_brands
+    )
     sent = client.ams_set_filament_setting(
         ams_id=ams_id,
         tray_id=tray_id,
@@ -290,7 +290,7 @@ async def apply_spool_to_slot_via_mqtt(
     if sent is False:
         return False
 
-    if matching_kp and matching_kp.cali_idx is not None:
+    if effective_tray_info_idx and matching_kp and matching_kp.cali_idx is not None:
         # filament_id for cali_sel must match the preset under which the kp
         # was registered. Priority: live printer kp > stored kp.setting_id >
         # spool.slicer_filament > realigned tray_info_idx.

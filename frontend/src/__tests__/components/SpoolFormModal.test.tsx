@@ -531,6 +531,37 @@ describe('SpoolFormModal weightTouched', () => {
     expect(payload).toHaveProperty('cost_per_kg', null);
   });
 
+  it('preserves the material when saving a legacy PLA-CF spool', async () => {
+    vi.mocked(api.getBuiltinFilaments).mockResolvedValueOnce([
+      { filament_id: 'GFS00', name: 'Bambu Support W' },
+      { filament_id: 'GFA50', name: 'Bambu PLA-CF' },
+    ]);
+    render(
+      <SpoolFormModal
+        isOpen
+        onClose={vi.fn()}
+        spool={{
+          ...existingSpool,
+          material: 'PLA-CF',
+          slicer_filament: 'GFS00',
+          slicer_filament_name: 'Bambu PLA-CF',
+        }}
+        mode="edit"
+        currencySymbol="$"
+      />
+    );
+
+    await screen.findByDisplayValue('Bambu PLA-CF');
+    fireEvent.click(screen.getByRole('button', { name: /save/i }));
+
+    await waitFor(() => {
+      expect(api.updateSpool).toHaveBeenCalledWith(
+        existingSpool.id,
+        expect.objectContaining({ slicer_filament: 'GFA50', slicer_filament_name: 'Bambu PLA-CF' }),
+      );
+    });
+  });
+
   it('normalizes a malformed legacy rgba on edit-form load so PATCH is not rejected (#1055)', async () => {
     // #1055 regression guard: a spool with a legacy 7-char rgba (e.g. 'FFFFFFF')
     // was editable in the UI but any save 422'd because SpoolUpdate now enforces
