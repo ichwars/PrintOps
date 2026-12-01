@@ -281,6 +281,14 @@ Unbekannte Fehler bleiben mit ihrem vollständigen Code einsehbar. Eigene
 Aktionsdaten und die Zuordnung zum Druckauftrag bleiben erhalten. Die zwölf
 bisherigen Oberflächensprachen werden weiterhin unterstützt.
 
+## Stützmaterial im AMS zuordnen
+
+PrintOps übernimmt den passenden Stützmaterial-Typ aus bekannten
+Bambu-Profilkennungen. Ein erkennbares eigenes Stützprofil behält seine
+Kalibrierungskennung. Ohne Cloud-Verbindung zeigt die Spulenauswahl
+die passenden eingebauten Profilkennungen. Ein alter Eintrag mit dem
+Namen **Bambu PLA-CF** bleibt beim Bearbeiten oder Kopieren eine PLA-CF-Spule.
+
 ## Vollbackup und Wiederherstellung
 
 Unter **Einstellungen → Backup** kannst du ein Vollbackup herunterladen oder
