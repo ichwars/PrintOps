@@ -17,7 +17,7 @@ import { formatSpoolDryingDetails } from '../utils/spoolDrying';
 import { useToast } from '../contexts/ToastContext';
 import type { SpoolFormData, PrinterWithCalibrations, ColorPreset } from './spool-form/types';
 import { defaultFormData, validateForm, SPOOLMAN_LINKED_FIELDS } from './spool-form/types';
-import { buildFilamentOptions, extractBrandsFromPresets, fetchPrinterCalibrations, findPresetOption, loadRecentColors, parsePresetName, saveRecentColor } from './spool-form/utils';
+import { buildFilamentOptions, extractBrandsFromPresets, fetchPrinterCalibrations, findPresetOption, loadRecentColors, parsePresetName, repairLegacyBambuFilamentId, saveRecentColor } from './spool-form/utils';
 import { MATERIALS } from './spool-form/constants';
 import { FilamentSection } from './spool-form/FilamentSection';
 import { ColorSection } from './spool-form/ColorSection';
@@ -449,7 +449,7 @@ export function SpoolFormModal({
           core_weight: spool.core_weight ?? 250,
           core_weight_catalog_id: spool.core_weight_catalog_id ?? null,
           weight_used: isCopying ? 0 : spool.weight_used || 0,
-          slicer_filament: spool.slicer_filament || '',
+          slicer_filament: repairLegacyBambuFilamentId(spool.slicer_filament, spool.slicer_filament_name),
           note: spool.note || '',
           cost_per_kg: spool.cost_per_kg ?? null,
           category: spool.category || '',

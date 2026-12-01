@@ -54,7 +54,12 @@ from backend.app.utils.filament_ids import (
     orca_to_bambu_filament_id,
     setting_id_to_filament_id,
 )
-from backend.app.utils.filament_types import is_material_name, printer_filament_type
+from backend.app.utils.filament_types import (
+    is_material_name,
+    printer_filament_type,
+    repair_legacy_bambu_filament_id,
+    support_filament_type,
+)
 from backend.app.utils.slicer_strings import first_slicer_string as _preset_filament_type
 
 logger = logging.getLogger(__name__)
@@ -92,7 +97,7 @@ async def resolve_slicer_filament(
     Returns the two preset IDs plus optional descriptive-name and protocol-type
     overrides supplied by the resolved slicer preset.
     """
-    sf = (slicer_filament or "").strip()
+    sf = repair_legacy_bambu_filament_id((slicer_filament or "").strip(), slicer_filament_name)
     if not sf:
         return ("", "", None, None)
 
@@ -255,7 +260,25 @@ async def resolve_slicer_filament(
         ):
             setting_id = ""
 
+    material_type = printer_filament_type(type_override or material)
+    support_type = support_filament_type(material_type, tray_info_idx, sub_brand_override or slicer_filament_name)
+    if support_type != material_type:
+        type_override = support_type
+
     return (tray_info_idx, setting_id, sub_brand_override, type_override)
+
+
+def normalize_slot_preset(filament_id: str, setting_id: str, preset_name: str | None) -> tuple[str, str]:
+    """Accept filament and setting IDs, keeping known legacy names paired correctly."""
+    resolved = setting_id_to_filament_id(filament_id)
+    repaired = repair_legacy_bambu_filament_id(resolved, preset_name)
+    if repaired != resolved:
+        if setting_id_to_filament_id(setting_id) == resolved:
+            setting_id = ""
+        return repaired, setting_id
+    if resolved != filament_id:
+        setting_id = setting_id or filament_id
+    return resolved, setting_id
 
 
 def reusable_slot_filament_id(
@@ -278,7 +301,8 @@ def reusable_slot_filament_id(
     another finish when both name one (a Silk spool does not take a Matte id).
     ``spool_text`` is the spool's material and subtype.
     """
-    current = (current_tray_info_idx or "").strip()
+    current = repair_legacy_bambu_filament_id((current_tray_info_idx or "").strip(), current_tray_sub_brands)
+    current_type = support_filament_type(printer_filament_type(current_tray_type), current, current_tray_sub_brands)
     if (
         current
         and current not in set(GENERIC_FILAMENT_IDS.values())
@@ -286,7 +310,7 @@ def reusable_slot_filament_id(
         and not current.startswith("PFCN")
         and not is_material_name(current)
         and current_tray_type
-        and printer_filament_type(current_tray_type).upper() == tray_type.upper()
+        and current_type.upper() == tray_type.upper()
         and not different_finish(spool_text, current_tray_sub_brands)
     ):
         return current

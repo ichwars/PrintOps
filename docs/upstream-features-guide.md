@@ -53,6 +53,16 @@ Das Feld `status` in der Batch-Antwort ist schreibgeschützt. Eine
 `PATCH`-Anfrage mit `status` wird mit HTTP 400 abgelehnt. Andere Angaben
 derselben Anfrage werden dabei ebenfalls verworfen.
 
+## Düsengröße bei automatischer Druckerwahl
+
+Bei modellbezogenen Aufträgen berücksichtigt PrintOps den Düsendurchmesser
+aus der 3MF-Datei. Ein Drucker mit nachweislich unpassender Düsengröße wird
+übersprungen. Ohne vollständige Düseninformationen bleibt der Drucker
+wählbar. Bei ausgeschalteten Druckern beeinflussen zuletzt gemeldete
+Düsendaten die Einschaltreihenfolge. Nach dem Aufwecken gelten die aktuellen
+Daten. Gibt es keine passende Düse, nennt die Warteschlange die benötigte
+Größe.
+
 ## Warteschlangenverlauf durchsuchen und leeren
 
 Öffne in der Warteschlange den Reiter **Verlauf**. Drucker, Standort und Status
@@ -270,6 +280,14 @@ HMS-Alarme zeigen den Herstellertext und die tatsächliche Alarmstufe.
 Unbekannte Fehler bleiben mit ihrem vollständigen Code einsehbar. Eigene
 Aktionsdaten und die Zuordnung zum Druckauftrag bleiben erhalten. Die zwölf
 bisherigen Oberflächensprachen werden weiterhin unterstützt.
+
+## Stützmaterial im AMS zuordnen
+
+PrintOps übernimmt den passenden Stützmaterial-Typ aus bekannten
+Bambu-Profilkennungen. Ein erkennbares eigenes Stützprofil behält seine
+Kalibrierungskennung. Ohne Cloud-Verbindung zeigt die Spulenauswahl
+die passenden eingebauten Profilkennungen. Ein alter Eintrag mit dem
+Namen **Bambu PLA-CF** bleibt beim Bearbeiten oder Kopieren eine PLA-CF-Spule.
 
 ## Vollbackup und Wiederherstellung
 

@@ -102,6 +102,7 @@ from backend.app.utils.filament_types import (
     generic_filament_id,
     nozzle_temp_range,
     printer_filament_type,
+    support_slot_identity,
     tray_sub_brand,
 )
 
@@ -1621,6 +1622,9 @@ async def assign_spoolman_slot(
                     "printer" if printer_kp else "stored",
                 )
 
+            tray_type, effective_tray_info_idx, effective_setting_id = support_slot_identity(
+                tray_type, effective_tray_info_idx, effective_setting_id, tray_sub_brands
+            )
             async with get_ams_assignment_lock(body.printer_id):
                 if not await slot_matches_spool(db, body.printer_id, body.ams_id, body.tray_id, body.spoolman_spool_id):
                     return mapped
@@ -1636,7 +1640,7 @@ async def assign_spoolman_slot(
                     setting_id=effective_setting_id,
                 )
 
-                if matching_kp and matching_kp.cali_idx is not None:
+                if effective_tray_info_idx and matching_kp and matching_kp.cali_idx is not None:
                     # Use printer-reported filament_id when available, otherwise
                     # fall back to the realigned tray_info_idx so both commands
                     # reference the same filament context.

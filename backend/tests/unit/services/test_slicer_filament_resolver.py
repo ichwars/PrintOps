@@ -333,3 +333,9 @@ async def test_orca_anonymous_replay_cannot_use_global_pairing_when_auth_enabled
         found = await lookup_orca_filament_id(db_session, None, TestOrcaLookupFollowsParents.ORCA_ID)
     assert found.reason == "no_permission"
     builder.assert_not_awaited()
+
+
+def test_regular_pla_cannot_reuse_a_support_filament_id():
+    from backend.app.services.slicer_filament_resolver import reusable_slot_filament_id
+
+    assert reusable_slot_filament_id("GFS02", "PLA", "Bambu Support For PLA", "PLA", "Bambu PLA") == ""

@@ -3,8 +3,9 @@
 from sqlalchemy import func, select
 
 from backend.app.models.printer import Printer
-from backend.app.services.printer_manager import supports_drying_while_printing
+from backend.app.services.printer_manager import printer_manager, supports_drying_while_printing
 from backend.app.services.queue_filament_mapping import creator_printer_ids
+from backend.app.services.queue_model_candidates import known_nozzle_mismatch
 from backend.app.utils.local_time import to_naive_utc, utcnow_naive
 from backend.app.utils.printer_models import normalize_printer_model
 
@@ -71,7 +72,14 @@ async def queue_printer_sets(scheduler, db, queue_items) -> tuple[set[int], set[
                     if scopes[user_id] is not None:
                         query = query.where(Printer.id.in_(scopes[user_id]))
                     cache[key] = set((await db.scalars(query)).all())
-                item_printers |= cache[key]
+                if candidate.nozzle_diameter is None:
+                    item_printers |= cache[key]
+                else:
+                    item_printers.update(
+                        pid
+                        for pid in cache[key]
+                        if not known_nozzle_mismatch(candidate.nozzle_diameter, printer_manager.get_status(pid), model)
+                    )
         else:
             continue
         scheduled_at = to_naive_utc(item.scheduled_time)
