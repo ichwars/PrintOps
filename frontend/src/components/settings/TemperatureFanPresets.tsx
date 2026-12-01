@@ -73,7 +73,7 @@ export function TemperatureFanPresets({ settings, onChange }: Props) {
                     onChange(category.key, '');
                     report(confirmationFor(category));
                   }}
-                  className="grid h-8 w-8 shrink-0 place-items-center rounded text-table-secondary transition-colors hover:bg-bambu-dark-tertiary hover:text-white max-[768px]:h-11 max-[768px]:w-11"
+                  className="flex h-8 w-8 shrink-0 items-center rounded text-table-secondary transition-colors hover:bg-bambu-dark-tertiary hover:text-white max-[768px]:h-11 max-[768px]:w-11"
                 >
                   <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
                 </Button>
