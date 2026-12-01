@@ -590,16 +590,9 @@ async def _get_plug_energy(plug, db) -> dict | None:
         homeassistant_service.configure(ha_settings["ha_url"], ha_settings["ha_token"])
         return await homeassistant_service.get_energy(plug)
     elif plug.plug_type == "mqtt":
-        # MQTT plugs report "today" energy, not lifetime total
-        # For per-print tracking, we use "today" as the counter (resets at midnight)
-        mqtt_data = mqtt_relay.smart_plug_service.get_plug_data(plug.id)
-        if mqtt_data:
-            return {
-                "power": mqtt_data.power,
-                "today": mqtt_data.energy,
-                "total": mqtt_data.energy,  # Use today as total for per-print calculations
-            }
-        return None
+        from backend.app.services.mqtt_smart_plug import mqtt_meter_reading
+
+        return mqtt_meter_reading(plug, mqtt_relay.smart_plug_service.get_plug_data(plug.id), allow_legacy_total=True)
     elif plug.plug_type == "rest":
         from backend.app.services.rest_smart_plug import rest_smart_plug_service
 
@@ -4292,8 +4285,6 @@ async def on_print_complete(printer_id: int, data: dict):
 
     log_timing("Print log entry")
 
-    # Slow operations run in the background so completion does not freeze the UI.
-
     async def _background_energy_calculation():
         await calculate_print_energy(
             printer_id,
@@ -4303,6 +4294,7 @@ async def on_print_complete(printer_id: int, data: dict):
             read_printer_energy=read_printer_energy,
             _get_plug_energy=_get_plug_energy,
             run_id=completed_run_id if not previous_run else None,
+            printer_is_active=printer_manager.is_print_active,
         )
 
     async def _background_finish_photo() -> str | None:

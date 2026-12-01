@@ -9,7 +9,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render } from '../utils';
 import { SpoolmanSettings } from '../../components/SpoolmanSettings';
@@ -147,6 +147,74 @@ describe('SpoolmanSettings', () => {
         spoolman_report_partial_usage: 'true',
       });
     });
+
+    it('saves RFID independently of an in-flight URL save and keeps the newer URL draft', async () => {
+      const user = userEvent.setup();
+      const initialUrl = 'http://localhost:7912';
+      const firstUrl = 'http://localhost:7913';
+      const newerUrl = 'http://localhost:7914';
+      let saved = {
+        spoolman_enabled: 'true',
+        spoolman_url: initialUrl,
+        spoolman_sync_mode: 'auto',
+        spoolman_disable_weight_sync: 'false',
+        spoolman_report_partial_usage: 'true',
+        auto_add_unknown_rfid: 'true',
+      };
+      let finishFirstUrlSave: (() => void) | undefined;
+      let finishRfidSave: (() => void) | undefined;
+      vi.mocked(api.getSpoolmanSettings).mockImplementation(async () => saved);
+      vi.mocked(api.updateSpoolmanSettings).mockImplementation(async (changes) => {
+        saved = { ...saved, ...changes };
+        const response = saved;
+        if (changes.spoolman_url === firstUrl) {
+          await new Promise<void>(resolve => { finishFirstUrlSave = resolve; });
+        }
+        if (changes.auto_add_unknown_rfid === 'false') {
+          await new Promise<void>(resolve => { finishRfidSave = resolve; });
+        }
+        return response;
+      });
+      render(<SpoolmanSettings />);
+
+      const toggle = await screen.findByRole('switch', { name: 'Auto-add unknown RFID spools' });
+      const url = screen.getByPlaceholderText('http://192.168.1.100:7912');
+      fireEvent.change(url, { target: { value: firstUrl } });
+      await waitFor(() => expect(finishFirstUrlSave).toBeDefined());
+
+      fireEvent.change(url, { target: { value: newerUrl } });
+      await user.click(toggle);
+      expect(api.updateSpoolmanSettings).toHaveBeenNthCalledWith(2, { auto_add_unknown_rfid: 'false' });
+      expect(toggle).toHaveAttribute('aria-checked', 'true');
+      expect(toggle).toBeDisabled();
+
+      finishRfidSave?.();
+      await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'false'));
+      expect(url).toHaveValue(newerUrl);
+      finishFirstUrlSave?.();
+
+      await waitFor(() => {
+        expect(api.updateSpoolmanSettings).toHaveBeenNthCalledWith(3, { spoolman_url: newerUrl });
+        expect(toggle).toHaveAttribute('aria-checked', 'false');
+        expect(url).toHaveValue(newerUrl);
+      });
+    });
+
+    it('keeps the confirmed RFID setting when saving fails', async () => {
+      const user = userEvent.setup();
+      vi.mocked(api.updateSpoolmanSettings).mockRejectedValueOnce(new Error('save failed'));
+      render(<SpoolmanSettings />);
+
+      const toggle = await screen.findByRole('switch', { name: 'Auto-add unknown RFID spools' });
+      await user.click(toggle);
+
+      await waitFor(() => {
+        expect(api.updateSpoolmanSettings).toHaveBeenCalledWith({ auto_add_unknown_rfid: 'false' });
+        expect(toggle).toHaveAttribute('aria-checked', 'true');
+        expect(toggle).toBeEnabled();
+      });
+    });
+
 
     it('shows Spoolman card as selected', async () => {
       render(<SpoolmanSettings />);

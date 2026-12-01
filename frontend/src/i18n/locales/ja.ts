@@ -8908,6 +8908,7 @@ useEmbedded: 'ファイル内蔵設定を使用',
     onValue: 'ON値',
     mqttPowerHint: 'JSONパスはJSONペイロードから値を抽出します（例: "power_l1"）。トピックが生の数値を送信する場合は空のままにしてください。\n乗数: mW→Wは0.001、kW→Wは1000を使用。',
     mqttEnergyHint: 'JSONパスはJSONペイロードから値を抽出します。生の値の場合は空のままにしてください。\n乗数: Wh→kWhは0.001、MWh→kWhは1000を使用。',
+    mqttEnergyTotalHint: "日付をまたいで電力量を記録するには、MQTT メッセージの累積カウンターを使用します。",
     mqttStateHint: 'JSONパスはJSONペイロードから値を抽出します。生の値の場合は空のままにしてください。\nON値: "ON"を意味する正確な文字列。自動検出（ON、true、1）の場合は空のままにしてください。',
     // REST smart plug
     restControl: 'コントロール',

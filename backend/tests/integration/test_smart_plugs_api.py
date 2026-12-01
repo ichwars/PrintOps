@@ -792,6 +792,39 @@ class TestSmartPlugsAPI:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
+    async def test_converting_to_mqtt_clears_pending_power_off(
+        self, async_client: AsyncClient, smart_plug_factory, db_session
+    ):
+        plug = await smart_plug_factory(plug_type="tasmota", auto_off_pending=True)
+        with patch("backend.app.api.routes.smart_plugs.smart_plug_manager.cancel_pending_off") as cancel:
+            response = await async_client.patch(
+                f"/api/v1/smart-plugs/{plug.id}",
+                json={"plug_type": "mqtt", "mqtt_power_topic": "test/watts"},
+            )
+
+        assert response.status_code == 200, response.text
+        assert response.json()["plug_type"] == "mqtt"
+        cancel.assert_called_once_with(plug.id)
+        await db_session.refresh(plug)
+        assert plug.auto_off_pending is False
+        assert plug.auto_off_pending_since is None
+
+        # Simulate an auto-off task that was queued before the type changed.
+        from backend.app.services.smart_plug_manager import smart_plug_manager
+
+        with (
+            patch("backend.app.services.smart_plug_manager.tasmota_service") as tasmota,
+            patch.object(smart_plug_manager, "_power_off_blocked", return_value=False),
+        ):
+            await smart_plug_manager._mark_auto_off_pending(plug.id, True)
+            await smart_plug_manager._delayed_off(plug.id, "tasmota", plug.ip_address, None, None, None, 1, 0)
+
+        tasmota.turn_off.assert_not_called()
+        await db_session.refresh(plug)
+        assert plug.auto_off_pending is False
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
     async def test_update_mqtt_plug_topic(self, async_client: AsyncClient, smart_plug_factory, db_session):
         """Verify MQTT plug topic can be updated."""
         plug = await smart_plug_factory(

@@ -8922,6 +8922,7 @@ useEmbedded: 'Usar los ajustes integrados del archivo',
     onValue: 'Valor de ON',
     mqttPowerHint: 'La ruta JSON extrae el valor de la carga útil JSON (p. ej., "power_l1"). Déjelo vacío si el tema publica valores numéricos sin procesar.\nUse el multiplicador 0,001 para mW→W, 1000 para kW→W.',
     mqttEnergyHint: 'La ruta JSON extrae el valor de la carga útil JSON. Déjelo vacío para valores sin procesar.\nUse el multiplicador 0,001 para Wh→kWh, 1000 para MWh→kWh.',
+    mqttEnergyTotalHint: "Para registrar el consumo durante el cambio de día, usa un contador acumulativo del mensaje MQTT.",
     mqttStateHint: 'La ruta JSON extrae el valor de la carga útil JSON. Déjelo vacío para valores sin procesar.\nValor de ON: la cadena exacta que significa «ON». Déjelo vacío para la detección automática (ON, true, 1).',
     // REST smart plug
     restControl: 'Control',

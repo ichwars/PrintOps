@@ -8944,6 +8944,7 @@ useEmbedded: 'Datei-eigene Einstellungen verwenden',
     onValue: 'EIN-Wert',
     mqttPowerHint: 'JSON-Pfad extrahiert Wert aus JSON-Payload (z.B. "power_l1"). Leer lassen wenn Topic rohe numerische Werte sendet.\nMultiplikator 0.001 für mW→W, 1000 für kW→W verwenden.',
     mqttEnergyHint: 'JSON-Pfad extrahiert Wert aus JSON-Payload. Leer lassen für rohe Werte.\nMultiplikator 0.001 für Wh→kWh, 1000 für MWh→kWh verwenden.',
+    mqttEnergyTotalHint: "Der Gesamtzähler liefert die Basis für die Energiebuchung über Mitternacht. Verwende einen kumulativen Wert aus der MQTT-Nachricht.",
     mqttStateHint: 'JSON-Pfad extrahiert Wert aus JSON-Payload. Leer lassen für rohe Werte.\nEIN-Wert: der genaue String der "EIN" bedeutet. Leer lassen für Auto-Erkennung (ON, true, 1).',
     // REST smart plug
     restControl: 'Steuerung',
