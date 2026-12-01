@@ -86,6 +86,7 @@ from backend.app.services.queue_model_candidates import (
     _candidates_for as _candidates_for,
     _ModelCandidate as _ModelCandidate,
     _sliced_for_model as _sliced_for_model,
+    known_nozzle_mismatch,
 )
 from backend.app.services.queue_print_attribution import QueuePrintAttribution
 from backend.app.services.queue_upload_refusal import asks_nothing_new, hold_reason, requeue_refused_upload
@@ -834,9 +835,8 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
                             item,
                             gate_blocked,
                             candidate.target_model,
-                            # Sensor-held printers are unavailable to the
-                            # matcher but stay out of busy_printers itself
-                            # (#1148) — see where `interlocked` is built.
+                            # Keep sensor holds out of busy_printers (#1148).
+                            # The matcher still excludes them here.
                             busy_printers | interlocked.keys() | upload_held.keys() | drying_held,
                             effective_types,
                             item.target_location,
@@ -847,6 +847,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
                             unmatched_on=unmatched_on,
                             is_short=is_short,
                             allowed_printer_ids=scope,
+                            nozzle_diameter=candidate.nozzle_diameter,
                         )
                         if match_id:
                             printer_id = match_id
@@ -1033,7 +1034,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
             await self._dispatch_with_claim(item_db, item, selected_printer)
 
     async def _wake_printer_for_model(self, db, item, candidates, excluded, scope, require_plate_clear) -> bool:
-        """Wake at most one eligible printer; the next pass checks its fresh telemetry."""
+        """Wake at most one eligible printer. Cached nozzle mismatches only affect order."""
         now = time.monotonic()
         self._model_wake_retry_at = {pid: at for pid, at in self._model_wake_retry_at.items() if at > now}
         available_plugs = select(SmartPlug.printer_id).where(
@@ -1053,7 +1054,11 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
                 query = query.where(Printer.id.in_(scope))
             if item.target_location:
                 query = query.where(Printer.location == item.target_location)
-            for printer in sorted((await db.scalars(query)).all(), key=_wear_order):
+            printers = sorted((await db.scalars(query)).all(), key=_wear_order)
+            required = candidate.nozzle_diameter
+            if required is not None:
+                printers.sort(key=lambda p: known_nozzle_mismatch(required, printer_manager.get_status(p.id), model))
+            for printer in printers:
                 if printer_manager.is_connected(printer.id) or (require_plate_clear and printer.awaiting_plate_clear):
                     continue
                 # Only the next, connected match can verify the loaded filament, colour and quantity.
@@ -1087,25 +1092,12 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
         allowed_printer_ids: set[int] | None = None,
         unmatched_on: Callable[[int], Awaitable[list[str]]] | None = None,
         drying_ids: set[int] | None = None,
+        nozzle_diameter: float | None = None,
     ) -> tuple[int | None, str | None]:
-        """Find an idle, connected printer matching the model with compatible filaments.
+        """Find an eligible idle printer of this model or explain why it waits.
 
-        Args:
-            db: Database session
-            model: Printer model to match (e.g., "X1C", "P1S")
-            exclude_ids: Printer IDs to exclude (already busy)
-            required_filament_types: Optional list of filament types needed (e.g., ["PLA", "PETG"])
-                                     If provided, only printers with all required types loaded will match.
-            target_location: Optional location filter. If provided, only printers in this location are considered.
-            filament_overrides: Optional list of override dicts. Each entry may include
-                                 ``force_color_match: true`` to require an exact type+color match
-                                 on the printer for that slot. Without the flag the existing
-                                 colour-preference logic applies.
-
-        Returns:
-            Tuple of (printer_id, waiting_reason):
-            - (printer_id, None) if a matching printer was found
-            - (None, reason) if no printer is available, with explanation
+        Known nozzle mismatches exclude a printer before filament checks.
+        Missing file or printer nozzle data preserves the existing eligibility.
         """
         # Normalize model name and use case-insensitive matching
         normalized_model = normalize_printer_model(model) or model
@@ -1137,12 +1129,17 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
         printers_busy = []
         printers_refused = []
         printers_offline = []
+        wrong_nozzle: list[str] = []
         printers_missing_filament: list[tuple[str, list[str]]] = []
         candidates: list[tuple[int, int]] = []  # (printer_id, color_match_count)
 
         short_fallback: int | None = None
 
         for printer in printers:
+            status = printer_manager.get_status(printer.id) if nozzle_diameter is not None else None
+            if known_nozzle_mismatch(nozzle_diameter, status, normalized_model):
+                wrong_nozzle.append(printer.name)
+                continue
             if printer.id in exclude_ids and refused_uploads and printer.id in refused_uploads:
                 printers_refused.append(hold_reason(printer.name, refused_uploads[printer.id]))
                 continue
@@ -1278,6 +1275,9 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
         if printers_offline:
             reasons.append(f"Offline: {', '.join(printers_offline)}")
 
+        if not reasons and wrong_nozzle and nozzle_diameter is not None:
+            detail = f"No {normalized_model}{location_suffix} has a {nozzle_diameter:g} mm nozzle: "
+            return None, detail + ", ".join(wrong_nozzle)
         return None, " | ".join(reasons) if reasons else f"No available {model} printers{location_suffix}"
 
     @staticmethod

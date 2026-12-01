@@ -887,6 +887,7 @@ class QueueFilamentMapping:
                 allowed_printer_ids=await creator_printer_ids(db, item.created_by_id),
                 unmatched_on=lambda pid: self._unmatched_on(db, item, pid),
                 is_short=is_short,
+                nozzle_diameter=candidates[0].nozzle_diameter,
             )
             # Every idle printer short comes back as the first of them.
             if match_id is None or await is_short(match_id):

@@ -53,6 +53,16 @@ Das Feld `status` in der Batch-Antwort ist schreibgeschützt. Eine
 `PATCH`-Anfrage mit `status` wird mit HTTP 400 abgelehnt. Andere Angaben
 derselben Anfrage werden dabei ebenfalls verworfen.
 
+## Düsengröße bei automatischer Druckerwahl
+
+Bei modellbezogenen Aufträgen berücksichtigt PrintOps den Düsendurchmesser
+aus der 3MF-Datei. Ein Drucker mit nachweislich unpassender Düsengröße wird
+übersprungen. Ohne vollständige Düseninformationen bleibt der Drucker
+wählbar. Bei ausgeschalteten Druckern beeinflussen zuletzt gemeldete
+Düsendaten die Einschaltreihenfolge. Nach dem Aufwecken gelten die aktuellen
+Daten. Gibt es keine passende Düse, nennt die Warteschlange die benötigte
+Größe.
+
 ## Warteschlangenverlauf durchsuchen und leeren
 
 Öffne in der Warteschlange den Reiter **Verlauf**. Drucker, Standort und Status
