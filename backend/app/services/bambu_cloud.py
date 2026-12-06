@@ -696,7 +696,25 @@ class BambuCloudService:
             data = _cloud_json(response)
 
             if response.status_code == 200:
-                return data
+                settings = dict(data)
+                for preset_type in ("filament", "printer", "print"):
+                    category = data.get(preset_type)
+                    if category is None:
+                        category = {}
+                    elif not isinstance(category, dict):
+                        raise BambuCloudError(f"Invalid Bambu Cloud slicer settings category: {preset_type}")
+                    normalized = dict(category)
+                    for visibility in ("private", "public"):
+                        entries = category.get(visibility)
+                        if entries is None:
+                            entries = []
+                        elif not isinstance(entries, list) or not all(isinstance(entry, dict) for entry in entries):
+                            raise BambuCloudError(
+                                f"Invalid Bambu Cloud slicer settings list: {preset_type}.{visibility}"
+                            )
+                        normalized[visibility] = entries
+                    settings[preset_type] = normalized
+                return settings
 
             raise BambuCloudError(f"Failed to get settings: {response.status_code}")
 
