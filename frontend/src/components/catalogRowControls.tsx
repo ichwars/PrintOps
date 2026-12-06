@@ -39,15 +39,15 @@ export function CatalogRowControls({ id, subject, onEdit, onDelete }: {
 
 export function CatalogActionStatus({ message, announcement }: {
   message: string;
-  announcement?: { id: number; text: string };
+  announcement: string;
 }) {
   return (
     <div className="h-10 shrink-0">
       <div aria-hidden="true" title={message} className="max-h-full overflow-auto wrap-anywhere text-sm text-accent-foreground">
         {message}
       </div>
-      <div className="sr-only" aria-live="polite" aria-relevant="additions">
-        {announcement && <span key={announcement.id}>{announcement.text}</span>}
+      <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+        {announcement}
       </div>
     </div>
   );

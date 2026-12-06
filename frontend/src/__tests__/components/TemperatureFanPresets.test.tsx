@@ -28,7 +28,7 @@ describe('TemperatureFanPresets', () => {
     expect(screen.getByRole('spinbutton', { name: /Bed temperature 1/i })).toHaveFocus();
   });
 
-  it('refreshes visual feedback and presents repeated announcements in order', () => {
+  it('refreshes visual feedback and announces a rapid reset sequence as one ordered message', () => {
     vi.useFakeTimers();
     const { container, unmount } = render(<TemperatureFanPresets settings={null} onChange={vi.fn()} />);
     const resetNozzle = screen.getByRole('button', { name: /Reset Nozzle temperature presets/i });
@@ -37,19 +37,18 @@ describe('TemperatureFanPresets', () => {
     const visible = container.querySelector('[aria-hidden="true"].grid')?.lastElementChild;
 
     fireEvent.click(resetNozzle);
-    act(() => vi.advanceTimersByTime(1000));
+    act(() => vi.advanceTimersByTime(500));
     fireEvent.click(resetNozzle);
     fireEvent.click(resetBed);
-    expect(live).toHaveTextContent(/Nozzle temperature presets reset/i);
-    const first = live.firstChild;
+    expect(live).toBeEmptyDOMElement();
+    expect(live).toHaveAttribute('aria-atomic', 'true');
     expect(visible).toHaveTextContent(/Bed temperature presets reset/i);
     act(() => vi.advanceTimersByTime(1000));
-    expect(live).toHaveTextContent(/Nozzle temperature presets reset/i);
-    expect(live.firstChild).not.toBe(first);
-    act(() => vi.advanceTimersByTime(2000));
-    expect(live).toHaveTextContent(/Bed temperature presets reset/i);
+    expect(live).toHaveTextContent(
+      'Nozzle temperature presets reset. Nozzle temperature presets reset. Bed temperature presets reset',
+    );
     expect(visible).toHaveTextContent(/Bed temperature presets reset/i);
-    act(() => vi.advanceTimersByTime(500));
+    act(() => vi.advanceTimersByTime(2500));
     expect(visible).toBeEmptyDOMElement();
     fireEvent.click(resetNozzle);
     unmount();

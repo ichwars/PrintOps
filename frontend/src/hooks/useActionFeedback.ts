@@ -1,15 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 const DISPLAY_DURATION = 3500;
-const ANNOUNCEMENT_INTERVAL = 2000;
+const ANNOUNCEMENT_SETTLE_DELAY = 800;
 
 export function useActionFeedback() {
   const [message, setMessage] = useState('');
-  const [announcement, setAnnouncement] = useState<{ id: number; text: string }>();
+  const [announcement, setAnnouncement] = useState('');
   const hideTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const announceTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const pending = useRef<string[]>([]);
-  const nextId = useRef(0);
   const mounted = useRef(false);
 
   useEffect(() => {
@@ -30,19 +29,15 @@ export function useActionFeedback() {
     hideTimer.current = setTimeout(() => setMessage(''), DISPLAY_DURATION);
 
     pending.current.push(text);
-    if (announceTimer.current !== undefined) return;
-
-    const announceNext = () => {
-      const queued = pending.current.shift();
-      if (queued === undefined) {
-        announceTimer.current = undefined;
-        return;
-      }
-      setAnnouncement({ id: nextId.current++, text: queued });
-      // Browser accessibility APIs do not report the end of screen reader speech.
-      announceTimer.current = setTimeout(announceNext, ANNOUNCEMENT_INTERVAL);
-    };
-    announceNext();
+    clearTimeout(announceTimer.current);
+    setAnnouncement('');
+    // Let dialog closure and focus restoration settle, then publish the whole
+    // batch in one live-region update so repeated messages are read in order.
+    announceTimer.current = setTimeout(() => {
+      setAnnouncement(pending.current.join('. '));
+      pending.current = [];
+      announceTimer.current = undefined;
+    }, ANNOUNCEMENT_SETTLE_DELAY);
   }, []);
 
   return { message, announcement, report };
