@@ -867,33 +867,63 @@ class TestSpoolmanInventorySlicerFilament:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
-    async def test_update_clears_slicer_filament_with_empty_string(
-        self,
-        async_client: AsyncClient,
-        spoolman_settings,
-        mock_spoolman_client,
+    @pytest.mark.parametrize("clear_value", [None, ""])
+    async def test_update_keeps_cleared_slicer_preset_empty_on_read(
+        self, async_client: AsyncClient, spoolman_settings, mock_spoolman_client, clear_value
     ):
-        """Empty-string slicer_filament writes the JSON-encoded "" sentinel.
-
-        The read-side strip('"') resolves it to an empty string and falls
-        back to filament.name — matches the user-facing "clear preset" flow.
-        """
-        import json as _json
-
-        mock_spoolman_client.ensure_extra_field = AsyncMock(return_value=True)
-
-        response = await async_client.patch(
-            "/api/v1/spoolman/inventory/spools/42",
-            json={"slicer_filament": "", "slicer_filament_name": ""},
-        )
-        assert response.status_code == 200
-        mock_spoolman_client.merge_spool_extra.assert_called_once_with(
-            42,
-            {
-                "bambu_slicer_filament": _json.dumps(""),
-                "bambu_slicer_filament_name": _json.dumps(""),
+        """An explicit removal stays empty in the PATCH response and a fresh GET."""
+        current = {
+            **SAMPLE_SPOOLMAN_SPOOL,
+            "extra": {
+                **SAMPLE_SPOOLMAN_SPOOL["extra"],
+                "bambu_slicer_filament": json.dumps("GFL05"),
+                "bambu_slicer_filament_name": json.dumps("Saved preset"),
             },
+        }
+
+        def merge_spool_extra(_spool_id, updates):
+            current["extra"].update(updates)
+            return current
+
+        mock_spoolman_client.get_spool.return_value = current
+        mock_spoolman_client.merge_spool_extra.side_effect = merge_spool_extra
+        url = "/api/v1/spoolman/inventory/spools/42"
+        response = await async_client.patch(
+            url, json={"slicer_filament": clear_value, "slicer_filament_name": clear_value}
         )
+        reloaded = await async_client.get(url)
+
+        mock_spoolman_client.merge_spool_extra.assert_awaited_once_with(
+            42, {"bambu_slicer_filament": json.dumps(""), "bambu_slicer_filament_name": json.dumps("")}
+        )
+        for result in (response, reloaded):
+            assert result.status_code == 200
+            assert result.json()["slicer_filament"] is None
+            assert result.json()["slicer_filament_name"] is None
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    @pytest.mark.parametrize("bulk", [False, True])
+    async def test_create_preserves_explicitly_empty_preset(
+        self, async_client: AsyncClient, spoolman_settings, mock_spoolman_client, bulk
+    ):
+        """Creating a copy with a cleared preset stores the same explicit empty values."""
+        cleared_extra = {"bambu_slicer_filament": json.dumps(""), "bambu_slicer_filament_name": json.dumps("")}
+        mock_spoolman_client.merge_spool_extra.return_value = {
+            **SAMPLE_SPOOLMAN_SPOOL,
+            "extra": {**SAMPLE_SPOOLMAN_SPOOL["extra"], **cleared_extra},
+        }
+        spool = {"material": "PLA", "slicer_filament": None, "slicer_filament_name": None}
+        url = "/api/v1/spoolman/inventory/spools"
+        response = await async_client.post(
+            url + "/bulk" if bulk else url, json={"spool": spool, "quantity": 1} if bulk else spool
+        )
+
+        assert response.status_code == 200
+        mock_spoolman_client.merge_spool_extra.assert_awaited_once_with(42, cleared_extra)
+        created = response.json()[0] if bulk else response.json()
+        assert created["slicer_filament"] is None
+        assert created["slicer_filament_name"] is None
 
 
 class TestSpoolmanInventoryCostPerKg:

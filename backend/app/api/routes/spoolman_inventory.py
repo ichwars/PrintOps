@@ -582,6 +582,30 @@ async def _apply_spoolman_product_defaults(db, client, spool, access) -> bool:
     return True
 
 
+async def _persist_created_spool_extras(
+    client: SpoolmanClient, spool: dict, data: SpoolmanInventoryCreate, *, color_name: str | None = None
+) -> dict:
+    extra = {
+        f"bambu_{field}": json.dumps(value or "")
+        for field, value in data.model_dump(
+            include={"slicer_filament", "slicer_filament_name"}, exclude_unset=True
+        ).items()
+    }
+    if color_name is not None:
+        extra["bambu_color_name"] = json.dumps(color_name)
+    if not extra:
+        return spool
+    try:
+        async with _translate_spoolman_errors():
+            for key in extra:
+                await client.ensure_extra_field(key)
+            return await client.merge_spool_extra(spool["id"], extra)
+    except HTTPException:
+        # The spool already exists. Keep the existing best-effort behavior.
+        logger.warning("Failed to persist slicer_filament/color_name for spool %s", spool.get("id"))
+        return spool
+
+
 @router.post("/spools")
 async def create_spool(
     data: SpoolmanInventoryCreate,
@@ -625,34 +649,7 @@ async def create_spool(
 
     spool, price_warnings = await _apply_price_if_set(client, spool, data.cost_per_kg, data.label_weight)
 
-    # Persist slicer_filament AND color_name under the spool's extra dict
-    # (mirror update_spool). Spoolman has no `color_name` field on filament
-    # (#1357) so we own the round-trip ourselves.
-    if data.slicer_filament is not None or data.slicer_filament_name is not None or data.color_name is not None:
-        # Ensure extra fields are registered before write.
-        if data.slicer_filament is not None:
-            await client.ensure_extra_field("bambu_slicer_filament")
-        if data.slicer_filament_name is not None:
-            await client.ensure_extra_field("bambu_slicer_filament_name")
-        if data.color_name is not None:
-            await client.ensure_extra_field("bambu_color_name")
-        new_extra: dict = {}
-        if data.slicer_filament is not None:
-            new_extra["bambu_slicer_filament"] = json.dumps(data.slicer_filament)
-        if data.slicer_filament_name is not None:
-            new_extra["bambu_slicer_filament_name"] = json.dumps(data.slicer_filament_name)
-        if data.color_name is not None:
-            new_extra["bambu_color_name"] = json.dumps(data.color_name)
-        if new_extra:
-            try:
-                async with _translate_spoolman_errors():
-                    spool = await client.merge_spool_extra(spool["id"], new_extra)
-            except HTTPException:
-                # Best-effort — the spool already exists, log and continue.
-                logger.warning(
-                    "Failed to persist slicer_filament/color_name for spool %s",
-                    spool.get("id"),
-                )
+    spool = await _persist_created_spool_extras(client, spool, data, color_name=data.color_name)
 
     result = _map_spoolman_spool(spool)
     if not await _apply_spoolman_product_defaults(db, client, result, access):
@@ -727,6 +724,7 @@ async def bulk_create_spools(
             continue
         if price_warnings:
             logger.warning("Bulk spool %s created without price: %s", spool.get("id"), price_warnings)
+        spool = await _persist_created_spool_extras(client, spool, data)
         mapped = _map_spoolman_spool(spool)
         await _apply_spoolman_product_defaults(db, client, mapped, access)
         created.append(mapped)
@@ -937,8 +935,8 @@ async def update_spool(
     # writing `filament.color_name` was a silent no-op that left every
     # edit looking "not saved". They all round-trip via extra and get
     # unpacked in _map_spoolman_spool. Only writes when the request
-    # explicitly set the field — passing null/omitting leaves the existing
-    # extra entry untouched (write empty string to clear).
+    # explicitly set the field. Omission preserves an extra entry and
+    # an explicit null or empty string clears it.
     sf_set = "slicer_filament" in data.model_fields_set
     sfn_set = "slicer_filament_name" in data.model_fields_set
     cn_set = "color_name" in data.model_fields_set
