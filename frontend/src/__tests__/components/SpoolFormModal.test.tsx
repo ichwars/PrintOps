@@ -1373,6 +1373,46 @@ describe('SpoolFormModal header spool ID (#1385)', () => {
 });
 
 
+describe('SpoolFormModal general preset', () => {
+  const spool = {
+    ...existingSpool,
+    slicer_filament: 'missing-preset-id',
+    slicer_filament_name: 'Saved preset from a missing list',
+  };
+
+  it.each(['', 'unsaved search text'])('keeps the saved name after dismissing search %j', async (search) => {
+    vi.clearAllMocks();
+    render(<SpoolFormModal isOpen onClose={vi.fn()} mode="edit" spool={spool} currencySymbol="$" />);
+    const preset = screen.getByRole('textbox', { name: 'Slicer Preset' });
+    expect(preset).toHaveValue(spool.slicer_filament_name);
+    fireEvent.focus(preset);
+    expect(preset).toHaveValue('');
+    fireEvent.change(preset, { target: { value: search } });
+    fireEvent.keyDown(preset, { key: 'Escape' });
+    expect(preset).toHaveValue(spool.slicer_filament_name);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.updateSpool).toHaveBeenCalledWith(spool.id, expect.objectContaining({
+      slicer_filament: spool.slicer_filament,
+      slicer_filament_name: spool.slicer_filament_name,
+    })));
+  });
+
+  it.each(['edit', 'copy'] as const)('clears the default preset code and name together in %s mode', async (mode) => {
+    vi.clearAllMocks();
+    render(<SpoolFormModal isOpen onClose={vi.fn()} mode={mode} spool={spool} currencySymbol="$" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Remove (Slicer Preset)' }));
+    expect(screen.getByRole('textbox', { name: 'Slicer Preset' })).toHaveValue('');
+    const save = screen.getByRole('button', { name: mode === 'edit' ? 'Save' : 'Copy Spool' });
+    await waitFor(() => expect(save).toBeEnabled());
+    fireEvent.click(save);
+    const cleared = expect.objectContaining({ slicer_filament: null, slicer_filament_name: null });
+    await waitFor(() => {
+      if (mode === 'edit') expect(api.updateSpool).toHaveBeenCalledWith(spool.id, cleared);
+      else expect(api.createSpool).toHaveBeenCalledWith(cleared);
+    });
+  });
+});
+
 describe('SpoolFormModal model preset maps', () => {
   beforeEach(() => {
     vi.clearAllMocks();
