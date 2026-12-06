@@ -2805,7 +2805,7 @@ export default {
       printerUpdated: "Printer bijgewerkt",
       failedToDelete: "Printer verwijderen mislukt",
       failedToAdd: "Printer toevoegen mislukt",
-      connectionFailedNotAdded: "Kan geen verbinding maken met de printer. Controleer het IP-adres, serienummer en de toegangscode en bevestig dat LAN-only-modus is ingeschakeld. De printer is niet toegevoegd.",
+      connectionFailedNotAdded: "Kan geen verbinding maken met de printer. Controleer het IP-adres, serienummer en de toegangscode. De printer is niet toegevoegd.",
       failedToUpdate: "Printer bijwerken mislukt",
       commandSent: "Opdracht verzonden",
       failedToSendCommand: "Opdracht verzenden mislukt",

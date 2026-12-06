@@ -144,7 +144,7 @@ async def create_printer(
                 "code": "printer_connection_failed",
                 "message": (
                     "Could not connect to the printer. Verify IP address, serial number, "
-                    "and access code, and confirm LAN-only mode is enabled. "
+                    "and access code. "
                     "The printer was not added."
                 ),
             },

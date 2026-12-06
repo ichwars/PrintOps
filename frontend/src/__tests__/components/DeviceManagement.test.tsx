@@ -150,7 +150,7 @@ describe('DeviceManagement cards', () => {
     await user.click(screen.getByRole('option', { name: 'P2S', exact: true }));
     expect(screen.queryByRole('combobox', { name: /Modellcode/i })).not.toBeInTheDocument();
     await user.click(save);
-    expect(await screen.findByRole('alert')).toHaveTextContent('Keine Verbindung zum Drucker möglich');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Prüfen Sie IP-Adresse, Seriennummer und Zugangscode.');
     expect(screen.getByLabelText('Bezeichnung')).toHaveValue('Testdrucker');
     expect(model).toHaveTextContent('P2S');
 

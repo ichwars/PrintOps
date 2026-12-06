@@ -2769,7 +2769,7 @@ export default {
       printerUpdated: 'Impresora actualizada',
       failedToDelete: 'Error al eliminar la impresora',
       failedToAdd: 'Error al añadir la impresora',
-      connectionFailedNotAdded: 'No se pudo conectar con la impresora. Verifique la IP, el número de serie y el código de acceso, y confirme que el modo solo LAN está activado. La impresora no se añadió.',
+      connectionFailedNotAdded: 'No se pudo conectar con la impresora. Verifique la IP, el número de serie y el código de acceso. La impresora no se añadió.',
       failedToUpdate: 'Error al actualizar la impresora',
       commandSent: 'Comando enviado',
       failedToSendCommand: 'Error al enviar el comando',
