@@ -2546,6 +2546,8 @@ export default {
       "title": "Durum",
     },
     temperatures: {
+      actual: 'Anlık',
+      target: 'Hedef',
       nozzle: 'Nozul',
       // The H3C's nozzle on the toolhead, by its rack position (#3442).
       mounted: 'Nozul {{n}}',

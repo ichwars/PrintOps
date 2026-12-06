@@ -25,7 +25,7 @@ import { PRINTER_CONTROL_CAPABILITIES, isCloudControlCandidate, isCloudControlUn
 import { FilamentSlotCircle } from '../../components/FilamentSlotCircle';
 import { getColorName } from '../../utils/colors';
 import { MODELS_WITH_CHAMBER_FAN, getStatusDisplay } from './printer-status';
-import { CoverImage, DualNozzleHoverCard, HeaterThermometer, HumidityIndicator, NozzleBadge, NozzleIcon, NozzleRackCard, NozzleSlotHoverCard, TemperatureIndicator } from './printer-card-visuals';
+import { CoverImage, DualNozzleHoverCard, HeaterTemperatureReadings, HeaterThermometer, HumidityIndicator, NozzleBadge, NozzleIcon, NozzleRackCard, NozzleSlotHoverCard, TemperatureIndicator } from './printer-card-visuals';
 import { IndicatorControlPopover, NozzleTemperatureControlBox } from './printer-toolbar';
 import { AmsNameHoverCard } from './AmsNameHoverCard';
 import { DRYING_POPOVER_ESTIMATED_HEIGHT, DRYING_POPOVER_WIDTH } from './printer-card-constants';
@@ -766,12 +766,15 @@ return (
               const nozzleHeating = status.temperatures.nozzle_heating || status.temperatures.nozzle_2_heating || false;
               const bedHeating = status.temperatures.bed_heating || false;
               const chamberHeating = status.temperatures.chamber_heating || false;
+              const hasChamberHeater = status.supports_chamber_heater === true;
+              const showChamber = status.temperatures.chamber != null
+                || (hasChamberHeater && status.temperatures.chamber_target != null);
               const isDualNozzle = printer.nozzle_count === 2 || status.temperatures.nozzle_2 !== undefined;
               const availableHeaterKinds: HeaterSensorKind[] = (() => {
                 const kinds: HeaterSensorKind[] = ['nozzle'];
                 if (status.temperatures.nozzle_2 !== undefined) kinds.push('nozzle_2');
                 kinds.push('bed');
-                if (status.temperatures.chamber !== undefined) kinds.push('chamber');
+                if (showChamber) kinds.push('chamber');
                 return kinds;
               })();
               // active_extruder: 0=right, 1=left
@@ -932,9 +935,7 @@ return (
                       </button>
                       <HeaterThermometer className="w-3.5 h-3.5 mb-0.5" color="text-blue-400" isHeating={bedHeating} />
                       <p className="text-[9px] text-bambu-gray">{t('printers.temperatures.bed')}</p>
-                      <p className="text-[11px] text-white">
-                        {Math.round(status.temperatures.bed || 0)}°C
-                      </p>
+                      <HeaterTemperatureReadings actual={status.temperatures.bed} target={status.temperatures.bed_target} />
                       {statusControlMenu === 'bed-temp' && (
                         <IndicatorControlPopover
                           title={t('orders.runtimeDomain.cameraControls.setBed')}
@@ -948,51 +949,47 @@ return (
                         />
                       )}
                     </div>
-                    {status.temperatures.chamber !== undefined && (() => {
-                      // Sensor-only models (X1C, X1E, P2S) show the chamber reading
-                      // but can't act on M141, so we keep the card read-only there.
-                      const hasChamberHeater = status.supports_chamber_heater === true;
-                      return (
-                        <div
-                          className={hasChamberHeater
-                            ? statusControlClass
-                            : 'relative text-center px-2 py-1.5 bg-bambu-dark rounded-lg flex-1 flex flex-col justify-center items-center'}
-                          title={hasChamberHeater ? temperatureControlTitle : undefined}
-                          onClick={hasChamberHeater
-                            ? () => canUseTemperatureControls && setStatusControlMenu(statusControlMenu === 'chamber-temp' ? null : 'chamber-temp')
-                            : undefined}
+                    {showChamber && (
+                      <div
+                        className={hasChamberHeater
+                          ? statusControlClass
+                          : 'relative text-center px-2 py-1.5 bg-bambu-dark rounded-lg flex-1 flex flex-col justify-center items-center'}
+                        title={hasChamberHeater ? temperatureControlTitle : undefined}
+                        onClick={hasChamberHeater
+                          ? () => canUseTemperatureControls && setStatusControlMenu(statusControlMenu === 'chamber-temp' ? null : 'chamber-temp')
+                          : undefined}
+                      >
+                        <button
+                          type="button"
+                          className="absolute top-0.5 right-0.5 p-0.5 rounded text-bambu-gray hover:text-white hover:bg-white/10 transition-colors"
+                          title={t('printers.heaterHistory.openLabel', 'View heater history')}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setHeaterHistoryModal({ initialKind: 'chamber', availableKinds: availableHeaterKinds });
+                          }}
                         >
-                          <button
-                            type="button"
-                            className="absolute top-0.5 right-0.5 p-0.5 rounded text-bambu-gray hover:text-white hover:bg-white/10 transition-colors"
-                            title={t('printers.heaterHistory.openLabel', 'View heater history')}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setHeaterHistoryModal({ initialKind: 'chamber', availableKinds: availableHeaterKinds });
-                            }}
-                          >
-                            <LineChartIcon className="w-2.5 h-2.5" />
-                          </button>
-                          <HeaterThermometer className="w-3.5 h-3.5 mb-0.5" color="text-green-400" isHeating={chamberHeating} />
-                          <p className="text-[9px] text-bambu-gray">{t('printers.temperatures.chamber')}</p>
-                          <p className="text-[11px] text-white">
-                            {Math.round(status.temperatures.chamber || 0)}°C
-                          </p>
-                          {hasChamberHeater && statusControlMenu === 'chamber-temp' && (
-                            <IndicatorControlPopover
-                              title={t('orders.runtimeDomain.cameraControls.setChamber')}
-                              unit="°C"
-                              customMin={0}
-                              customMax={60}
-                              isPending={chamberTemperatureMutation.isPending}
-                              options={buildPresetOptions(chamberTempPresets, 'C')}
-                              onClose={() => setStatusControlMenu(null)}
-                              onSubmit={(target) => chamberTemperatureMutation.mutate(target)}
-                            />
-                          )}
-                        </div>
-                      );
-                    })()}
+                          <LineChartIcon className="w-2.5 h-2.5" />
+                        </button>
+                        <HeaterThermometer className="w-3.5 h-3.5 mb-0.5" color="text-green-400" isHeating={chamberHeating} />
+                        <p className="text-[9px] text-bambu-gray">{t('printers.temperatures.chamber')}</p>
+                        <HeaterTemperatureReadings
+                          actual={status.temperatures.chamber}
+                          target={hasChamberHeater ? status.temperatures.chamber_target : undefined}
+                        />
+                        {hasChamberHeater && statusControlMenu === 'chamber-temp' && (
+                          <IndicatorControlPopover
+                            title={t('orders.runtimeDomain.cameraControls.setChamber')}
+                            unit="°C"
+                            customMin={0}
+                            customMax={60}
+                            isPending={chamberTemperatureMutation.isPending}
+                            options={buildPresetOptions(chamberTempPresets, 'C')}
+                            onClose={() => setStatusControlMenu(null)}
+                            onSubmit={(target) => chamberTemperatureMutation.mutate(target)}
+                          />
+                        )}
+                      </div>
+                    )}
                     {/* Active nozzle indicator for dual-nozzle printers */}
                     {isDualNozzle && (
                       <DualNozzleHoverCard
