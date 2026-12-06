@@ -87,6 +87,16 @@ describe('Layout', () => {
   });
 
   describe('rendering', () => {
+    it.each([
+      { expanded: 'false', asset: '/img/printops_icon.png' },
+      { expanded: 'true', asset: darkWordmark },
+    ])('renders the correct desktop sidebar mark with expanded=$expanded', async ({ expanded, asset }) => {
+      vi.mocked(localStorage.getItem).mockImplementation(key => key === 'sidebarExpanded' ? expanded : null);
+      render(<Layout />);
+      const sidebar = within(await screen.findByRole('complementary'));
+      expect(sidebar.getByRole('img', { name: 'PrintOps' })).toHaveAttribute('src', asset);
+    });
+
     it('uses the dark app wordmark in the mobile header with a light system theme', async () => {
       vi.mocked(localStorage.getItem).mockImplementation(key => key === 'theme-mode' ? 'dark' : null);
       const originalMatchMedia = window.matchMedia;
