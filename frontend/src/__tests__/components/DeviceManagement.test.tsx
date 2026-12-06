@@ -112,6 +112,58 @@ describe('DeviceManagement cards', () => {
     expect(screen.queryByLabelText('Bezeichnung')).not.toBeInTheDocument();
   });
 
+  it('keeps the selected printer model on a connection error and sends it again on retry', async () => {
+    useDeviceHandlers();
+    const submissions: unknown[] = [];
+    server.use(
+      http.post('/api/v1/printers/', async ({ request }) => {
+        submissions.push(await request.json());
+        if (submissions.length === 1) {
+          return HttpResponse.json({
+            detail: { code: 'printer_connection_failed', message: 'MQTT probe failed' },
+          }, { status: 400 });
+        }
+        return HttpResponse.json(printer);
+      }),
+    );
+    const user = userEvent.setup();
+    render(<PrinterManagementCard locale="de-DE" />);
+
+    await user.click(await screen.findByRole('button', { name: 'Drucker hinzufügen' }));
+    await user.type(screen.getByLabelText('Bezeichnung'), 'Testdrucker');
+    await user.type(screen.getByLabelText('Seriennummer'), 'TESTP2S00000001');
+    await user.type(screen.getByLabelText('IP / Hostname'), '192.0.2.1');
+    await user.type(screen.getByLabelText('Zugriffscode'), 'testcode');
+
+    const save = screen.getByRole('button', { name: 'Drucker speichern' });
+    const model = screen.getByRole('combobox', { name: 'Modell (optional)' });
+    expect(save).toBeEnabled();
+
+    await user.click(model);
+    await user.click(screen.getByRole('option', { name: 'H2C', exact: true }));
+    expect(save).toBeDisabled();
+    await user.click(screen.getByRole('combobox', { name: /Modellcode/i }));
+    await user.click(screen.getByRole('option', { name: 'O1C', exact: true }));
+    expect(save).toBeEnabled();
+
+    await user.click(model);
+    await user.click(screen.getByRole('option', { name: 'P2S', exact: true }));
+    expect(screen.queryByRole('combobox', { name: /Modellcode/i })).not.toBeInTheDocument();
+    await user.click(save);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Keine Verbindung zum Drucker möglich');
+    expect(screen.getByLabelText('Bezeichnung')).toHaveValue('Testdrucker');
+    expect(model).toHaveTextContent('P2S');
+
+    await user.click(save);
+    await waitFor(() => expect(screen.queryByLabelText('Seriennummer')).not.toBeInTheDocument());
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(submissions).toHaveLength(2);
+    for (const submission of submissions) {
+      expect(submission).toMatchObject({ model: 'P2S' });
+      expect(submission).not.toHaveProperty('model_code');
+    }
+  });
+
   it('renders Dutch device labels and accessible add forms using the requested locale', async () => {
     useDeviceHandlers();
     const user = userEvent.setup();

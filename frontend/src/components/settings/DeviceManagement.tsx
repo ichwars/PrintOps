@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import {
   api,
+  ApiError,
   type Equipment,
   type EquipmentInput,
   type Printer,
@@ -19,6 +20,7 @@ import {
 import { Button, DatePicker, IconButton, NumberField, TextField } from '../ui';
 import { resolveSupportedLanguage } from '../../i18n';
 import { dashboardStyles } from '../dashboardStyles';
+import { PrinterModelFields } from '../PrinterModelFields';
 
 function useDeviceTranslation(locale: string) {
   const language = resolveSupportedLanguage(locale);
@@ -103,6 +105,8 @@ function DeviceMetric({
 
 export function PrinterManagementCard({ locale }: { locale: string }) {
   const tr = useDeviceTranslation(locale);
+  const language = resolveSupportedLanguage(locale);
+  const { t } = useTranslation(undefined, { lng: language });
   const queryClient = useQueryClient();
   const { data: printers = [] } = useQuery({
     queryKey: ['printers'],
@@ -116,6 +120,10 @@ export function PrinterManagementCard({ locale }: { locale: string }) {
       void queryClient.invalidateQueries({ queryKey: ['printers'] });
     },
   });
+  const { error } = createPrinter;
+  const createError = error instanceof ApiError && error.code === 'printer_connection_failed'
+    ? t('printers.toast.connectionFailedNotAdded')
+    : error?.message || t('printers.toast.failedToAdd');
 
   return (
     <section
@@ -132,7 +140,15 @@ export function PrinterManagementCard({ locale }: { locale: string }) {
         title={tr('printersTitle')}
         description={tr('printersDescription')}
         action={
-          <Button className="text-black!" size="sm" onClick={() => setPrinterDraft(initialPrinter())}>
+          <Button
+            className="text-black!"
+            size="sm"
+            disabled={createPrinter.isPending}
+            onClick={() => {
+              createPrinter.reset();
+              setPrinterDraft(initialPrinter());
+            }}
+          >
             <Plus className="h-4 w-4" />
             {tr('addPrinter')}
           </Button>
@@ -164,6 +180,24 @@ export function PrinterManagementCard({ locale }: { locale: string }) {
                   className={inputClass}
                 />
             ))}
+            <PrinterModelFields
+              label={t('printers.modal.modelOptional')}
+              model={printerDraft.model}
+              modelCode={printerDraft.model_code}
+              disabled={createPrinter.isPending}
+              controlClassName={inputClass}
+              language={language}
+              onChange={({ model, model_code }) => setPrinterDraft({
+                ...printerDraft,
+                model: model || undefined,
+                model_code: model_code || undefined,
+              })}
+            />
+            {error && (
+              <p role="alert" className="rounded-lg border border-red-500/40 bg-red-500/10 p-3 text-sm break-words text-red-700 sm:col-span-2 dark:text-red-300">
+                {createError}
+              </p>
+            )}
             <div className="flex flex-wrap items-end justify-end gap-2 sm:col-span-2">
               <Button
                 className="text-black!"
@@ -174,12 +208,21 @@ export function PrinterManagementCard({ locale }: { locale: string }) {
                   !printerDraft.serial_number ||
                   !printerDraft.ip_address ||
                   !printerDraft.access_code ||
+                  (printerDraft.model === 'H2C' && !printerDraft.model_code) ||
                   createPrinter.isPending
                 }
               >
                 {tr('savePrinter')}
               </Button>
-              <Button size="sm" variant="secondary" onClick={() => setPrinterDraft(null)}>
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={createPrinter.isPending}
+                onClick={() => {
+                  createPrinter.reset();
+                  setPrinterDraft(null);
+                }}
+              >
                 {tr('cancel')}
               </Button>
             </div>
