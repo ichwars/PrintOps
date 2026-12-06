@@ -487,7 +487,6 @@ function NewSpoolTouchForm({ currencySymbol, onCreated, selectedSpool, spoolmanM
   const [colorCatalog, setColorCatalog] = useState<
     { manufacturer: string; color_name: string; hex_color: string; material: string | null }[]
   >([]);
-  const [presetInputValue, setPresetInputValue] = useState('');
   const [recentColors, setRecentColors] = useState<ColorPreset[]>([]);
 
   const [printersWithCalibrations, setPrintersWithCalibrations] = useState<PrinterWithCalibrations[]>([]);
@@ -715,14 +714,13 @@ function NewSpoolTouchForm({ currencySymbol, onCreated, selectedSpool, spoolmanM
 
   const handleCreate = async () => {
     setCreateError(null);
-    const validation = validateForm(formData, viewMode === 'simple' ? true : quickAdd);
+    const validation = validateForm(formData, viewMode === 'simple' || quickAdd, false, false);
     if (!validation.isValid) {
       setErrors(validation.errors);
       setActiveSubTab('filament');
       return;
     }
 
-    const presetName = selectedPresetOption?.displayName || presetInputValue || null;
     const payload = {
       material: formData.material,
       subtype: formData.subtype || null,
@@ -736,7 +734,7 @@ function NewSpoolTouchForm({ currencySymbol, onCreated, selectedSpool, spoolmanM
       core_weight_catalog_id: formData.core_weight_catalog_id,
       weight_used: formData.weight_used,
       slicer_filament: formData.slicer_filament || null,
-      slicer_filament_name: presetName,
+      slicer_filament_name: formData.slicer_filament_name,
       nozzle_temp_min: null,
       nozzle_temp_max: null,
       note: formData.note || null,
@@ -938,8 +936,6 @@ function NewSpoolTouchForm({ currencySymbol, onCreated, selectedSpool, spoolmanM
               updateField={updateField}
               cloudAuthenticated={cloudAuthenticated}
               loadingCloudPresets={loadingCloudPresets}
-              presetInputValue={presetInputValue}
-              setPresetInputValue={setPresetInputValue}
               selectedPresetOption={selectedPresetOption}
               filamentOptions={filamentOptions}
               availableBrands={availableBrands}

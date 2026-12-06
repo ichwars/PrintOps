@@ -31,6 +31,7 @@ export interface SpoolFormData {
   core_weight_catalog_id: number | null;
   weight_used: number;
   slicer_filament: string;
+  slicer_filament_name: string | null;
   note: string;
   cost_per_kg: number | null;
   // User-defined category + per-spool low-stock threshold override (#729).
@@ -55,6 +56,7 @@ export const defaultFormData: SpoolFormData = {
   core_weight_catalog_id: null,
   weight_used: 0,
   slicer_filament: '',
+  slicer_filament_name: null,
   note: '',
   cost_per_kg: null,
   category: '',
@@ -107,8 +109,7 @@ export interface SectionProps {
 export interface FilamentSectionProps extends SectionProps {
   cloudAuthenticated: boolean;
   loadingCloudPresets: boolean;
-  presetInputValue: string;
-  setPresetInputValue: (value: string) => void;
+  presetRequired?: boolean;
   selectedPresetOption?: FilamentOption;
   filamentOptions: FilamentOption[];
   availableBrands: string[];
@@ -182,6 +183,7 @@ export function validateForm(
   formData: SpoolFormData,
   quickAdd = false,
   spoolmanMode = false,
+  presetRequired = true,
 ): ValidationResult {
   const errors: Partial<Record<keyof SpoolFormData, string>> = {};
 
@@ -196,7 +198,7 @@ export function validateForm(
     };
   }
 
-  if (!formData.slicer_filament) {
+  if (presetRequired && !formData.slicer_filament) {
     errors.slicer_filament = 'Slicer preset is required';
   }
 
