@@ -6,10 +6,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { lexwareApi, type LexwareConnection, type LexwareOrganization } from '../../api/client/lexware';
 import { LexwareConnectionCard } from '../../components/settings/lexware/LexwareConnectionCard';
 import { LexwareConnectionDialog } from '../../components/settings/lexware/LexwareConnectionDialog';
-import printOpsLogo from '../../assets/printops-logo.svg';
+import darkWordmark from '../../assets/printops-logo-dark.svg';
 import i18n from '../../i18n';
 
 vi.mock('../../contexts/ToastContext', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
+vi.mock('../../contexts/ThemeContext', () => ({ useTheme: () => ({ resolvedMode: 'dark' }) }));
 
 const profiles = [{ id: 7, name: 'Studio Berlin' }, { id: 8, name: 'Studio Hamburg' }];
 const organization: LexwareOrganization = { organization_id: 'org-one', company_name: 'Source GmbH' };
@@ -171,7 +172,7 @@ describe('Lexware connection dialog', () => {
 describe('Lexware connection banner', () => {
   it('uses the app wordmark for the PrintOps logo', () => {
     mount(<LexwareConnectionCard connection={connection} profileName="Studio Berlin" />);
-    expect(screen.getByRole('img', { name: 'PrintOps' })).toHaveAttribute('src', printOpsLogo);
+    expect(screen.getByRole('img', { name: 'PrintOps' })).toHaveAttribute('src', darkWordmark);
   });
 
   it('supports arrow keys, Escape, outside dismissal and restores focus after managing the key', async () => {
