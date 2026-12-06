@@ -4,6 +4,8 @@ All notable changes to PrintOps will be documented in this file.
 
 ## Unreleased
 
+- Update DOMPurify to 3.5.1 for frontend HTML sanitization and filelock to 4.3.3 for development tooling.
+
 - Enable Home Assistant MQTT discovery under Settings → Integrations → Smart Home → MQTT Publishing. Home Assistant finds printers and AMS units with sensors and print events on the configured broker. See the [MQTT discovery guide](docs/home-assistant-discovery.md).
 
 ## [1.2.8.5] - 2026-11-28
