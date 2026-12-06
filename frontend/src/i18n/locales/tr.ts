@@ -2762,7 +2762,7 @@ export default {
       printerUpdated: 'Yazıcı güncellendi',
       failedToDelete: 'Yazıcı silinemedi',
       failedToAdd: 'Yazıcı eklenemedi',
-      connectionFailedNotAdded: 'Yazıcıya bağlanılamadı. IP, seri numarası ve erişim kodunu doğrulayın ve yalnızca LAN modunun açık olduğunu onaylayın. Yazıcı eklenmedi.',
+      connectionFailedNotAdded: 'Yazıcıya bağlanılamadı. IP, seri numarası ve erişim kodunu doğrulayın. Yazıcı eklenmedi.',
       failedToUpdate: 'Yazıcı güncellenemedi',
       commandSent: 'Komut gönderildi',
       failedToSendCommand: 'Komut gönderilemedi',

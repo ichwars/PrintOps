@@ -7,6 +7,7 @@ import type { PrinterCreate, DiscoveredPrinter, PrinterDiagnosticResult } from '
 import { Card, CardContent } from '../../components/Card';
 import { Button } from '../../components/Button';
 import { ConnectionDiagnosticModal, DiagnosticChecklist } from '../../components/ConnectionDiagnostic';
+import { PrinterModelFields } from '../../components/PrinterModelFields';
 import { mapModelCode } from './printer-status';
 
 export function AddPrinterModal({
@@ -431,66 +432,13 @@ export function AddPrinterModal({
                 placeholder={t('printers.modal.fromPrinterSettings')}
               />
             </div>
-            <div>
-              <label className="block text-sm text-bambu-gray mb-1">{t('printers.modal.modelOptional')}</label>
-              <LegacySelect
-                className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
-                value={form.model || ''}
-                disabled={isBusy}
-                onChange={(e) => setForm({
-                  ...form,
-                  model: e.target.value,
-                  model_code: e.target.value === 'H2C' ? form.model_code : '',
-                })}
-              >
-                <option value="">{t('printers.modal.selectModel')}</option>
-                <optgroup label="A1 Series">
-                  <option value="A1">A1</option>
-                  <option value="A1 Mini">A1 Mini</option>
-                </optgroup>
-                <optgroup label="A2 Series">
-                  <option value="A2L">A2L</option>
-                </optgroup>
-                <optgroup label="H2 Series">
-                  <option value="H2C">H2C</option>
-                  <option value="H2D">H2D</option>
-                  <option value="H2D Pro">H2D Pro</option>
-                  <option value="H2S">H2S</option>
-                </optgroup>
-                <optgroup label="P Series">
-                  <option value="P1P">P1P</option>
-                  <option value="P1S">P1S</option>
-                  <option value="P2S">P2S</option>
-                </optgroup>
-                <optgroup label="X1 Series">
-                  <option value="X1">X1</option>
-                  <option value="X1C">X1 Carbon</option>
-                  <option value="X1E">X1E</option>
-                </optgroup>
-                <optgroup label="X2 Series">
-                  <option value="X2D">X2D</option>
-                </optgroup>
-              </LegacySelect>
-            </div>
-            {form.model === 'H2C' && (
-              <div>
-                <label className="block text-sm text-bambu-gray mb-1">{t('printers.modal.rawModelCode', 'Raw model code')}</label>
-                <LegacySelect
-                  required
-                  className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
-                  value={form.model_code || ''}
-                  disabled={isBusy}
-                  onChange={(e) => setForm({ ...form, model_code: e.target.value })}
-                >
-                  <option value="">{t('printers.modal.selectRawModelCode', 'Select the code reported by the device')}</option>
-                  <option value="O1C">O1C</option>
-                  <option value="O1C2">O1C2 ({t('printers.modal.dualNozzle', 'dual nozzle')})</option>
-                </LegacySelect>
-                <p className="text-xs text-amber-500 mt-1">
-                  {t('printers.modal.h2cMappingSafety', 'Physical H2C nozzle mappings remain disabled until this exact model code and firmware are hardware-validated.')}
-                </p>
-              </div>
-            )}
+            <PrinterModelFields
+              label={t('printers.modal.modelOptional')}
+              model={form.model}
+              modelCode={form.model_code}
+              disabled={isBusy}
+              onChange={(selection) => setForm((current) => ({ ...current, ...selection }))}
+            />
             <div>
               <label className="block text-sm text-bambu-gray mb-1">{t('printers.modal.locationGroup')}</label>
               <TextField

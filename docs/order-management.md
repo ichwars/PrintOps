@@ -189,6 +189,11 @@ eine doppelte Gerätepflege ist nicht erforderlich. Ein 3MF-Upload übernimmt
 Plattenzahl, Druckzeit und Materialverbrauch, soweit diese Angaben im Archiv
 enthalten sind.
 
+Unter **Drucker hinzufügen** steht dieselbe optionale Modellauswahl wie auf der
+Druckerseite zur Verfügung. PrintOps speichert das ausgewählte Modell direkt mit
+dem neuen Drucker. Beim H2C ist zusätzlich der am Gerät gemeldete Rohmodellcode
+erforderlich.
+
 Die Freigabe unterscheidet harte Blocker von fachlichen Warnungen. Warnungen
 benötigen eine dokumentierte Begründung und werden mit der unveränderlichen
 Revision gespeichert. Freigegebene Kalkulationen können nicht überschrieben,
