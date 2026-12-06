@@ -87,8 +87,8 @@ export function TemperatureFanPresets({ settings, onChange }: Props) {
           ))}
           <span className="col-start-1 row-start-1">{message}</span>
         </div>
-        <div className="sr-only" aria-live="polite" aria-relevant="additions">
-          {announcement && <span key={announcement.id}>{announcement.text}</span>}
+        <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+          {announcement}
         </div>
       </CardContent>
     </Card>
