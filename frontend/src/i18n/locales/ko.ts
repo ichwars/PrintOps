@@ -2535,6 +2535,8 @@ export default {
       "title": "상태",
     },
     temperatures: {
+      actual: '현재',
+      target: '목표',
       nozzle: '노즐',
       // The H3C's nozzle on the toolhead, by its rack position (#3442).
       mounted: '노즐 {{n}}',

@@ -528,6 +528,24 @@ export interface HeaterThermometerProps {
   isHeating: boolean;
 }
 
+export function HeaterTemperatureReadings({ actual, target }: { actual?: number; target?: number }) {
+  const { t } = useTranslation();
+  return (
+    <dl className="flex flex-wrap justify-center gap-x-2 gap-y-0.5 text-[11px] tabular-nums">
+      <div className="flex items-baseline gap-1">
+        <dt className="text-bambu-gray-light">{t('printers.temperatures.actual')}</dt>
+        <dd className="font-medium text-white">{actual == null ? '—' : Math.round(actual) + '°C'}</dd>
+      </div>
+      {target != null && (
+        <div className="flex items-baseline gap-1">
+          <dt className="text-bambu-gray-light">{t('printers.temperatures.target')}</dt>
+          <dd className="text-white">{Math.round(target)}°C</dd>
+        </div>
+      )}
+    </dl>
+  );
+}
+
 export function HeaterThermometer({ className, color, isHeating }: HeaterThermometerProps) {
   // Extract the actual color from Tailwind class for SVG fill
   const colorMap: Record<string, string> = {
