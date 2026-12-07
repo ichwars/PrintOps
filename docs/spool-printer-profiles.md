@@ -20,6 +20,13 @@ Choosing **Generic material preset** writes an explicit empty override. It does
 not inherit the general preset or the previous spool's AMS preset. Choosing
 **Use general preset** removes the override. Copies and bulk-created spools
 receive their configured overrides; ordinary edits preserve untouched mappings.
+
+In the **Filament** tab, choose **Remove** next to **Slicer Preset** while editing
+or copying a spool, then save. This clears the general preset's code and name
+while retaining configured model overrides and K profiles. Closing the preset
+search without choosing an option preserves the saved name even when its preset
+is missing from the list.
+
 If the separate model-map save fails, the editor retains the draft and saved
 spool IDs. Retrying saves the profiles without repeating a successful spool
 create or update; bulk retries reuse every created ID. The editor reports success

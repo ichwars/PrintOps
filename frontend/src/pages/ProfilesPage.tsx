@@ -54,6 +54,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { KProfilesView } from '../components/KProfilesView';
 import { LocalProfilesView } from '../components/LocalProfilesView';
 import { OrcaCloudView } from '../components/OrcaCloudView';
+import { PresetFieldSelect } from '../components/PresetFieldSelect';
 import { FileInput, LegacySelect, TextArea, TextField } from '../components/ui';
 
 type TFunction = (key: string, options?: Record<string, unknown>) => string;
@@ -1648,16 +1649,13 @@ function CreatePresetModal({
 
     if (field.type === 'select') {
       return (
-        <LegacySelect
-          value={(value as string) || ''}
-          onChange={(e) => updateField(field.key, e.target.value)}
-          className={baseClass}
-        >
-          <option value="">{placeholder}</option>
-          {field.options?.map(opt => (
-            <option key={opt.value} value={opt.value}>{opt.label}</option>
-          ))}
-        </LegacySelect>
+        <PresetFieldSelect
+          field={field}
+          value={field.key === 'filament_type' ? formatValue(value) : String(value || '')}
+          placeholder={placeholder}
+          controlClassName={baseClass}
+          onValueChange={next => updateField(field.key, next)}
+        />
       );
     }
 

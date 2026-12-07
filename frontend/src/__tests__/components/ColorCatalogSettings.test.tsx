@@ -11,7 +11,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { render } from '../utils';
 import { api } from '../../api/client';
 import { ColorCatalogSettings } from '../../components/ColorCatalogSettings';
@@ -165,4 +165,33 @@ describe('ColorCatalogSettings — inline edit (#1154)', () => {
     // The inline effect editor reflects the seed.
     expect(screen.getByRole('combobox', { name: 'Effect' })).toHaveTextContent(/galaxy/i);
   });
+});
+
+it('announces the deleted color after closing the confirmation dialog', async () => {
+  vi.mocked(api.getColorCatalog).mockResolvedValueOnce([{
+    id: 7,
+    manufacturer: 'Test',
+    color_name: 'Ocean',
+    hex_color: '#125678',
+    material: 'PLA',
+    is_default: false,
+  }]);
+  vi.mocked(api.deleteColorEntry).mockResolvedValueOnce({ status: 'ok' });
+  const { container } = render(<ColorCatalogSettings />);
+  fireEvent.click(await screen.findByRole('button', { name: /Delete.*Ocean/ }));
+
+  vi.useFakeTimers();
+  try {
+    const dialog = screen.getByRole('dialog');
+    await act(async () => fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' })));
+
+    expect(api.deleteColorEntry).toHaveBeenCalledWith(7);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    const status = container.querySelector('[role="status"][aria-live="polite"]');
+    expect(status).toBeEmptyDOMElement();
+    act(() => vi.advanceTimersByTime(800));
+    expect(status).toHaveTextContent('Color deleted · Test · PLA · Ocean · #125678');
+  } finally {
+    vi.useRealTimers();
+  }
 });

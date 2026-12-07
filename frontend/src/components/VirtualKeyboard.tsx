@@ -151,6 +151,7 @@ export function VirtualKeyboard({ onVisibilityChange }: { onVisibilityChange?: (
       {!closing && (
       <div
         ref={containerRef}
+        data-virtual-keyboard
         className="relative z-[9999] shrink-0"
         onMouseDown={(e) => e.preventDefault()}
         onTouchStart={(e) => {

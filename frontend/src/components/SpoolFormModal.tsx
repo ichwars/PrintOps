@@ -104,6 +104,7 @@ export function SpoolFormModal({
 
   const isEditing = mode === 'edit';
   const isCopying = mode === 'copy';
+  const presetRequired = mode === 'create' && !spoolmanMode;
 
   // Retain successful creation results until the separate profile saves finish.
   const createdTargets = useRef<InventorySpool[]>([]);
@@ -138,7 +139,6 @@ export function SpoolFormModal({
   const [cloudAuthenticated, setCloudAuthenticated] = useState(false);
   const [loadingCloudPresets, setLoadingCloudPresets] = useState(false);
   const [cloudPresets, setCloudPresets] = useState<SlicerSetting[]>([]);
-  const [presetInputValue, setPresetInputValue] = useState('');
 
   // Spool catalog
   const [spoolCatalog, setSpoolCatalog] = useState<SpoolCatalogEntry[]>([]);
@@ -450,6 +450,7 @@ export function SpoolFormModal({
           core_weight_catalog_id: spool.core_weight_catalog_id ?? null,
           weight_used: isCopying ? 0 : spool.weight_used || 0,
           slicer_filament: repairLegacyBambuFilamentId(spool.slicer_filament, spool.slicer_filament_name),
+          slicer_filament_name: spool.slicer_filament_name ?? null,
           note: spool.note || '',
           cost_per_kg: spool.cost_per_kg ?? null,
           category: spool.category || '',
@@ -457,7 +458,6 @@ export function SpoolFormModal({
           location_id: spool.location_id ?? null,
           spoolman_filament_id: null,
         });
-        setPresetInputValue(spool.slicer_filament_name || spool.slicer_filament || '');
 
         // Load K-profiles for this spool
         if (spool.k_profiles && spool.k_profiles.length > 0) {
@@ -473,7 +473,6 @@ export function SpoolFormModal({
         }
       } else {
         setFormData(defaultFormData);
-        setPresetInputValue('');
         setSelectedProfiles(new Set());
         setQuickAdd(false);
         setQuantity(1);
@@ -893,7 +892,7 @@ export function SpoolFormModal({
   if (!isOpen) return null;
 
   const handleSubmit = () => {
-    const validation = validateForm(formData, quickAdd, spoolmanMode);
+    const validation = validateForm(formData, quickAdd, spoolmanMode, presetRequired);
     if (!validation.isValid) {
       setErrors(validation.errors);
       if (validation.errors.slicer_filament || validation.errors.material || validation.errors.brand || validation.errors.subtype) {
@@ -901,9 +900,6 @@ export function SpoolFormModal({
       }
       return;
     }
-
-    // Find preset name from selected option
-    const presetName = selectedPresetOption?.displayName || presetInputValue || null;
 
     const data: Record<string, unknown> = {
       material: formData.material || null,
@@ -919,7 +915,7 @@ export function SpoolFormModal({
           ? { core_weight: formData.core_weight } : {})
         : { core_weight: formData.core_weight, core_weight_catalog_id: formData.core_weight_catalog_id }),
       slicer_filament: formData.slicer_filament || null,
-      slicer_filament_name: presetName,
+      slicer_filament_name: formData.slicer_filament_name || selectedPresetOption?.displayName || null,
       nozzle_temp_min: null,
       nozzle_temp_max: null,
       note: formData.note || null,
@@ -1083,8 +1079,7 @@ export function SpoolFormModal({
                   updateField={updateField}
                   cloudAuthenticated={cloudAuthenticated}
                   loadingCloudPresets={loadingCloudPresets}
-                  presetInputValue={presetInputValue}
-                  setPresetInputValue={setPresetInputValue}
+                  presetRequired={presetRequired}
                   selectedPresetOption={selectedPresetOption}
                   filamentOptions={filamentOptions}
                   availableBrands={availableBrands}
