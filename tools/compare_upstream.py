@@ -24,6 +24,30 @@ PATCH_LABELS = {
 }
 
 
+PRIORITIES = ("Wichtig", "Optional", "Prüfen", "Unwichtig")
+
+
+def suggested_priority(subject: str, paths: list[str], patch_status: str) -> str:
+    """A triage suggestion from Git metadata, independent of any user decision."""
+    if patch_status == "merge_nicht_geprueft":
+        return "Prüfen"
+    if re.search(r"\b(security|cve|vulnerabilit\w*|data loss|regression|crash)\b", subject, re.I):
+        return "Wichtig"
+    if paths and all(
+        path.lower().startswith(("docs/", "tests/", "backend/tests/", "frontend/src/i18n/"))
+        or path.lower().endswith((".md", ".po"))
+        for path in paths
+    ):
+        return "Unwichtig"
+    if re.search(r"^(docs|test|style|chore)(?:\([^)]*\))?:|\bbackers\b", subject, re.I):
+        return "Unwichtig"
+    if re.search(r"^(fix|fixes|hotfix|prevent|repair)\b", subject, re.I):
+        return "Wichtig"
+    if re.search(r"^(feat|feature|add|support|perf|improve)\b", subject, re.I):
+        return "Optional"
+    return "Prüfen"
+
+
 @dataclass
 class Commit:
     sha: str
@@ -47,39 +71,54 @@ def resolve_commit(ref: str) -> str:
     return git("rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}").strip()
 
 
-def log_records(ref: str, format_string: str, width: int) -> list[list[str]]:
-    fields = git("log", "-z", f"--format={format_string}", ref, "--").split("\0")[:-1]
+def log_records(ref: str, format_string: str, width: int, *exclude: str) -> list[list[str]]:
+    fields = git("log", "-z", f"--format={format_string}", ref, *exclude, "--").split("\0")[:-1]
     if len(fields) % width:
         raise ValueError("Git-Commit-Metadaten konnten nicht gelesen werden")
     return [fields[index : index + width] for index in range(0, len(fields), width)]
 
 
-def compare(printops: str, upstream: str, reviewed: str) -> tuple[list[Commit], int, int, str]:
+def compare(printops: str, upstream: str, reviewed: str, *, weekly: bool = False) -> tuple[list[Commit], int, int, str]:
     if git("rev-parse", "--is-shallow-repository").strip() == "true":
         raise ValueError("Der Abgleich benötigt die vollständige Git-Historie (fetch-depth: 0)")
     git("merge-base", "--is-ancestor", reviewed, upstream)
     common = git("merge-base", printops, upstream).strip()
     own_count = int(git("rev-list", "--count", f"{upstream}..{printops}"))
     new_shas = set(git("rev-list", f"{reviewed}..{upstream}").splitlines())
+    if weekly and not new_shas:
+        return [], own_count, 0, common
     patches = {}
-    for line in git("cherry", printops, upstream).splitlines():
+    for line in git("cherry", printops, upstream, *([reviewed] if weekly else [])).splitlines():
         marker, sha = line.split()
         patches[sha] = "identischer_patch" if marker == "-" else "kein_identischer_patch"
     subjects: dict[str, list[str]] = {}
     for sha, subject in log_records(printops, "%H%x00%s", 2):
         subjects.setdefault(subject, []).append(sha)
     commits = []
-    for sha, parent_string, date, subject in log_records(f"{printops}..{upstream}", "%H%x00%P%x00%cI%x00%s", 4):
+    differing_paths = None
+    if weekly:
+        differing_paths = set(
+            git("diff", "--no-renames", "--name-only", "-z", printops, upstream, "--").split("\0")[:-1]
+        )
+    exclude = [f"^{reviewed}"] if weekly else []
+    for sha, parent_string, date, subject in log_records(
+        f"{printops}..{upstream}", "%H%x00%P%x00%cI%x00%s", 4, *exclude
+    ):
+        if weekly and patches.get(sha) == "identischer_patch":
+            continue
         parents = parent_string.split()
         revisions = [parents[0], sha] if parents else ["--root", sha]
         paths = git("diff-tree", "-r", "--no-commit-id", "--no-renames", "--name-only", "-z", *revisions, "--")
+        changed_paths = paths.split("\0")[:-1]
+        if differing_paths is not None and differing_paths.isdisjoint(changed_paths):
+            continue
         commits.append(
             Commit(
                 sha=sha,
                 parents=parents,
                 date=date,
                 subject=subject,
-                paths=paths.split("\0")[:-1],
+                paths=changed_paths,
                 patch_status="merge_nicht_geprueft" if len(parents) > 1 else patches[sha],
                 subject_matches=subjects.get(subject, []),
                 new_since_review=sha in new_shas,
@@ -221,6 +260,20 @@ def write_reports(
     (output / "report.md").write_text("\n".join(full) + "\n", encoding="utf-8")
     (output / "summary.md").write_text("\n".join(summary) + "\n", encoding="utf-8")
     (output / "notification.txt").write_text("\n".join(notification) + "\n", encoding="utf-8")
+    write_data(output, commits, new, printops, upstream, reviewed, repository)
+
+
+def write_data(
+    output: Path,
+    commits: list[Commit],
+    new: list[Commit],
+    printops: str,
+    upstream: str,
+    reviewed: str,
+    repository: str,
+    *,
+    since: str | None = None,
+) -> None:
     manifest = {
         "schema": 1,
         "repository": repository,
@@ -238,6 +291,8 @@ def write_reports(
             for commit in new
         ],
     }
+    if since is not None:
+        manifest["since"] = since
     (output / "selection.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     with (output / "commits.csv").open("w", encoding="utf-8", newline="") as target:
         writer = csv.writer(target)
@@ -272,6 +327,55 @@ def write_reports(
             )
 
 
+def write_weekly(
+    output: Path,
+    commits: list[Commit],
+    printops: str,
+    upstream: str,
+    reviewed: str,
+    since: str,
+    repository: str,
+    summary_limit: int,
+) -> None:
+    output.mkdir(parents=True, exist_ok=True)
+    heading = [
+        "# PrintOps / Bambuddy: Wochenabgleich",
+        "",
+        f"PrintOps `{printops}` · Bambuddy `{since}` bis `{upstream}`",
+        "",
+    ]
+    groups = {priority: [] for priority in PRIORITIES}
+    for commit in commits:
+        groups[suggested_priority(commit.subject, commit.paths, commit.patch_status)].append(commit)
+    footer = ["", "## Zusammenfassung nach vorgeschlagener Priorität", ""]
+    for priority, changes in groups.items():
+        examples = ", ".join(cell(commit.subject, 95) for commit in changes[:2])
+        footer.append(f"- {priority}: {len(changes)}" + (f" ({examples})" if examples else ""))
+    for filename, limit in (("report.md", len(commits)), ("summary.md", summary_limit)):
+        rows = (
+            commit_table(commits[:limit], compact=filename == "summary.md") if commits else ["Keine neuen Änderungen."]
+        )
+        if len(commits) > limit:
+            rows.append(f"Weitere {len(commits) - limit} Änderungen stehen im vollständigen Bericht.")
+        (output / filename).write_text("\n".join(heading + rows + footer) + "\n", encoding="utf-8")
+    (output / "notification.txt").write_text(
+        f"PrintOps / Bambuddy: Wochenabgleich\nPrintOps {printops[:9]} | Bambuddy {upstream[:9]}\n"
+        f"Neue divergierende Commits: {len(commits)}\n",
+        encoding="utf-8",
+    )
+    write_data(output, commits, commits, printops, upstream, reviewed, repository, since=since)
+
+
+def later_baseline(first: str, other_ref: str) -> str:
+    if not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", other_ref):
+        raise ValueError("Der Vergleichsstand muss eine vollständige Commit-ID sein")
+    other = resolve_commit(other_ref)
+    common = git("merge-base", first, other).strip()
+    if common not in (first, other):
+        raise ValueError("Prüfbasis und Zustellstand liegen auf unterschiedlichen Entwicklungslinien")
+    return other if common == first else first
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=ROOT / "tools" / "upstream-comparison.json")
@@ -280,6 +384,8 @@ def main() -> int:
     parser.add_argument("--printops-repository", default="ichwars/PrintOps")
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--summary-limit", type=int, default=40)
+    parser.add_argument("--weekly", action="store_true", help="List only current changes absent by ancestry and patch")
+    parser.add_argument("--last-delivered", help="Bambuddy commit of the last confirmed weekly report")
     args = parser.parse_args()
     try:
         if not 1 <= args.summary_limit <= 200:
@@ -297,6 +403,23 @@ def main() -> int:
         printops = resolve_commit(args.printops_ref)
         upstream = resolve_commit(args.upstream_ref)
         reviewed = resolve_commit(reviewed_ref)
+        if args.weekly:
+            if "weekly_reviewed_upstream_commit" in config:
+                reviewed = later_baseline(reviewed, config["weekly_reviewed_upstream_commit"])
+            since = reviewed if args.last_delivered is None else later_baseline(reviewed, args.last_delivered)
+            commits, _, _, _ = compare(printops, upstream, since, weekly=True)
+            write_weekly(
+                args.output_dir,
+                commits,
+                printops,
+                upstream,
+                reviewed,
+                since,
+                args.printops_repository,
+                args.summary_limit,
+            )
+            print(f"{len(commits)} aktuelle Bambuddy-Änderungen; Bericht: {args.output_dir}")
+            return 0
         commits, own_count, new_count, common = compare(printops, upstream, reviewed)
         write_reports(
             args.output_dir,
