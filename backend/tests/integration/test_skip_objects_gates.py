@@ -110,8 +110,21 @@ async def assert_scoped_request(http_client, printer_id, method, suffix, headers
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("principal", ["anonymous", "jwt-denied", "key-denied", "bearer-key-denied"])
-async def test_skip_objects_checks_scope_before_durable_drying(async_client, db_session, printer_factory, principal):
+@pytest.mark.parametrize(
+    "principal,expected_status",
+    [
+        ("anonymous", 409),
+        ("jwt-denied", 403),
+        ("key-denied", 403),
+        ("bearer-key-denied", 403),
+        ("jwt-allowed", 409),
+        ("key-allowed", 409),
+        ("bearer-key-allowed", 409),
+    ],
+)
+async def test_skip_objects_checks_scope_before_durable_drying(
+    async_client, db_session, printer_factory, principal, expected_status
+):
     printer = await printer_factory(model="P2S")
     schedule = DryingSchedule(
         printer_id=printer.id,
@@ -126,22 +139,23 @@ async def test_skip_objects_checks_scope_before_durable_drying(async_client, db_
     db_session.add(schedule)
     await db_session.flush()
     now = datetime.now(timezone.utc).replace(tzinfo=None)
-    db_session.add(
-        DryingScheduleRun(
-            schedule_id=schedule.id,
-            printer_id=printer.id,
-            active_printer_id=printer.id,
-            ams_id=0,
-            occurrence_day=now.date().isoformat(),
-            due_at=now,
-            claimed_at=now,
-            status="uncertain",
-        )
+    run = DryingScheduleRun(
+        schedule_id=schedule.id,
+        printer_id=printer.id,
+        active_printer_id=printer.id,
+        ams_id=0,
+        occurrence_day=now.date().isoformat(),
+        due_at=now,
+        claimed_at=now,
+        status="uncertain",
     )
+    db_session.add(run)
+    has_scope = principal.endswith("-allowed")
+    printer_scope = [printer.id] if has_scope else []
     headers = {}
-    if principal == "jwt-denied":
-        group = Group(name="Denied picker", permissions=["printers:control"])
-        user = User(username="denied-picker", groups=[group], allowed_printer_ids=[])
+    if principal.startswith("jwt-"):
+        group = Group(name="Drying test picker", permissions=["printers:control"])
+        user = User(username="drying-test-picker", groups=[group], allowed_printer_ids=printer_scope)
         db_session.add_all([user, Settings(key="auth_enabled", value="true")])
         await db_session.flush()
         headers = {"Authorization": f"Bearer {create_access_token({'sub': user.username})}"}
@@ -150,28 +164,49 @@ async def test_skip_objects_checks_scope_before_durable_drying(async_client, db_
         db_session.add_all(
             [
                 APIKey(
-                    name="denied-object-key",
+                    name="drying-test-key",
                     key_hash=key_hash,
                     key_prefix=key_prefix,
                     can_control_printer=True,
-                    printer_ids=[],
+                    printer_ids=printer_scope,
                     enabled=True,
                 ),
                 Settings(key="auth_enabled", value="true"),
             ]
         )
         headers = (
-            {"Authorization": f"Bearer {full_key}"} if principal == "bearer-key-denied" else {"X-API-Key": full_key}
+            {"Authorization": f"Bearer {full_key}"} if principal.startswith("bearer-key-") else {"X-API-Key": full_key}
         )
     await db_session.commit()
-    with patch("backend.app.api.routes.printers.printer_manager.get_client") as get_client:
-        response = await async_client.post(
-            f"/api/v1/printers/{printer.id}/print/skip-objects", json=[100], headers=headers
-        )
-    assert response.status_code == (409 if principal == "anonymous" else 403), response.text
-    if principal == "anonymous":
-        assert "Scheduled drying owns this printer" in response.json()["detail"]
-    get_client.assert_not_called()
+    client = BambuMQTTClient("192.0.2.1", "software-fixture", "00000000")
+    transport = MagicMock()
+    client._client = transport
+    client.state.connected = True
+    client.state.state = "RUNNING"
+    client.state.printable_objects = {100: {"name": "Part A", "x": None, "y": None}}
+    url = f"/api/v1/printers/{printer.id}/print/skip-objects"
+
+    with patch("backend.app.api.routes.printers.printer_manager.get_client", return_value=client) as get_client:
+        response = await async_client.post(url, json=[100], headers=headers)
+        assert response.status_code == expected_status, response.text
+        if expected_status == 409:
+            assert response.json()["detail"] == "Scheduled drying owns this printer; stop remains available"
+        get_client.assert_not_called()
+        transport.publish.assert_not_called()
+        assert client.state.skipped_objects == []
+
+        if has_scope:
+            run.active_printer_id = None
+            run.status = "completed"
+            run.finished_at = now
+            await db_session.commit()
+            released = await async_client.post(url, json=[100], headers=headers)
+            assert released.status_code == 200, released.text
+            assert released.json()["skipped_objects"] == [100]
+            transport.publish.assert_called_once()
+            payload = json.loads(transport.publish.call_args.args[1])
+            assert payload["print"]["command"] == "skip_objects"
+            assert payload["print"]["obj_list"] == [100]
 
 
 @pytest.mark.parametrize(
