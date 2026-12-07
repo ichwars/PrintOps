@@ -186,6 +186,16 @@ class SelectionTests(unittest.TestCase):
             with self.subTest(scope=scope), self.assertRaises(ValueError):
                 self.catalog.bind(*scope)
 
+    def test_number_parser_accepts_multiline_comma_separated_lists(self):
+        for text in ("1,\n2", "/issues 1\r\n,\r\n2", "1\n\n2"):
+            with self.subTest(text=text):
+                self.assertEqual(workflow.parse_selection(text), {1: None, 2: None})
+
+        self.assertEqual(
+            workflow.parse_selection("Wichtig: 1,\n2\nOptional: 3 - 4"),
+            {1: "Wichtig", 2: "Wichtig", 3: "Optional", 4: "Optional"},
+        )
+
     def test_number_parser_rejects_invalid_ranges_and_injected_shell_text(self):
         self.assertEqual(workflow.parse_selection("/issues 2, 5 7"), {2: None, 5: None, 7: None})
         self.assertEqual(workflow.parse_selection("Wichtig: 1 - 10"), dict.fromkeys(range(1, 11), "Wichtig"))

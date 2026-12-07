@@ -319,7 +319,7 @@ def parse_selection(text: str) -> dict[int, str | None]:
         raise ValueError(SELECTION_HINT)
     text = text.strip().removeprefix("/issues ").strip()
     result = {}
-    groups = re.split(rf"(?:[;\n]\s*)+|,\s*(?=(?:{PRIORITY_PATTERN})\b)", text, flags=re.I)
+    groups = re.split(rf"(?:;\s*)+|[,\n]\s*(?=(?:{PRIORITY_PATTERN})\b)", text, flags=re.I)
     for group in groups:
         group = group.strip()
         label = re.match(rf"({PRIORITY_PATTERN})\b(?:\s*\([0-9]+\))?\s*:?\s*", group, re.I)
