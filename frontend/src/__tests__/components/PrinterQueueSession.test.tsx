@@ -1,17 +1,23 @@
 import { useEffect } from 'react';
 import { act, screen, waitFor } from '@testing-library/react';
+import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { afterEach, expect, it } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import { render } from '../utils';
 import { server } from '../mocks/server';
 import { useAuth } from '../../contexts/AuthContext';
-import { setAuthToken, type UserResponse } from '../../api/client';
+import { getAuthSessionId, setAuthToken, type UserResponse } from '../../api/client';
 import { PrintersPage } from '../../pages/PrintersPage';
 
 let login: ReturnType<typeof useAuth>['loginWithToken'];
+let queueClient: QueryClient;
 function LoginProbe() {
   const auth = useAuth();
-  useEffect(() => { login = auth.loginWithToken; }, [auth]);
+  const queryClient = useQueryClient();
+  useEffect(() => {
+    login = auth.loginWithToken;
+    queueClient = queryClient;
+  }, [auth, queryClient]);
   return <>
     <output data-testid="auth-ready">{String(!auth.loading)}</output>
     {auth.user && <PrintersPage />}
@@ -23,31 +29,51 @@ const account = (sub: string, permissions = ['queue:read_own', 'printers:read'])
 afterEach(() => setAuthToken(null));
 
 it.each([{ permissions: ['printers:read'] }, { permissions: ['printers:read', 'queue:read_own'] }])(
-  'isolates prior owner name/count on same-ID account replacement ($permissions)', async ({ permissions }) => {
-  let rows = [{ id: 1, position: 1, printer_id: 1, status: 'pending', archive_name: 'Owner A private job' }];
-  let denied = false;
-  server.use(
-    http.get('/api/v1/auth/status', () => HttpResponse.json({ auth_enabled: true, requires_setup: false })),
-    http.get('/api/v1/printers/', () => HttpResponse.json([{ id: 1, name: 'Queue fixture', model: 'X1C', serial_number: 'queue-fixture', enabled: true }])),
-    http.get('/api/v1/printers/1/status', () => HttpResponse.json({ connected: true, state: 'IDLE', ams: [], vt_tray: [], temperatures: {} })),
-    http.get('/api/v1/queue/', ({ request }) => {
-      if (new URL(request.url).searchParams.get('status') !== 'pending') return HttpResponse.json([]);
-      return denied ? new HttpResponse(null, { status: 403 }) : HttpResponse.json(rows);
-    }),
-  );
-  render(<LoginProbe />);
-  await waitFor(() => expect(screen.getByTestId('auth-ready')).toHaveTextContent('true'));
-  act(() => login('session-A', account('owner-A')));
-  await screen.findByText('Owner A private job');
-  expect(screen.getByTitle('1 print in queue')).toBeInTheDocument();
-  // Replacement uses the same SQLite numeric ID, a different public subject and token.
-  denied = true;
-  act(() => login('session-B', account('owner-B', permissions)));
-  expect(screen.queryByText('Owner A private job')).not.toBeInTheDocument();
-  expect(screen.queryByTitle('1 print in queue')).not.toBeInTheDocument();
-  rows = [{ ...rows[0], archive_name: 'Owner B job' }];
-  denied = false;
-  act(() => login('session-B-allowed', account('owner-B')));
-  expect(await screen.findByText('Owner B job')).toBeInTheDocument();
-  expect(screen.queryByText('Owner A private job')).not.toBeInTheDocument();
-});
+  'keeps the previous queue hidden on account replacement ($permissions)', async ({ permissions }) => {
+    const ownerAJob = { id: 1, position: 1, printer_id: 1, status: 'pending', archive_name: 'Owner A private job' };
+    const ownerBJob = { ...ownerAJob, id: 2, archive_name: 'Owner B job' };
+    const pendingRequests: (string | null)[] = [];
+    server.use(
+      http.get('/api/v1/auth/status', () => HttpResponse.json({ auth_enabled: true, requires_setup: false })),
+      http.get('/api/v1/printers/', () => HttpResponse.json([{ id: 1, name: 'Queue fixture', model: 'X1C', serial_number: 'queue-fixture', enabled: true }])),
+      http.get('/api/v1/printers/1/status', () => HttpResponse.json({ connected: true, state: 'IDLE', ams: [], vt_tray: [], temperatures: {} })),
+      http.get('/api/v1/queue/', ({ request }) => {
+        if (new URL(request.url).searchParams.get('status') !== 'pending') return HttpResponse.json([]);
+        const session = request.headers.get('authorization');
+        pendingRequests.push(session);
+        if (session === 'Bearer session-A') return HttpResponse.json([ownerAJob]);
+        if (session === 'Bearer session-B-allowed') {
+          return HttpResponse.json([ownerBJob, { ...ownerBJob, id: 3, position: 2, archive_name: 'Owner B second job' }]);
+        }
+        return new HttpResponse(null, { status: 403 });
+      }),
+    );
+    render(<LoginProbe />);
+    await waitFor(() => expect(screen.getByTestId('auth-ready')).toHaveTextContent('true'));
+    act(() => login('session-A', account('owner-A')));
+    const queueBadgeTitle = /^\d+ prints? in queue$/;
+    await screen.findByText('Owner A private job');
+    expect(screen.getByTitle(queueBadgeTitle)).toHaveTextContent(/^1$/);
+
+    // Replacement uses the same SQLite numeric ID, a different public subject and token.
+    act(() => login('session-B', account('owner-B', permissions)));
+    expect(screen.queryByText('Owner A private job')).not.toBeInTheDocument();
+    expect(screen.queryByTitle(queueBadgeTitle)).not.toBeInTheDocument();
+
+    const restrictedQueue = ['queue', 1, 'pending', 'X1C', 'owner-B', getAuthSessionId()];
+    const mayReadQueue = permissions.includes('queue:read_own');
+    await waitFor(() => expect(queueClient.getQueryState(restrictedQueue)).toMatchObject(
+      mayReadQueue
+        ? { status: 'error', fetchStatus: 'idle', error: { status: 403 } }
+        : { status: 'pending', fetchStatus: 'idle' },
+    ));
+    expect(screen.queryByText('Owner A private job')).not.toBeInTheDocument();
+    expect(screen.queryByTitle(queueBadgeTitle)).not.toBeInTheDocument();
+
+    act(() => login('session-B-allowed', account('owner-B')));
+    expect(await screen.findByText('Owner B job')).toBeInTheDocument();
+    expect(await screen.findByTitle(queueBadgeTitle)).toHaveTextContent(/^2$/);
+    expect(screen.queryByText('Owner A private job')).not.toBeInTheDocument();
+    expect(pendingRequests.includes('Bearer session-B')).toBe(mayReadQueue);
+  },
+);
