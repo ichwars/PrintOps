@@ -178,7 +178,7 @@ async def test_skip_objects_checks_scope_before_durable_drying(
             {"Authorization": f"Bearer {full_key}"} if principal.startswith("bearer-key-") else {"X-API-Key": full_key}
         )
     await db_session.commit()
-    client = BambuMQTTClient("192.0.2.1", "software-fixture", "00000000")
+    client = BambuMQTTClient("192.0.2.1", printer.serial_number, "00000000")
     transport = MagicMock()
     client._client = transport
     client.state.connected = True
@@ -203,8 +203,11 @@ async def test_skip_objects_checks_scope_before_durable_drying(
             released = await async_client.post(url, json=[100], headers=headers)
             assert released.status_code == 200, released.text
             assert released.json()["skipped_objects"] == [100]
+            get_client.assert_called_once_with(printer.id)
             transport.publish.assert_called_once()
-            payload = json.loads(transport.publish.call_args.args[1])
+            topic, raw_payload = transport.publish.call_args.args
+            assert topic == f"device/{printer.serial_number}/request"
+            payload = json.loads(raw_payload)
             assert payload["print"]["command"] == "skip_objects"
             assert payload["print"]["obj_list"] == [100]
 
