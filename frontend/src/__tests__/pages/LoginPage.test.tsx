@@ -7,6 +7,8 @@ import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render } from '../utils';
 import { LoginPage } from '../../pages/LoginPage';
+import lightWordmark from '../../assets/printops-logo.svg';
+import darkWordmark from '../../assets/printops-logo-dark.svg';
 import { http, HttpResponse } from 'msw';
 import { server } from '../mocks/server';
 
@@ -20,6 +22,25 @@ describe('LoginPage', () => {
   });
 
   describe('rendering', () => {
+    it.each([
+      { mode: 'dark', systemDark: false, asset: darkWordmark },
+      { mode: 'light', systemDark: true, asset: lightWordmark },
+    ])('uses the $mode app wordmark when the system has the opposite theme', async ({ mode, systemDark, asset }) => {
+      vi.mocked(localStorage.getItem).mockImplementation(key => key === 'theme-mode' ? mode : null);
+      const originalMatchMedia = window.matchMedia;
+      const matchMedia = vi.spyOn(window, 'matchMedia').mockImplementation(query => ({
+        ...originalMatchMedia(query),
+        matches: query === '(prefers-color-scheme: dark)' && systemDark,
+      }));
+      try {
+        render(<LoginPage />);
+        expect(await screen.findByRole('img', { name: 'PrintOps' })).toHaveAttribute('src', asset);
+      } finally {
+        vi.mocked(localStorage.getItem).mockReset();
+        matchMedia.mockRestore();
+      }
+    });
+
     it('renders the login form', async () => {
       render(<LoginPage />);
 

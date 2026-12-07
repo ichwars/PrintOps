@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import printOpsLogo from '../assets/printops-logo.svg';
+import { PrintOpsWordmark } from '../components/PrintOpsWordmark';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import { X, Mail, Shield, Smartphone, Key } from 'lucide-react';
@@ -673,11 +673,7 @@ export function LoginPage() {
       <div className="max-w-md w-full space-y-8 p-8 bg-bambu-dark-secondary rounded-xl border border-bambu-dark-tertiary shadow-lg">
         <div className="text-center">
           <div className="flex items-center justify-center mb-6">
-            <img
-              src={printOpsLogo}
-              alt="PrintOps"
-              className="h-16 w-auto max-w-full object-contain sm:h-[4.75rem]"
-            />
+            <PrintOpsWordmark className="h-16 w-auto max-w-full object-contain sm:h-[4.75rem]" />
           </div>
           <h2 className="text-3xl font-bold text-white">
             {t('login.title')}

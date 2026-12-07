@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { NavLink, Outlet, useNavigate, useLocation } from 'react-router';
 import { Printer, Archive, ListOrdered, BarChart3, Cloud, Settings, ShoppingCart, Sun, Moon, Monitor, ChevronLeft, ChevronRight, ChevronDown, Keyboard, Github, ArrowUpCircle, Wrench, FolderKanban, FolderOpen, X, Menu, Info, Plug, Bug, LogOut, Key, Loader2, ShieldAlert, Globe, Bell, Warehouse, ClipboardList, Package, Boxes, PackageCheck, FileText, Calculator, Users, Receipt, Database, Truck, CircleDollarSign, type LucideIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import printOpsLogo from '../assets/printops-logo.svg';
+import { PrintOpsWordmark } from './PrintOpsWordmark';
 import { useTheme } from '../contexts/ThemeContext';
 import { KeyboardShortcutsModal } from './KeyboardShortcutsModal';
 import { CameraOverlayButton, CameraOverlayProvider } from './CameraOverlayLauncher';
@@ -720,11 +720,7 @@ export function Layout() {
           >
             <Menu className="w-6 h-6 text-white" />
           </button>
-          <img
-            src={printOpsLogo}
-            alt="PrintOps"
-            className="ml-3 h-9 w-auto max-w-full object-contain"
-          />
+          <PrintOpsWordmark className="ml-3 h-9 w-auto max-w-full object-contain" />
           <CameraOverlayButton className="ml-auto" />
         </header>
       )}
@@ -749,11 +745,11 @@ export function Layout() {
         <div className={`border-b border-bambu-dark-tertiary flex items-center justify-center ${
           isSidebarCompact || sidebarExpanded ? 'gap-2 p-4' : 'flex-col gap-1 p-2'
         }`}>
-          <img
-            src={isSidebarCompact || sidebarExpanded ? printOpsLogo : '/img/printops_icon.png'}
-            alt="PrintOps"
-            className={isSidebarCompact || sidebarExpanded ? 'h-16 w-auto min-w-0 max-w-full object-contain' : 'h-10 w-10 object-contain'}
-          />
+          {isSidebarCompact || sidebarExpanded ? (
+            <PrintOpsWordmark className="h-16 w-auto min-w-0 max-w-full object-contain" />
+          ) : (
+            <img src="/img/printops_icon.png" alt="PrintOps" className="h-10 w-10 object-contain" />
+          )}
           {!isSidebarCompact && <CameraOverlayButton className={sidebarExpanded ? 'ml-auto shrink-0' : ''} />}
         </div>
 

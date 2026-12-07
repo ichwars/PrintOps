@@ -32,11 +32,4 @@ describe('PrintOps brand references', () => {
     expect(source).toContain('/img/favicon-32x32.png');
     expect(source).not.toContain('printops_icon.svg');
   });
-
-  it('uses the PNG icon only for the collapsed desktop sidebar', () => {
-    const layout = read(path.join(root, 'frontend/src/components/Layout.tsx'));
-    expect(layout).toContain("'/img/printops_icon.png'");
-    expect(layout).toContain("'h-10 w-10 object-contain'");
-    expect(layout).not.toContain("'/img/printops_icon.svg'");
-  });
 });

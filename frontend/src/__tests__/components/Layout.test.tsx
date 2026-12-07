@@ -3,9 +3,10 @@
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { render } from '../utils';
 import { Layout } from '../../components/Layout';
+import darkWordmark from '../../assets/printops-logo-dark.svg';
 import { http, HttpResponse } from 'msw';
 import { server } from '../mocks/server';
 import { SIDEBAR_HIDDEN_SYSTEM_ITEMS_KEY, SIDEBAR_ORDER_KEY } from '../../utils/sidebarLayout';
@@ -86,6 +87,32 @@ describe('Layout', () => {
   });
 
   describe('rendering', () => {
+    it.each([
+      { expanded: 'false', asset: '/img/printops_icon.png' },
+      { expanded: 'true', asset: darkWordmark },
+    ])('renders the correct desktop sidebar mark with expanded=$expanded', async ({ expanded, asset }) => {
+      vi.mocked(localStorage.getItem).mockImplementation(key => key === 'sidebarExpanded' ? expanded : null);
+      render(<Layout />);
+      const sidebar = within(await screen.findByRole('complementary'));
+      expect(sidebar.getByRole('img', { name: 'PrintOps' })).toHaveAttribute('src', asset);
+    });
+
+    it('uses the dark app wordmark in the mobile header with a light system theme', async () => {
+      vi.mocked(localStorage.getItem).mockImplementation(key => key === 'theme-mode' ? 'dark' : null);
+      const originalMatchMedia = window.matchMedia;
+      const matchMedia = vi.spyOn(window, 'matchMedia').mockImplementation(query => ({
+        ...originalMatchMedia(query),
+        matches: query === '(max-width: 1143px)',
+      }));
+      try {
+        render(<Layout />);
+        const header = within(await screen.findByRole('banner'));
+        expect(header.getByRole('img', { name: 'PrintOps' })).toHaveAttribute('src', darkWordmark);
+      } finally {
+        matchMedia.mockRestore();
+      }
+    });
+
     it('warns operators when a plate check could not run', async () => {
       render(<Layout />);
       await waitFor(() => expect(sidebarLink('/printers')).toBeInTheDocument());
