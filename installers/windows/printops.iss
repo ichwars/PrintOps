@@ -101,8 +101,8 @@ Name: "{commonappdata}\PrintOps\logs"; Permissions: users-modify
 
 [Icons]
 Name: "{group}\Open PrintOps Dashboard"; Filename: "http://localhost:{#DefaultPort}"; IconFilename: "{app}\printops.ico"
-Name: "{group}\PrintOps Logs"; Filename: "{commonappdata}\PrintOps\logs"
-Name: "{group}\Uninstall PrintOps"; Filename: "{uninstallexe}"
+Name: "{group}\PrintOps Logs"; Filename: "{commonappdata}\PrintOps\logs"; IconFilename: "{app}\printops.ico"
+Name: "{group}\Uninstall PrintOps"; Filename: "{uninstallexe}"; IconFilename: "{app}\printops.ico"
 Name: "{commondesktop}\PrintOps"; Filename: "http://localhost:{#DefaultPort}"; IconFilename: "{app}\printops.ico"; Tasks: desktopicon
 
 [Run]

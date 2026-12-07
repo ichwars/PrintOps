@@ -298,7 +298,7 @@ SAMPLE_DATA: dict[str, dict[str, str]] = {
         "sensor": "Enclosure Door",
         "state": "open",
         "timestamp": "2024-01-15 14:30",
-        "app_name": "Bambuddy",
+        "app_name": "PrintOps",
     },
     "test": {
         "app_name": "PrintOps",

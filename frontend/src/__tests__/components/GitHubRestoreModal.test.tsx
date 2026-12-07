@@ -469,7 +469,7 @@ describe('GitHubRestoreModal', () => {
 
     // Not the success panel: no reload hint, no "Reload now", and the form is
     // still there so the user can retry once the backup finishes.
-    expect(screen.queryByText(/Reload Bambuddy so the restored data appears/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Reload PrintOps so the restored data appears/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Reload now/ })).not.toBeInTheDocument();
     expect(screen.getByLabelText('Backup commit')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Restore$/ })).toBeEnabled();
@@ -670,6 +670,20 @@ describe('GitHubRestoreModal', () => {
       expect(keys).toContain(JSON.stringify(['spools']));
       expect(keys).toContain(JSON.stringify(['settings']));
       invalidate.mockRestore();
+    });
+
+    it('uses the PrintOps name in restore results and localized relay warnings', async () => {
+      await restoreWith({
+        settings: {
+          restored: 1,
+          skipped: 0,
+          failed: 0,
+          notes: [{ code: 'settingsMqttRelayFailed', message: 'Fallback from the server' }],
+        },
+      });
+
+      expect(screen.getByText('Reload PrintOps so the restored data appears everywhere.')).toBeInTheDocument();
+      expect(screen.getByText(/relay could not be reconnected - restart PrintOps/)).toBeInTheDocument();
     });
 
     it('reloads instead of merely closing after a settings restore', async () => {
