@@ -602,6 +602,58 @@ class TestBatchOrderDispatch:
         assert current["pending_count"] == 3
         assert current["remaining_count"] == 0
 
+    @pytest.mark.parametrize("test_engine", ["file"], indirect=True)
+    async def test_ordered_batch_append_and_dispatch_allocate_distinct_steps(
+        self, async_client, printer_factory, archive_factory, monkeypatch
+    ):
+        from backend.app.services import print_batch
+
+        printer = await printer_factory()
+        archive = await archive_factory()
+        order = await _create_order(
+            async_client,
+            archive.id,
+            [{"plate_id": 1, "quantity_target": 2}, {"plate_id": 2, "quantity_target": 1}],
+            run_in_order=True,
+        )
+        await _queue_item(async_client, printer.id, archive.id, order["id"], plate_id=1)
+        next_position = print_batch.next_batch_position
+        dispatch_has_position, append_finished = asyncio.Event(), asyncio.Event()
+
+        async def hold_dispatch_after_position_read(db, batch_id):
+            position = await next_position(db, batch_id)
+            dispatch_has_position.set()
+            try:
+                await asyncio.wait_for(append_finished.wait(), timeout=2)
+            except TimeoutError:
+                pass  # The batch reservation keeps the append waiting.
+            return position
+
+        monkeypatch.setattr(print_batch, "next_batch_position", hold_dispatch_after_position_read)
+
+        async def append_other_plate():
+            await asyncio.wait_for(dispatch_has_position.wait(), timeout=5)
+            try:
+                return await _queue_item(async_client, printer.id, archive.id, order["id"], plate_id=2)
+            finally:
+                append_finished.set()
+
+        dispatch, appended = await asyncio.wait_for(
+            asyncio.gather(
+                async_client.post(
+                    f"/api/v1/queue/batches/{order['id']}/dispatch",
+                    json={"plate_id": 1, "only_plate": True},
+                ),
+                append_other_plate(),
+            ),
+            timeout=10,
+        )
+        assert dispatch.status_code == 200, dispatch.text
+        assert appended["batch_position"] == 3
+        queues = (await async_client.get("/api/v1/queue/")).json()
+        positions = [job["batch_position"] for job in queues if job["batch_id"] == order["id"]]
+        assert sorted(positions) == [1, 2, 3]
+
     async def test_whole_job_target_clones_a_resolved_variant_plate(
         self, async_client, printer_factory, archive_factory
     ):

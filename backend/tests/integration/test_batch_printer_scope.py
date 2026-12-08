@@ -1,5 +1,7 @@
 """Batch progress and operations use the complete set of assigned printers."""
 
+import asyncio
+
 import pytest
 from sqlalchemy import select
 
@@ -127,6 +129,55 @@ async def test_grouping_and_project_previews_apply_selected_printer_scope(async_
     assert listing.status_code == 200
     card = next(item for item in listing.json() if item["id"] == project.id)
     assert [item["id"] for item in card["archives"]] == [allowed_archive.id]
+
+
+@pytest.mark.parametrize("test_engine", ["file"], indirect=True)
+async def test_ordered_append_rechecks_printer_scope_after_reserving_batch(
+    async_client, db_session, batch_scope, monkeypatch
+):
+    from backend.app.api.routes import print_queue
+
+    visible, hidden, allowed, restricted, _, member, _, admin = batch_scope
+    batch = await _batch(db_session, "Initially empty order")
+    batch.run_in_order = True
+    await db_session.commit()
+    batch_id = batch.id
+    acquire_lock = print_queue.lock_queue_positions
+    member_has_checked_scope, admin_has_appended = asyncio.Event(), asyncio.Event()
+
+    async def defer_first_lock(db):
+        if not member_has_checked_scope.is_set():
+            member_has_checked_scope.set()
+            await admin_has_appended.wait()
+        await acquire_lock(db)
+
+    monkeypatch.setattr(print_queue, "lock_queue_positions", defer_first_lock)
+    async with asyncio.TaskGroup() as tasks:
+        member_request = tasks.create_task(
+            async_client.post(
+                "/api/v1/queue/",
+                headers=member,
+                json={"batch_id": batch_id, "printer_id": visible.id, "archive_id": allowed.id},
+            )
+        )
+        try:
+            await asyncio.wait_for(member_has_checked_scope.wait(), timeout=5)
+            admin_response = await asyncio.wait_for(
+                async_client.post(
+                    "/api/v1/queue/",
+                    headers=admin,
+                    json={"batch_id": batch_id, "printer_id": hidden.id, "archive_id": restricted.id},
+                ),
+                timeout=5,
+            )
+        finally:
+            admin_has_appended.set()
+
+    assert admin_response.status_code == 200, admin_response.text
+    denied = member_request.result()
+    assert denied.status_code == 404, denied.text
+    members = await db_session.scalars(select(PrintQueueItem.printer_id).where(PrintQueueItem.batch_id == batch_id))
+    assert members.all() == [hidden.id]
 
 
 async def test_resolving_ordered_step_respects_batch_printer_scope(async_client, db_session, batch_scope):

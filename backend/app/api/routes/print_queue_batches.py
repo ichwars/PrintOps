@@ -51,6 +51,7 @@ from backend.app.services.print_batch import (
 )
 from backend.app.services.queue_announcements import announce_queue_jobs_added
 from backend.app.services.queue_item_printer import drop_printer_resolved
+from backend.app.services.queue_position import lock_queue_positions
 
 logger = logging.getLogger(__name__)
 
@@ -119,7 +120,13 @@ async def ensure_batch_in_scope(db: AsyncSession, batch_id: int, printer_scope: 
 
 
 async def _load_batch_for_write(
-    db: AsyncSession, batch_id: int, current_user: User | None, printer_scope: set[int] | None, permission: Permission
+    db: AsyncSession,
+    batch_id: int,
+    current_user: User | None,
+    printer_scope: set[int] | None,
+    permission: Permission,
+    *,
+    reserve: bool = False,
 ) -> PrintBatch:
     """Fetch a writable batch or return the same 404 as a missing batch."""
     result = await db.execute(
@@ -136,6 +143,18 @@ async def _load_batch_for_write(
     ):
         raise HTTPException(404, "Batch not found")
     await ensure_batch_in_scope(db, batch_id, printer_scope)
+    if reserve:
+        # Keep appends out while reading or changing the sequence.
+        reserved_id = await db.scalar(
+            update(PrintBatch)
+            .where(PrintBatch.id == batch_id)
+            .values(status=PrintBatch.status)
+            .returning(PrintBatch.id)
+        )
+        if reserved_id is None:
+            raise HTTPException(404, "Batch not found")
+        await db.refresh(batch)
+        await ensure_batch_in_scope(db, batch_id, printer_scope)
     return batch
 
 
@@ -239,16 +258,20 @@ async def update_batch(
     """Edit an order's header and targets, retaining previously dispatched jobs."""
     visibility = await resolve_row_visibility(db, access.user, access.api_key)
     current_user = visibility.user
+    changing_order = data.run_in_order is not None and "legacy_status" not in data.model_fields_set
     async with batch_dispatch_lock(db, batch_id):
+        if changing_order:
+            await lock_queue_positions(db)
         batch = await _load_batch_for_write(
-            db, batch_id, current_user, visibility.printer_ids, Permission.QUEUE_UPDATE_ALL
+            db,
+            batch_id,
+            current_user,
+            visibility.printer_ids,
+            Permission.QUEUE_UPDATE_ALL,
+            reserve=changing_order and db.get_bind().dialect.name == "sqlite",
         )
         if "legacy_status" in data.model_fields_set:
             raise HTTPException(400, "Batch status is managed by the queue. Use DELETE to cancel the batch.")
-
-        if data.run_in_order is not None:
-            await db.execute(update(PrintBatch).where(PrintBatch.id == batch_id).values(id=PrintBatch.id))
-            await db.refresh(batch)
 
         if data.run_in_order is not None and data.run_in_order != batch.run_in_order:
             members = (
@@ -390,8 +413,14 @@ async def dispatch_batch(
     visibility = await require_queue_creation(db, access.user, access.api_key)
     current_user = visibility.user
     async with batch_dispatch_lock(db, batch_id):
+        await lock_queue_positions(db)
         batch = await _load_batch_for_write(
-            db, batch_id, current_user, visibility.printer_ids, Permission.QUEUE_UPDATE_ALL
+            db,
+            batch_id,
+            current_user,
+            visibility.printer_ids,
+            Permission.QUEUE_UPDATE_ALL,
+            reserve=db.get_bind().dialect.name == "sqlite",
         )
         if batch.status == "cancelled":
             raise HTTPException(400, "Cannot dispatch a cancelled batch")

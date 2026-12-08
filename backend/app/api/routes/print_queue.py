@@ -759,22 +759,27 @@ async def create_queue_items(
     batch_id = None
     if data.batch_id is not None:
         result = await db.execute(select(PrintBatch).where(PrintBatch.id == data.batch_id))
-        existing_batch = result.scalar_one_or_none()
-        if not existing_batch:
+        batch = result.scalar_one_or_none()
+        if batch is None:
             raise HTTPException(404, "Batch not found")
         if (
             current_user is not None
-            and existing_batch.created_by_id is not None
-            and existing_batch.created_by_id != current_user.id
+            and batch.created_by_id is not None
+            and batch.created_by_id != current_user.id
             and not current_user.has_permission(Permission.QUEUE_UPDATE_ALL.value)
         ):
             raise HTTPException(404, "Batch not found")
-        await ensure_batch_in_scope(db, existing_batch.id, visibility.printer_ids)
-        if not await reopen_batch_for_add(db, existing_batch):
+        await ensure_batch_in_scope(db, batch.id, visibility.printer_ids)
+
+    # Serialize both position sequences with batch dispatch before reserving an existing batch.
+    await lock_queue_positions(db)
+    if batch is not None:
+        accepts_items = await reopen_batch_for_add(db, batch)
+        await ensure_batch_in_scope(db, batch.id, visibility.printer_ids)
+        if not accepts_items:
             raise HTTPException(400, "Cannot add items to a non-active batch")
-        await db.refresh(existing_batch, attribute_names=["run_in_order"])
-        batch = existing_batch
-        batch_id = existing_batch.id
+        await db.refresh(batch, attribute_names=["run_in_order"])
+        batch_id = batch.id
 
     # Create batch if quantity > 1 and no batch_id provided
     if batch_id is None and quantity > 1:
@@ -803,7 +808,6 @@ async def create_queue_items(
 
     # The UI reorders one list, so every producer shares its sequence.
     queue_scope = (PrintQueueItem.status == "pending",)
-    await lock_queue_positions(db)
 
     insert_position = max(1, data.insert_position or 1)
     if data.insert_at_top or data.insert_position is not None:
