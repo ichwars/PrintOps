@@ -425,6 +425,64 @@ describe('PrintersPage', () => {
     });
   });
 
+  describe('bed and chamber temperatures', () => {
+    it.each([
+      { bedTarget: 90, chamberTarget: 60, expectedBedTarget: '90°C', expectedChamberTarget: '60°C' },
+      { bedTarget: 0, chamberTarget: 0, expectedBedTarget: '0°C', expectedChamberTarget: '0°C' },
+      { bedTarget: undefined, chamberTarget: undefined, expectedBedTarget: undefined, expectedChamberTarget: undefined },
+    ])('shows the reported X2D readings with bed target $bedTarget and chamber target $chamberTarget', async ({
+      bedTarget, chamberTarget, expectedBedTarget, expectedChamberTarget,
+    }) => {
+      server.use(
+        http.get('/api/v1/printers/', () => HttpResponse.json([{ ...mockPrinters[0], model: 'X2D' }])),
+        http.get('/api/v1/printers/:id/status', () => HttpResponse.json({
+          ...mockPrinterStatus,
+          supports_chamber_heater: true,
+          temperatures: {
+            nozzle: 25,
+            bed: 87.6,
+            bed_target: bedTarget,
+            chamber: 34.2,
+            chamber_target: chamberTarget,
+          },
+        })),
+      );
+      render(<PrintersPage />);
+
+      const bed = within((await screen.findByText('Bed')).parentElement!);
+      const chamber = within(screen.getByText('Chamber').parentElement!);
+      expect(bed.getByText('Actual')).toBeInTheDocument();
+      expect(bed.getByText('88°C')).toBeInTheDocument();
+      expect(chamber.getByText('Actual')).toBeInTheDocument();
+      expect(chamber.getByText('34°C')).toBeInTheDocument();
+      if (expectedBedTarget && expectedChamberTarget) {
+        expect(bed.getByText('Target')).toBeInTheDocument();
+        expect(bed.getByText(expectedBedTarget)).toBeInTheDocument();
+        expect(chamber.getByText('Target')).toBeInTheDocument();
+        expect(chamber.getByText(expectedChamberTarget)).toBeInTheDocument();
+      } else {
+        expect(bed.queryByText('Target')).not.toBeInTheDocument();
+        expect(chamber.queryByText('Target')).not.toBeInTheDocument();
+      }
+    });
+
+    it('shows only the measured chamber temperature on a sensor-only printer', async () => {
+      server.use(
+        http.get('/api/v1/printers/', () => HttpResponse.json([mockPrinters[0]])),
+        http.get('/api/v1/printers/:id/status', () => HttpResponse.json({
+          ...mockPrinterStatus,
+          supports_chamber_heater: false,
+          temperatures: { ...mockPrinterStatus.temperatures, chamber_target: 0 },
+        })),
+      );
+      render(<PrintersPage />);
+
+      const chamber = within((await screen.findByText('Chamber')).parentElement!);
+      expect(chamber.getByText('25°C')).toBeInTheDocument();
+      expect(chamber.queryByText('Target')).not.toBeInTheDocument();
+    });
+  });
+
   describe('fan badges', () => {
     // Chamber fan only exists on enclosed Bambu models. Open-frame printers
     // (A1, A1 Mini, A2L, P1P) have no chamber fan — the firmware reports

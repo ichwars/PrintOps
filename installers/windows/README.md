@@ -14,7 +14,11 @@ service. No Python or Node installation required on the target machine.
 - **Bundled binaries:** Python 3.13 embeddable, NSSM, ffmpeg, WeasyPrint
   69.0 with its Pango/GTK runtime, Temurin JRE 21.0.10+7 and veraPDF 1.30.3
 
-Browser is the UI. Start Menu shortcut opens `http://localhost:8000`.
+Browser is the UI. The Start Menu shortcut opens `http://localhost:8000`.
+If **Open PrintOps Dashboard** is selected at the end of interactive setup,
+the launcher waits up to 30 seconds for the PrintOps service to answer its
+local health check. It reports a port conflict, service failure or timeout
+before opening the browser. Silent setup skips the launcher.
 
 ## Why these choices
 

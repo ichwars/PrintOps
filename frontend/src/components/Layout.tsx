@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { NavLink, Outlet, useNavigate, useLocation } from 'react-router';
 import { Printer, Archive, ListOrdered, BarChart3, Cloud, Settings, ShoppingCart, Sun, Moon, Monitor, ChevronLeft, ChevronRight, ChevronDown, Keyboard, Github, ArrowUpCircle, Wrench, FolderKanban, FolderOpen, X, Menu, Info, Plug, Bug, LogOut, Key, Loader2, ShieldAlert, Globe, Bell, Warehouse, ClipboardList, Package, Boxes, PackageCheck, FileText, Calculator, Users, Receipt, Database, Truck, CircleDollarSign, type LucideIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import printOpsLogo from '../assets/printops-logo.svg';
+import { PrintOpsWordmark } from './PrintOpsWordmark';
 import { useTheme } from '../contexts/ThemeContext';
 import { KeyboardShortcutsModal } from './KeyboardShortcutsModal';
 import { CameraOverlayButton, CameraOverlayProvider } from './CameraOverlayLauncher';
@@ -720,11 +720,7 @@ export function Layout() {
           >
             <Menu className="w-6 h-6 text-white" />
           </button>
-          <img
-            src={printOpsLogo}
-            alt="PrintOps"
-            className="ml-3 h-9 w-auto max-w-full object-contain"
-          />
+          <PrintOpsWordmark className="ml-3 h-9 w-auto max-w-full object-contain" />
           <CameraOverlayButton className="ml-auto" />
         </header>
       )}
@@ -745,16 +741,17 @@ export function Layout() {
             : `fixed inset-y-0 left-0 z-30 ${sidebarExpanded ? 'w-64' : 'w-16'}`
         }`}
       >
-        {/* Logo */}
-        <div className={`border-b border-bambu-dark-tertiary flex items-center justify-center ${isSidebarCompact || sidebarExpanded ? 'p-4' : 'p-2'}`}>
-          <img
-            src={isSidebarCompact || sidebarExpanded ? printOpsLogo : '/img/printops_icon.png'}
-            alt="PrintOps"
-            className={isSidebarCompact || sidebarExpanded ? 'h-16 w-auto max-w-full object-contain' : 'h-10 w-10 object-contain'}
-          />
+        {/* Sidebar header */}
+        <div className={`border-b border-bambu-dark-tertiary flex items-center justify-center ${
+          isSidebarCompact || sidebarExpanded ? 'gap-2 p-4' : 'flex-col gap-1 p-2'
+        }`}>
+          {isSidebarCompact || sidebarExpanded ? (
+            <PrintOpsWordmark className="h-16 w-auto min-w-0 max-w-full object-contain" />
+          ) : (
+            <img src="/img/printops_icon.png" alt="PrintOps" className="h-10 w-10 object-contain" />
+          )}
+          {!isSidebarCompact && <CameraOverlayButton className={sidebarExpanded ? 'ml-auto shrink-0' : ''} />}
         </div>
-
-        {!isSidebarCompact && <div className="flex justify-center pt-2"><CameraOverlayButton /></div>}
 
         {/* Navigation */}
         <nav className="flex-1 p-2 overflow-y-auto">
@@ -1247,13 +1244,11 @@ export function Layout() {
       {/* Plate Detection Alert Modal */}
       {plateDetectionAlert && (
         <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-[100] p-4">
-          <div className="bg-bambu-dark-secondary border-2 border-yellow-500 rounded-xl shadow-2xl max-w-md w-full animate-in fade-in zoom-in duration-200">
+          <div className="bg-bambu-dark-secondary border-2 border-yellow-500 rounded-xl shadow-lg max-w-md w-full animate-in fade-in zoom-in duration-200">
             <div className="p-6 text-center">
-              <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-yellow-500/20 flex items-center justify-center">
-                <svg className="w-10 h-10 text-yellow-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-                </svg>
-              </div>
+              <svg className="w-10 h-10 mx-auto mb-4 text-yellow-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+              </svg>
               <h2 className="text-xl font-bold text-yellow-700 dark:text-yellow-400 mb-2">
                 {t('plateAlert.title')}
               </h2>

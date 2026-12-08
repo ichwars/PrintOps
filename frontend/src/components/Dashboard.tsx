@@ -21,13 +21,16 @@ import { GripVertical, Eye, EyeOff, RotateCcw, Maximize2, Minimize2 } from 'luci
 import { Button } from './Button';
 import { dashboardStyles } from './dashboardStyles';
 
+export type DashboardSize = 1 | 2 | 3 | 4;
+
 export interface DashboardWidget {
   id: string;
   title: string;
+  description?: string;
   /** Render function that receives the current size for responsive content */
-  component: ReactNode | ((size: 1 | 2 | 4) => ReactNode);
+  component: ReactNode | ((size: DashboardSize) => ReactNode);
   defaultVisible?: boolean;
-  defaultSize?: 1 | 2 | 4; // 1 = quarter, 2 = half, 4 = full width (default)
+  defaultSize?: DashboardSize; // 1 = quarter, 2 = half, 3 = third, 4 = full width
 }
 
 interface DashboardProps {
@@ -48,12 +51,15 @@ interface DashboardProps {
 interface LayoutState {
   order: string[];
   hidden: string[];
-  sizes: Record<string, 1 | 2 | 4>;
+  sizes: Record<string, DashboardSize>;
 }
+
+const spansOnTwelveColumns: Record<DashboardSize, number> = { 1: 3, 2: 6, 3: 4, 4: 12 };
 
 function SortableWidget({
   id,
   title,
+  description,
   component,
   isHidden,
   size,
@@ -63,9 +69,10 @@ function SortableWidget({
 }: {
   id: string;
   title: string;
-  component: ReactNode | ((size: 1 | 2 | 4) => ReactNode);
+  description?: string;
+  component: ReactNode | ((size: DashboardSize) => ReactNode);
   isHidden: boolean;
-  size: 1 | 2 | 4;
+  size: DashboardSize;
   columnSpan: number;
   onToggleVisibility: () => void;
   onToggleSize: () => void;
@@ -110,13 +117,16 @@ function SortableWidget({
           >
             <GripVertical className="w-6 h-6 md:w-4 md:h-4 text-bambu-gray" />
           </button>
-          <h3 className={dashboardStyles.cardTitle}>{title}</h3>
+          <div className="min-w-0">
+            <h3 className={dashboardStyles.cardTitle}>{title}</h3>
+            {description && <p className="mt-0.5 text-xs text-table-secondary">{description}</p>}
+          </div>
         </div>
         <div className="flex items-center gap-1">
           <button
             onClick={onToggleSize}
             className="p-1 hover:bg-bambu-dark-tertiary rounded transition-colors"
-            title={`Size: ${size === 1 ? '1/4' : size === 2 ? '1/2' : 'Full'} - Click to cycle`}
+            title={`Size: ${size === 1 ? '1/4' : size === 2 ? '1/2' : size === 3 ? '1/3' : 'Full'} - Click to cycle`}
           >
             {size === 4 ? (
               <Minimize2 className="w-4 h-4 text-bambu-gray hover:text-white" />
@@ -145,7 +155,7 @@ export function Dashboard({ widgets, storageKey, columns = 4, stackBelow, hideCo
   const { t: translateInterface } = useTranslation();
   // Build default sizes from widget definitions
   const getDefaultSizes = () => {
-    const sizes: Record<string, 1 | 2 | 4> = {};
+    const sizes: Record<string, DashboardSize> = {};
     widgets.forEach((w) => {
       sizes[w.id] = w.defaultSize || 4;
     });
@@ -272,13 +282,13 @@ export function Dashboard({ widgets, storageKey, columns = 4, stackBelow, hideCo
   const toggleSize = (id: string) => {
     setLayout((prev) => {
       const currentSize = prev.sizes[id] || 4;
-      // Cycle: 1 → 2 → 4 → 1
-      const nextSize = currentSize === 1 ? 2 : currentSize === 2 ? 4 : 1;
+      const sizes: DashboardSize[] = columns === 12 ? [1, 3, 2, 4] : [1, 2, 4];
+      const nextSize = sizes[(sizes.indexOf(currentSize) + 1) % sizes.length];
       return {
         ...prev,
         sizes: {
           ...prev.sizes,
-          [id]: nextSize as 1 | 2 | 4,
+          [id]: nextSize,
         },
       };
     });
@@ -369,12 +379,14 @@ export function Dashboard({ widgets, storageKey, columns = 4, stackBelow, hideCo
           >
             {visibleWidgets.map((widget) => {
               const size = layout.sizes[widget.id] || 2;
-              const columnSpan = Math.min(size, effectiveColumns);
+              const span = columns === 12 ? spansOnTwelveColumns[size] : size;
+              const columnSpan = Math.min(span, effectiveColumns);
               return (
                 <SortableWidget
                   key={widget.id}
                   id={widget.id}
                   title={widget.title}
+                  description={widget.description}
                   component={widget.component}
                   isHidden={layout.hidden.includes(widget.id)}
                   size={size}

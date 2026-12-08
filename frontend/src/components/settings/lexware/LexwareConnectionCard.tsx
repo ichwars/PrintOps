@@ -1,4 +1,4 @@
-import printOpsLogo from '../../../assets/printops-logo.svg';
+import { PrintOpsWordmark } from '../../PrintOpsWordmark';
 import { dashboardStyles } from '../../dashboardStyles';
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -90,7 +90,7 @@ export function LexwareConnectionCard({ connection, profileName }: { connection:
         <div className="flex min-w-0 items-center gap-3">
           <h2 className={dashboardStyles.cardTitle}>Lexware</h2>
           <ArrowRight className="h-5 w-5 shrink-0 text-table-secondary" aria-hidden="true" />
-          <img src={printOpsLogo} alt="PrintOps" className="h-10 w-auto max-w-28 shrink-0 object-contain" />
+          <PrintOpsWordmark className="h-10 w-auto max-w-28 shrink-0 object-contain" />
         </div>
         <div className="ml-auto min-w-0 text-sm">
           <p role="status" className="flex items-center gap-2 font-medium">

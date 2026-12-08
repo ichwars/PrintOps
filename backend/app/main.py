@@ -97,6 +97,8 @@ from backend.app.services import (
     active_print_provenance as print_provenance,
     business_runtime,
     fallback_archive_recovery as fallback_recovery,
+    notification_pauses,
+    pause_eta,
     slot_unlink_grace,
 )
 from backend.app.services.ams_assignment_lock import get_ams_assignment_lock
@@ -130,7 +132,6 @@ from backend.app.services.mqtt_relay import mqtt_relay
 from backend.app.services.mqtt_smart_plug import mqtt_smart_plug_service
 from backend.app.services.notification_service import notification_service
 from backend.app.services.obico_detection import obico_detection_service
-from backend.app.services.pause_eta import observe as observe_scheduled_pause
 from backend.app.services.print_completion_identity import (
     bump_library_file_usage_if_completed as _bump_library_file_usage_if_completed,
     update_queue_status_for_completion,
@@ -326,6 +327,7 @@ root_logger.setLevel(log_level)
 # ContextVar the filter reads.
 from backend.app.core.logging_filters import SensitiveLogRedactFilter
 from backend.app.core.response_redaction import RefusedHeaderResponseMask
+from backend.app.core.restore_api_guard import RestoreApiGuard
 from backend.app.core.trace import TraceIDFilter
 
 _trace_id_filter = TraceIDFilter()
@@ -588,16 +590,9 @@ async def _get_plug_energy(plug, db) -> dict | None:
         homeassistant_service.configure(ha_settings["ha_url"], ha_settings["ha_token"])
         return await homeassistant_service.get_energy(plug)
     elif plug.plug_type == "mqtt":
-        # MQTT plugs report "today" energy, not lifetime total
-        # For per-print tracking, we use "today" as the counter (resets at midnight)
-        mqtt_data = mqtt_relay.smart_plug_service.get_plug_data(plug.id)
-        if mqtt_data:
-            return {
-                "power": mqtt_data.power,
-                "today": mqtt_data.energy,
-                "total": mqtt_data.energy,  # Use today as total for per-print calculations
-            }
-        return None
+        from backend.app.services.mqtt_smart_plug import mqtt_meter_reading
+
+        return mqtt_meter_reading(plug, mqtt_relay.smart_plug_service.get_plug_data(plug.id), allow_legacy_total=True)
     elif plug.plug_type == "rest":
         from backend.app.services.rest_smart_plug import rest_smart_plug_service
 
@@ -1034,7 +1029,7 @@ async def _maybe_notify_printer_offline(printer_id: int) -> None:
                     printer_id,
                 )
                 return
-            if mqtt_relay.enabled and mqtt_relay.connected:
+            if mqtt_relay.enabled:
                 try:
                     if await mqtt_relay.on_printer_offline(printer_id, printer.name, printer.serial_number):
                         _printer_offline_published.add(printer_id)
@@ -1113,21 +1108,27 @@ def _progress_milestone_to_notify(printer_id: int, state: PrinterState) -> int |
     return None
 
 
-def _hms_notify_key(error) -> str:
-    """Different faults on the same module/part must notify independently."""
-    return (getattr(error, "full_code", "") or f"{error.attr:08X}:{error.code}").upper()
+def _hms_notify_key(error, scripted_pause: bool = False) -> str:
+    """Different faults and confirmed slicer pauses have separate notification keys."""
+    code = (getattr(error, "full_code", "") or f"{error.attr:08X}:{error.code}").upper()
+    return pause_eta.SCRIPTED_PAUSE_KEY if scripted_pause and code == pause_eta.PAUSE_REPORT_CODE else code
 
 
-def _hms_errors_to_notify(errors: list, new_error_codes: set[str]) -> list:
+def _hms_errors_to_notify(errors: list, new_error_codes: set[str], scripted_pause: bool = False) -> list:
     from backend.app.services.hms_errors import fault_counts
 
-    return [error for error in errors if _hms_notify_key(error) in new_error_codes and fault_counts(error)]
+    candidates = ((_hms_notify_key(error, scripted_pause), error) for error in errors)
+    return [
+        error
+        for key, error in candidates
+        if key in new_error_codes and (key == pause_eta.SCRIPTED_PAUSE_KEY or fault_counts(error))
+    ]
 
 
-def _take_new_hms_faults(printer_id: int, errors: list, print_state: str | None) -> list:
+def _take_new_hms_faults(printer_id: int, errors: list, print_state: str | None, scripted_pause: bool = False) -> list:
     """Suppress a flickering fault until it clears or the print changes state."""
     now = time.monotonic()
-    current = {_hms_notify_key(error) for error in errors}
+    current = {_hms_notify_key(error, scripted_pause) for error in errors}
     seen = _notified_hms_errors.setdefault(printer_id, {})
     forget = _hms_forget_when_gone.setdefault(printer_id, set())
     state = print_state.upper() if print_state else ""
@@ -1145,10 +1146,12 @@ def _take_new_hms_faults(printer_id: int, errors: list, print_state: str | None)
         _notified_hms_errors.pop(printer_id, None)
     if not forget:
         _hms_forget_when_gone.pop(printer_id, None)
-    return _hms_errors_to_notify(errors, new_keys)
+    return _hms_errors_to_notify(errors, new_keys, scripted_pause)
 
 
-async def _take_new_hms_faults_and_save(printer_id: int, errors: list, print_state: str | None = None) -> list:
+async def _take_new_hms_faults_and_save(
+    printer_id: int, errors: list, print_state: str | None = None, *, scripted_pause: bool = False
+) -> list:
     """``_take_new_hms_faults``, and store the notified set when it changed (#3486).
 
     The set lives in memory, so without this every restart sent each fault the
@@ -1156,7 +1159,7 @@ async def _take_new_hms_faults_and_save(printer_id: int, errors: list, print_sta
     for the next restart, so it is logged and the notification goes ahead.
     """
     before = set(_notified_hms_errors.get(printer_id, ()))
-    new = _take_new_hms_faults(printer_id, errors, print_state)
+    new = _take_new_hms_faults(printer_id, errors, print_state, scripted_pause)
     if set(_notified_hms_errors.get(printer_id, ())) != before:
         from backend.app.services.hms_notified import save_notified_hms_faults
 
@@ -1260,7 +1263,7 @@ async def on_printer_status_change(printer_id: int, state: PrinterState):
             pending.cancel()
         await _relay_printer_reconnect(printer_id)
 
-    observe_scheduled_pause(printer_id, state, printer_manager)
+    pause_eta.observe(printer_id, state, printer_manager)
 
     # Only broadcast if something meaningful changed (reduce WebSocket spam)
     # Include rounded temperatures to detect meaningful temp changes (within 1 degree)
@@ -1344,7 +1347,10 @@ async def on_printer_status_change(printer_id: int, state: PrinterState):
     try:
         printer_info = printer_manager.get_printer(printer_id)
         if printer_info:
-            await mqtt_relay.on_printer_status(printer_id, state, printer_info.name, printer_info.serial_number)
+            model = printer_manager.get_model(printer_id)
+            await mqtt_relay.on_printer_status(
+                printer_id, state, printer_info.name, printer_info.serial_number, model=model
+            )
     except Exception:
         pass  # Don't fail status callback if MQTT fails
 
@@ -1392,60 +1398,50 @@ async def on_printer_status_change(printer_id: int, state: PrinterState):
         _last_progress_milestone[printer_id] = 0
         _first_layer_notified[printer_id] = False
 
-    # HMS error codes that should not trigger notifications even though they
-    # have known descriptions (e.g. user-initiated actions, not real errors).
-    _HMS_NOTIFICATION_SUPPRESS = {
-        "0500_400E",  # Printing was cancelled (user action, not an error)
-    }
-
-    # Check for new HMS errors and send notifications
-    current_hms_errors = getattr(state, "hms_errors", []) or []
+    pause_filename, current_hms_errors = pause_eta.hms_notification_inputs(state)
     new_errors = await _take_new_hms_faults_and_save(
-        printer_id, current_hms_errors, state.state if state.connected else None
+        printer_id,
+        current_hms_errors,
+        state.state if state.connected else None,
+        scripted_pause=pause_filename is not None,
     )
     if new_errors:
         try:
             async with async_session() as db:
                 from backend.app.models.printer import Printer
 
-                result = await db.execute(select(Printer).where(Printer.id == printer_id))
-                printer = result.scalar_one_or_none()
+                printer = await db.get(Printer, printer_id)
                 printer_name = printer.name if printer else f"Printer {printer_id}"
+                image = await _capture_snapshot_for_notification(printer_id, printer, logging.getLogger(__name__))
 
-                # Capture camera snapshot once for all error notifications
-                error_image_data = await _capture_snapshot_for_notification(
-                    printer_id, printer, logging.getLogger(__name__)
-                )
+                scripted, faults = pause_eta.partition_scripted_pause(new_errors, pause_filename)
+                if scripted is not None:
+                    await notification_pauses.send_scripted_pause(
+                        notification_service, printer_id, printer_name, scripted, db, image
+                    )
 
                 sent_count = 0
-                for error in new_errors:
-                    # Build short code like "0700_8010"
-                    # Mask to 16 bits to handle printers that send larger values
-                    error_code_int = int(error.code.replace("0x", ""), 16) if error.code else 0
-                    error_code_masked = error_code_int & 0xFFFF
-                    short_code = f"{(error.attr >> 16) & 0xFFFF:04X}_{error_code_masked:04X}"
-
-                    # The parser resolves the full manufacturer identifier once.
-                    description = error.description
-                    if not description or short_code in _HMS_NOTIFICATION_SUPPRESS:
+                for error in faults:
+                    # Cancelled prints can still report a user-action echo.
+                    if not error.description or _hms_short_code(error.attr, error.code) == "0500_400E":
                         continue
-
-                    error_type = _hms_error_title(error.module)
-                    error_detail = description
-
                     await notification_service.on_printer_error(
-                        printer_id, printer_name, error_type, db, error_detail, image_data=error_image_data
+                        printer_id,
+                        printer_name,
+                        _hms_error_title(error.module),
+                        db,
+                        error.description,
+                        image_data=image,
                     )
                     sent_count += 1
 
                 if sent_count:
                     logging.getLogger(__name__).info(
-                        f"[HMS] Sent notification for {sent_count} error(s) on printer {printer_id}"
+                        "[HMS] Sent %s fault notifications for printer %s", sent_count, printer_id
                     )
 
-                # Also publish to MQTT relay
                 printer_info = printer_manager.get_printer(printer_id)
-                if printer_info:
+                if printer_info and faults:
                     errors_data = [
                         {
                             "code": e.code,
@@ -1457,7 +1453,7 @@ async def on_printer_status_change(printer_id: int, state: PrinterState):
                             "actions": e.actions,
                             "job_id": e.job_id,
                         }
-                        for e in new_errors
+                        for e in faults
                     ]
                     await mqtt_relay.on_printer_error(
                         printer_id, printer_info.name, printer_info.serial_number, errors_data
@@ -4289,8 +4285,6 @@ async def on_print_complete(printer_id: int, data: dict):
 
     log_timing("Print log entry")
 
-    # Slow operations run in the background so completion does not freeze the UI.
-
     async def _background_energy_calculation():
         await calculate_print_energy(
             printer_id,
@@ -4300,6 +4294,7 @@ async def on_print_complete(printer_id: int, data: dict):
             read_printer_energy=read_printer_energy,
             _get_plug_energy=_get_plug_energy,
             run_id=completed_run_id if not previous_run else None,
+            printer_is_active=printer_manager.is_print_active,
         )
 
     async def _background_finish_photo() -> str | None:
@@ -5728,6 +5723,9 @@ async def lifespan(app: FastAPI):
             "mqtt_password": await get_setting(db, "mqtt_password") or "",
             "mqtt_topic_prefix": await get_setting(db, "mqtt_topic_prefix") or "printops",
             "mqtt_use_tls": (await get_setting(db, "mqtt_use_tls") or "false") == "true",
+            "ha_discovery_enabled": (await get_setting(db, "ha_discovery_enabled") or "false") == "true",
+            "ha_discovery_prefix": await get_setting(db, "ha_discovery_prefix") or "homeassistant",
+            "external_url": await get_setting(db, "external_url"),
         }
         await mqtt_relay.configure(mqtt_settings)
 
@@ -5896,7 +5894,7 @@ async def lifespan(app: FastAPI):
 
     await mqtt_smart_plug_service.disconnect(timeout=2)
 
-    await mqtt_relay.disconnect(timeout=2)
+    await mqtt_relay.disconnect(timeout=2, shutdown=True)
 
     await wled_manager.shutdown()
 
@@ -5927,12 +5925,11 @@ app = FastAPI(
     exception_handlers={RequestValidationError: request_validation_error},
 )
 
-# Inside the middleware that re-streams HTTP responses.
-app.add_middleware(RefusedHeaderResponseMask)
+app.add_middleware(RefusedHeaderResponseMask)  # Keep masking inside the response-streaming middleware.
+app.add_middleware(RestoreApiGuard)
 
 
-# Authentication Middleware - Secures ALL API routes by default
-# Public routes that don't require authentication even when auth is enabled
+# Authentication middleware protects API routes except the public routes listed here.
 PUBLIC_API_ROUTES = {
     "/api/v1/connect/token",  # Client-secret + single-use PKCE identity exchange.
     # Auth routes needed before/during login

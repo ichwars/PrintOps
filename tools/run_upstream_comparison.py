@@ -13,6 +13,7 @@ import sys
 import tempfile
 import uuid
 import zipfile
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -107,7 +108,9 @@ def command(*args: str, cwd: Path | None = None) -> str:
     return result.stdout.decode("utf-8", errors="replace").strip()
 
 
-def generate_report(state: Path, config: Path, printops_url: str, upstream_url: str) -> Path:
+def generate_report(
+    state: Path, config: Path, printops_url: str, upstream_url: str, delivered: str | None = None
+) -> Path:
     repository = state / "repository.git"
     if not repository.exists():
         command("git", "init", "--bare", str(repository))
@@ -128,6 +131,8 @@ def generate_report(state: Path, config: Path, printops_url: str, upstream_url: 
         "refs/heads/printops",
         "--upstream-ref",
         "refs/heads/bambuddy",
+        "--weekly",
+        *(["--last-delivered", delivered] if delivered is not None else []),
         "--output-dir",
         str(output),
         cwd=repository,
@@ -176,34 +181,49 @@ def main(argv: list[str] | None = None) -> int:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 raise ValueError("Ein lokaler Bambuddy-Abgleich läuft bereits") from None
-            report = (
-                args.send_existing.expanduser().resolve()
-                if args.send_existing
-                else generate_report(state, args.config.expanduser().resolve(), args.printops_url, args.upstream_url)
-            )
-            if (report / "selection.json").exists():
-                catalog = Catalog(state)
-                try:
-                    if settings:
-                        catalog.bind(*settings)
-                    entries = catalog.register(json.loads((report / "selection.json").read_text(encoding="utf-8")))
+            checkpoint = "numbered_delivery" if args.numbered else "zip_delivery"
+            with closing(Catalog(state)) as catalog:
+                if settings:
+                    catalog.bind(*settings)
+                delivered = catalog.get(checkpoint)
+                report = (
+                    args.send_existing.expanduser().resolve()
+                    if args.send_existing
+                    else generate_report(
+                        state, args.config.expanduser().resolve(), args.printops_url, args.upstream_url, delivered
+                    )
+                )
+                document = None
+                if (report / "selection.json").exists():
+                    manifest = report / "selection.json"
+                    document = json.loads(manifest.read_text(encoding="utf-8"))
+                    entries = catalog.register(document)
+                    if not args.send_existing:
+                        document["previous_delivery"] = delivered
+                        manifest.write_text(json.dumps(document, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
                     (report / "numbered-selection.json").write_text(
                         json.dumps(entries, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
                     )
-                finally:
-                    catalog.close()
             archive = package_report(report, numbered=args.numbered)
             print(f"Berichtspaket: {archive}")
             if settings:
                 token, chat_id, thread_id = settings
                 caption = (report / "notification.txt").read_text(encoding="utf-8")
+                empty_week = document is not None and "since" in document and not document["entries"]
+                if empty_week:
+                    caption = f"PrintOps {document['printops'][:9]} | Bambuddy {document['upstream'][:9]}\nKeine neuen Änderungen."
                 send_telegram(token, chat_id, archive, caption, thread_id)
-                if args.numbered:
-                    catalog = Catalog(state)
-                    try:
+                with closing(Catalog(state)) as catalog:
+                    if args.numbered and not empty_week:
                         deliver_numbered(report, catalog, Telegram(token, chat_id, thread_id))
-                    finally:
-                        catalog.close()
+                    if (
+                        document is not None
+                        and "since" in document
+                        and "previous_delivery" in document
+                        and report.parent == state / "reports"
+                        and document["previous_delivery"] == delivered
+                    ):
+                        catalog.put(checkpoint, document["upstream"])
                 print("Telegram-Versand erfolgreich")
             else:
                 print("Testlauf abgeschlossen; Telegram-Versand ausgelassen")

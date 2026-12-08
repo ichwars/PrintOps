@@ -11,6 +11,8 @@ from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+from compare_upstream import PRIORITIES, suggested_priority
+
 REPOSITORY = "ichwars/PrintOps"
 UPSTREAM = "https://github.com/maziggy/bambuddy/commit/"
 TELEGRAM_API = "https://api.telegram.org"
@@ -42,9 +44,10 @@ def retry_delay(payload) -> int | None:
     return delay if type(delay) is int and 1 <= delay <= 3600 else None
 
 
-def request_json(url: str, *, data=None, headers=None, timeout=30):
+def request_json(url: str, *, data=None, headers=None, timeout=30, method=None):
     request = Request(
         url,
+        method=method,
         data=json.dumps(data).encode() if data is not None else None,
         headers={"Content-Type": "application/json", **(headers or {})},
     )
@@ -154,13 +157,11 @@ class Catalog:
                     **{key: document[key] for key in ("printops", "upstream", "reviewed")},
                     **{key: entry[key] for key in ("sha", "subject", "paths", "patch_status")},
                 }
-                self.connection.execute(
-                    """
-                    INSERT INTO entries(sha,document) VALUES (?,?)
-                    ON CONFLICT(sha) DO UPDATE SET document=excluded.document
-                """,
-                    (entry["sha"], json.dumps(snapshot)),
-                )
+                data = json.dumps(snapshot)
+                # An upsert consumes AUTOINCREMENT numbers even when it only updates.
+                updated = self.connection.execute("UPDATE entries SET document=? WHERE sha=?", (data, entry["sha"]))
+                if not updated.rowcount:
+                    self.connection.execute("INSERT INTO entries(sha,document) VALUES (?,?)", (entry["sha"], data))
                 row = self.connection.execute("SELECT * FROM entries WHERE sha=?", (entry["sha"],)).fetchone()
                 result.append({"number": row["id"], **snapshot})
         return result
@@ -174,10 +175,9 @@ class Catalog:
             self.connection.execute("SELECT * FROM entries WHERE id=? AND published=1", (number,)).fetchone()
             for number in numbers
         ]
-        if not rows or any(row is None for row in rows):
-            raise ValueError(
-                "Mindestens eine Nummer wurde in diesem Chat noch nicht veröffentlicht; Auswahl unverändert"
-            )
+        missing = [str(number) for number, row in zip(numbers, rows, strict=True) if row is None]
+        if missing or not rows:
+            raise ValueError("In diesem Chat noch nicht veröffentlicht: " + ", ".join(missing))
         return rows
 
     def claim(self, number: int) -> bool:
@@ -259,33 +259,88 @@ def deliver_numbered(report: Path, catalog: Catalog, telegram: Telegram) -> None
         json.dumps(entries, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
     telegram.send(
-        f"PrintOps / Bambuddy: {len(entries)} neue Git-Unterschiede seit der Prüfbasis.\n"
         f"PrintOps {document['printops'][:9]} | Bambuddy {document['upstream'][:9]}\n"
-        "Die Nummern bleiben über Wochen gleich. Fachliche Funktionsgleichheit muss geprüft werden."
+        + ("Änderungen mit stabilen Auswahlnummern." if entries else "Keine neuen Änderungen.")
     )
     for text, numbers in numbered_messages(entries):
         telegram.send(text)
         catalog.publish(numbers)
     if entries:
         telegram.send(
-            "Antworte auf eine dieser Bot-Nachrichten nur mit den gewünschten Nummern, z. B. 2, 5, 7.\n"
-            "Pro Nummer entsteht ein Prüf-/Übernahme-Issue; vorhandene Issues werden wiederverwendet. "
-            "Danach erhältst du die Issue-Links. Eine Codeübernahme wird damit nicht gestartet."
+            "Prüf-Issues anlegen: Antworte z. B. mit 2, 5 oder Wichtig: 1 - 10 oder Optional 3-16. "
+            "Mehrere Kategorien kannst du auf getrennte Zeilen schreiben. "
+            "Pro Nachricht sind bis zu 50 Nummern möglich. Auch Unwichtig legt Prüf-Issues an."
         )
+    for text in priority_summary(entries):
+        telegram.send(text)
 
 
-def parse_numbers(text: str) -> list[int]:
+def priority_summary(entries: list[dict]) -> list[str]:
+    groups = {priority: [] for priority in PRIORITIES}
+    for entry in entries:
+        priority = suggested_priority(entry["subject"], entry["paths"], entry["patch_status"])
+        groups[priority].append(entry)
+    messages = []
+    text = "Zusammenfassung nach vorgeschlagener Priorität"
+    for priority, changes in groups.items():
+        spans = []
+        for number in sorted(entry["number"] for entry in changes):
+            if spans and spans[-1][1] + 1 == number:
+                spans[-1][1] = number
+            else:
+                spans.append([number, number])
+        label = f"{priority} ({len(changes)}): "
+        if len(text.encode("utf-16-le")) // 2 > 3300:
+            messages.append(text)
+            text = ""
+        text += ("\n" if text else "") + label
+        for index, (start, end) in enumerate(spans):
+            item = str(start) if start == end else f"{start}-{end}"
+            if len(text.encode("utf-16-le")) // 2 + len(item) + 2 > 3300:
+                messages.append(text.rstrip())
+                text = label + item
+            else:
+                text += (", " if index else "") + item
+        if changes:
+            for entry in changes[:2]:
+                text += f"\n  #{entry['number']} {clean(entry['subject'], 95)}"
+        else:
+            text += "keine"
+    messages.append(text)
+    return messages
+
+
+SELECTION_HINT = "Bitte Nummern oder Bereiche senden, z. B. Wichtig: 1 - 10 oder Optional 3-16"
+PRIORITY_PATTERN = "|".join(PRIORITIES)
+
+
+def parse_selection(text: str) -> dict[int, str | None]:
     if not isinstance(text, str) or len(text) > 1000:
-        raise ValueError("Bitte nur Nummern senden, z. B. 2, 5, 7")
-    text = text.strip()
-    if text.startswith("/issues "):
-        text = text[8:].strip()
-    if not re.fullmatch(r"[0-9]+(?:[,\s]+[0-9]+)*", text, flags=re.ASCII):
-        raise ValueError("Bitte nur Nummern senden, z. B. 2, 5, 7")
-    numbers = list(dict.fromkeys(int(value) for value in re.findall(r"[0-9]+", text)))
-    if not numbers or len(numbers) > 50 or any(number < 1 or number > 2_147_483_647 for number in numbers):
-        raise ValueError("Bitte 1 bis 50 gültige Nummern auswählen")
-    return numbers
+        raise ValueError(SELECTION_HINT)
+    text = text.strip().removeprefix("/issues ").strip()
+    result = {}
+    groups = re.split(rf"(?:;\s*)+|[,\n]\s*(?=(?:{PRIORITY_PATTERN})\b)", text, flags=re.I)
+    for group in groups:
+        group = group.strip()
+        label = re.match(rf"({PRIORITY_PATTERN})\b(?:\s*\([0-9]+\))?\s*:?\s*", group, re.I)
+        priority = label[1].capitalize() if label else None
+        if label and priority not in PRIORITIES:
+            raise ValueError(SELECTION_HINT)
+        values = group[label.end() :] if label else group
+        item = r"([0-9]+)(?:\s*[-–]\s*([0-9]+))?"
+        if not re.fullmatch(rf"{item}(?:[,\s]+{item})*", values):
+            raise ValueError(SELECTION_HINT)
+        for match in re.finditer(item, values):
+            start, end = int(match[1]), int(match[2] or match[1])
+            if not (1 <= start <= end <= 2_147_483_647) or end - start >= 50:
+                raise ValueError("Bitte 1 bis 50 gültige Nummern in aufsteigenden Bereichen auswählen")
+            for number in range(start, end + 1):
+                if number in result and result[number] != priority:
+                    raise ValueError(f"Nummer {number} hat mehrere Einstufungen. Bitte die Auswahl präzisieren.")
+                result[number] = priority
+            if len(result) > 50:
+                raise ValueError("Bitte höchstens 50 Nummern auswählen")
+    return result
 
 
 def parse_allowed_users(value: str) -> set[int]:
@@ -325,6 +380,18 @@ class GitHub:
                 return result
         raise ValueError("GitHub-Issue-Liste unvollständig; keine neuen Issues erstellt")
 
+    def set_priority(self, url: str, priority: str) -> None:
+        # Catalog.link already validated the issue URL against the fixed repository.
+        endpoint = f"{GITHUB_API}/repos/{REPOSITORY}/issues/{url.rsplit('/', 1)[1]}"
+        issue = request_json(endpoint, headers=self.headers)
+        title = issue.get("title") if isinstance(issue, dict) else None
+        if not isinstance(title, str):
+            raise ValueError("GitHub-Issue-Titel nicht lesbar")
+        previous = re.sub(rf"^\[(?:{PRIORITY_PATTERN})\] ", "", title)
+        updated = f"[{priority}] {previous}"
+        if updated != title:
+            request_json(endpoint, headers=self.headers, method="PATCH", data={"title": updated})
+
     def create(self, number: int, document: dict) -> str:
         sha = document["sha"]
         paths = "\n".join(f"- {markdown(path)}" for path in document["paths"][:100])
@@ -344,27 +411,41 @@ class GitHub:
             "- [ ] Nutzen, Abhängigkeiten und betroffene Berechtigungen bewerten.\n"
             "- [ ] Umsetzung unter Erhalt eigener Druck-, Auftrags- und Lagerfunktionen festlegen.\n"
             "- [ ] Passende Tests und Dokumentation ergänzen.\n\n"
-            "Die Auswahl beauftragt die Prüfung/Planung dieses Punkts; keine automatische Codeübernahme."
+            "Die Auswahl beauftragt die Prüfung und Planung dieses Punkts.\n\n"
+            f"**English**\n\nTelegram selection {number} requests a review of the linked Bambuddy commit. "
+            "Compare it with the pinned PrintOps revision, including independent implementations. "
+            "Assess impact, dependencies and permissions, preserve PrintOps printing, orders and inventory, "
+            "and identify the tests and documentation needed for adoption."
         )
+        title = "[Bambuddy prüfen] " + clean(document["subject"], 180).replace("@", "＠")
+        if document.get("priority"):
+            title = f"[{document['priority']}] {title}"
         payload = request_json(
             f"{GITHUB_API}/repos/{REPOSITORY}/issues",
             headers=self.headers,
-            data={"title": "[Bambuddy prüfen] " + clean(document["subject"], 180).replace("@", "＠"), "body": body},
+            data={"title": title, "body": body},
         )
         if not isinstance(payload, dict) or not isinstance(payload.get("html_url"), str):
             raise ValueError("GitHub hat keinen Issue-Link bestätigt")
         return payload["html_url"]
 
 
-def create_selected(catalog: Catalog, github: GitHub, numbers: list[int]) -> list[str]:
-    rows = catalog.selected(numbers)  # Validate the complete selection before any external write.
+def create_selected(catalog: Catalog, github: GitHub, selection: dict[int, str | None]) -> list[str]:
+    rows = catalog.selected(list(selection))  # Validate the complete selection before any external write.
     existing = github.existing() if any(not row["issue_url"] for row in rows) else {}
     result = []
     for row in rows:
+        priority = selection[row["id"]]
         url = row["issue_url"] or existing.get(row["sha"])
         if url:
             catalog.link(row["id"], url)
-            result.append(f"{row['id']}: {url} (vorhanden)")
+            if priority:
+                try:
+                    github.set_priority(url, priority)
+                except ValueError:
+                    result.append(f"{row['id']}: {url} (Einstufung unbestätigt, Auswahl erneut senden)")
+                    continue
+            result.append(f"{row['id']}: {url} (vorhanden{', ' + priority if priority else ''})")
             continue
         if not catalog.claim(row["id"]):
             result.append(
@@ -372,9 +453,9 @@ def create_selected(catalog: Catalog, github: GitHub, numbers: list[int]) -> lis
             )
             continue
         try:
-            url = github.create(row["id"], json.loads(row["document"]))
+            url = github.create(row["id"], {**json.loads(row["document"]), "priority": priority})
             catalog.link(row["id"], url)
-            result.append(f"{row['id']}: {url}")
+            result.append(f"{row['id']}: {url}" + (f" ({priority})" if priority else ""))
         except ValueError:
             # Leave the durable claim set: a timeout may have happened AFTER GitHub created the issue.
             result.append(
@@ -406,8 +487,8 @@ def process_update(update: dict, catalog: Catalog, telegram: Telegram, github: G
     ):
         return
     try:
-        numbers = parse_numbers(message.get("text"))
-        results = create_selected(catalog, github, numbers)
+        selection = parse_selection(message.get("text"))
+        results = create_selected(catalog, github, selection)
         text = "GitHub-Auswahl:\n" + "\n".join(results)
     except ValueError as error:
         text = str(error)

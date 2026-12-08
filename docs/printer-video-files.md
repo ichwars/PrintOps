@@ -74,6 +74,10 @@ download cache before clearing it. The project link and run history stay
 attached to the original archive rows. With a stock destination configured,
 project completion receives the confirmed good parts once per print run.
 
+## Filament profiles for a 3MF plate
+
+When PrintOps prepares a selected plate for slicing, it uses both object and part assignments and painted triangles to identify the filament slots in use. This includes meshes stored directly in the 3MF model as well as referenced component files. A painted slot is kept even when the object's default filament uses another slot.
+
 ## Unreadable cards and automatic attachment
 
 Automatic attachment requires a trustworthy snapshot of the card from before
@@ -148,6 +152,8 @@ Each camera view releases its connection when closed. Minimizing the
 floating viewer also releases its image or video connection. Other viewers
 of that printer keep their live picture. Sideways feeds fit the space
 available inside the tile, viewer or overlay.
+
+Open the floating camera viewer with the camera button in the sidebar header. It appears to the right of the PrintOps logo in the expanded sidebar and below the icon when collapsed. On a small screen, use the camera button in the top bar.
 
 The camera wall and floating viewer reopen their feed after a picture error.
 PrintOps closes the old connection before opening a replacement.

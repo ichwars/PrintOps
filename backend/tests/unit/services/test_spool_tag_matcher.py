@@ -96,6 +96,20 @@ async def test_create_spool_from_tray_weight_from_remain(db_session):
 
 
 @pytest.mark.asyncio
+async def test_new_rfid_spool_accepts_followup_weight_after_transient_zero(db_session):
+    from types import SimpleNamespace
+
+    from backend.app.services.ams_weight_sync import sync_automatic_weight
+
+    spool = await create_spool_from_tray(db_session, {**SAMPLE_TRAY, "remain": 0})
+    assert spool.weight_used == 0.0
+    assignment = SimpleNamespace(spool=spool)
+    assert not await sync_automatic_weight(db_session, assignment, {"remain": 0})
+    assert await sync_automatic_weight(db_session, assignment, {"remain": 80})
+    assert spool.weight_used == 200.0
+
+
+@pytest.mark.asyncio
 async def test_create_spool_from_tray_relationships_loaded(db_session):
     """Both k_profiles and assignments must be eagerly initialized.
 
@@ -146,6 +160,18 @@ async def test_get_spool_by_tag_by_uid(db_session):
     found = await get_spool_by_tag(db_session, "1122334455667788", "")
     assert found is not None
     assert found.id == spool.id
+
+
+@pytest.mark.asyncio
+async def test_get_spool_by_tag_distinguishes_full_uids_with_the_same_suffix(db_session):
+    first = Spool(material="PLA", tag_uid="AABBCCDDEEFF12345678")
+    second = Spool(material="PETG", tag_uid="CCBBCCDDEEFF12345678")
+    db_session.add_all([first, second])
+    await db_session.commit()
+
+    assert await get_spool_by_tag(db_session, second.tag_uid, "") == second
+    assert await get_spool_by_tag(db_session, first.tag_uid, "") == first
+    assert await get_spool_by_tag(db_session, "EEBBCCDDEEFF12345678", "") is None
 
 
 @pytest.mark.asyncio

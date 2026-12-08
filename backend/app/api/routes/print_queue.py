@@ -758,7 +758,7 @@ async def create_queue_items(
     batch = None
     batch_id = None
     if data.batch_id is not None:
-        result = await db.execute(select(PrintBatch).where(PrintBatch.id == data.batch_id).with_for_update())
+        result = await db.execute(select(PrintBatch).where(PrintBatch.id == data.batch_id))
         existing_batch = result.scalar_one_or_none()
         if not existing_batch:
             raise HTTPException(404, "Batch not found")
@@ -770,8 +770,9 @@ async def create_queue_items(
         ):
             raise HTTPException(404, "Batch not found")
         await ensure_batch_in_scope(db, existing_batch.id, visibility.printer_ids)
-        if not reopen_batch_for_add(existing_batch):
+        if not await reopen_batch_for_add(db, existing_batch):
             raise HTTPException(400, "Cannot add items to a non-active batch")
+        await db.refresh(existing_batch, attribute_names=["run_in_order"])
         batch = existing_batch
         batch_id = existing_batch.id
 

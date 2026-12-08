@@ -38,39 +38,51 @@ function serveGcodeViewer() {
   return {
     name: 'serve-gcode-viewer',
     configureServer(server: { middlewares: Connect.Server }) {
-      server.middlewares.use((req, res, next) => {
-        const url = req.url ?? ''
-        if (!url.startsWith('/gcode-viewer')) return next()
+      let root: string
+      try {
+        root = fs.realpathSync(gcodeViewerDir)
+      } catch {
+        return
+      }
 
-        // Strip prefix, default to index.html
-        let rel = url.slice('/gcode-viewer'.length)
-        if (rel === '' || rel === '/') rel = '/index.html'
-        // Strip query string
-        rel = rel.split('?')[0]
+      const isUnderRoot = (file: string) => {
+        const relative = path.relative(root, file)
+        return relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)
+      }
 
-        const absPath = path.join(gcodeViewerDir, rel)
+      const readAsset = (name: string) => {
+        const candidate = path.resolve(root, `.${name}`)
+        if (!isUnderRoot(candidate)) return
 
         try {
-          const stat = fs.statSync(absPath)
-          if (stat.isFile()) {
-            const ext = path.extname(absPath).toLowerCase()
-            res.setHeader('Content-Type', MIME[ext] ?? 'application/octet-stream')
-            res.end(fs.readFileSync(absPath))
-            return
-          }
+          const file = fs.realpathSync(candidate)
+          if (!isUnderRoot(file) || !fs.statSync(file).isFile()) return
+          const extension = path.extname(file).toLowerCase()
+          return { body: fs.readFileSync(file), type: MIME[extension] ?? 'application/octet-stream' }
         } catch {
-          // file not found — fall through to index.html
+          return
         }
+      }
 
-        // SPA fallback: serve index.html for any unmatched /gcode-viewer/* path
-        const index = path.join(gcodeViewerDir, 'index.html')
-        if (fs.existsSync(index)) {
-          res.setHeader('Content-Type', 'text/html; charset=utf-8')
-          res.end(fs.readFileSync(index))
+      server.middlewares.use((req, res, next) => {
+        const [pathname] = (req.url ?? '').split('?', 1)
+        const prefix = '/gcode-viewer'
+        if (pathname !== prefix && !pathname.startsWith(`${prefix}/`)) return next()
+
+        let relative: string
+        try {
+          relative = decodeURIComponent(pathname.slice(prefix.length))
+        } catch {
+          res.statusCode = 400
+          res.end()
           return
         }
 
-        next()
+        // Keep the SPA fallback inside the same canonical directory.
+        const asset = readAsset(relative) ?? readAsset('/index.html')
+        if (!asset) return next()
+        res.setHeader('Content-Type', asset.type)
+        res.end(asset.body)
       })
     },
   }

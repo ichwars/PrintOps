@@ -9,6 +9,7 @@ Screenshots gehören nicht in das Repository.
 | Thema | Dokument | Inhalt |
 | --- | --- | --- |
 | Integration | [App-Nachrichten](app-notifications.md) | Eigene API-Schlüssel, freigegebene Kanäle, Druckerbereiche und Zustellgrenzen |
+| Integration | [Home Assistant MQTT Discovery](home-assistant-discovery.md) | Drucker und AMS automatisch anmelden, Status und Ereignisse auswerten |
 | Authentifizierung | [Administratorzuordnung](authentication/administrator-membership.md) | Rollen, Gruppenmitgliedschaft und Schutz des letzten aktiven Administrators |
 | Authentifizierung | [Azure Entra ID](authentication/entra-id.md) | Einrichtung der OIDC-Anmeldung mit Microsoft Entra ID |
 | Bambu Lab | [Preset Sync API](bambu_lab_preset_sync_api.md) | Referenz der beobachteten Cloud-Endpunkte für Preset-Synchronisation |
@@ -27,6 +28,7 @@ Screenshots gehören nicht in das Repository.
 | Sicherheit und Release | [Release-Integrität und wöchentliche Wartung](release-security.md) | Security-Prüfungen, automatische Patch-Releases und Artefaktnachweise |
 | Sicherheit | [Alert-Triage 2026-07-23](security-alert-triage-2026-07-23.md) | Befund und Disposition der bereinigten GitHub-Sicherheitswarnungen |
 | Betrieb | [Druckbetrieb, Spulen und Geräte / Printing, spools and devices](bambuddy-november-2026.md) | Einzelaufträge, SpoolBuddy, AMS 3H, Kamerawand, WLED und Profilvorgaben (DE/EN) |
+| Upstream | [Wöchentliche Telegram-Auswahl](upstream-integration-guard.md#wöchentliche-telegram-auswahl) | Aktuelle Änderungen, Prioritäten und Prüf-Issues per Nummernbereich |
 | Upstream | [Gesamtabgleich 2026-10-11](upstream-comparison-2026-10-11.md) | Historische Funktions- und Korrekturmatrix mit fünf Kategorien, Prioritäten und vollständiger Commit-Liste |
 | Upstream | [Umsetzung 2026-10-11](upstream-implementation-2026-10-11.md) | Umsetzung der 36 wichtigen und fehlenden Punkte auf eigenem main, erhaltene PrintOps-Funktionen und Prüfergebnisse |
 | Bedienung | [Neue Druck-, Lager- und Dateifunktionen](upstream-features-guide.md) | Qualitätsbestätigung, Materialnummern, Warnungen, Etiketten, Dateivorschauen und Druckeralarme bedienen |
@@ -47,6 +49,7 @@ Screenshots gehören nicht in das Repository.
 | Release | [Version 1.2.8.1](releases/1.2.8.1.md) | Security-Patch für Frontend, Python, Container und Windows-PDF-Renderer |
 | Release | [Version 1.2.8.0](releases/1.2.8.0.md) | Neuerungen seit 1.2.7.9, Upgrade-Hinweise, Grenzen und Veröffentlichungsschritte |
 | Browser | [Browser-Kompatibilität](browser-compatibility.md) | Safari-16-Syntaxbaseline, README-Markdown und Grenzen der PDF-Vorschau |
+| Bedienung | [Einstellungen, Übersicht und Business](settings-and-dashboard-controls.md) | Vorgaben, Kataloge, Zeiträume und Kartenlayouts (DE/EN) |
 | Bedienung | [Touch und Tastatur](touch-and-keyboard-controls.md) | Sichtbare Karten-/Zeilenaktionen, Ordnermenüs und Fokusnavigation |
 | Drucker | [Tägliche AMS-Trocknung](scheduled-ams-drying.md) | Fähigkeiten, Zeitzonen, Reservierungen und unbestätigte Starts |
 

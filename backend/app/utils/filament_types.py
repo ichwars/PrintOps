@@ -2,7 +2,7 @@
 
 import re
 
-from backend.app.utils.filament_ids import GENERIC_FILAMENT_IDS, MATERIAL_TEMPS
+from backend.app.utils.filament_ids import GENERIC_FILAMENT_IDS, MATERIAL_TEMPS, setting_id_to_filament_id
 
 # Product lines (PLA+, PLA Silk, PolyTerra PLA) stay out of this list: they
 # belong in tray_sub_brands. Filled and foamed materials remain distinct types.
@@ -30,6 +30,8 @@ _PRINTER_TYPES: tuple[str, ...] = (
     "PP-CF",
     "PP-GF",
     "PE-CF",
+    "PLA-S",
+    "PA-S",
     "PCTG",
     "PETG",
     "BVOH",
@@ -91,13 +93,71 @@ def printer_filament_type(material: str | None) -> str:
     return text
 
 
+# Studio's official support presets are classified by ID, before display names.
+_SUPPORT_PRESET_TYPES = {
+    "GFS00": "PLA-S",
+    "GFS01": "PA-S",
+    "GFS02": "PLA-S",
+    "GFS03": "PA-S",
+    "GFS05": "PLA-S",
+    "GFS06": "ABS",
+}
+_SUPPORT_NAMES = re.compile(r"\bSUPPORT\b", re.IGNORECASE)
+_SUPPORT_TYPES = frozenset({"PLA-S", "PA-S"})
+_CUSTOM_FILAMENT_ID = re.compile(r"P[0-9A-F]+")
+
+
+def repair_legacy_bambu_filament_id(filament_id: str, preset_name: str | None) -> str:
+    """Restore the PLA-CF identity of the mislabeled old offline preset."""
+    if filament_id == "GFS00" and (preset_name or "").strip().casefold() in {"bambu pla-cf", "bambu lab pla-cf"}:
+        return "GFA50"
+    return filament_id
+
+
+def support_filament_type(tray_type: str, filament_id: str | None, preset_name: str | None) -> str:
+    """Preserve Studio's support tray type independently of the product description."""
+    code = repair_legacy_bambu_filament_id((filament_id or "").strip().upper(), preset_name)
+    official_type = _SUPPORT_PRESET_TYPES.get(code)
+    if official_type:
+        return official_type
+    if (
+        _CUSTOM_FILAMENT_ID.fullmatch(code)
+        and tray_type.upper() in {"PLA", "PA"}
+        and _SUPPORT_NAMES.search(preset_name or "")
+    ):
+        return f"{tray_type.upper()}-S"
+    return tray_type
+
+
+def support_slot_identity(
+    tray_type: str, filament_id: str, setting_id: str, preset_name: str | None
+) -> tuple[str, str, str]:
+    """Avoid coupling a support type to an ordinary generic ID."""
+    protocol_type = support_filament_type(tray_type, filament_id, preset_name)
+    if protocol_type in _SUPPORT_TYPES:
+        if not _is_support_identity(filament_id.upper(), protocol_type):
+            filament_id = ""
+        setting_code = setting_id.upper()
+        setting_filament = setting_id_to_filament_id(setting_code)
+        if not _is_support_identity(setting_filament, protocol_type) and not setting_code.startswith(("PFUS", "PFCN")):
+            setting_id = ""
+    return protocol_type, filament_id, setting_id
+
+
+def _is_support_identity(code: str, protocol_type: str) -> bool:
+    return _SUPPORT_PRESET_TYPES.get(code) == protocol_type or _CUSTOM_FILAMENT_ID.fullmatch(code) is not None
+
+
 def generic_filament_id(material: str | None, tray_type: str | None = None) -> str:
     """Resolve a generic preset without discarding a product-specific match."""
     raw = (material or "").upper().strip()
+    protocol_type = (tray_type or "").upper().strip()
+    if raw in _SUPPORT_TYPES or protocol_type in _SUPPORT_TYPES:
+        return ""
     return (
         GENERIC_FILAMENT_IDS.get(raw)
         or GENERIC_FILAMENT_IDS.get(raw.split("-")[0].split(" ")[0])
-        or GENERIC_FILAMENT_IDS.get((tray_type or "").upper().strip())
+        or GENERIC_FILAMENT_IDS.get(protocol_type)
         or ""
     )
 

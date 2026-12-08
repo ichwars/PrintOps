@@ -18,14 +18,4 @@ export function dashboardEnergySource(source: string | null | undefined, fallbac
     : source;
 }
 
-export type DateRangeValue = '7' | '30' | '90' | '365';
-
-export const dateRangeOptions: Array<{ value: DateRangeValue; days: number; label: string }> = [
-  { value: '7', days: 7, get label() { return dashboardText('last7Days'); } },
-  { value: '30', days: 30, get label() { return dashboardText('last30Days'); } },
-  { value: '90', days: 90, get label() { return dashboardText('last90Days'); } },
-  { value: '365', days: 365, get label() { return dashboardText('last12Months'); } },
-];
-
-export const isDateRangeValue = (value: string | null): value is DateRangeValue =>
-  dateRangeOptions.some((option) => option.value === value);
+export const businessLayoutKey = (tab: string) => `printops-business-dashboard-${tab}-v1`;

@@ -162,15 +162,17 @@ the pinned application source and engine unchanged:
 
 | File | SHA256 |
 |---|---|
-| `package.json` | `4f6a2758d521fd719f09f046888e612966fcba0b0746c623106d982dbaad876d` |
-| `package-lock.json` | `0354a9687a59d93a924a4f229d9b81136bcf6f8966894908a299c757d65d31c7` |
+| `package.json` | `fb1050e0cafc19981b1c5e8a729b119a9def1c409f9c6cd7891de4951f92bc0d` |
+| `package-lock.json` | `e29019fb43965be47bec1a70b34d3209bcc2d6337855e21e16c10132a10f8bce` |
 
 The development overlay uses exact `fix-esm-import-path` 1.10.3 in place of
 `tsc-esm-fix` and its unpatched glob/parser dependency chain. Vitest 4.1.12
 fixes the manual mock registration and Windows redirect traversal advisories;
 the explicit Vite 7 dependency retains the existing test toolchain. The build
-compiles the upstream TypeScript and fixes its relative ESM imports.
-Production dependencies use Multer 2.5.0, body-parser 2.4.0 and qs 6.17.1,
+compiles the upstream TypeScript and fixes its relative ESM imports. ESLint
+resolves cross-spawn 7.1.2 in both the frontend and native wrapper.
+Production dependencies use glob 14.0.6 for profile ZIP creation, as well as
+Multer 2.5.0, body-parser 2.4.0 and qs 6.17.1,
 including their required decoder updates. They retain the previous fixes in
 brace-expansion 2.1.7, lodash 4.18.1, path-to-regexp 8.4.2 and proxy-addr 2.0.8.
 Build-time dependency regressions exercise compressed HTTP bodies, late multipart

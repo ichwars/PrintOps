@@ -376,6 +376,7 @@ export interface ProjectListItem {
   target_count: number | null;  // Target number of plates/print jobs
   target_parts_count: number | null;  // Target number of parts/objects
   production_output?: ProjectProductionDestination | null;
+  due_date?: string | null;
   budget: number | null;
   created_at: string;
   archive_count: number;  // Number of print jobs (plates)

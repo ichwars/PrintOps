@@ -4,6 +4,18 @@ Diese Anleitung beschreibt die wichtigsten Bedienänderungen aus dem
 [Upstream-Abgleich](upstream-implementation-2026-10-11.md). Bestehende Aufträge,
 Reservierungen, Beschaffungsregeln und Kalkulationen bleiben maßgeblich.
 
+## Eingebettete Slicer-Profile und Plattentemperatur prüfen
+
+Scheitert der Slicer mit den ausgewählten Profilen, verwendet PrintOps für
+einen automatischen zweiten Versuch die eingebetteten Einstellungen nur
+bei eindeutig passendem Druckermodell. Die Fehlermeldung des Slicers zeigt,
+wenn der ausgewählte Auftrag nicht verarbeitet werden kann.
+
+Bei einem Mehrplattenprojekt liest PrintOps den Plattentyp der ausgewählten
+Platte aus der 3MF. Für das Vorheizen nutzt es die passende Temperatur der
+tatsächlich verwendeten Filamente. Bei fehlenden eindeutigen Angaben bleibt
+der aus der 3MF abgeleitete Sollwert offen.
+
 ## Qualität eines abgeschlossenen Drucklaufs bestätigen
 
 Nach einem abgeschlossenen Druck kann PrintOps eine Qualitätsbestätigung
@@ -29,6 +41,28 @@ Platz. Bereits zum Druckstart übernommene Aufträge lassen sich dabei nicht
 mehr verschieben. Druckerrechte und die eigenen Batch-Zuordnungen bleiben
 wirksam.
 
+## Druckbatch abbrechen
+
+Nutze die Abbruchaktion des Batches oder `DELETE /api/v1/queue/batches/{id}`.
+Der Batch und seine wartenden Druckjobs werden gemeinsam als abgebrochen
+gespeichert. Bereits gestartete Drucke laufen weiter. Bei älteren
+abgebrochenen Batches mit verbliebenen wartenden Jobs lässt der Scheduler
+diese Jobs aus. Ein erneuter Abbruch räumt die wartenden Einträge auf.
+
+Das Feld `status` in der Batch-Antwort ist schreibgeschützt. Eine
+`PATCH`-Anfrage mit `status` wird mit HTTP 400 abgelehnt. Andere Angaben
+derselben Anfrage werden dabei ebenfalls verworfen.
+
+## Düsengröße bei automatischer Druckerwahl
+
+Bei modellbezogenen Aufträgen berücksichtigt PrintOps den Düsendurchmesser
+aus der 3MF-Datei. Ein Drucker mit nachweislich unpassender Düsengröße wird
+übersprungen. Ohne vollständige Düseninformationen bleibt der Drucker
+wählbar. Bei ausgeschalteten Druckern beeinflussen zuletzt gemeldete
+Düsendaten die Einschaltreihenfolge. Nach dem Aufwecken gelten die aktuellen
+Daten. Gibt es keine passende Düse, nennt die Warteschlange die benötigte
+Größe.
+
 ## Warteschlangenverlauf durchsuchen und leeren
 
 Öffne in der Warteschlange den Reiter **Verlauf**. Drucker, Standort und Status
@@ -38,6 +72,58 @@ Zusammengehörige Einträge eines Auftrags erscheinen in derselben Gruppe.
 **Verlauf leeren** übernimmt die aktuellen Filter. PrintOps löscht nur passende
 Einträge, für die dein Konto Lese- und Löschrechte hat. Ein Eintrag, den PrintOps
 als Quelle zum erneuten Anlegen einer Auftragsgruppe braucht, bleibt erhalten.
+
+## Material-Wartemeldungen auswerten
+
+Aktiviere im gewünschten Benachrichtigungskanal **Auftrag wartet**.
+Bei zu wenig Filament nennt PrintOps den Drucker, das Material, den Slot und die
+benötigte Menge. Ist die Restmenge bekannt, steht sie ebenfalls in der Meldung.
+Bei einem generischen Webhook enthält `waiting_reason` weiterhin den Code
+`filament_short`. Der lesbare Grund steht in `waiting_detail`.
+
+## Projektfälligkeit verwenden
+
+Wähle im Projektformular den Fälligkeitstag. Die Projektübersicht und die
+Detailansicht öffnen das Formular mit dem gespeicherten Kalendertag.
+Die Detailansicht zeigt denselben Tag in jeder Zeitzone an. Der Hinweis zur
+Fälligkeit zählt die Kalendertage ab dem heutigen Tag im Browser.
+
+## Wiederholte Drucke im Projektverlauf sehen
+
+Öffne das Projekt und scrolle zum Aktivitätsverlauf. Abgeschlossene und
+fehlgeschlagene Druckläufe einer Datei erscheinen dort als einzelne Einträge
+mit ihrer Abschlusszeit. Der Verlauf zeigt die Druckläufe, die du gemäß
+den Archiv- und Druckerrechten sehen darfst. Ältere Archive ohne separate
+Drucklaufhistorie behalten ihren bisherigen Eintrag.
+
+## MQTT-Energie über Mitternacht zuordnen
+
+Öffne die MQTT-Steckdose und trage im Bereich **Energie** den JSON-Pfad des
+Gesamtzählers ein. Die Tagesenergie kann aus demselben Topic kommen. Fehlt
+ein eigenes Energie-Topic, liest PrintOps den Gesamtzähler aus dem
+Leistungs-Topic. Gib mit dem Multiplikator die Umrechnung in kWh an.
+
+Der Gesamtzähler liefert Anfangs- und Endwert für den Drucklauf. Eine
+frische Zählermeldung kann nach dem Neustart mit dem gespeicherten Startwert
+verglichen werden. Liegt der Endwert nach einem Zählerreset unter dem
+Startwert oder ändert sich die Messkonfiguration während des Drucks, bleibt
+der Verbrauch dieses Drucklaufs offen. Ohne konfigurierten Gesamtzähler nutzt
+die bisherige Laufbuchung den Tageszähler.
+Für den Druckabschluss wartet PrintOps im Hintergrund bis zu 60 Sekunden auf
+eine neue Gesamtzählermeldung. Bei fehlender Messung oder einem bereits
+gestarteten Folgedruck bleibt der Verbrauch des abgeschlossenen Laufs offen.
+
+
+## Statistiken für einen Zeitraum exportieren
+
+Wähle im Dashboard den Zeitraum aus und öffne **Statistiken exportieren**.
+CSV, Excel und die Fehleranalyse übernehmen dieselbe Auswahl und gegebenenfalls
+den gewählten Benutzerfilter. Ein Anfangs- oder Enddatum gilt einschließlich
+des ganzen Tages in der Zeitzone des Browsers.
+
+**Gesamt** bezieht alle passenden Druckläufe in die Kennzahlen ein.
+Die wöchentliche Aufschlüsselung in den Exporten zeigt bis zu 104 Wochen am Ende
+des gewählten Zeitraums.
 
 ## Materialnummern und Bestandswarnungen
 
@@ -149,6 +235,25 @@ Vorwarnung je Anbieter einschalten. Der Vorlauf ist zwischen einer und
 speichert pro Drucklauf die zuletzt gemeldete Schicht. Eine nach Neustart
 weiterlaufende Platte löst dafür keine zweite Vorwarnung aus.
 
+Erkennt PrintOps anhand des Druckerstatus eine erreichte programmierte
+Slicer-Pause, verwendet es die eigene Vorlage **Slicer Pause Reached**.
+Die Meldung geht an die für den Drucker aktivierten Fehlerkanäle und
+erscheint in Webhooks als `print_pause_scripted`. Wenn der Drucker den
+Pausencode und die Pausenstufe nacheinander übermittelt, wartet PrintOps
+mit der Zuordnung des Pausencodes auf die Stufenangabe. Gleichzeitig
+gemeldete Druckerfehler werden weiterhin als Fehler zugestellt.
+
+## Drucker-Verbindungsprüfung wiederholen
+
+Beim Anlegen oder Bearbeiten eines Druckers zeigt PrintOps fehlgeschlagene
+Verbindungsprüfungen im Formular an. Über **Erneut versuchen** prüfst du die
+aktuellen Angaben noch einmal. Wenn du Adresse, Seriennummer oder Zugangscode
+änderst, verschwindet die alte Warnung und der nächste Speicherversuch prüft die
+neuen Angaben. Die Seriennummer lässt sich beim Anlegen ändern. Mit **Trotzdem
+speichern** übernimmst du die angezeigten Angaben bewusst trotz der Warnung.
+Während der Prüfung bleiben die Eingaben gesperrt. Mit **Abbrechen** schließt
+du den Dialog, ohne die Änderungen zu speichern.
+
 ## Wartung pro Drucker
 
 Für Wartungsaufgaben gilt das eingestellte Intervall je Drucker, auch
@@ -175,6 +280,57 @@ HMS-Alarme zeigen den Herstellertext und die tatsächliche Alarmstufe.
 Unbekannte Fehler bleiben mit ihrem vollständigen Code einsehbar. Eigene
 Aktionsdaten und die Zuordnung zum Druckauftrag bleiben erhalten. Die zwölf
 bisherigen Oberflächensprachen werden weiterhin unterstützt.
+
+## Stützmaterial im AMS zuordnen
+
+PrintOps übernimmt den passenden Stützmaterial-Typ aus bekannten
+Bambu-Profilkennungen. Ein erkennbares eigenes Stützprofil behält seine
+Kalibrierungskennung. Ohne Cloud-Verbindung zeigt die Spulenauswahl
+die passenden eingebauten Profilkennungen. Ein alter Eintrag mit dem
+Namen **Bambu PLA-CF** bleibt beim Bearbeiten oder Kopieren eine PLA-CF-Spule.
+
+## Vollbackup und Wiederherstellung
+
+Unter **Einstellungen → Backup** kannst du ein Vollbackup herunterladen oder
+eine Sicherung wiederherstellen. Die Sicherung enthält die Datenbank sowie
+das konfigurierte Archivverzeichnis einschließlich der verwalteten Bibliothek.
+Verweise auf externe Bibliotheksordner bleiben erhalten. Die Dateien dieser
+externen Ordner sicherst du separat.
+
+PrintOps verarbeitet ZIP-Dateien im Hintergrund, damit die Oberfläche während
+der Archivarbeit erreichbar bleibt. Beim Austausch der Datenbank und der
+Dateien pausiert PrintOps vorübergehend den Zugriff auf Anwendungsdaten.
+PrintOps schließt laufende MJPEG-Kamerastreams und wartet kurz auf andere
+Zugriffe. Wiederhole die Wiederherstellung, falls PrintOps einen Konflikt
+meldet. Starte PrintOps nach einer erfolgreichen
+Wiederherstellung neu.
+
+Ein PostgreSQL-Export bricht ab, wenn die portable SQLite-Datei einen
+Dezimalwert nur gerundet speichern könnte. Die bisherige Sicherung bleibt
+in diesem Fall erhalten.
+
+## Wöchentliche lokale Sicherung
+
+PrintOps plant die erste wöchentliche Sicherung für denselben Wochentag
+der nächsten Woche zur eingestellten lokalen Uhrzeit. Der Termin bleibt
+über Neustarts hinweg gespeichert. Falls die Anwendung zum Termin aus
+war, holt sie die fällige Sicherung einmal nach. Der nächste Termin folgt
+wieder dem ursprünglichen Wochentag zur eingestellten lokalen Uhrzeit.
+Fällt die Zeit im Frühjahr in die übersprungene Stunde, beginnt die
+Sicherung nach der Umstellung. Im Herbst gilt beim Zurückstellen die erste
+der beiden gleichlautenden Uhrzeiten.
+
+## Erste Git-Sicherung erstellen
+
+Wähle ein privates GitHub-Repository und lege den gewünschten Backup-Branch in
+PrintOps fest. PrintOps schreibt ausschließlich in diesen Branch. Bei einem
+leeren Repository versucht PrintOps, ihn beim ersten Backup zu initialisieren.
+Wenn GitHub die Initialisierung ablehnt, bricht die Sicherung mit einer Meldung
+ab, die den Branch und den HTTP-Status nennt. Lege den gewünschten Branch mit
+einem ersten Commit an und starte die Sicherung erneut. Nach einem erfolgreichen
+Backup stehen die gesicherten Kategorien im konfigurierten Branch für die
+Wiederherstellung zur Verfügung. Ein unveränderter zweiter Lauf erzeugt keinen
+weiteren Backup-Commit.
 
 ## Git-Sicherung wiederherstellen
 
@@ -268,11 +424,11 @@ verfügbar; die Anleitung bleibt daher im vorhandenen Dokumentationsverzeichnis.
 
 ## O06: Streaming-Overlay und OBS-URL
 
-Unter **Einstellungen → Integrationen → API & Metriken → Kamera-API-Tokens**
+Unter **Einstellungen → Geräteverwaltung → Kameras → Kamera-API-Tokens**
 steht der Streaming-Overlay-Builder für Nutzer mit Drucker-Lesezugriff und
 Kameraberechtigung. Wähle Drucker, Schriftgröße, Bildrate und die gewünschten
-Felder. Modell und Temperaturen sowie die PrintOps-Gestaltung im Hoch- oder
-Querformat sind optional; bestehende Overlay-URLs behalten ihre Darstellung.
+Felder. Modell und Temperaturen sind optional. Das Overlay verwendet die
+rahmenlose Darstellung auch bei bestehenden URLs mit dem Parameter `artwork`.
 Die Vorschau ist zunächst ausgeschaltet. Ein Klick startet sie, eine Änderung
 der Optionen schließt sie wieder. Kopiere die Overlay-URL über den Kopierbutton neben dem URL-Feld in eine
 OBS-Browserquelle. Der bestehende Kamera-Quell-URL-Builder bleibt separat.
@@ -506,3 +662,13 @@ separaten Linux-Rechner betreiben oder den lokalen Desktop-Slicer verwenden.
 
 Die Ergebnisse und Grenzen aller ausgewählten optionalen Erweiterungen stehen
 im [optionalen Umsetzungsbericht](optional-upstream-implementation-2026-10-14.md).
+
+## MQTT-Steckdosen als Stromzähler verwenden
+
+Eine als MQTT konfigurierte Steckdose liefert weiterhin ihre Messwerte. Zum
+automatischen Aufwecken oder Abschalten eines Druckers braucht PrintOps eine
+separat konfigurierbare Steckdose mit Schaltfunktion. Wird eine schaltbare
+Steckdose auf MQTT umgestellt, verwirft PrintOps ihre ausstehende Abschaltung.
+PrintOps prüft den gespeicherten Steckdosentyp unmittelbar vor dem
+Schaltaufruf. Ein bereits gestarteter Schaltaufruf kann während der Umstellung
+noch am Gerät ankommen.

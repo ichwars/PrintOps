@@ -55,6 +55,18 @@ const builtin = (overrides: Partial<BuiltinFilament> = {}): BuiltinFilament => (
 });
 
 describe('buildFilamentOptions', () => {
+
+  it('uses the actual Bambu filament IDs in the offline preset list', () => {
+    const options = buildFilamentOptions([], new Set());
+    expect(Object.fromEntries(options.map(({ name, code }) => [name, code]))).toMatchObject({
+      'Bambu PLA Basic': 'GFA00',
+      'Bambu PLA-CF': 'GFA50',
+      'Bambu PETG-CF': 'GFG50',
+      'Bambu PA-CF': 'GFN03',
+      'Bambu PVA': 'GFS04',
+    });
+    expect(options.some(({ code }) => code === 'GFS00')).toBe(false);
+  });
   it('returns one entry per cloud setting_id (no @printer collapse)', () => {
     const options = buildFilamentOptions(
       [

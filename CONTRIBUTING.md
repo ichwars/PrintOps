@@ -37,6 +37,24 @@ Please read and follow our [Code of Conduct](CODE_OF_CONDUCT.md) to keep our com
 
 This keeps everyone on the same page, avoids wasted effort on changes that may not fit the project's direction, and prevents multiple contributors from working on the same thing.
 
+### Keep implementation status visible
+
+Use one assigned PrintOps issue per independently testable change. For each
+implementation item in a Bambuddy comparison, open the PrintOps issue before
+starting. Link related upstream work and any existing PrintOps issue or pull
+request. Coordinate work on the existing branch when it already owns the change.
+
+Apply `status:in-progress` only to the issue or issues you are actively working
+on. Name the assignee and record the branch or pull request when available.
+Use `status:planned` for work that has yet to begin, including assigned or
+queued items. When you pause, hand off or finish work, update the status label
+and the issue body's status line together.
+Use `status:follow-up` for paused work or pending acceptance and
+`status:ready-for-review` once the change is ready for review.
+Close implementation issues when their changes have landed and their acceptance
+criteria are satisfied. For security-sensitive work, keep the public status
+generic and coordinate details through the process in [SECURITY.md](SECURITY.md).
+
 ## Documentation Requirements
 
 Features and user-visible behavior changes **must** include matching documentation updates in the docs repos:

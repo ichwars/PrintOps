@@ -29,9 +29,14 @@ from backend.app.services.orca_filament_lookup import (
     orca_cloud_caller,
     valid_filament_id,
 )
+from backend.app.services.slicer_filament_resolver import normalize_slot_preset, reusable_slot_filament_id
 from backend.app.utils.filament_finish import finish_generic_id
 from backend.app.utils.filament_ids import filament_id_to_setting_id, setting_id_to_filament_id
-from backend.app.utils.filament_types import generic_filament_id, printer_filament_type
+from backend.app.utils.filament_types import (
+    generic_filament_id,
+    printer_filament_type,
+    support_slot_identity,
+)
 from backend.app.utils.printer_models import has_ams3h
 from backend.app.utils.tray_ids import TrayLayout, calibration_tray_index, is_ams_ht_id
 
@@ -103,7 +108,6 @@ async def configure_ams_slot(
         setting_id: Full setting ID with version (e.g., "GFSL05_07") - optional
         kprofile_filament_id: K profile's filament_id for proper K profile linking
     """
-    logger = logging.getLogger(__name__)
     logger.info("[configure_ams_slot] printer_id=%s, ams_id=%s, tray_id=%s", printer_id, ams_id, tray_id)
     requested_tray_type = tray_type
     tray_type = printer_filament_type(requested_tray_type)
@@ -123,10 +127,7 @@ async def configure_ams_slot(
     if for_kprofile != kprofile_filament_id:
         kprofile_setting_id = kprofile_setting_id or kprofile_filament_id
         kprofile_filament_id = for_kprofile
-    for_slot = setting_id_to_filament_id(tray_info_idx)
-    if for_slot != tray_info_idx:
-        setting_id = setting_id or tray_info_idx
-        tray_info_idx = for_slot
+    tray_info_idx, setting_id = normalize_slot_preset(tray_info_idx, setting_id, tray_sub_brands)
     orca_fallback_reason = ""
     if orca_profile_id and not tray_info_idx:
         owner, allowed = await orca_cloud_caller(request, db, current_user)
@@ -155,8 +156,7 @@ async def configure_ams_slot(
             "Orca profile %r resolved to %r (%s)", orca_profile_id, tray_info_idx, found.source or orca_fallback_reason
         )
 
-    # Provided identity, same-material slot reuse, then generic material fallback.
-    # Orca fallback skips slot reuse to avoid a previous spool's identity.
+    # Use the supplied ID, reuse the same material except for Orca, or fall back to a generic ID.
     effective_tray_info_idx = tray_info_idx
 
     if not tray_info_idx:
@@ -165,8 +165,6 @@ async def configure_ams_slot(
         current_tray_info_idx = current.get("tray_info_idx", "")
         current_tray_type = current.get("tray_type", "")
         current_tray_sub_brands = current.get("tray_sub_brands", "")
-
-        from backend.app.services.slicer_filament_resolver import reusable_slot_filament_id
 
         reused = (
             ""
@@ -210,6 +208,14 @@ async def configure_ams_slot(
     if effective_tray_info_idx and not effective_setting_id:
         effective_setting_id = filament_id_to_setting_id(effective_tray_info_idx)
 
+    tray_type, slot_id, effective_setting_id = support_slot_identity(
+        tray_type, effective_tray_info_idx, effective_setting_id, tray_sub_brands
+    )
+    if effective_tray_info_idx and not slot_id:
+        if cali_idx >= 0:
+            raise HTTPException(422, detail="Choose a calibration profile that matches the support filament")
+        filament_id_for_kprofile = ""
+    effective_tray_info_idx = slot_id
     # Honor explicit configuration even when firmware retains stale RFID tags.
     success = client.ams_set_filament_setting(
         ams_id=ams_id,
@@ -227,8 +233,7 @@ async def configure_ams_slot(
         raise HTTPException(status_code=500, detail="Failed to send filament configuration command")
 
     # Method 1: Select existing calibration profile by cali_idx
-    # Do NOT include setting_id — BambuStudio never sends it in extrusion_cali_sel,
-    # and including it causes the firmware to mislink the profile on X1C/P1S.
+    # BambuStudio omits setting_id here to avoid mislinking profiles on X1C/P1S.
     client.extrusion_cali_sel(
         ams_id=ams_id,
         tray_id=tray_id,

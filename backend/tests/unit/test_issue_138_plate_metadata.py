@@ -9,6 +9,7 @@ from backend.app.services.archive import ThreeMFParser
 from backend.app.utils.threemf_tools import (
     bed_temperature_from_config,
     extract_bed_temperature_from_3mf,
+    extract_bed_type_from_3mf,
     extract_layer_height_from_3mf,
 )
 
@@ -135,23 +136,78 @@ def test_disk_extractors_refuse_ambiguous_multi_plate_values(tmp_path):
     assert extract_layer_height_from_3mf(path, 9) is None
 
 
-def test_explicit_plate_requires_slice_info_evidence(tmp_path):
-    path = tmp_path / "project-only.3mf"
+@pytest.mark.parametrize(
+    "default_override",
+    ["", '<metadata key="bed_type" value="Default Plate"/>'],
+    ids=["no-override", "default-plate"],
+)
+def test_confirmed_plate_inherits_the_project_bed_without_a_slice_bed_type(tmp_path, default_override):
+    path = tmp_path / "two-plate-project.3mf"
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr(
+            "Metadata/project_settings.config",
+            json.dumps(
+                {
+                    "curr_bed_type": "Textured PEI Plate",
+                    "textured_plate_temp_initial_layer": ["55", "90"],
+                    "cool_plate_temp_initial_layer": ["95", "35"],
+                }
+            ),
+        )
+        archive.writestr(
+            "Metadata/slice_info.config",
+            '<config><plate><metadata key="index" value="1"/><filament id="1" used_g="8"/></plate>'
+            '<plate><metadata key="index" value="2"/><filament id="2" used_g="9"/></plate></config>',
+        )
+        archive.writestr(
+            "Metadata/model_settings.config",
+            '<config><plate><metadata key="plater_id" value="1"/>'
+            f'{default_override}</plate><plate><metadata key="plater_id" value="2"/>'
+            '<metadata key="bed_type" value="Cool Plate"/></plate></config>',
+        )
+
+    assert extract_bed_temperature_from_3mf(path, 1) == 55
+    assert extract_bed_temperature_from_3mf(path, 2) == 35
+    assert extract_bed_type_from_3mf(path, 1) == "Textured PEI Plate"
+    assert extract_bed_type_from_3mf(path, 2) == "Cool Plate"
+
+
+@pytest.mark.parametrize(
+    "slice_info",
+    [
+        None,
+        "<config>",
+        '<config><plate><metadata key="index" value="1"/></plate></config>',
+        '<config><plate><metadata key="index" value="2"/></plate>'
+        '<plate><metadata key="index" value="2"/></plate></config>',
+    ],
+    ids=["missing", "malformed", "other-plate", "ambiguous"],
+)
+def test_explicit_plate_requires_slice_info_evidence(tmp_path, slice_info):
+    path = tmp_path / "unconfirmed-plate.3mf"
     with zipfile.ZipFile(path, "w") as archive:
         archive.writestr(
             "Metadata/project_settings.config",
             json.dumps({"curr_bed_type": "Cool Plate", "cool_plate_temp_initial_layer": ["35"]}),
         )
+        archive.writestr(
+            "Metadata/model_settings.config",
+            '<config><plate><metadata key="plater_id" value="2"/>'
+            '<metadata key="bed_type" value="Cool Plate"/></plate></config>',
+        )
+        if slice_info is not None:
+            archive.writestr("Metadata/slice_info.config", slice_info)
 
     assert extract_bed_temperature_from_3mf(path, 2) is None
+    assert extract_bed_type_from_3mf(path, 2) is None
 
 
-def test_explicit_plate_requires_its_own_bed_type(tmp_path):
+def test_explicit_plate_without_any_concrete_bed_type_is_rejected(tmp_path):
     path = tmp_path / "missing-bed-type.3mf"
     with zipfile.ZipFile(path, "w") as archive:
         archive.writestr(
             "Metadata/project_settings.config",
-            json.dumps({"curr_bed_type": "Cool Plate", "cool_plate_temp_initial_layer": ["35", "40"]}),
+            json.dumps({"curr_bed_type": "Default Plate", "bed_temperature_initial_layer": ["35", "40"]}),
         )
         archive.writestr(
             "Metadata/slice_info.config",
@@ -159,3 +215,4 @@ def test_explicit_plate_requires_its_own_bed_type(tmp_path):
         )
 
     assert extract_bed_temperature_from_3mf(path, 2) is None
+    assert extract_bed_type_from_3mf(path, 2) is None

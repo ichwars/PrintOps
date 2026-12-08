@@ -7,16 +7,21 @@ import { setPageSelection, useTablePagination } from '../hooks/useTablePaginatio
 import { Button, Checkbox, NumberField, TextField , FileInput} from './ui';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Database, Plus, Trash2, RotateCcw, Loader2, Pencil, Check, X, Search, Download, Upload } from 'lucide-react';
+import { Database, Plus, Trash2, RotateCcw, Loader2, Check, X, Search, Download, Upload } from 'lucide-react';
 import { api } from '../api/client';
 import type { SpoolCatalogEntry } from '../api/client';
 import { useToast } from '../contexts/ToastContext';
 import { Card, CardHeader, CardContent } from './Card';
 import { ConfirmModal } from './ConfirmModal';
+import { useActionFeedback } from '../hooks/useActionFeedback';
+import { CatalogActionStatus, CatalogRowControls } from './catalogRowControls';
+import { useCatalogRowFocus } from '../hooks/useCatalogRowFocus';
 
 export function SpoolCatalogSettings() {
   const { t } = useTranslation();
   const { showToast } = useToast();
+  const feedback = useActionFeedback();
+  const [deleting, setDeleting] = useState(false);
   const [catalog, setCatalog] = useState<SpoolCatalogEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -53,11 +58,13 @@ export function SpoolCatalogSettings() {
     loadCatalog();
   }, [loadCatalog]);
 
-  const filteredCatalog = catalog.filter(entry =>
+  const filterCatalog = (entries: SpoolCatalogEntry[]) => entries.filter(entry =>
     entry.name.toLowerCase().includes(search.toLowerCase())
   );
 
+  const filteredCatalog = filterCatalog(catalog);
   const pagination = useTablePagination(filteredCatalog, JSON.stringify([search]), 15);
+  const focus = useCatalogRowFocus(filteredCatalog, pagination.footer);
   const handleAdd = async () => {
     if (!formName.trim() || !formWeight) {
       showToast(t('settings.catalog.nameWeightRequired'), 'error');
@@ -86,6 +93,7 @@ export function SpoolCatalogSettings() {
   };
 
   const cancelEdit = () => {
+    if (editingId !== null) focus.pending.current = { action: 'edit', id: editingId };
     setEditingId(null);
     setFormName('');
     setFormWeight('');
@@ -99,11 +107,12 @@ export function SpoolCatalogSettings() {
     setSaving(true);
     try {
       const updated = await api.updateCatalogEntry(id, { name: formName.trim(), weight: parseInt(formWeight) });
-      setCatalog(prev => prev.map(e => e.id === id ? updated : e).sort((a, b) => a.name.localeCompare(b.name)));
+      setCatalog(current => current.map(e => e.id === id ? updated : e).sort((a, b) => a.name.localeCompare(b.name)));
+      focus.pending.current = { action: 'edit', id };
       setEditingId(null);
       setFormName('');
       setFormWeight('');
-      showToast(t('settings.catalog.entryUpdated'), 'success');
+      feedback.report(`${t('settings.catalog.entryUpdated')} · ${updated.name}`);
     } catch (err) {
       console.error('SpoolCatalogSettings.handleUpdate failed:', err);
       showToast(t('settings.catalog.updateFailed'), 'error');
@@ -113,15 +122,21 @@ export function SpoolCatalogSettings() {
   };
 
   const handleDelete = async () => {
-    if (!deleteEntry) return;
+    if (!deleteEntry || deleting) return;
+    setDeleting(true);
     try {
       await api.deleteCatalogEntry(deleteEntry.id);
-      setCatalog(prev => prev.filter(e => e.id !== deleteEntry.id));
-      showToast(t('settings.catalog.entryDeleted'), 'success');
+      const index = filteredCatalog.findIndex(entry => entry.id === deleteEntry.id);
+      const next = filteredCatalog.filter(entry => entry.id !== deleteEntry.id);
+      const target = (next[index] ?? next[index - 1])?.id;
+      focus.pending.current = { action: 'delete', id: target };
+      setCatalog(prev => prev.filter(entry => entry.id !== deleteEntry.id));
+      feedback.report(`${t('settings.catalog.entryDeleted')} · ${deleteEntry.name}`);
     } catch (err) {
       console.error('SpoolCatalogSettings.handleDelete failed:', err);
       showToast(t('settings.catalog.deleteFailed'), 'error');
     } finally {
+      setDeleting(false);
       setDeleteEntry(null);
     }
   };
@@ -214,7 +229,7 @@ export function SpoolCatalogSettings() {
   };
 
   return (
-    <Card id="card-spool-catalog">
+    <Card id="card-spool-catalog" ref={focus.panel} className="flex min-w-0 flex-col">
       <CardHeader>
         <div className="flex items-center gap-2 mb-3">
           <Database className="w-5 h-5 text-table-secondary" />
@@ -251,6 +266,7 @@ export function SpoolCatalogSettings() {
             <span className="hidden sm:inline">{t('common.reset')}</span>
           </Button>
           <Button variant="unstyled"
+            ref={focus.addButton}
             onClick={() => setShowAddForm(true)}
             className="px-3 py-1.5 text-sm bg-bambu-green text-black! rounded-lg hover:bg-bambu-green/80 transition-colors flex items-center gap-1.5"
           >
@@ -281,7 +297,7 @@ export function SpoolCatalogSettings() {
         )}
       </CardHeader>
 
-      <CardContent className="space-y-4">
+      <CardContent className="flex min-w-0 flex-1 flex-col gap-4">
         <p className="text-sm text-table-secondary">
           {t('settings.catalog.spoolCatalogDescription')}
         </p>
@@ -341,8 +357,8 @@ export function SpoolCatalogSettings() {
             {t('common.loading')}
           </div>
         ) : (
-          <div className={tableFrameClass}>
-            <div className="max-h-[600px] overflow-auto">
+          <div className={`${tableFrameClass} flex flex-1 flex-col`}>
+            <div className="max-h-[600px] flex-1 overflow-auto">
               <table className="w-full text-sm">
                 <thead className="sticky top-0 z-20 bg-bambu-dark-secondary">
                   <tr className={`${tableHeaderClass} ${tableHeaderRowClass}`}>
@@ -356,7 +372,7 @@ export function SpoolCatalogSettings() {
                       />
                     </th>
                     <th scope="col" className={tableHeaderCellCompactClass}>{t('common.name')}</th>
-                    <th scope="col" className={`${tableHeaderCellCompactClass} w-24 text-right`}>{t('settings.catalog.weight')}</th>
+                    <th scope="col" className={`${tableHeaderCellCompactClass} w-24 text-center`}>{t('settings.catalog.weight')}</th>
                     <th scope="col" className={`${tableHeaderCellCompactClass} w-20 text-center`}>{t('settings.catalog.type')}</th>
                     <th className={tableStickyActionHeaderClass} />
                   </tr>
@@ -384,13 +400,14 @@ export function SpoolCatalogSettings() {
                               <TextField
                                 type="text"
                                 className="w-full px-2 py-1 bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded text-white focus:border-bambu-green focus:outline-none"
+                                ref={focus.editInput}
                                 value={formName}
                                 onChange={(e) => setFormName(e.target.value)}
                               />
                             </td>
                             <td className="px-4 py-2">
                               <NumberField
-                                className="w-full px-2 py-1 bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded text-white text-right focus:border-bambu-green focus:outline-none"
+                                className="w-full px-2 py-1 bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded text-white text-center focus:border-bambu-green focus:outline-none"
                                 value={formWeight}
                                 onChange={(e) => setFormWeight(e.target.value)}
                               />
@@ -408,7 +425,7 @@ export function SpoolCatalogSettings() {
                                 >
                                   {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
                                 </Button>
-                                <Button variant="unstyled" aria-label={t('common.cancel')} onClick={cancelEdit} className="p-1.5 rounded hover:bg-bambu-dark-tertiary text-table-secondary">
+                                <Button variant="unstyled" aria-label={t('common.cancel')} onClick={cancelEdit} disabled={saving} className="p-1.5 rounded hover:bg-bambu-dark-tertiary text-table-secondary">
                                   <X className="w-4 h-4" />
                                 </Button>
                               </div>
@@ -424,7 +441,7 @@ export function SpoolCatalogSettings() {
                               />
                             </td>
                             <td className="px-4 py-2 text-white">{entry.name}</td>
-                            <td className="px-4 py-2 text-right font-mono text-white">{entry.weight}g</td>
+                            <td className="px-4 py-2 text-center font-mono text-white">{entry.weight}g</td>
                             <td className="px-4 py-2 text-center">
                               {entry.is_default ? (
                                 <span className="text-xs px-2 py-0.5 rounded border border-bambu-dark-tertiary bg-bambu-dark text-table-secondary">
@@ -437,22 +454,12 @@ export function SpoolCatalogSettings() {
                               )}
                             </td>
                             <td className={tableStickyActionCellClass}>
-                              <div className="flex justify-end gap-1">
-                                <Button variant="unstyled"
-                                  aria-label={t('common.edit')}
-                                  onClick={() => startEdit(entry)}
-                                  className="p-1.5 rounded hover:bg-bambu-dark-tertiary text-table-secondary hover:text-white"
-                                >
-                                  <Pencil className="w-4 h-4" />
-                                </Button>
-                                <Button variant="unstyled"
-                                  aria-label={t('common.delete')}
-                                  onClick={() => setDeleteEntry(entry)}
-                                  className="p-1.5 rounded bg-red-500/10 hover:bg-red-500/20 text-red-700 dark:text-red-400"
-                                >
-                                  <Trash2 className="w-4 h-4" />
-                                </Button>
-                              </div>
+                              <CatalogRowControls
+                                id={entry.id}
+                                subject={entry.name}
+                                onEdit={() => startEdit(entry)}
+                                onDelete={() => setDeleteEntry(entry)}
+                              />
                             </td>
                           </>
                         )}
@@ -462,9 +469,10 @@ export function SpoolCatalogSettings() {
                 </tbody>
               </table>
             </div>
-            <TablePagination {...pagination.footer} />
+            <div className="mt-auto"><TablePagination {...pagination.footer} /></div>
           </div>
         )}
+        <CatalogActionStatus message={feedback.message} announcement={feedback.announcement} />
       </CardContent>
 
       {deleteEntry && (
@@ -473,6 +481,7 @@ export function SpoolCatalogSettings() {
           message={t('settings.catalog.deleteConfirm', { name: deleteEntry.name })}
           confirmText={t('common.delete')}
           variant="danger"
+          isLoading={deleting}
           onConfirm={handleDelete}
           onCancel={() => setDeleteEntry(null)}
         />

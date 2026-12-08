@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import and_, select, update
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -243,6 +243,9 @@ async def update_batch(
         batch = await _load_batch_for_write(
             db, batch_id, current_user, visibility.printer_ids, Permission.QUEUE_UPDATE_ALL
         )
+        if "legacy_status" in data.model_fields_set:
+            raise HTTPException(400, "Batch status is managed by the queue. Use DELETE to cancel the batch.")
+
         if data.run_in_order is not None:
             await db.execute(update(PrintBatch).where(PrintBatch.id == batch_id).values(id=PrintBatch.id))
             await db.refresh(batch)
@@ -281,8 +284,6 @@ async def update_batch(
             batch.due_date = data.due_date
         if data.notes is not None:
             batch.notes = data.notes
-        if data.status is not None:
-            batch.status = data.status
 
         if plate_targets is not None:
             existing = {row.plate_id: row for row in batch.plates}
@@ -551,31 +552,27 @@ async def cancel_batch(
     access: OwnershipAccess = Depends(require_permission_with_key(Permission.QUEUE_DELETE_ALL)),
 ):
     """Cancel all pending items in a batch and mark batch as cancelled."""
-    result = await db.execute(select(PrintBatch).where(PrintBatch.id == batch_id))
-    batch = result.scalar_one_or_none()
-    if not batch:
-        raise HTTPException(404, "Batch not found")
-
-    await ensure_batch_in_scope(db, batch_id, access.printer_ids)
-    # Cancel all pending queue items in this batch
-    result = await db.execute(
-        select(PrintQueueItem).where(and_(PrintQueueItem.batch_id == batch_id, PrintQueueItem.status == "pending"))
-    )
-    pending_items = result.scalars().all()
-    cancelled_count = 0
-    for item in pending_items:
-        item.status = "cancelled"
-        item.completed_at = datetime.now(timezone.utc)
-        cancelled_count += 1
-
-    batch.status = "cancelled"
-    await db.commit()
+    async with batch_dispatch_lock(db, batch_id):
+        batch = await db.scalar(select(PrintBatch).where(PrintBatch.id == batch_id).with_for_update())
+        if batch is None:
+            raise HTTPException(404, "Batch not found")
+        await ensure_batch_in_scope(db, batch_id, access.printer_ids)
+        cancelled_ids = (
+            await db.scalars(
+                update(PrintQueueItem)
+                .where(PrintQueueItem.batch_id == batch_id, PrintQueueItem.status == "pending")
+                .values(status="cancelled", completed_at=datetime.now(timezone.utc))
+                .returning(PrintQueueItem.id)
+            )
+        ).all()
+        batch.status = "cancelled"
+        await db.commit()
 
     from backend.app.services.print_scheduler import scheduler
 
-    for item in pending_items:
-        scheduler.notify_dispatch_cancelled(item.id)
-    return {"message": f"Batch cancelled, {cancelled_count} pending items cancelled"}
+    for item_id in cancelled_ids:
+        scheduler.notify_dispatch_cancelled(item_id)
+    return {"message": f"Batch cancelled, {len(cancelled_ids)} pending items cancelled"}
 
 
 async def _build_batch_response(

@@ -10,7 +10,7 @@ def diameter(value) -> str | None:
     try:
         number = float(value)
         return f"{number:g}" if math.isfinite(number) and 0 < number <= 2 else None
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
 
 

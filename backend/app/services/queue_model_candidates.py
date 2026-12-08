@@ -1,8 +1,11 @@
 """Model-specific file choices and library file claims for queue dispatch."""
 
+import math
 from dataclasses import dataclass
 
 from backend.app.models.print_queue import PrintQueueItem, PrintQueueVariant
+from backend.app.utils.calibration_values import diameter
+from backend.app.utils.printer_models import is_dual_nozzle_model, normalize_printer_model
 
 
 @dataclass(slots=True)
@@ -26,6 +29,7 @@ class _ModelCandidate:
     required_filament_types: str | None
     filament_overrides: str | None
     variant: "PrintQueueVariant | None" = None
+    nozzle_diameter: float | None = None
 
 
 def _sliced_for_model(archive, library_file) -> str | None:
@@ -35,6 +39,47 @@ def _sliced_for_model(archive, library_file) -> str | None:
     if library_file is not None and library_file.file_metadata:
         return library_file.file_metadata.get("sliced_for_model")
     return None
+
+
+def _diameter(value: object) -> float | None:
+    normalized = diameter(value)
+    return float(normalized) if normalized is not None else None
+
+
+def _sliced_nozzle(archive, library_file) -> float | None:
+    if archive is not None:
+        return _diameter(getattr(archive, "nozzle_diameter", None))
+    if library_file is not None and library_file.file_metadata:
+        return _diameter(library_file.file_metadata.get("nozzle_diameter"))
+    return None
+
+
+def known_nozzle_mismatch(required: float | None, status, model: str | None) -> bool:
+    """Only exclude a printer when its reported nozzles prove a mismatch."""
+    if required is None or status is None:
+        return False
+
+    mounted = [_diameter(getattr(nozzle, "nozzle_diameter", None)) for nozzle in getattr(status, "nozzles", []) or []]
+    if is_dual_nozzle_model(model) and (len(mounted) < 2 or None in mounted[:2]):
+        return False
+
+    rack = [entry for entry in getattr(status, "nozzle_rack", None) or [] if isinstance(entry, dict)]
+    normalized = normalize_printer_model(model)
+    if normalized in {"H2C", "H3C"}:
+        # The array also contains mounted nozzles. Those entries alone do
+        # not establish what is available in the rack after a reconnect.
+        first_rack_id = 16 if normalized == "H2C" else 1
+        if not any(
+            isinstance(entry.get("id"), int)
+            and entry["id"] >= first_rack_id
+            and _diameter(entry.get("diameter")) is not None
+            for entry in rack
+        ):
+            return False
+
+    diameters = mounted + [_diameter(entry.get("diameter")) for entry in rack]
+    reported = {value for value in diameters if value is not None}
+    return bool(reported) and not any(math.isclose(value, required, abs_tol=0.0001) for value in reported)
 
 
 def _candidates_for(item: PrintQueueItem) -> list[_ModelCandidate]:
@@ -64,6 +109,7 @@ def _candidates_for(item: PrintQueueItem) -> list[_ModelCandidate]:
                 sliced_for=_sliced_for_model(item.archive, item.library_file),
                 required_filament_types=item.required_filament_types,
                 filament_overrides=item.filament_overrides,
+                nozzle_diameter=_sliced_nozzle(item.archive, item.library_file),
             )
         ]
 
@@ -82,6 +128,7 @@ def _candidates_for(item: PrintQueueItem) -> list[_ModelCandidate]:
             required_filament_types=v.required_filament_types,
             filament_overrides=v.filament_overrides,
             variant=v,
+            nozzle_diameter=_sliced_nozzle(None, v.library_file),
         )
         for v in ordered
     ]

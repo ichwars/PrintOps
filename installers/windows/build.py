@@ -416,12 +416,12 @@ def stage_document_runtimes(python_dir: Path, *, verify_only: bool = False) -> N
 
 
 def stage_service_scripts() -> None:
-    """Copy the service install/uninstall .bat files into staging."""
+    """Stage the service scripts and the dashboard launcher."""
     service_src = INSTALLER_DIR / "service"
     service_dst = STAGING / "service"
     if service_dst.exists():
         shutil.rmtree(service_dst)
-    shutil.copytree(service_src, service_dst)
+    shutil.copytree(service_src, service_dst, ignore=shutil.ignore_patterns("__pycache__"))
 
 
 def _read_app_version() -> str:

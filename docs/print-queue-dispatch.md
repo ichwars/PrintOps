@@ -128,8 +128,18 @@ wird beim Fortsetzen am Drucker nicht erneut eingeplant. Beim Wiederholen
 eines Modellauftrags wählt PrintOps erneut einen passenden Drucker aus.
 Fest zugewiesene Drucker bleiben erhalten. Solange ein offener Schritt eine
 Archivdatei benötigt, ist diese vor manueller und automatischer Löschung geschützt.
+## Geplante Drucke bearbeiten
+
+Der Druckdialog zeigt Datum und Uhrzeit in der lokalen Zeitzone des Browsers.
+Ein leerer, ungültiger oder vergangener Termin blockiert das Speichern. Das gilt
+auch für Uhrzeiten, die beim Wechsel auf Sommerzeit übersprungen werden. Bei
+einem bestehenden Termin in der doppelt vorkommenden Stunde bleibt der bereits
+gespeicherte Zeitpunkt erhalten, wenn Datum und Uhrzeit gleich bleiben.
 
 ## API-Hinweise
+
+Die Queue-API rechnet beim Bearbeiten eines Termins explizite UTC-Offsets in
+UTC um. Die Antwort verwendet einen ISO-Zeitstempel mit `Z`.
 
 - `POST /api/v1/queue/batches` und `PATCH /api/v1/queue/batches/{batch_id}`
   unterstützen die optionale Einstellung `run_in_order`.

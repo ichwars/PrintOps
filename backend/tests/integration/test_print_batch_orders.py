@@ -7,6 +7,7 @@ owes a print until one actually completes.
 
 import asyncio
 from datetime import datetime
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from httpx import AsyncClient
@@ -87,6 +88,129 @@ async def _set_status(db_session, item_id: int, status: str):
     item = await db_session.get(PrintQueueItem, item_id)
     item.status = status
     await db_session.commit()
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+class TestBatchCancellation:
+    @pytest.mark.parametrize("status", ["cancelled", "active", None])
+    async def test_batch_patch_rejects_status_before_applying_edits(
+        self, async_client, printer_factory, archive_factory, status
+    ):
+        printer = await printer_factory()
+        archive = await archive_factory()
+        order = await _create_order(async_client, archive.id, [{"plate_id": 1, "quantity_target": 2}])
+        await _queue_item(async_client, printer.id, archive.id, order["id"], plate_id=1)
+        path = f"/api/v1/queue/batches/{order['id']}"
+
+        rejected = await async_client.patch(
+            path, json={"status": status, "name": "Not saved", "plates": [{"plate_id": 1, "quantity_target": 6}]}
+        )
+        assert rejected.status_code == 400, rejected.text
+        assert "DELETE" in rejected.json()["detail"]
+        unchanged = (await async_client.get(path)).json()
+        assert unchanged["status"] == "active"
+        assert unchanged["name"] == order["name"]
+        assert unchanged["target_count"] == 2
+        assert unchanged["pending_count"] == 1
+
+    async def test_batch_status_is_read_only_in_openapi(self, async_client):
+        schemas = (await async_client.get("/openapi.json")).json()["components"]["schemas"]
+        assert "status" not in schemas["PrintBatchUpdate"]["properties"]
+        assert "status" in schemas["PrintBatchResponse"]["properties"]
+
+    async def test_cancel_batch_keeps_started_jobs_and_retry_is_idempotent(
+        self, async_client, db_session, printer_factory, archive_factory, monkeypatch
+    ):
+        from backend.app.services.print_scheduler import scheduler
+
+        printer = await printer_factory()
+        archive = await archive_factory()
+        order = await _create_order(async_client, archive.id, [{"plate_id": 1, "quantity_target": 3}])
+        pending = await _queue_item(async_client, printer.id, archive.id, order["id"], plate_id=1)
+        started = await _queue_item(async_client, printer.id, archive.id, order["id"], plate_id=1)
+        await _set_status(db_session, started["id"], "printing")
+        notified = Mock()
+        monkeypatch.setattr(scheduler, "notify_dispatch_cancelled", notified)
+        path = f"/api/v1/queue/batches/{order['id']}"
+
+        cancelled = await async_client.delete(path)
+        assert cancelled.status_code == 200, cancelled.text
+        assert "1 pending items cancelled" in cancelled.json()["message"]
+        retry = await async_client.delete(path)
+        assert retry.status_code == 200, retry.text
+        assert "0 pending items cancelled" in retry.json()["message"]
+        notified.assert_called_once_with(pending["id"])
+
+        reopen = await async_client.patch(path, json={"status": "active"})
+        assert reopen.status_code == 400, reopen.text
+        result = (await async_client.get(path)).json()
+        assert result["status"] == "cancelled"
+        assert result["pending_count"] == 0
+        assert result["printing_count"] == 1
+        assert result["cancelled_count"] == 1
+
+    async def test_concurrent_add_cannot_leave_a_pending_job_in_cancelled_batch(
+        self, async_client, printer_factory, archive_factory, monkeypatch
+    ):
+        from backend.app.api.routes import print_queue
+
+        printer = await printer_factory()
+        archive = await archive_factory()
+        order = await _create_order(async_client, archive.id, [{"plate_id": 1, "quantity_target": 1}])
+        in_scope = print_queue.ensure_batch_in_scope
+        checked_scope, resume_add = asyncio.Event(), asyncio.Event()
+
+        async def pause_first_request(db, batch_id, printer_scope):
+            await in_scope(db, batch_id, printer_scope)
+            if not checked_scope.is_set():
+                checked_scope.set()
+                await resume_add.wait()
+
+        monkeypatch.setattr(print_queue, "ensure_batch_in_scope", pause_first_request)
+        path = f"/api/v1/queue/batches/{order['id']}"
+        payload = {"printer_id": printer.id, "archive_id": archive.id, "batch_id": order["id"], "plate_id": 1}
+        async with asyncio.TaskGroup() as tasks:
+            add_request = tasks.create_task(async_client.post("/api/v1/queue/", json=payload))
+            try:
+                await asyncio.wait_for(checked_scope.wait(), timeout=5)
+                cancelled = await asyncio.wait_for(async_client.delete(path), timeout=5)
+            finally:
+                resume_add.set()
+
+        assert cancelled.status_code == 200, cancelled.text
+        added = add_request.result()
+        assert added.status_code == 400, added.text
+        result = (await async_client.get(path)).json()
+        assert result["status"] == "cancelled"
+        assert result["pending_count"] == 0
+
+    @pytest.mark.parametrize("shortest_first", [False, True])
+    async def test_legacy_cancelled_batch_is_excluded_from_scheduling(
+        self, async_client, db_session, printer_factory, archive_factory, monkeypatch, shortest_first
+    ):
+        from backend.app.models.print_batch import PrintBatch
+        from backend.app.services.drying_ownership import claim_queue_item
+        from backend.app.services.print_scheduler import scheduler
+
+        printer = await printer_factory()
+        archive = await archive_factory()
+        order = await _create_order(async_client, archive.id, [{"plate_id": 1, "quantity_target": 1}])
+        pending = await _queue_item(async_client, printer.id, archive.id, order["id"], plate_id=1)
+        ordinary = await async_client.post(
+            "/api/v1/queue/", json={"printer_id": printer.id, "archive_id": archive.id, "plate_id": 1}
+        )
+        assert ordinary.status_code == 200, ordinary.text
+        ordinary_id = ordinary.json()["id"]
+        batch = await db_session.get(PrintBatch, order["id"])
+        batch.status = "cancelled"
+        await db_session.commit()
+        monkeypatch.setattr(scheduler, "_get_bool_setting", AsyncMock(return_value=shortest_first))
+
+        items, _ = await scheduler._pending_queue_items(db_session)
+        assert [item.id for item in items] == [ordinary_id]
+        assert not await claim_queue_item(db_session, pending["id"], printer.id)
+        assert await claim_queue_item(db_session, ordinary_id, printer.id)
 
 
 @pytest.mark.asyncio

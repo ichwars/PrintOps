@@ -2,6 +2,13 @@ import { describe, it, expect } from 'vitest';
 import { validateForm, defaultFormData } from '../../components/spool-form/types';
 
 describe('validateForm', () => {
+  it('lets an existing spool keep its material fields and omit the general preset', () => {
+    const data = { ...defaultFormData, material: 'PLA', brand: 'Polymaker', subtype: 'Basic' };
+    expect(validateForm(data, false, false, false).isValid).toBe(true);
+    expect(validateForm({ ...data, material: '' }, false, false, false).errors.material).toBeDefined();
+    expect(validateForm(data).errors.slicer_filament).toBeDefined();
+  });
+
   describe('standard mode', () => {
     it('requires slicer_filament, material, brand, and subtype', () => {
       const result = validateForm(defaultFormData);

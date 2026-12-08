@@ -37,80 +37,40 @@ import { useAuth } from '../contexts/AuthContext';
 import { api, type ArchiveSlim } from '../api/client';
 import { PrintCalendar } from '../components/PrintCalendar';
 import { FilamentTrends } from '../components/FilamentTrends';
-import { Dashboard, type DashboardWidget } from '../components/Dashboard';
+import { Dashboard, type DashboardWidget, type DashboardSize } from '../components/Dashboard';
 import { dashboardStyles } from '../components/dashboardStyles';
 import { useDisplayCurrency } from '../hooks/useDisplayCurrency';
 import { formatWeight } from '../utils/weight';
-import { parseUTCDate, formatDuration, localDateKey } from '../utils/date';
+import { parseUTCDate, formatDuration, type TimeFormat } from '../utils/date';
 import { MetricToggle, type Metric } from '../components/MetricToggle';
-import { LegacyDatePicker } from '../components/ui';
+import { DashboardTimeframePicker } from '../components/DashboardTimeframePicker';
+import { effectiveDateRange, type TimeframeState } from '../utils/dashboardTimeframe';
 import { MeasuredResponsiveContainer } from '../components/charts/MeasuredResponsiveContainer';
 
-// Timeframe types and helpers
-type TimeframePreset = 'today' | 'this-week' | 'this-month' | 'last-7' | 'last-30' | 'last-90' | 'this-year' | 'all-time' | 'custom';
-
-interface TimeframeState {
-  preset: TimeframePreset;
-  dateFrom: string | undefined; // YYYY-MM-DD
-  dateTo: string | undefined;   // YYYY-MM-DD
-}
-
-function computeDateRange(preset: TimeframePreset): { dateFrom?: string; dateTo?: string } {
-  const now = new Date();
-  const y = now.getFullYear(), m = now.getMonth(), d = now.getDate();
-  const todayStr = localDateKey(now);
-
-  switch (preset) {
-    case 'today':
-      return { dateFrom: todayStr, dateTo: todayStr };
-    case 'this-week': {
-      const day = now.getDay();
-      const start = new Date(y, m, d - (day === 0 ? 6 : day - 1));
-      return { dateFrom: localDateKey(start), dateTo: todayStr };
-    }
-    case 'this-month':
-      return { dateFrom: localDateKey(new Date(y, m, 1)), dateTo: todayStr };
-    case 'last-7':
-      return { dateFrom: localDateKey(new Date(y, m, d - 6)), dateTo: todayStr };
-    case 'last-30':
-      return { dateFrom: localDateKey(new Date(y, m, d - 29)), dateTo: todayStr };
-    case 'last-90':
-      return { dateFrom: localDateKey(new Date(y, m, d - 89)), dateTo: todayStr };
-    case 'this-year':
-      return { dateFrom: localDateKey(new Date(y, 0, 1)), dateTo: todayStr };
-    case 'all-time':
-      return { dateFrom: undefined, dateTo: undefined };
-    case 'custom':
-      return {};
-  }
-}
-
-const TIMEFRAME_PRESETS: TimeframePreset[] = [
-  'today', 'this-week', 'this-month',
-  'last-7', 'last-30', 'last-90',
-  'this-year', 'all-time',
-];
-
 // Constants
-const DAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const DURATION_BUCKETS = [1800, 3600, 7200, 14400, 28800, 43200, 86400, Infinity];
 
-const HOUR_LABELS = [
-  '12am', '1am', '2am', '3am', '4am', '5am',
-  '6am', '7am', '8am', '9am', '10am', '11am',
-  '12pm', '1pm', '2pm', '3pm', '4pm', '5pm',
-  '6pm', '7pm', '8pm', '9pm', '10pm', '11pm',
-];
+function hourLabels(locale: string, timeFormat: TimeFormat, withMinutes: boolean) {
+  const formatHour = new Intl.DateTimeFormat(locale, {
+    hour: 'numeric',
+    minute: withMinutes ? '2-digit' : undefined,
+    hourCycle: timeFormat === '12h' ? 'h12' : timeFormat === '24h' ? 'h23' : undefined,
+    timeZone: 'UTC',
+  });
+  return Array.from({ length: 24 }, (_, hour) => formatHour.format(new Date(Date.UTC(2024, 0, 1, hour))));
+}
 
-const DURATION_BUCKETS = [
-  { key: '<30m', max: 1800 },
-  { key: '30m-1h', max: 3600 },
-  { key: '1-2h', max: 7200 },
-  { key: '2-4h', max: 14400 },
-  { key: '4-8h', max: 28800 },
-  { key: '8-12h', max: 43200 },
-  { key: '12-24h', max: 86400 },
-  { key: '24h+', max: Infinity },
-];
+function durationBucketLabels(locale: string) {
+  const formatUnit = (unit: 'minute' | 'hour') =>
+    new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: 'narrow' });
+  const halfHour = formatUnit('minute').format(30);
+  const hour = (value: number) => formatUnit('hour').format(value);
+  return [
+    `<${halfHour}`, `${halfHour}–${hour(1)}`,
+    ...[[1, 2], [2, 4], [4, 8], [8, 12], [12, 24]].map(([from, to]) => `${hour(from)}–${hour(to)}`),
+    `${hour(24)}+`,
+  ];
+}
 
 const RECHARTS_TOOLTIP_STYLE = {
   backgroundColor: '#2d2d2d',
@@ -212,7 +172,7 @@ function SuccessRateWidget({
     prints_by_printer: Record<string, number>;
   } | undefined;
   printerMap: Map<string, string>;
-  size?: 1 | 2 | 4;
+  size?: DashboardSize;
 }) {
   const { t } = useTranslation();
   // Denominator is completed + failed only — a user/system-cancelled print is
@@ -310,7 +270,7 @@ function TimeAccuracyWidget({
     time_accuracy_by_printer: Record<string, number> | null;
   } | undefined;
   printerMap: Map<string, string>;
-  size?: 1 | 2 | 4;
+  size?: DashboardSize;
 }) {
   const { t } = useTranslation();
   const accuracy = stats?.average_time_accuracy;
@@ -405,8 +365,15 @@ function TimeAccuracyWidget({
   );
 }
 
-function HourlyHeatmap({ printDates, dateFrom, dateTo }: { printDates: string[]; dateFrom: string; dateTo: string }) {
-  const { t: translateInterface } = useTranslation();
+function HourlyHeatmap({ printDates, dateFrom, dateTo, timeFormat }: {
+  printDates: string[];
+  dateFrom: string;
+  dateTo: string;
+  timeFormat: TimeFormat;
+}) {
+  const { t: translateInterface, i18n } = useTranslation();
+  const locale = i18n.language || 'en';
+  const labels = useMemo(() => hourLabels(locale, timeFormat, false), [locale, timeFormat]);
   const { days, hourlyCounts, maxCount } = useMemo(() => {
     const start = new Date(dateFrom + 'T00:00:00');
     const end = new Date(dateTo + 'T00:00:00');
@@ -417,7 +384,7 @@ function HourlyHeatmap({ printDates, dateFrom, dateTo }: { printDates: string[];
     while (current <= end) {
       days.push({
         key: fmtLocal(current),
-        label: current.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }),
+        label: current.toLocaleDateString(locale, { weekday: 'short', month: 'short', day: 'numeric' }),
       });
       current.setDate(current.getDate() + 1);
     }
@@ -435,7 +402,7 @@ function HourlyHeatmap({ printDates, dateFrom, dateTo }: { printDates: string[];
     });
 
     return { days, hourlyCounts: counts, maxCount: Math.max(1, max) };
-  }, [printDates, dateFrom, dateTo]);
+  }, [printDates, dateFrom, dateTo, locale]);
 
   const getColor = (count: number) => {
     if (count === 0) return 'bg-bambu-dark';
@@ -456,7 +423,7 @@ function HourlyHeatmap({ printDates, dateFrom, dateTo }: { printDates: string[];
       <div className="inline-flex flex-col" style={{ gap }}>
         {/* Hour labels row */}
         <div className="flex" style={{ gap, marginLeft: dayLabelWidth + 4 }}>
-          {HOUR_LABELS.map((label, i) => (
+          {labels.map((label, i) => (
             <div
               key={i}
               className="text-bambu-gray text-[10px] text-center"
@@ -483,7 +450,7 @@ function HourlyHeatmap({ printDates, dateFrom, dateTo }: { printDates: string[];
                   key={hour}
                   className={`rounded-sm ${getColor(count)}`}
                   style={{ width: cellSize, height: cellSize }}
-                  title={`${day.label} ${HOUR_LABELS[hour]}: ${count} print${count !== 1 ? 's' : ''}`}
+                  title={`${day.label} ${labels[hour]}: ${count} ${translateInterface(count === 1 ? 'common.print' : 'common.prints')}`}
                 />
               );
             })}
@@ -509,12 +476,14 @@ function HourlyHeatmap({ printDates, dateFrom, dateTo }: { printDates: string[];
 
 function PrintActivityWidget({
   printDates,
+  timeFormat,
   size = 2,
   dateFrom,
   dateTo,
 }: {
   printDates: string[];
-  size?: 1 | 2 | 4;
+  timeFormat: TimeFormat;
+  size?: DashboardSize;
   dateFrom?: string;
   dateTo?: string;
 }) {
@@ -529,7 +498,7 @@ function PrintActivityWidget({
   }, [dateFrom, dateTo]);
 
   if (spanDays <= 7 && dateFrom && dateTo) {
-    return <HourlyHeatmap printDates={printDates} dateFrom={dateFrom} dateTo={dateTo} />;
+    return <HourlyHeatmap printDates={printDates} dateFrom={dateFrom} dateTo={dateTo} timeFormat={timeFormat} />;
   }
 
   // Calculate months from the timeframe span, fall back to size-based default for all-time
@@ -544,12 +513,15 @@ function PrinterStatsWidget({
   stats,
   archives,
   printerMap,
+  timeFormat,
 }: {
   stats: { prints_by_printer: Record<string, number> } | undefined;
   archives: ArchiveSlim[];
   printerMap: Map<string, string>;
+  timeFormat: TimeFormat;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const locale = i18n.language || 'en';
   const [printerMetric, setPrinterMetric] = useState<Metric>('weight');
   const [habitsMetric, setHabitsMetric] = useState<Metric>('weight');
 
@@ -584,9 +556,9 @@ function PrinterStatsWidget({
 
   // Hourly distribution (time of day)
   const hourlyData = useMemo(() => {
-    const hours = Array.from({ length: 24 }, (_, i) => ({
-      hour: i,
-      label: HOUR_LABELS[i],
+    const hours = hourLabels(locale, timeFormat, true).map((label, hour) => ({
+      hour,
+      label,
       total: 0,
       failures: 0,
     }));
@@ -594,7 +566,7 @@ function PrinterStatsWidget({
     archives.forEach(a => {
       if (!a.started_at) return;
       const date = parseUTCDate(a.started_at);
-      if (!date) return;
+      if (!date || Number.isNaN(date.getTime())) return;
       const h = date.getHours();
       hours[h].total++;
       if (a.status === 'failed') {
@@ -603,23 +575,23 @@ function PrinterStatsWidget({
     });
 
     return hours;
-  }, [archives]);
+  }, [archives, locale, timeFormat]);
 
   // Duration distribution
   const durationData = useMemo(() => {
-    const counts = DURATION_BUCKETS.map(b => ({ name: b.key, count: 0 }));
+    const counts = durationBucketLabels(locale).map(name => ({ name, count: 0 }));
     archives.forEach(a => {
       const seconds = a.actual_time_seconds ?? a.print_time_seconds;
       if (seconds == null || seconds <= 0) return;
       for (let i = 0; i < DURATION_BUCKETS.length; i++) {
-        if (seconds <= DURATION_BUCKETS[i].max) {
+        if (seconds <= DURATION_BUCKETS[i]) {
           counts[i].count++;
           break;
         }
       }
     });
     return counts;
-  }, [archives]);
+  }, [archives, locale]);
 
   // Habits (avg per day-of-week)
   const habitsData = useMemo(() => {
@@ -637,11 +609,12 @@ function PrinterStatsWidget({
       weeksSet.add(`${weekStart.getFullYear()}-${String(weekStart.getMonth() + 1).padStart(2, '0')}-${String(weekStart.getDate()).padStart(2, '0')}`);
     });
     const numWeeks = Math.max(weeksSet.size, 1);
-    return DAY_LABELS.map((name, i) => ({
-      name,
+    const formatDay = new Intl.DateTimeFormat(locale, { weekday: 'short', timeZone: 'UTC' });
+    return dayValues.map((_, i) => ({
+      name: formatDay.format(new Date(Date.UTC(2024, 0, 1 + i))),
       avg: Math.round((dayValues[i] / numWeeks) * 10) / 10,
     }));
-  }, [archives, habitsMetric]);
+  }, [archives, habitsMetric, locale]);
 
   const metricStyle = (m: Metric) => ({
     unit: m === 'weight' ? 'g' : m === 'time' ? 'h' : '',
@@ -763,7 +736,7 @@ function FilamentTrendsWidget({
 }
 
 function FailureAnalysisWidget({ size = 1, dateFrom, dateTo, createdById }: {
-  size?: 1 | 2 | 4;
+  size?: DashboardSize;
   dateFrom?: string;
   dateTo?: string;
   createdById?: number;
@@ -773,7 +746,7 @@ function FailureAnalysisWidget({ size = 1, dateFrom, dateTo, createdById }: {
   const { data: analysis, isLoading } = useQuery({
     queryKey: ['failureAnalysis', dateFrom, dateTo, createdById ?? 'all'],
     queryFn: () => api.getFailureAnalysis({
-      ...(hasDateRange ? { dateFrom, dateTo } : { days: 30 }),
+      dateFrom, dateTo, allTime: !hasDateRange,
       createdById,
     }),
   });
@@ -787,7 +760,7 @@ function FailureAnalysisWidget({ size = 1, dateFrom, dateTo, createdById }: {
   }
 
   if (!analysis || analysis.total_prints === 0) {
-    return <p className="text-bambu-gray text-center py-4">{hasDateRange ? t('stats.noPrintDataInRange') : t('stats.noPrintDataLast30Days')}</p>;
+    return <p className="text-bambu-gray text-center py-4">{hasDateRange ? t('stats.noPrintDataInRange') : t('stats.noPrintData')}</p>;
   }
 
   // Show more reasons when expanded
@@ -1009,19 +982,13 @@ export function StatsPage() {
     } catch { /* ignore */ }
     return { preset: 'all-time', dateFrom: undefined, dateTo: undefined };
   });
-  const [showTimeframePicker, setShowTimeframePicker] = useState(false);
 
   // Persist timeframe selection
   useEffect(() => {
     localStorage.setItem('bambusy-stats-timeframe', JSON.stringify(timeframe));
   }, [timeframe]);
 
-  const effectiveDateRange = useMemo(() => {
-    if (timeframe.preset === 'custom') {
-      return { dateFrom: timeframe.dateFrom, dateTo: timeframe.dateTo };
-    }
-    return computeDateRange(timeframe.preset);
-  }, [timeframe]);
+  const dateRange = useMemo(() => effectiveDateRange(timeframe), [timeframe]);
 
   // Read hidden count from localStorage
   useEffect(() => {
@@ -1051,10 +1018,10 @@ export function StatsPage() {
   const createdByIdParam = selectedUserId !== null ? selectedUserId : undefined;
 
   const { data: stats, isLoading, isFetching: isStatsFetching, refetch: refetchStats } = useQuery({
-    queryKey: ['archiveStats', effectiveDateRange.dateFrom, effectiveDateRange.dateTo, createdByIdParam ?? 'all'],
+    queryKey: ['archiveStats', dateRange.dateFrom, dateRange.dateTo, createdByIdParam ?? 'all'],
     queryFn: () => api.getArchiveStats({
-      dateFrom: effectiveDateRange.dateFrom,
-      dateTo: effectiveDateRange.dateTo,
+      dateFrom: dateRange.dateFrom,
+      dateTo: dateRange.dateTo,
       createdById: createdByIdParam,
     }),
   });
@@ -1065,8 +1032,8 @@ export function StatsPage() {
   });
 
   const { data: archives, isFetching: isArchivesFetching, refetch: refetchArchives } = useQuery({
-    queryKey: ['archivesSlim', effectiveDateRange.dateFrom, effectiveDateRange.dateTo, createdByIdParam ?? 'all'],
-    queryFn: () => api.getArchivesSlim(effectiveDateRange.dateFrom, effectiveDateRange.dateTo, createdByIdParam),
+    queryKey: ['archivesSlim', dateRange.dateFrom, dateRange.dateTo, createdByIdParam ?? 'all'],
+    queryFn: () => api.getArchivesSlim(dateRange.dateFrom, dateRange.dateTo, createdByIdParam),
   });
 
   const { data: settings } = useQuery({
@@ -1090,7 +1057,12 @@ export function StatsPage() {
     setShowExportMenu(false);
     setIsExporting(true);
     try {
-      const { blob, filename } = await api.exportStats({ format, days: 90, createdById: createdByIdParam });
+      const { blob, filename } = await api.exportStats({
+        format,
+        ...dateRange,
+        allTime: !dateRange.dateFrom && !dateRange.dateTo,
+        createdById: createdByIdParam,
+      });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -1163,13 +1135,13 @@ export function StatsPage() {
     {
       id: 'failure-analysis',
       title: t('stats.failureAnalysis'),
-      component: (size) => <FailureAnalysisWidget size={size} dateFrom={effectiveDateRange.dateFrom} dateTo={effectiveDateRange.dateTo} createdById={createdByIdParam} />,
+      component: (size) => <FailureAnalysisWidget size={size} dateFrom={dateRange.dateFrom} dateTo={dateRange.dateTo} createdById={createdByIdParam} />,
       defaultSize: 1,
     },
     {
       id: 'print-activity',
       title: t('stats.printActivity'),
-      component: (size) => <PrintActivityWidget printDates={printDates} size={size} dateFrom={effectiveDateRange.dateFrom} dateTo={effectiveDateRange.dateTo} />,
+      component: (size) => <PrintActivityWidget printDates={printDates} timeFormat={settings?.time_format ?? 'system'} size={size} dateFrom={dateRange.dateFrom} dateTo={dateRange.dateTo} />,
       defaultSize: 2,
     },
     {
@@ -1181,13 +1153,13 @@ export function StatsPage() {
     {
       id: 'printer-stats',
       title: t('stats.printerStats'),
-      component: <PrinterStatsWidget stats={stats} archives={archives || []} printerMap={printerMap} />,
+      component: <PrinterStatsWidget stats={stats} timeFormat={settings?.time_format ?? 'system'} archives={archives || []} printerMap={printerMap} />,
       defaultSize: 4,
     },
     {
       id: 'filament-trends',
       title: t('stats.filamentTrends'),
-      component: <FilamentTrendsWidget archives={archives || []} currency={currency} dateFrom={effectiveDateRange.dateFrom} dateTo={effectiveDateRange.dateTo} />,
+      component: <FilamentTrendsWidget archives={archives || []} currency={currency} dateFrom={dateRange.dateFrom} dateTo={dateRange.dateTo} />,
       defaultSize: 4,
     },
   ];
@@ -1337,88 +1309,7 @@ export function StatsPage() {
               )}
             </div>
           )}
-          {/* Timeframe Selector */}
-          <div className="relative">
-            <Button
-              variant="secondary"
-              onClick={() => setShowTimeframePicker(!showTimeframePicker)}
-            >
-              <Calendar className="w-4 h-4" />
-              {t(`stats.timeframe.${timeframe.preset}`)}
-              <ChevronDown className="w-3 h-3" />
-            </Button>
-
-            {showTimeframePicker && (
-              <>
-                <div
-                  className="fixed inset-0 z-10"
-                  onClick={() => setShowTimeframePicker(false)}
-                />
-                <div className="absolute right-0 top-full mt-1 w-64 bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-lg shadow-xl z-20 p-2">
-                  {TIMEFRAME_PRESETS.map((preset) => (
-                    <button
-                      key={preset}
-                      className={`w-full px-3 py-2 text-left text-sm rounded-md transition-colors ${
-                        timeframe.preset === preset
-                          ? 'bg-bambu-green text-white'
-                          : 'text-white hover:bg-bambu-dark-tertiary'
-                      }`}
-                      onClick={() => {
-                        setTimeframe({ preset, dateFrom: undefined, dateTo: undefined });
-                        setShowTimeframePicker(false);
-                      }}
-                    >
-                      {t(`stats.timeframe.${preset}`)}
-                    </button>
-                  ))}
-
-                  <div className="border-t border-bambu-dark-tertiary my-2" />
-
-                  <button
-                    className={`w-full px-3 py-2 text-left text-sm rounded-md transition-colors ${
-                      timeframe.preset === 'custom'
-                        ? 'bg-bambu-green text-white'
-                        : 'text-white hover:bg-bambu-dark-tertiary'
-                    }`}
-                    onClick={() => setTimeframe(prev => ({ ...prev, preset: 'custom' }))}
-                  >
-                    {t('stats.timeframe.custom')}
-                  </button>
-
-                  {timeframe.preset === 'custom' && (
-                    <div className="mt-2 px-1 pb-1 space-y-2">
-                      <div>
-                        <label className="text-xs text-bambu-gray block mb-1">{t('stats.timeframe.from')}</label>
-                        <LegacyDatePicker
-                          value={timeframe.dateFrom || ''}
-                          max={timeframe.dateTo || localDateKey(new Date())}
-                          onChange={(e) => setTimeframe(prev => ({ ...prev, dateFrom: e.target.value || undefined }))}
-                          className="w-full bg-bambu-dark border border-bambu-dark-tertiary rounded-md px-3 py-1.5 text-sm text-white [color-scheme:dark]"
-                        />
-                      </div>
-                      <div>
-                        <label className="text-xs text-bambu-gray block mb-1">{t('stats.timeframe.to')}</label>
-                        <LegacyDatePicker
-                          value={timeframe.dateTo || ''}
-                          min={timeframe.dateFrom}
-                          max={localDateKey(new Date())}
-                          onChange={(e) => setTimeframe(prev => ({ ...prev, dateTo: e.target.value || undefined }))}
-                          className="w-full bg-bambu-dark border border-bambu-dark-tertiary rounded-md px-3 py-1.5 text-sm text-white [color-scheme:dark]"
-                        />
-                      </div>
-                      <Button
-                        variant="primary"
-                        onClick={() => setShowTimeframePicker(false)}
-                        className="w-full"
-                      >
-                        {t('common.apply')}
-                      </Button>
-                    </div>
-                  )}
-                </div>
-              </>
-            )}
-          </div>
+          <DashboardTimeframePicker value={timeframe} onChange={setTimeframe} />
         </div>
       </div>
 

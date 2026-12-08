@@ -76,7 +76,7 @@ async def test_old_unique_migration_preserves_ids_legacy_fk_and_both_flows(
             assert (await conn.execute(text(f"SELECT count(*) FROM {table}"))).scalar_one() == 0
 
 
-async def test_portable_sqlite_import_retains_flow_indices_and_legacy_rows(tmp_path, monkeypatch):
+async def test_portable_sqlite_import_retains_flow_indices_and_legacy_rows(tmp_path):
     """Uses the dedicated test DB's public schema, as the actual restore does.
 
     This test intentionally replaces only the database explicitly supplied via
@@ -121,7 +121,6 @@ async def test_portable_sqlite_import_retains_flow_indices_and_legacy_rows(tmp_p
             ]
     await source_engine.dispose()
     target = create_async_engine(POSTGRES_TEST_URL)
-    monkeypatch.setattr(database, "_create_engine", lambda: target)
     try:
         await _import_sqlite_to_postgres(source, POSTGRES_TEST_URL)
         async with target.begin() as conn:
