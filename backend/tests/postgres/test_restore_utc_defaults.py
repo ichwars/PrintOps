@@ -9,7 +9,6 @@ import pytest
 from sqlalchemy import text
 
 from backend.app.api.routes.settings import _import_sqlite_to_postgres
-from backend.app.core import database
 from backend.tests.conftest import TEST_PG_URL
 
 pytestmark = pytest.mark.skipif(
@@ -28,7 +27,6 @@ async def test_legacy_required_timestamps_use_utc(tmp_path, test_engine, monkeyp
             INSERT INTO spool VALUES (1, 'PLA', 1000, 250, 20, 0, NULL, NULL);
         """)
 
-    monkeypatch.setattr(database, "_create_engine", lambda: test_engine)
     try:
         with monkeypatch.context() as zone:
             zone.setenv("TZ", "Pacific/Kiritimati")

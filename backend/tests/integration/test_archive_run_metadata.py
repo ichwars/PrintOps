@@ -686,3 +686,134 @@ async def test_completion_without_archive_only_notifies_the_job_it_closed(
     else:
         assert archive_data is None
         email.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    ("ending_wh", "expected_kwh", "scenario"),
+    [
+        (20700, 0.7, "normal"),
+        (100, None, "reset"),
+        (20700, None, "config"),
+        (20700, 0.7, "delayed"),
+        (20700, None, "timeout"),
+        (20700, None, "next-run"),
+        (20700, None, "live-next-run"),
+    ],
+)
+async def test_mqtt_run_energy_survives_midnight_and_restart(
+    ending_wh,
+    expected_kwh,
+    scenario,
+    async_client,
+    db_session,
+    test_engine,
+    printer_factory,
+    smart_plug_factory,
+    archive_factory,
+    monkeypatch,
+    caplog,
+):
+    import json
+
+    from backend.app.main import _get_plug_energy, _record_energy_start
+    from backend.app.services import mqtt_smart_plug, print_event_tasks
+    from backend.app.services.mqtt_relay import mqtt_relay
+    from backend.app.services.mqtt_smart_plug import MQTTSmartPlugService, subscribe_plug_to_mqtt
+    from backend.app.services.smart_plug_selection import read_printer_energy
+
+    printer = await printer_factory()
+    plug = await smart_plug_factory(
+        plug_type="mqtt",
+        printer_id=printer.id,
+        controls_printer_power=True,
+        mqtt_energy_topic="meter/fixture",
+        mqtt_energy_path="ENERGY.Today",
+        mqtt_energy_total_path="ENERGY.Total",
+        mqtt_energy_total_multiplier=0.001,
+    )
+    start = datetime(2020, 11, 29, 23, 55)
+    end = start + timedelta(minutes=12)
+    observed_at = start - timedelta(seconds=5)
+    monkeypatch.setattr(mqtt_smart_plug, "utcnow_naive", lambda: observed_at)
+    monkeypatch.setattr(print_event_tasks, "utcnow_naive", lambda: observed_at)
+    archive = await archive_factory(printer.id, with_run=False, started_at=start)
+    run = await write_log_entry(
+        db_session, status="printing", archive_id=archive.id, printer_id=printer.id, started_at=start
+    )
+
+    def feed(today, total, *, retained=False):
+        # A new subscriber has no previous samples, just the saved configuration.
+        subscriber = MQTTSmartPlugService()
+        subscribe_plug_to_mqtt(subscriber, plug)
+        payload = json.dumps({"ENERGY": {"Today": today, "Total": total}}).encode()
+        subscriber._on_message(
+            MagicMock(), None, SimpleNamespace(topic="meter/fixture", payload=payload, retain=retained)
+        )
+        data = subscriber.plug_data[plug.id]
+        if data.energy_total is not None:
+            data.energy_total_at = observed_at
+        monkeypatch.setattr(mqtt_relay, "_smart_plug_service", subscriber)
+
+    feed(1.5, 20000)
+    assert await _record_energy_start(archive, printer.id, db_session, run=run)
+    await db_session.commit()
+    assert run.energy_start_kwh == 20
+    if scenario == "config":
+        change = await async_client.patch(
+            f"/api/v1/smart-plugs/{plug.id}", json={"mqtt_energy_total_multiplier": 0.002}
+        )
+        assert change.status_code == 200, change.text
+        await db_session.refresh(plug)
+        assert plug.mqtt_meter_config_changed_at > start
+
+    await write_log_entry(
+        db_session,
+        status="completed",
+        run_id=run.id,
+        archive_id=archive.id,
+        printer_id=printer.id,
+        started_at=start,
+        completed_at=end,
+    )
+    await db_session.commit()
+
+    observed_at = end + timedelta(seconds=1)
+    if scenario == "next-run":
+        await write_log_entry(
+            db_session, status="printing", archive_id=archive.id, printer_id=printer.id, started_at=observed_at
+        )
+        await db_session.commit()
+
+    if scenario == "delayed":
+        # A retained packet after reconnect cannot stand in for a fresh end sample.
+        feed(0.2, 20000, retained=True)
+
+        async def publish_next_live_reading(_seconds):
+            nonlocal observed_at
+            await db_session.refresh(run)
+            assert run.energy_kwh is None
+            observed_at = end + timedelta(seconds=20)
+            feed(0.2, ending_wh)
+
+        monkeypatch.setattr(print_event_tasks, "sleep", publish_next_live_reading)
+    elif scenario == "timeout":
+        observed_at = end + timedelta(minutes=1)
+    else:
+        feed(0.2, ending_wh)
+
+    await calculate_print_energy(
+        printer.id,
+        archive.id,
+        logging.getLogger(__name__),
+        async_session=async_sessionmaker(test_engine, expire_on_commit=False),
+        read_printer_energy=read_printer_energy,
+        _get_plug_energy=_get_plug_energy,
+        run_id=run.id,
+        printer_is_active=lambda _printer_id: scenario == "live-next-run",
+    )
+    await db_session.refresh(run)
+    assert run.energy_kwh == expected_kwh
+    if scenario == "config":
+        assert "MQTT meter configuration changed" in caplog.text
+    elif scenario == "reset":
+        assert "Counter decreased" in caplog.text

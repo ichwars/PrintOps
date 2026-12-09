@@ -14,8 +14,9 @@ describe('minimatch dependency security', () => {
       console.log(matcher.match('root/file.3mf'));
     `, require.resolve('minimatch')], { encoding: 'utf8', timeout: 5000 });
     expect(result.error).toBeUndefined();
-    expect(result.status, result.stderr).toBe(0);
-    expect(result.stdout.trim()).toBe('false');
+    expect(result.status, result.stderr).toBe(1);
+    expect(result.stderr).toMatch(/^RangeError: optimizationLevel 2: too many patterns from /m);
+    expect(result.stdout).toBe('');
   }, 10000);
 
   it('preserves ordinary source glob and exclusion matching', () => {

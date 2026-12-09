@@ -71,6 +71,7 @@ from backend.app.services.project_library_transfer import (
     export_linked_library,
     link_imported_folder,
 )
+from backend.app.services.project_timeline import project_print_events
 from backend.app.utils.http import build_content_disposition
 from backend.app.utils.local_time import to_naive_utc
 from backend.app.utils.safe_path import safe_join_under
@@ -427,7 +428,6 @@ async def list_projects(
         completed_count = int(log_quick.completed_count or 0)
         failed_count = int(log_quick.failed_count or 0)
 
-        # Get queue count
         queue_count_result = await db.execute(
             select(func.count(PrintQueueItem.id)).where(
                 PrintQueueItem.project_id == project.id,
@@ -471,6 +471,7 @@ async def list_projects(
                 target_count=project.target_count,
                 target_parts_count=project.target_parts_count,
                 production_output=production_outputs.get(project.id),
+                due_date=project.due_date,
                 budget=project.budget,
                 created_at=project.created_at,
                 archive_count=archive_count,
@@ -571,7 +572,6 @@ async def list_templates(
 
     response = []
     for project in templates:
-        # Get archive count
         archive_count_result = await db.execute(
             select(func.count(PrintArchive.id)).where(PrintArchive.project_id == project.id)
         )
@@ -585,6 +585,7 @@ async def list_templates(
                 color=project.color,
                 status=project.status,
                 target_count=project.target_count,
+                due_date=project.due_date,
                 budget=project.budget,
                 created_at=project.created_at,
                 archive_count=archive_count,
@@ -1674,40 +1675,7 @@ async def get_project_timeline(
         )
     )
 
-    # Get archives and add events
-    archives_result = await db.execute(
-        select(PrintArchive)
-        .where(PrintArchive.project_id == project_id, *archive_read_criteria(visibility))
-        .order_by(PrintArchive.created_at.desc())
-        .limit(limit)
-    )
-    archives = archives_result.scalars().all()
-
-    for archive in archives:
-        if archive.status == "completed":
-            events.append(
-                TimelineEvent(
-                    event_type="print_completed",
-                    timestamp=archive.completed_at or archive.created_at,
-                    title="Print completed",
-                    description=archive.print_name,
-                    metadata={
-                        "archive_id": archive.id,
-                        "print_time_hours": round((archive.print_time_seconds or 0) / 3600, 2),
-                        "filament_grams": round(archive.filament_used_grams or 0, 1),
-                    },
-                )
-            )
-        elif archive.status == "failed":
-            events.append(
-                TimelineEvent(
-                    event_type="print_failed",
-                    timestamp=archive.completed_at or archive.created_at,
-                    title="Print failed",
-                    description=archive.print_name,
-                    metadata={"archive_id": archive.id},
-                )
-            )
+    events.extend(await project_print_events(db, project_id, visibility, limit))
 
     library_scope = library_read_criteria(visibility)
     queue_result = await db.execute(

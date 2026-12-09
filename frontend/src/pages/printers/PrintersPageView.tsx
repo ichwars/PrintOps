@@ -1275,6 +1275,7 @@ export function PrintersPage() {
         <AddPrinterModal
           onClose={() => setShowAddModal(false)}
           onAdd={(data) => addMutation.mutate(data)}
+          isSaving={addMutation.isPending}
           existingSerials={printers?.map(p => p.serial_number) || []}
         />
       )}

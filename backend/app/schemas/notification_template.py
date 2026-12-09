@@ -17,6 +17,7 @@ class EventType(StrEnum):
     PRINT_STOPPED = "print_stopped"
     PRINT_PROGRESS = "print_progress"
     PRINT_PAUSE_UPCOMING = "print_pause_upcoming"
+    PRINT_PAUSE_SCRIPTED = "print_pause_scripted"
     PRINT_CONFIRM_REQUEST = "print_confirm_request"
     PRINT_MISSING_SPOOL_ASSIGNMENT = "print_missing_spool_assignment"
     PRINTER_OFFLINE = "printer_offline"
@@ -87,6 +88,7 @@ EVENT_VARIABLES: dict[str, list[str]] = {
         "timestamp",
         "app_name",
     ],
+    "print_pause_scripted": ["printer", "filename", "timestamp", "app_name"],
     "first_layer_complete": ["printer", "filename", "total_layers", "timestamp", "app_name"],
     "stock_reorder_alert": ["material", "brand", "stock_g", "rate_g_day", "days_left", "timestamp", "app_name"],
     "stock_break_alert": [
@@ -207,6 +209,7 @@ SAMPLE_DATA: dict[str, dict[str, str]] = {
         "layer": "42",
         "total_layers": "120",
     },
+    "print_pause_scripted": {"printer": "Workshop printer", "filename": "Mounting bracket"},
     "first_layer_complete": {"printer": "Workshop printer", "filename": "Mounting bracket", "total_layers": "126"},
     "stock_reorder_alert": {
         "material": "PLA",
@@ -295,7 +298,7 @@ SAMPLE_DATA: dict[str, dict[str, str]] = {
         "sensor": "Enclosure Door",
         "state": "open",
         "timestamp": "2024-01-15 14:30",
-        "app_name": "Bambuddy",
+        "app_name": "PrintOps",
     },
     "test": {
         "app_name": "PrintOps",

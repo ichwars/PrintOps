@@ -20,7 +20,9 @@ from backend.app.core.database import Base
 from backend.app.models.library import LibraryFile
 from backend.app.models.print_queue import PrintQueueItem
 from backend.app.models.printer import Printer
+from backend.app.services.bambu_state import NozzleInfo, PrinterState
 from backend.app.services.print_scheduler import PrintScheduler, _ModelCandidate
+from backend.app.services.queue_model_candidates import known_nozzle_mismatch
 
 HOUR = 3600
 
@@ -76,7 +78,43 @@ async def _find(ctx, scheduler, *, exclude=frozenset(), short=None, **kwargs):
             )
 
 
+@pytest.mark.parametrize(
+    "model,mounted,rack,mismatch",
+    [
+        ("X1C", ("0.4", ""), (), True),
+        ("X1C", ("999", ""), (), False),
+        ("H2D", ("0.4", ""), (), False),
+        ("H2D", ("0.4", "0.8"), (), True),
+        ("H2C", ("0.4", "0.8"), (), False),
+        ("H2C", ("0.4", "0.8"), ("0.6",), False),
+        ("H2C", ("0.4", "0.8"), ("0.2",), True),
+        ("H3C", ("0.4",), (), False),
+        ("H3C", ("0.4",), ("0.6",), False),
+    ],
+)
+def test_nozzle_match_requires_complete_valid_evidence(model, mounted, rack, mismatch):
+    status = PrinterState(
+        nozzles=[NozzleInfo(nozzle_diameter=value) for value in mounted],
+        nozzle_rack=[{"id": 16 + index, "diameter": value} for index, value in enumerate(rack)],
+    )
+    assert known_nozzle_mismatch(0.6, status, model) is mismatch
+
+
 class TestMatcher:
+    @pytest.mark.asyncio
+    async def test_nozzle_compatibility_takes_precedence_over_wear_order(self, farm):
+        sizes = {3: "0.4", 2: "0.6", 1: "0.2"}
+        with patch(
+            "backend.app.services.print_scheduler.printer_manager.get_status",
+            side_effect=lambda pid: SimpleNamespace(nozzles=[SimpleNamespace(nozzle_diameter=sizes[pid])]),
+        ):
+            assert await _find(farm, PrintScheduler(), nozzle_diameter=0.6000001) == (2, None)
+            assert await _find(farm, PrintScheduler(), nozzle_diameter=0.6, exclude={2}) == (None, "Busy: X1C-2")
+            printer_id, reason = await _find(farm, PrintScheduler(), nozzle_diameter=0.8)
+            assert printer_id is None
+            assert "0.8 mm nozzle" in reason
+            assert "X1C-3" in reason
+
     @pytest.mark.asyncio
     async def test_takes_the_printer_with_the_fewest_hours(self, farm):
         assert await _find(farm, PrintScheduler()) == (3, None)
@@ -129,7 +167,8 @@ class TestMatcher:
 
 class TestQueuePass:
     @pytest.mark.asyncio
-    async def test_jobs_spread_over_the_least_worn_printers(self, farm):
+    @pytest.mark.parametrize("required, expected", [(None, [2, 3]), (0.6, [1, 2])])
+    async def test_jobs_spread_over_the_least_worn_printers(self, farm, required, expected):
         """Two "any X1C" jobs, three idle X1Cs: the two least worn take them."""
         ids = []
         async with farm.session_maker() as db:
@@ -139,7 +178,7 @@ class TestQueuePass:
                     file_path=f"/library/job{pos}.gcode.3mf",
                     file_size=10,
                     file_type="gcode.3mf",
-                    file_metadata={"sliced_for_model": "X1C"},
+                    file_metadata={"sliced_for_model": "X1C", "nozzle_diameter": required},
                 )
                 db.add(lib)
                 await db.flush()
@@ -154,7 +193,12 @@ class TestQueuePass:
             patch("backend.app.services.print_scheduler.async_session", farm.session_maker),
             patch("backend.app.core.database.async_session", farm.session_maker),
             patch("backend.app.services.print_scheduler.printer_manager.is_connected", MagicMock(return_value=True)),
-            patch("backend.app.services.print_scheduler.printer_manager.get_status", MagicMock(return_value=None)),
+            patch(
+                "backend.app.services.print_scheduler.printer_manager.get_status",
+                side_effect=lambda pid: PrinterState(
+                    state="IDLE", nozzles=[NozzleInfo(nozzle_diameter="0.4" if pid == 3 else "0.6")]
+                ),
+            ),
             patch(
                 "backend.app.services.print_scheduler.ha_sensor_manager.blocked_printers",
                 AsyncMock(return_value={}),
@@ -182,12 +226,13 @@ class TestQueuePass:
 
         async with farm.session_maker() as db:
             rows = (await db.execute(select(PrintQueueItem).where(PrintQueueItem.id.in_(ids)))).scalars().all()
-        assert sorted(row.printer_id for row in rows) == [2, 3]
+        assert sorted(row.printer_id for row in rows) == expected
 
 
 class TestWake:
     @pytest.mark.asyncio
-    async def test_powers_on_the_least_worn_offline_printer(self, farm):
+    @pytest.mark.parametrize("required, expected", [(None, 3), (0.6, 2)])
+    async def test_powers_on_the_least_worn_offline_printer(self, farm, required, expected):
         scheduler = PrintScheduler()
         from backend.app.models.smart_plug import SmartPlug
 
@@ -207,24 +252,37 @@ class TestWake:
             candidate = _ModelCandidate(
                 "X1C", "X1C", '["PLA"]', '[{"type":"PLA","color":"#000000","force_color_match":true}]'
             )
+            if required is not None:
+                candidate.nozzle_diameter = required
             item = SimpleNamespace(target_location=None, require_previous_success=False)
             power_on = AsyncMock(return_value=True)
             with (
                 patch("backend.app.services.print_scheduler.printer_manager.is_connected", return_value=False),
                 patch("backend.app.services.print_scheduler.edited_since_loaded", AsyncMock(return_value=False)),
-                patch("backend.app.services.print_scheduler.printer_manager.get_status", return_value=None),
+                patch(
+                    "backend.app.services.print_scheduler.printer_manager.get_status",
+                    side_effect=lambda pid: SimpleNamespace(
+                        nozzles=[SimpleNamespace(nozzle_diameter="0.4" if pid != 2 else "0.6")]
+                    ),
+                ),
                 patch.object(scheduler, "_candidate_filament_checks", side_effect=AssertionError("offline telemetry")),
                 patch.object(scheduler, "_power_on_and_wait", power_on),
             ):
                 assert await scheduler._wake_printer_for_model(db, item, [candidate], set(), {1, 2, 3}, True)
-                assert power_on.call_args.args[1] == 3
+                assert power_on.call_args.args[1] == expected
                 assert not await scheduler._wake_printer_for_model(db, item, [candidate], {2}, {2}, True)
                 assert power_on.await_count == 1
 
                 power_on.return_value = False
-                assert await scheduler._wake_printer_for_model(db, item, [candidate], set(), {3}, True)
-                assert not await scheduler._wake_printer_for_model(db, item, [candidate], set(), {3}, True)
+                assert await scheduler._wake_printer_for_model(db, item, [candidate], set(), {expected}, True)
+                assert not await scheduler._wake_printer_for_model(db, item, [candidate], set(), {expected}, True)
                 assert power_on.await_count == 2
+
+                if required is not None:
+                    # An offline cached mismatch cannot rule out a nozzle changed while powered down.
+                    power_on.return_value = True
+                    assert await scheduler._wake_printer_for_model(db, item, [candidate], set(), {3}, True)
+                    assert power_on.call_args.args[1] == 3
 
             with patch("backend.app.services.print_scheduler.printer_manager.get_status", return_value=None):
                 match, reason = await _find(farm, scheduler, required_filament_types=["PLA"])

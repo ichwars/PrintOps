@@ -5,11 +5,13 @@
  * Add-Printer dialog, and warns (rather than blocks) when a check fails.
  */
 
-import { describe, it, expect, beforeEach } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render } from '../utils';
 import { PrintersPage } from '../../pages/PrintersPage';
+import { api } from '../../api/client';
+import type { PrinterDiagnosticResult } from '../../api/client';
 import { http, HttpResponse } from 'msw';
 import { server } from '../mocks/server';
 
@@ -64,23 +66,97 @@ describe('EditPrinterModal pre-flight', () => {
     );
   });
 
-  it('warns instead of saving when a connection check fails', async () => {
+  it.each([
+    ['address', '192.0.2.56', 'ip_address'],
+    ['access code', 'changed-code', 'access_code'],
+  ])('retries directly and invalidates the warning after the %s changes', async (_field, value, key) => {
+    const probes: Record<string, string>[] = [];
+    const updates: Record<string, string>[] = [];
     server.use(
-      http.post('/api/v1/printers/diagnostic', () =>
-        HttpResponse.json({
+      http.post('/api/v1/printers/diagnostic', async ({ request }) => {
+        const input = await request.json() as Record<string, string>;
+        probes.push(input);
+        if (probes.length === 3) return HttpResponse.error();
+        if (probes.length === 4) return new HttpResponse(null, { status: 204 });
+        return HttpResponse.json({
           printer_id: null,
-          ip_address: '192.168.1.100',
+          ip_address: input.ip_address,
           overall: 'problems',
           checks: [{ id: 'developer_mode', status: 'fail', params: {} }],
-        }),
-      ),
+        });
+      }),
+      http.patch('/api/v1/printers/:id', async ({ request }) => {
+        updates.push(await request.json() as Record<string, string>);
+        return HttpResponse.json(mockPrinter);
+      }),
     );
 
     await openEditModal();
     await userEvent.click(screen.getByRole('button', { name: /save changes/i }));
-
     expect(await screen.findByText(/Some connection checks failed/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /save anyway/i })).toBeInTheDocument();
+    expect(updates).toHaveLength(0);
+
+    await userEvent.click(screen.getByRole('button', { name: /^retry$/i }));
+    await screen.findByRole('button', { name: /save anyway/i });
+    expect(probes).toHaveLength(2);
+    expect(probes[1]).toEqual(probes[0]);
+    expect(updates).toHaveLength(0);
+
+    await userEvent.click(screen.getByRole('button', { name: /^retry$/i }));
+    await screen.findByRole('button', { name: /save anyway/i });
+    expect(probes).toHaveLength(3);
+    expect(updates).toHaveLength(0);
+
+    await userEvent.click(screen.getByRole('button', { name: /^retry$/i }));
+    await screen.findByRole('button', { name: /save anyway/i });
+    expect(probes).toHaveLength(4);
+    expect(updates).toHaveLength(0);
+
+    const input = key === 'access_code'
+      ? document.querySelector<HTMLInputElement>('form input[type="password"]')!
+      : screen.getByPlaceholderText('192.168.1.100 or printer.local');
+    await userEvent.clear(input);
+    await userEvent.type(input, value);
+    expect(screen.queryByRole('button', { name: /save anyway/i })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /save changes/i }));
+    const saveAnyway = await screen.findByRole('button', { name: /save anyway/i });
+    expect(probes[4][key]).toBe(value);
+    expect(updates).toHaveLength(0);
+
+    await userEvent.click(saveAnyway);
+    await waitFor(() => expect(updates).toHaveLength(1));
+    expect(updates[0][key]).toBe(value);
+  });
+
+  it('discards a successful retry after the user dismisses the dialog', async () => {
+    let finishRetry!: (result: PrinterDiagnosticResult) => void;
+    const pending = new Promise<PrinterDiagnosticResult>((resolve) => { finishRetry = resolve; });
+    const result: PrinterDiagnosticResult = {
+      printer_id: null,
+      ip_address: '192.168.1.100',
+      overall: 'problems',
+      checks: [{ id: 'developer_mode', status: 'fail', params: {} }],
+    };
+    const diagnose = vi.spyOn(api, 'diagnoseConnection')
+      .mockResolvedValueOnce(result)
+      .mockReturnValueOnce(pending);
+    const save = vi.spyOn(api, 'updatePrinter').mockImplementation(async () => mockPrinter as Awaited<ReturnType<typeof api.updatePrinter>>);
+    try {
+      await openEditModal();
+      await userEvent.click(screen.getByRole('button', { name: /save changes/i }));
+      await userEvent.click(await screen.findByRole('button', { name: /^retry$/i }));
+      expect.soft(screen.getByDisplayValue(mockPrinter.name)).toBeDisabled();
+      await userEvent.keyboard('{Escape}');
+      expect(screen.queryByText('Edit Printer')).not.toBeInTheDocument();
+      expect(diagnose).toHaveBeenCalledTimes(2);
+      await act(async () => {
+        finishRetry({ ...result, overall: 'ok', checks: [] });
+      });
+      expect(save).not.toHaveBeenCalled();
+    } finally {
+      diagnose.mockRestore();
+      save.mockRestore();
+    }
   });
 
   it('saves directly when all connection checks pass', async () => {

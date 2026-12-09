@@ -60,6 +60,24 @@ class TestSmartPlugManager:
 
     # ========================================================================
     # Tests for on_print_start
+
+    @pytest.mark.asyncio
+    async def test_print_and_drying_actions_leave_mqtt_meter_alone(self, manager, mock_plug, mock_db):
+        mock_plug.plug_type = "mqtt"
+        mock_plug.auto_off_after_drying = True
+        with (
+            patch.object(manager, "_get_plugs_for_printer", AsyncMock(return_value=[mock_plug])),
+            patch.object(manager, "get_service_for_plug", AsyncMock()) as get_service,
+            patch.object(manager, "_schedule_delayed_off") as delayed_off,
+        ):
+            await manager.on_print_start(1, mock_db)
+            await manager.on_print_complete(1, "completed", mock_db)
+            await manager.schedule_off_after_queue_job(1, mock_db)
+            await manager.on_drying_complete(1, mock_db)
+
+        get_service.assert_not_awaited()
+        delayed_off.assert_not_called()
+
     # ========================================================================
 
     @pytest.mark.asyncio
@@ -660,7 +678,8 @@ class TestScheduleLoop:
         return SmartPlugManager()
 
     @pytest.mark.asyncio
-    async def test_check_schedules_turns_on_at_scheduled_time(self, manager):
+    @pytest.mark.parametrize("plug_type", ["tasmota", "mqtt"])
+    async def test_check_schedules_turns_on_at_scheduled_time(self, manager, plug_type):
         """Verify scheduled on-time turns plug on."""
         mock_plug = MagicMock()
         mock_plug.id = 1
@@ -671,6 +690,7 @@ class TestScheduleLoop:
         mock_plug.schedule_off_time = "22:00"
         mock_plug.printer_id = None
         mock_plug.last_state = "OFF"
+        mock_plug.plug_type = plug_type
 
         with (
             patch("backend.app.services.smart_plug_manager.datetime") as mock_datetime,
@@ -698,7 +718,11 @@ class TestScheduleLoop:
 
             await manager._check_schedules()
 
-            mock_tasmota.turn_on.assert_called_once_with(mock_plug)
+            if plug_type == "mqtt":
+                mock_tasmota.turn_on.assert_not_awaited()
+                assert mock_plug.last_state == "OFF"
+            else:
+                mock_tasmota.turn_on.assert_awaited_once_with(mock_plug)
 
     @pytest.mark.asyncio
     async def test_check_schedules_turns_off_at_scheduled_time(self, manager):
@@ -785,6 +809,30 @@ class TestPendingAutoOffPersistence:
     @pytest.fixture
     def manager(self):
         return SmartPlugManager()
+
+    @pytest.mark.asyncio
+    async def test_resume_pending_auto_off_clears_mqtt_meter_without_switching(self, manager):
+        meter = MagicMock(
+            plug_type="mqtt",
+            printer_id=1,
+            off_delay_mode="time",
+            auto_off_pending=True,
+            auto_off_pending_since=None,
+        )
+        with (
+            patch("backend.app.core.database.async_session") as session,
+            patch.object(manager, "_power_off_blocked", return_value=False),
+            patch.object(manager, "get_service_for_plug", AsyncMock()) as get_service,
+        ):
+            db = session.return_value.__aenter__.return_value
+            result = MagicMock()
+            result.scalars.return_value.all.return_value = [meter]
+            db.execute.return_value = result
+            await manager.resume_pending_auto_offs()
+
+        get_service.assert_not_awaited()
+        assert meter.auto_off_pending is False
+        db.commit.assert_awaited_once()
 
     @pytest.mark.asyncio
     async def test_resume_pending_auto_offs_temperature_mode(self, manager):

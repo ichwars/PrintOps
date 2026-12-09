@@ -10,7 +10,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile, status
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from sqlalchemy import and_, case as case, false, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
@@ -862,6 +862,7 @@ async def analyze_failures(
     date_from: date | None = Query(None),
     date_to: date | None = Query(None),
     tz: str | None = Query(None, max_length=100),
+    all_time: bool = False,
     printer_id: int | None = None,
     project_id: int | None = None,
     created_by_id: int | None = Query(None, description="Filter by user who created the print (-1 for no user)"),
@@ -873,15 +874,7 @@ async def analyze_failures(
         )
     ),
 ):
-    """Analyze failure patterns across prints.
-
-    Returns failure statistics including:
-    - Overall failure rate
-    - Failures by reason, filament type, printer
-    - Time of day distribution
-    - Recent failures
-    - Weekly trend
-    """
+    """Return failure totals, breakdowns, recent failures and a weekly trend."""
     current_user, can_read_all = auth_result
     _validate_user_filter_permission(current_user, created_by_id)
     # Callers without ARCHIVES_READ_ALL are scoped to their own runs (#2).
@@ -896,6 +889,7 @@ async def analyze_failures(
         date_from=date_from,
         date_to=date_to,
         tz=tz,
+        all_time=all_time,
         printer_id=printer_id,
         project_id=project_id,
         created_by_id=created_by_id,
@@ -971,8 +965,6 @@ async def export_archives(
     ),
 ):
     """Export runs and legacy archives to CSV or Excel."""
-    from fastapi.responses import StreamingResponse
-
     from backend.app.services.export import ExportService
 
     if format not in ("csv", "xlsx"):
@@ -1024,6 +1016,10 @@ async def export_archives(
 async def export_stats(
     format: str = Query("csv", description="Export format: csv or xlsx"),
     days: int = 30,
+    date_from: date | None = Query(None),
+    date_to: date | None = Query(None),
+    tz: str | None = Query(None, max_length=100),
+    all_time: bool = False,
     printer_id: int | None = None,
     project_id: int | None = None,
     created_by_id: int | None = Query(None, description="Filter by user who created the print (-1 for no user)"),
@@ -1033,8 +1029,6 @@ async def export_stats(
     """Export statistics summary to CSV or Excel format."""
     visibility = await resolve_row_visibility(db, access.user, access.api_key)
     _validate_user_filter_permission(visibility.user, created_by_id)
-
-    from fastapi.responses import StreamingResponse
 
     from backend.app.services.export import ExportService
 
@@ -1046,6 +1040,10 @@ async def export_stats(
         file_bytes, filename, content_type = await service.export_stats(
             format=format,
             days=days,
+            date_from=date_from,
+            date_to=date_to,
+            tz=tz,
+            all_time=all_time,
             printer_id=printer_id,
             project_id=project_id,
             created_by_id=created_by_id,

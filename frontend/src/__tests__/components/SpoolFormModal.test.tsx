@@ -531,6 +531,37 @@ describe('SpoolFormModal weightTouched', () => {
     expect(payload).toHaveProperty('cost_per_kg', null);
   });
 
+  it('preserves the material when saving a legacy PLA-CF spool', async () => {
+    vi.mocked(api.getBuiltinFilaments).mockResolvedValueOnce([
+      { filament_id: 'GFS00', name: 'Bambu Support W' },
+      { filament_id: 'GFA50', name: 'Bambu PLA-CF' },
+    ]);
+    render(
+      <SpoolFormModal
+        isOpen
+        onClose={vi.fn()}
+        spool={{
+          ...existingSpool,
+          material: 'PLA-CF',
+          slicer_filament: 'GFS00',
+          slicer_filament_name: 'Bambu PLA-CF',
+        }}
+        mode="edit"
+        currencySymbol="$"
+      />
+    );
+
+    await screen.findByDisplayValue('Bambu PLA-CF');
+    fireEvent.click(screen.getByRole('button', { name: /save/i }));
+
+    await waitFor(() => {
+      expect(api.updateSpool).toHaveBeenCalledWith(
+        existingSpool.id,
+        expect.objectContaining({ slicer_filament: 'GFA50', slicer_filament_name: 'Bambu PLA-CF' }),
+      );
+    });
+  });
+
   it('normalizes a malformed legacy rgba on edit-form load so PATCH is not rejected (#1055)', async () => {
     // #1055 regression guard: a spool with a legacy 7-char rgba (e.g. 'FFFFFFF')
     // was editable in the UI but any save 422'd because SpoolUpdate now enforces
@@ -1341,6 +1372,46 @@ describe('SpoolFormModal header spool ID (#1385)', () => {
   });
 });
 
+
+describe('SpoolFormModal general preset', () => {
+  const spool = {
+    ...existingSpool,
+    slicer_filament: 'missing-preset-id',
+    slicer_filament_name: 'Saved preset from a missing list',
+  };
+
+  it.each(['', 'unsaved search text'])('keeps the saved name after dismissing search %j', async (search) => {
+    vi.clearAllMocks();
+    render(<SpoolFormModal isOpen onClose={vi.fn()} mode="edit" spool={spool} currencySymbol="$" />);
+    const preset = screen.getByRole('textbox', { name: 'Slicer Preset' });
+    expect(preset).toHaveValue(spool.slicer_filament_name);
+    fireEvent.focus(preset);
+    expect(preset).toHaveValue('');
+    fireEvent.change(preset, { target: { value: search } });
+    fireEvent.keyDown(preset, { key: 'Escape' });
+    expect(preset).toHaveValue(spool.slicer_filament_name);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.updateSpool).toHaveBeenCalledWith(spool.id, expect.objectContaining({
+      slicer_filament: spool.slicer_filament,
+      slicer_filament_name: spool.slicer_filament_name,
+    })));
+  });
+
+  it.each(['edit', 'copy'] as const)('clears the default preset code and name together in %s mode', async (mode) => {
+    vi.clearAllMocks();
+    render(<SpoolFormModal isOpen onClose={vi.fn()} mode={mode} spool={spool} currencySymbol="$" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Remove (Slicer Preset)' }));
+    expect(screen.getByRole('textbox', { name: 'Slicer Preset' })).toHaveValue('');
+    const save = screen.getByRole('button', { name: mode === 'edit' ? 'Save' : 'Copy Spool' });
+    await waitFor(() => expect(save).toBeEnabled());
+    fireEvent.click(save);
+    const cleared = expect.objectContaining({ slicer_filament: null, slicer_filament_name: null });
+    await waitFor(() => {
+      if (mode === 'edit') expect(api.updateSpool).toHaveBeenCalledWith(spool.id, cleared);
+      else expect(api.createSpool).toHaveBeenCalledWith(cleared);
+    });
+  });
+});
 
 describe('SpoolFormModal model preset maps', () => {
   beforeEach(() => {

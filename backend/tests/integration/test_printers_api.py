@@ -214,7 +214,7 @@ class TestPrintersAPI:
         # Backend returns a stable code for the frontend i18n layer to map;
         # the message field is an English fallback for non-UI clients.
         assert detail["code"] == "printer_connection_failed"
-        assert "connect" in detail["message"].lower()
+        assert "Verify IP address, serial number, and access code." in detail["message"]
 
         # And critically: the printer row was never persisted.
         from backend.app.models.printer import Printer

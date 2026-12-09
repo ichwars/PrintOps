@@ -4,6 +4,7 @@ import './settings/inlineSettingsSearch';
 import { FilamentProfileDefaults } from '../components/FilamentProfileDefaults';
 import { SensorHistoryRetentionFields } from '../components/SensorHistoryRetentionFields';
 import { AppNotificationKeyToggle } from '../components/AppNotificationKeyToggle';
+import { HaDiscoverySettings } from '../components/HaDiscoverySettings';
 import { APIKeyScopeControl } from '../components/APIKeyScopeControl';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Loader2, Plus, Plug, AlertTriangle, RotateCcw, Bell, Download, RefreshCw, ExternalLink, Globe, Droplets, Thermometer, FileText, Edit2, Send, CheckCircle, XCircle, History, Trash2, Zap, TrendingUp, Calendar, DollarSign, Power, PowerOff, Key, Copy, Database, X, Shield, Printer, Wifi, Home, Video, Users, Lock, Unlock, Save, Mail, Flame, Layers, ListOrdered, Code, Search, Cog, QrCode, Workflow, Info, UploadCloud } from 'lucide-react';
@@ -14,7 +15,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { formatDateOnly } from '../utils/date';
 import { useDisplayCurrency } from '../hooks/useDisplayCurrency';
 import { checkPasswordComplexity } from '../utils/password';
-import { PRESET_CATEGORIES, parsePresetTriple } from '../utils/temperatureFanPresets';
+import { TemperatureFanPresets } from '../components/settings/TemperatureFanPresets';
 import { PreheatSettingsCard } from '../components/PreheatSettingsCard';
 import type { APIKey, AppSettings, AppSettingsUpdate, PrinterHASensor, SmartPlug, SmartPlugStatus, NotificationProvider, NotificationTemplate, UpdateStatus, UserCreate, UserUpdate, UserResponse, StorageUsageResponse } from '../api/client';
 import { Card, CardContent, CardDensityProvider, CardHeader } from '../components/Card';
@@ -200,8 +201,8 @@ export function SettingsPage() {
     useState<ProjectManagementSubTab>(initialProjectManagementSub);
   const initialWarehouseMaterialSub: WarehouseMaterialSubTab =
     initialTab === 'warehouse-material'
-      ? resolveWarehouseMaterialSubTab(subTabParam) ?? legacySubTabs.warehouseMaterialSubTab ?? 'filament'
-      : 'filament';
+      ? resolveWarehouseMaterialSubTab(subTabParam) ?? legacySubTabs.warehouseMaterialSubTab ?? 'number-sequences'
+      : 'number-sequences';
   const [warehouseMaterialSubTab, setWarehouseMaterialSubTab] =
     useState<WarehouseMaterialSubTab>(initialWarehouseMaterialSub);
   const initialOrderManagementSub: OrderManagementSubTab =
@@ -258,10 +259,10 @@ export function SettingsPage() {
       setWarehouseMaterialSubTab(
         resolveWarehouseMaterialSubTab(subTabParam) ??
           nextLegacySubTabs.warehouseMaterialSubTab ??
-          'filament',
+          'number-sequences',
       );
     } else {
-      setWarehouseMaterialSubTab('filament');
+      setWarehouseMaterialSubTab('number-sequences');
     }
 
     if (nextTab === 'orders-calculation') {
@@ -297,6 +298,7 @@ export function SettingsPage() {
 
   // Update URL when tab changes
   const handleTabChange = (tab: CanonicalSettingsTab) => {
+    if (tab === activeTab) return;
     setActiveTab(tab);
     const nextSearchParams = new URLSearchParams(searchParams);
     if (tab !== 'users-security') {
@@ -309,7 +311,7 @@ export function SettingsPage() {
       setProjectManagementSubTab('files');
     }
     if (tab !== 'warehouse-material') {
-      setWarehouseMaterialSubTab('filament');
+      setWarehouseMaterialSubTab('number-sequences');
     }
     if (tab !== 'orders-calculation') {
       setOrderManagementSubTab('business-profile');
@@ -1158,6 +1160,8 @@ export function SettingsPage() {
       settings.mqtt_password !== localSettings.mqtt_password ||
       settings.mqtt_topic_prefix !== localSettings.mqtt_topic_prefix ||
       settings.mqtt_use_tls !== localSettings.mqtt_use_tls ||
+      settings.ha_discovery_enabled !== localSettings.ha_discovery_enabled ||
+      settings.ha_discovery_prefix !== localSettings.ha_discovery_prefix ||
       (isAdmin && (settings.external_url || window.location.origin) !== localSettings.external_url) ||
       settings.ha_enabled !== localSettings.ha_enabled ||
       settings.ha_url !== localSettings.ha_url ||
@@ -1244,6 +1248,8 @@ export function SettingsPage() {
         mqtt_password: localSettings!.mqtt_password,
         mqtt_topic_prefix: localSettings!.mqtt_topic_prefix,
         mqtt_use_tls: localSettings!.mqtt_use_tls,
+        ha_discovery_enabled: localSettings!.ha_discovery_enabled,
+        ha_discovery_prefix: localSettings!.ha_discovery_prefix,
         ha_enabled: localSettings!.ha_enabled,
         ...(localSettings!.ha_url_from_env ? {} : { ha_url: localSettings!.ha_url }),
         ...(localSettings!.ha_token_from_env ? {} : { ha_token: localSettings!.ha_token }),
@@ -3400,6 +3406,7 @@ export function SettingsPage() {
                     onChange={(e) => updateSetting('mqtt_topic_prefix', e.target.value)}
                     placeholder="printops"
                   />
+                  <HaDiscoverySettings localSettings={localSettings} updateSetting={updateSetting} />
                 </div>
               )}
 
@@ -4338,73 +4345,7 @@ export function SettingsPage() {
             </CardContent>
           </Card>
 
-          {/* Temperature & Fan Presets */}
-          <Card id="card-temp-fan-presets">
-            <CardHeader>
-              <h3 className="text-base font-semibold text-white flex items-center gap-2">
-                <Thermometer className="w-4 h-4 text-bambu-green" />
-                {t('settings.tempFanPresetsTitle', 'Temperature & Fan Presets')}
-              </h3>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <p className="text-xs text-table-secondary">
-                {t('settings.tempFanPresetsDescription', 'Customize the quick-select values shown in printer-card temperature and fan-speed popovers. The Off button is always shown.')}
-              </p>
-              {PRESET_CATEGORIES.map(category => {
-                const raw = localSettings?.[category.key] ?? '';
-                const triple = parsePresetTriple(raw, category.defaults, category.lo, category.hi);
-                const unitLabel = category.unit === 'C' ? '°C' : '%';
-                const labelKeyMap = {
-                  nozzle_temp_presets: 'tempFanPresetsNozzle',
-                  bed_temp_presets: 'tempFanPresetsBed',
-                  chamber_temp_presets: 'tempFanPresetsChamber',
-                  fan_speed_presets: 'tempFanPresetsFan',
-                } as const;
-                const fallbackLabels = {
-                  nozzle_temp_presets: 'Nozzle temperature',
-                  bed_temp_presets: 'Bed temperature',
-                  chamber_temp_presets: 'Chamber temperature',
-                  fan_speed_presets: 'Fan speed',
-                } as const;
-                const rowLabel = t(`settings.${labelKeyMap[category.key]}`, fallbackLabels[category.key]);
-                return (
-                  <div key={category.key}>
-                    <div className="flex items-center justify-between mb-1">
-                      <label className="text-sm text-white">
-                        {rowLabel} <span className="text-table-secondary text-xs">({unitLabel} · {category.lo}–{category.hi})</span>
-                      </label>
-                      <Button variant="unstyled"
-                        type="button"
-                        onClick={() => updateSetting(category.key, '')}
-                        title={t('settings.tempFanPresetsReset', 'Reset to defaults')}
-                        className="text-table-secondary hover:text-white transition-colors p-1 rounded hover:bg-bambu-dark-tertiary"
-                      >
-                        <RotateCcw className="w-3.5 h-3.5" />
-                      </Button>
-                    </div>
-                    <div className="flex gap-2">
-                      {[0, 1, 2].map(idx => (
-                        <NumberField
-                          key={idx}
-                          min={category.lo}
-                          max={category.hi}
-                          value={triple[idx]}
-                          onChange={(e) => {
-                            const next: [number, number, number] = [triple[0], triple[1], triple[2]];
-                            const parsedValue = parseInt(e.target.value, 10);
-                            const clamped = Math.max(category.lo, Math.min(category.hi, Number.isFinite(parsedValue) ? parsedValue : category.lo));
-                            next[idx] = clamped;
-                            updateSetting(category.key, JSON.stringify(next));
-                          }}
-                          className="min-w-0 flex-1 px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white text-sm focus:outline-none focus:border-bambu-green"
-                        />
-                      ))}
-                    </div>
-                  </div>
-                );
-              })}
-            </CardContent>
-          </Card>
+          <TemperatureFanPresets settings={localSettings} onChange={updateSetting} />
 
           {/* Staggered Batch Start */}
           <Card id="card-staggered">
@@ -4962,7 +4903,7 @@ export function SettingsPage() {
       )}
 
       {activeTab === 'warehouse-material' && warehouseMaterialSubTab === 'catalogs' && (
-        <div className="grid grid-cols-1 gap-4 2xl:grid-cols-2 2xl:items-start">
+        <div className="grid grid-cols-1 gap-4 2xl:grid-cols-2">
           <SpoolCatalogSettings />
           <ColorCatalogSettings />
           <FilamentProfileDefaults key={String(localSettings?.spoolman_enabled)} spoolman={localSettings?.spoolman_enabled ?? false} />
@@ -5146,13 +5087,11 @@ export function SettingsPage() {
             <CardContent className="py-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
-                  <div className={`w-10 h-10 shrink-0 rounded-full flex items-center justify-center ${authEnabled ? 'bg-green-500/20' : 'bg-gray-500/20'}`}>
-                    {authEnabled ? (
-                      <Lock className="w-5 h-5 text-green-600 dark:text-green-400" />
-                    ) : (
-                      <Unlock className="w-5 h-5 text-table-secondary" />
-                    )}
-                  </div>
+                  {authEnabled ? (
+                    <Lock className="w-5 h-5 shrink-0 text-green-600 dark:text-green-400" />
+                  ) : (
+                    <Unlock className="w-5 h-5 shrink-0 text-table-secondary" />
+                  )}
                   <div>
                     <h3 className="text-white font-medium">{t('settings.authentication')}</h3>
                     <p className="text-sm text-table-secondary">
@@ -5288,7 +5227,7 @@ export function SettingsPage() {
                           <p className="text-white font-medium text-lg">{user.username}</p>
                           <div className="flex flex-wrap gap-1 mt-2">
                             {user.is_admin && (
-                              <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-purple-100 dark:bg-purple-500/20 text-purple-700 dark:text-purple-300">
+                              <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-purple-500/15 text-purple-600 dark:text-purple-400">
                                 {t('settings.admin')}
                               </span>
                             )}
@@ -5297,11 +5236,11 @@ export function SettingsPage() {
                                 key={group.id}
                                 className={`px-2 py-0.5 rounded-full text-xs font-medium ${
                                   group.name === 'Administrators'
-                                    ? 'bg-purple-100 dark:bg-purple-500/20 text-purple-700 dark:text-purple-300'
+                                    ? 'bg-purple-500/15 text-purple-600 dark:text-purple-400'
                                     : group.name === 'Operators'
-                                    ? 'bg-blue-100 dark:bg-blue-500/20 text-blue-700 dark:text-blue-300'
+                                    ? 'bg-blue-500/15 text-blue-600 dark:text-blue-400'
                                     : group.name === 'Viewers'
-                                    ? 'bg-green-100 dark:bg-green-500/20 text-green-700 dark:text-green-300'
+                                    ? 'bg-green-500/15 text-green-700 dark:text-green-300'
                                     : 'bg-bambu-dark-tertiary/60 text-table-secondary'
                                 }`}
                               >
@@ -5353,12 +5292,12 @@ export function SettingsPage() {
                               <p className="text-white font-medium truncate">{userItem.username}</p>
                               <div className="flex flex-wrap gap-1 mt-1">
                                 {userItem.auth_source === 'ldap' && (
-                                  <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-cyan-100 dark:bg-cyan-500/20 text-cyan-700 dark:text-cyan-300">
+                                  <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-cyan-500/15 text-cyan-600 dark:text-cyan-400">
                                     LDAP
                                   </span>
                                 )}
                                 {userItem.is_admin && (
-                                  <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-purple-100 dark:bg-purple-500/20 text-purple-700 dark:text-purple-300">
+                                  <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-purple-500/15 text-purple-600 dark:text-purple-400">
                                     {t('settings.admin')}
                                   </span>
                                 )}
@@ -5367,11 +5306,11 @@ export function SettingsPage() {
                                     key={group.id}
                                     className={`px-2 py-0.5 rounded-full text-xs font-medium ${
                                       group.name === 'Administrators'
-                                        ? 'bg-purple-100 dark:bg-purple-500/20 text-purple-700 dark:text-purple-300'
+                                        ? 'bg-purple-500/15 text-purple-600 dark:text-purple-400'
                                         : group.name === 'Operators'
-                                        ? 'bg-blue-100 dark:bg-blue-500/20 text-blue-700 dark:text-blue-300'
+                                        ? 'bg-blue-500/15 text-blue-600 dark:text-blue-400'
                                         : group.name === 'Viewers'
-                                        ? 'bg-green-100 dark:bg-green-500/20 text-green-700 dark:text-green-300'
+                                        ? 'bg-green-500/15 text-green-700 dark:text-green-300'
                                         : 'bg-bambu-dark-tertiary/60 text-table-secondary'
                                     }`}
                                   >

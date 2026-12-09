@@ -174,6 +174,35 @@ class UpstreamComparisonTests(unittest.TestCase):
         self.assertEqual(self.rows(), [])
         self.assertIn("Keine neuen divergierenden", (self.output / "summary.md").read_text(encoding="utf-8"))
 
+    def test_weekly_reports_only_unseen_changes_still_different_from_printops(self):
+        self.git("checkout", "bambuddy")
+        reviewed = self.commit("old.py", "old", "Already reviewed")
+        self.write_config(reviewed)
+        delivered = self.commit("reported.py", "old", "Last delivery")
+        ported = self.commit("ported.py", "upstream", "Fix ported change")
+        self.commit("squash.py", "same", "Same tree via independent implementation")
+        new = self.commit("queue.py", "new", "Fix dispatch crash")
+        self.git("checkout", "printops")
+        self.git("cherry-pick", ported)
+        self.git("commit", "--amend", "-m", "Port with a distinct commit ID")
+        self.commit("ported.py", "upstream plus local extension", "Local extension")
+        self.commit("squash.py", "different intermediate content", "First local step")
+        self.commit("squash.py", "same", "Independent local completion")
+        result = self.run_report("--weekly", "--last-delivered", delivered)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual([r["sha"] for r in self.rows()], [new])
+        document = json.loads((self.output / "selection.json").read_text())
+        self.assertEqual(document["since"], delivered)
+        self.assertEqual([e["sha"] for e in document["entries"]], [new])
+        for name in ("report.md", "summary.md"):
+            report = (self.output / name).read_text()
+            self.assertNotIn("Last delivery", report)
+            self.assertGreater(report.index("Zusammenfassung"), report.index("Fix dispatch crash"))
+            self.assertIn("Wichtig: 1", report)
+        self.assertNotEqual(
+            self.run_report("--weekly", "--last-delivered", self.git("rev-parse", "printops")).returncode, 0
+        )
+
     def test_reports_root_commits_from_an_unrelated_history_merged_into_upstream(self) -> None:
         self.git("checkout", "--orphan", "imported")
         self.git("read-tree", "--empty")

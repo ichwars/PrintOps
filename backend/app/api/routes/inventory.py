@@ -84,7 +84,8 @@ from backend.app.services.spool_filament_presets import resolve_spool_preset
 from backend.app.services.spool_relocation import INTERNAL, lock_spool_assignment
 from backend.app.services.spool_slot_release import announce_freed_slots, release_slots
 from backend.app.services.spoolman import SpoolmanClient, get_spoolman_client, init_spoolman_client
-from backend.app.services.tag_conflict import tag_conflict
+from backend.app.services.tag_conflict import linked_tag_uid, tag_conflict, validate_tag_input
+from backend.app.services.warehouse_number_sequence import lock_material_numbers
 from backend.app.utils.filament_finish import finish_generic_id
 from backend.app.utils.filament_ids import (
     filament_id_to_setting_id,
@@ -94,9 +95,15 @@ from backend.app.utils.filament_types import (
     generic_filament_id,
     nozzle_temp_range,
     printer_filament_type,
+    support_slot_identity,
     tray_sub_brand,
 )
-from backend.app.utils.tag_normalization import normalize_tag_uid, normalize_tray_uuid
+from backend.app.utils.tag_normalization import (
+    LEGACY_TAG_UID_LENGTH,
+    normalize_hex,
+    normalize_tag_uid,
+    normalize_tray_uuid,
+)
 from backend.app.utils.tray_ids import external_tray_id
 
 logger = logging.getLogger(__name__)
@@ -176,14 +183,10 @@ async def apply_spool_to_slot_via_mqtt(
     orca_lookup_allowed: bool = True,
     orca_generic_fallback: bool = True,
 ) -> bool:
-    """Publish ams_filament_setting + extrusion_cali_sel for a spool on a slot.
+    """Publish AMS settings and calibration on assignment or deferred loading.
 
-    Shared by `assign_spool` and `on_ams_change`. Returns whether all MQTT
-    commands and the slot-preset update completed.
-
-    `current_tray_info_idx` / `current_tray_type` describe the live tray state
-    used as fallback hints when the spool's slicer_filament can't be resolved.
-    Freshly-loaded values are valid fallback hints on the deferred path.
+    Returns whether MQTT commands and the slot preset update completed.
+    Current tray fields provide fallback hints for unresolved presets.
     """
     from backend.app.services.printer_manager import printer_manager
 
@@ -270,6 +273,9 @@ async def apply_spool_to_slot_via_mqtt(
     if not effective_tray_info_idx and _ORCA_PROFILE_ID.fullmatch((preset.slicer_filament or "").removeprefix("orca_")):
         return False
 
+    tray_type, effective_tray_info_idx, effective_setting_id = support_slot_identity(
+        tray_type, effective_tray_info_idx, effective_setting_id, tray_sub_brands
+    )
     sent = client.ams_set_filament_setting(
         ams_id=ams_id,
         tray_id=tray_id,
@@ -284,7 +290,7 @@ async def apply_spool_to_slot_via_mqtt(
     if sent is False:
         return False
 
-    if matching_kp and matching_kp.cali_idx is not None:
+    if effective_tray_info_idx and matching_kp and matching_kp.cali_idx is not None:
         # filament_id for cali_sel must match the preset under which the kp
         # was registered. Priority: live printer kp > stored kp.setting_id >
         # spool.slicer_filament > realigned tray_info_idx.
@@ -1268,16 +1274,9 @@ async def get_spool_by_tag(
     db: AsyncSession = DB_SESSION,
     _: User | None = RequireAnyPermissionIfAuthEnabled(Permission.INVENTORY_READ, Permission.INVENTORY_UPDATE),
 ):
-    """Find a single spool by its NFC ``tray_uuid`` and/or ``tag_uid``.
+    """Try tray UUID, full tag UID, then the legacy shortened UID.
 
-    Lets NFC inventory integrations dedupe a scan without listing the whole
-    inventory. ``tray_uuid`` is the primary identifier (it matches the value the
-    AMS reports over MQTT), so it is tried first; ``tag_uid`` is the fallback.
-    At least one identifier must be supplied. Returns 404 when nothing matches.
-
-    Accepts ``inventory:read`` OR ``inventory:update`` so a Manage-Inventory API
-    key (which has ``inventory:update`` via ``can_manage_inventory``) can read a
-    spool back without widening the global ``INVENTORY_READ`` scope mapping (#1663).
+    Manage-Inventory API keys can read a scan back with inventory:update (#1663).
     """
     normalized_tray_uuid = normalize_tray_uuid(tray_uuid) or None
     normalized_tag_uid = normalize_tag_uid(tag_uid) or None
@@ -1289,9 +1288,12 @@ async def get_spool_by_tag(
     if not include_archived:
         base_query = base_query.where(Spool.archived_at.is_(None))
 
-    for column, value in (
-        (Spool.tray_uuid, normalized_tray_uuid),
-        (Spool.tag_uid, normalized_tag_uid),
+    for column, value in dict.fromkeys(
+        (
+            (Spool.tray_uuid, normalized_tray_uuid),
+            (Spool.tag_uid, normalize_hex(tag_uid)),
+            (Spool.tag_uid, normalized_tag_uid),
+        )
     ):
         if not value:
             continue
@@ -2075,22 +2077,6 @@ class LinkTagRequest(BaseModel):
     data_origin: str | None = "nfc_link"
 
 
-def _validate_tag_input(
-    raw_value: str | None, normalized_value: str | None, field_name: str, exact_len: int | None = None
-) -> None:
-    if raw_value is None:
-        return
-    raw = str(raw_value).strip()
-    if not raw:
-        return
-    if normalized_value is None:
-        raise HTTPException(422, f"{field_name} must contain hexadecimal characters")
-    if len(normalized_value) % 2 != 0:
-        raise HTTPException(422, f"{field_name} must have an even number of hex characters")
-    if exact_len is not None and len(normalized_value) != exact_len:
-        raise HTTPException(422, f"{field_name} must be exactly {exact_len} hex characters")
-
-
 @router.patch("/spools/{spool_id}/link-tag", response_model=SpoolResponse)
 async def link_tag_to_spool(
     spool_id: int,
@@ -2099,6 +2085,8 @@ async def link_tag_to_spool(
     _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_UPDATE),
 ):
     """Link an RFID tag_uid/tray_uuid to an existing spool."""
+    if data.tag_uid or data.tray_uuid:
+        await lock_material_numbers(db)
     result = await db.execute(select(Spool).options(selectinload(Spool.k_profiles)).where(Spool.id == spool_id))
     spool = result.scalar_one_or_none()
     if not spool:
@@ -2106,18 +2094,22 @@ async def link_tag_to_spool(
     if spool.archived_at:
         raise HTTPException(400, "Cannot link tag to archived spool")
 
-    normalized_tag_uid = (normalize_tag_uid(data.tag_uid) or None) if data.tag_uid is not None else None
+    normalized_tag_uid = linked_tag_uid(data.tag_uid, spool.tag_uid)
     normalized_tray_uuid = (normalize_tray_uuid(data.tray_uuid) or None) if data.tray_uuid is not None else None
 
-    _validate_tag_input(data.tag_uid, normalized_tag_uid, "tag_uid")
-    _validate_tag_input(data.tray_uuid, normalized_tray_uuid, "tray_uuid", exact_len=32)
+    validate_tag_input(data.tray_uuid, normalized_tray_uuid, "tray_uuid", exact_len=32)
 
     # Check for conflicts: tag already linked to another active spool
     if normalized_tag_uid:
+        tag_candidates = {normalized_tag_uid, normalize_tag_uid(normalized_tag_uid)}
+        exact_or_legacy_uid = func.upper(Spool.tag_uid).in_(tag_candidates)
+        active_uid = exact_or_legacy_uid
+        if len(normalized_tag_uid) == LEGACY_TAG_UID_LENGTH:
+            active_uid = exact_or_legacy_uid | func.upper(Spool.tag_uid).endswith(normalized_tag_uid)
         conflict = await db.execute(
             select(Spool)
             .where(
-                func.upper(Spool.tag_uid) == normalized_tag_uid,
+                active_uid,
                 Spool.id != spool_id,
                 Spool.archived_at.is_(None),
             )
@@ -2129,7 +2121,7 @@ async def link_tag_to_spool(
         # Auto-clear from archived spools (tag recycling)
         archived_with_tag = await db.execute(
             select(Spool).where(
-                func.upper(Spool.tag_uid) == normalized_tag_uid,
+                exact_or_legacy_uid,
                 Spool.id != spool_id,
                 Spool.archived_at.is_not(None),
             )

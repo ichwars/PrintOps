@@ -54,6 +54,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { KProfilesView } from '../components/KProfilesView';
 import { LocalProfilesView } from '../components/LocalProfilesView';
 import { OrcaCloudView } from '../components/OrcaCloudView';
+import { PresetFieldSelect } from '../components/PresetFieldSelect';
 import { FileInput, LegacySelect, TextArea, TextField } from '../components/ui';
 
 type TFunction = (key: string, options?: Record<string, unknown>) => string;
@@ -378,7 +379,7 @@ function ScrollToTop() {
   return (
     <button
       onClick={scrollToTop}
-      className="fixed bottom-6 right-6 p-3 bg-bambu-green hover:bg-bambu-green-light text-white rounded-full shadow-lg shadow-bambu-green/25 transition-all z-40"
+      className="fixed bottom-6 right-6 p-3 bg-bambu-green hover:bg-bambu-green-light text-white rounded-full shadow-lg transition-colors z-40"
       aria-label={translateInterface("orders.runtimeInterface.scrollToTop")}
     >
       <ArrowUp className="w-5 h-5" />
@@ -1648,16 +1649,13 @@ function CreatePresetModal({
 
     if (field.type === 'select') {
       return (
-        <LegacySelect
-          value={(value as string) || ''}
-          onChange={(e) => updateField(field.key, e.target.value)}
-          className={baseClass}
-        >
-          <option value="">{placeholder}</option>
-          {field.options?.map(opt => (
-            <option key={opt.value} value={opt.value}>{opt.label}</option>
-          ))}
-        </LegacySelect>
+        <PresetFieldSelect
+          field={field}
+          value={field.key === 'filament_type' ? formatValue(value) : String(value || '')}
+          placeholder={placeholder}
+          controlClassName={baseClass}
+          onValueChange={next => updateField(field.key, next)}
+        />
       );
     }
 

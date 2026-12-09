@@ -3,7 +3,7 @@ import DOMPurify from 'dompurify';
 import { useParams, useNavigate, Link } from 'react-router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { NumberField , TextField} from '../components/ui';
+import { NumberField, parseDateKey, TextField } from '../components/ui';
 import {
   ArrowLeft,
   Edit3,
@@ -35,7 +35,7 @@ import {
   FileBox,
 } from 'lucide-react';
 import { api } from '../api/client';
-import { parseUTCDate, formatDateOnly, formatDateTime, formatDurationFromHours, type TimeFormat } from '../utils/date';
+import { formatDateTime, formatDurationFromHours, localDateKey, type TimeFormat } from '../utils/date';
 import type { Archive, ProjectUpdate, BOMItem, BOMItemCreate, BOMItemUpdate, LibraryFileListItem } from '../api/client';
 import { Card, CardContent } from '../components/Card';
 import { Button } from '../components/Button';
@@ -179,12 +179,10 @@ function PriorityBadge({ priority, t }: { priority: string; t: TFunction }) {
   );
 }
 
-function getDueDateStatus(dateString: string | null, t: TFunction): { color: string; label: string } | null {
-  if (!dateString) return null;
-  const dueDate = parseUTCDate(dateString);
-  if (!dueDate) return null;
-  const now = new Date();
-  const diffDays = Math.ceil((dueDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
+function getDueDateStatus(dueDate: Date, t: TFunction) {
+  // Compare calendar days as UTC midnights so daylight-saving changes do not affect the count.
+  const today = Date.parse(localDateKey(new Date()));
+  const diffDays = (dueDate.getTime() - today) / 86_400_000;
 
   if (diffDays < 0) return { color: 'text-red-700 dark:text-red-400', label: t('projectDetail.dueDate.overdue') };
   if (diffDays === 0) return { color: 'text-orange-700 dark:text-orange-400', label: t('projectDetail.dueDate.today') };
@@ -471,6 +469,8 @@ export function ProjectDetailPage() {
   }
 
   const stats = project.stats;
+  const dueDate = parseDateKey(project.due_date?.slice(0, 10) ?? '');
+  const dueDateStatus = dueDate && getDueDateStatus(dueDate, t);
   // Plates progress: total_archives / target_count
   const platesProgressPercent = stats?.progress_percent ?? 0;
   // Parts progress: completed_prints / target_parts_count
@@ -850,7 +850,7 @@ export function ProjectDetailPage() {
       )}
 
       {/* Meta info row - Tags, Due Date, Priority */}
-      {(project.tags || project.due_date || project.priority !== 'normal') && (
+      {(project.tags || dueDate || project.priority !== 'normal') && (
         <div className="flex flex-wrap items-center gap-4">
           {/* Priority */}
           {project.priority && project.priority !== 'normal' && (
@@ -860,14 +860,13 @@ export function ProjectDetailPage() {
             </div>
           )}
 
-          {/* Due Date */}
-          {project.due_date && (
+          {dueDate && (
             <div className="flex items-center gap-2">
               <Calendar className="w-4 h-4 text-bambu-gray" />
-              <span className="text-sm text-white">{formatDateOnly(project.due_date, { year: 'numeric', month: 'short', day: 'numeric' })}</span>
-              {getDueDateStatus(project.due_date, t) && (
-                <span className={`text-xs ${getDueDateStatus(project.due_date, t)!.color}`}>
-                  ({getDueDateStatus(project.due_date, t)!.label})
+              <span className="text-sm text-white">{dueDate.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' })}</span>
+              {dueDateStatus && (
+                <span className={`text-xs ${dueDateStatus.color}`}>
+                  ({dueDateStatus.label})
                 </span>
               )}
             </div>

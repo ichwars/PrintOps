@@ -24,7 +24,8 @@ import secrets
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import select
+from sqlalchemy import event, select
+from sqlalchemy.dialects import postgresql
 
 from backend.app.models.group import Group
 
@@ -405,3 +406,96 @@ async def test_groups_read_remains_delegable_to_non_admin(async_client: AsyncCli
     assert list_resp.status_code == 200
     perms_resp = await async_client.get("/api/v1/groups/permissions", headers=headers)
     assert perms_resp.status_code == 200
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+@pytest.mark.parametrize("via_group_route", [False, True])
+async def test_removing_administrator_membership_revokes_legacy_role(async_client, db_session, via_group_route):
+    token = await _setup_admin(async_client)
+    headers = {"Authorization": f"Bearer {token}"}
+    admin_gid = await _admin_group_id(db_session)
+    created = await async_client.post(
+        "/api/v1/users/",
+        headers=headers,
+        json={"username": "secondary-admin", "password": _FIXTURE_PW, "role": "admin"},
+    )
+    assert created.status_code == 201
+    user_id = created.json()["id"]
+    login = await async_client.post("/api/v1/auth/login", json={"username": "secondary-admin", "password": _FIXTURE_PW})
+    assert login.status_code == 200
+    member_headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    profile = f"/api/v1/users/{user_id}"
+
+    if via_group_route:
+        response = await async_client.delete(f"/api/v1/groups/{admin_gid}/users/{user_id}", headers=headers)
+        assert response.status_code == 204
+    else:
+        response = await async_client.patch(profile, headers=headers, json={"group_ids": [], "role": "admin"})
+        assert response.status_code == 200
+
+    updated = await async_client.get(profile, headers=headers)
+    assert updated.json()["is_admin"] is False
+    assert updated.json()["role"] == "user"
+    denied = await async_client.patch(profile, headers=member_headers, json={"email": "member@example.com"})
+    assert denied.status_code == 403
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+async def test_last_active_admin_cannot_be_removed_by_group_or_user_route(async_client, db_session):
+    token = await _setup_admin(async_client)
+    headers = {"Authorization": f"Bearer {token}"}
+    admin_gid = await _admin_group_id(db_session)
+    response = await async_client.get("/api/v1/auth/me", headers=headers)
+    user_id = response.json()["id"]
+
+    removed = await async_client.delete(f"/api/v1/groups/{admin_gid}/users/{user_id}", headers=headers)
+    assert removed.status_code == 400
+
+    changed = await async_client.patch(f"/api/v1/users/{user_id}", headers=headers, json={"group_ids": []})
+    assert changed.status_code == 400
+    assert (await async_client.get("/api/v1/auth/me", headers=headers)).json()["is_admin"] is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+@pytest.mark.parametrize("explicit_group", [False, True])
+async def test_administrator_writes_lock_group_before_printer_grants(
+    async_client, db_session, printer_factory, test_engine, explicit_group
+):
+    token = await _setup_admin(async_client)
+    headers = {"Authorization": f"Bearer {token}"}
+    printer = await printer_factory()
+    payload = {"role": "user" if explicit_group else "admin", "allowed_printer_ids": [printer.id]}
+    if explicit_group:
+        payload["group_ids"] = [await _admin_group_id(db_session)]
+    locks = []
+    dialect = postgresql.dialect()
+
+    def record_locks(_conn, _cursor, _statement, _params, context, _executemany):
+        compiled = context.compiled
+        if compiled is None or not compiled.statement.is_select:
+            return
+        # SQLite omits row-lock clauses. Inspect the PostgreSQL form of
+        # the same statements so the check covers both test backends.
+        sql = str(compiled.statement.compile(dialect=dialect))
+        if sql.endswith("FOR UPDATE"):
+            for table in ("groups", "printers"):
+                if f"\nFROM {table} " in sql:
+                    locks.append(table)
+
+    event.listen(test_engine.sync_engine, "before_cursor_execute", record_locks)
+    try:
+        created = await async_client.post(
+            "/api/v1/users/", headers=headers, json={**payload, "username": "scoped-admin", "password": _FIXTURE_PW}
+        )
+        assert created.status_code == 201, created.text
+        assert locks == ["groups", "printers"]
+
+        locks.clear()
+        updated = await async_client.patch(f"/api/v1/users/{created.json()['id']}", headers=headers, json=payload)
+        assert updated.status_code == 200, updated.text
+        assert locks == ["groups", "printers"]
+    finally:
+        event.remove(test_engine.sync_engine, "before_cursor_execute", record_locks)

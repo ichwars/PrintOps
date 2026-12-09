@@ -92,6 +92,8 @@ class NotificationQueueEvents:
         waiting_reason: str,
         db: AsyncSession,
         printer_id: int | None = None,
+        *,
+        reason_detail: str | None = None,
     ):
         """Notify only the assigned printer's channels and fleet channels."""
         providers = await self._get_providers_for_event(db, "on_queue_job_waiting", printer_id)
@@ -101,10 +103,14 @@ class NotificationQueueEvents:
         variables = {
             "job_name": job_name,
             "target_model": target_model,
-            "waiting_reason": waiting_reason,
+            "waiting_reason": reason_detail or waiting_reason,
         }
 
+        if reason_detail:
+            variables["waiting_detail"] = reason_detail
         title, message = await self._build_message_from_template(db, "queue_job_waiting", variables)
+        # Webhooks use the original reason as a stable field for automations.
+        variables["waiting_reason"] = waiting_reason
         await self._send_to_providers(
             providers, title, message, db, "queue_job_waiting", printer_id=printer_id, variables=variables
         )

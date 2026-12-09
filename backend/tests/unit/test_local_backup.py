@@ -60,7 +60,7 @@ class TestCalculateNextRun:
             result = service._calculate_next_run("weekly", "03:00")
         assert result == datetime(2026, 4, 19, 3, 0, 0, tzinfo=timezone.utc)
 
-    def test_weekly_after_target_time_adds_full_week_from_tomorrow_utc(self, monkeypatch):
+    def test_weekly_after_target_time_stays_on_same_weekday(self, monkeypatch):
         monkeypatch.setenv("TZ", "UTC")
         service = LocalBackupService()
         now = datetime(2026, 4, 12, 4, 0, 0, tzinfo=timezone.utc)
@@ -68,7 +68,7 @@ class TestCalculateNextRun:
             mock_dt.now.return_value = now
             mock_dt.side_effect = lambda *a, **kw: datetime(*a, **kw)
             result = service._calculate_next_run("weekly", "03:00")
-        assert result == datetime(2026, 4, 20, 3, 0, 0, tzinfo=timezone.utc)
+        assert result == datetime(2026, 4, 19, 3, 0, 0, tzinfo=timezone.utc)
 
     def test_invalid_time_defaults_to_0300(self, monkeypatch):
         monkeypatch.setenv("TZ", "UTC")
@@ -175,6 +175,137 @@ class TestCalculateNextRun:
         # the run is in the future of ``now``.
         assert result.tzinfo == timezone.utc
         assert result > now
+
+
+@pytest.fixture
+async def backup_schedule_settings(db_session, test_engine, monkeypatch):
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    from backend.app.core.db_dialect import upsert_setting
+    from backend.app.models.settings import Settings
+
+    monkeypatch.setattr("backend.app.services.local_backup.async_session", async_sessionmaker(test_engine))
+
+    async def save(**settings):
+        for key, value in settings.items():
+            await upsert_setting(db_session, Settings, f"local_backup_{key}", value)
+        await db_session.commit()
+
+    return save
+
+
+@pytest.mark.asyncio
+class TestWeeklyBackupSchedule:
+    @pytest.mark.parametrize(
+        ("start", "reboot", "due", "delayed", "following"),
+        [
+            (
+                "2026-03-22T00:00+00:00",
+                "2026-03-26T08:00+00:00",
+                "2026-03-29T01:30+00:00",
+                "2026-04-13T09:00+00:00",
+                "2026-04-19T00:30+00:00",
+            ),
+            (
+                "2026-10-18T00:00+00:00",
+                "2026-10-22T08:00+00:00",
+                "2026-10-25T00:30+00:00",
+                "2026-10-25T01:31+00:00",
+                "2026-11-01T01:30+00:00",
+            ),
+        ],
+    )
+    async def test_weekly_keeps_local_slot_through_restart_and_dst(
+        self, backup_schedule_settings, monkeypatch, start, reboot, due, delayed, following
+    ):
+        monkeypatch.setenv("TZ", "Europe/Berlin")
+        await backup_schedule_settings(enabled="true", schedule="weekly", time="02:30")
+        with patch("backend.app.services.local_backup.datetime", wraps=datetime) as clock:
+            clock.now.return_value = datetime.fromisoformat(start)
+            original = LocalBackupService()
+            await original._seed_next_run()
+            assert original.get_status()["next_run"] == datetime.fromisoformat(due).isoformat()
+
+            clock.now.return_value = datetime.fromisoformat(reboot)
+            restarted = LocalBackupService()
+            await restarted._seed_next_run()
+            assert restarted.get_status()["next_run"] == original.get_status()["next_run"]
+
+            clock.now.return_value = datetime.fromisoformat(delayed)
+            late = LocalBackupService()
+            backup = AsyncMock(return_value={"success": True})
+            monkeypatch.setattr(late, "run_backup", backup)
+            await late._seed_next_run()
+            await late._check_scheduled_backup()
+            await late._check_scheduled_backup()
+            backup.assert_awaited_once()
+            assert late.get_status()["next_run"] == datetime.fromisoformat(following).isoformat()
+
+            reloaded = LocalBackupService()
+            await reloaded._seed_next_run()
+            assert reloaded.get_status()["next_run"] == late.get_status()["next_run"]
+
+    async def test_weekly_uses_new_configuration_after_time_edit_and_disable(
+        self, backup_schedule_settings, monkeypatch
+    ):
+        monkeypatch.setenv("TZ", "UTC")
+        await backup_schedule_settings(enabled="true", schedule="weekly", time="03:00")
+        service = LocalBackupService()
+        with patch("backend.app.services.local_backup.datetime", wraps=datetime) as clock:
+            clock.now.return_value = datetime(2026, 4, 6, 1, tzinfo=timezone.utc)
+            await service._seed_next_run()
+            assert service.get_status()["next_run"] == "2026-04-13T03:00:00+00:00"
+
+            clock.now.return_value = datetime(2026, 4, 8, 8, tzinfo=timezone.utc)
+            await backup_schedule_settings(time="09:00")
+            await service._check_scheduled_backup()
+            assert service.get_status()["next_run"] == "2026-04-15T09:00:00+00:00"
+
+            await backup_schedule_settings(enabled="false")
+            await service._check_scheduled_backup()
+            assert service.get_status()["next_run"] is None
+
+            await backup_schedule_settings(enabled="true")
+            clock.now.return_value = datetime(2026, 4, 9, 8, tzinfo=timezone.utc)
+            restarted = LocalBackupService()
+            await restarted._seed_next_run()
+            assert restarted.get_status()["next_run"] == "2026-04-16T09:00:00+00:00"
+
+    async def test_weekly_recovers_from_corrupt_saved_deadline(self, backup_schedule_settings, monkeypatch):
+        monkeypatch.setenv("TZ", "UTC")
+        await backup_schedule_settings(enabled="true", schedule="weekly", time="03:00", weekly_next_run="{")
+        with patch("backend.app.services.local_backup.datetime", wraps=datetime) as clock:
+            clock.now.return_value = datetime(2026, 4, 6, 4, tzinfo=timezone.utc)
+            service = LocalBackupService()
+            await service._seed_next_run()
+            assert service.get_status()["next_run"] == "2026-04-13T03:00:00+00:00"
+
+    async def test_weekly_retries_saving_the_advanced_deadline_after_storage_error(
+        self, backup_schedule_settings, monkeypatch
+    ):
+        from backend.app.services import local_backup
+
+        monkeypatch.setenv("TZ", "UTC")
+        await backup_schedule_settings(enabled="true", schedule="weekly", time="03:00")
+        service = LocalBackupService()
+        backup = AsyncMock(return_value={"success": True})
+        monkeypatch.setattr(service, "run_backup", backup)
+        with patch("backend.app.services.local_backup.datetime", wraps=datetime) as clock:
+            clock.now.return_value = datetime(2026, 4, 6, 1, tzinfo=timezone.utc)
+            await service._seed_next_run()
+
+            clock.now.return_value = datetime(2026, 4, 13, 3, tzinfo=timezone.utc)
+            with (
+                patch.object(local_backup, "upsert_setting", side_effect=RuntimeError("database unavailable")),
+                pytest.raises(RuntimeError, match="database unavailable"),
+            ):
+                await service._check_scheduled_backup()
+
+            await service._check_scheduled_backup()
+            backup.assert_awaited_once()
+            restarted = LocalBackupService()
+            await restarted._seed_next_run()
+            assert restarted.get_status()["next_run"] == "2026-04-20T03:00:00+00:00"
 
 
 class TestPruneBackups:

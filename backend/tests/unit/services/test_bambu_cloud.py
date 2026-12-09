@@ -4,9 +4,15 @@ import base64
 import json
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import httpx
 import pytest
 
-from backend.app.services.bambu_cloud import BambuCloudService, extract_cloud_user_id
+from backend.app.services.bambu_cloud import (
+    BambuCloudAuthError,
+    BambuCloudError,
+    BambuCloudService,
+    extract_cloud_user_id,
+)
 
 
 def _fake_jwt(payload: dict) -> str:
@@ -605,3 +611,84 @@ class TestSlicerSettingVersionParam:
             assert url.endswith("/v1/iot-service/api/slicer/setting/PFUS992454068158eb")
             params = mock_delete.call_args.kwargs.get("params") or {}
             assert params.get("version"), "delete_setting must send ?version=… to avoid 400"
+
+
+@pytest.mark.asyncio
+async def test_slicer_settings_normalizes_empty_cloud_categories_and_lists():
+    source = {
+        "filament": None,
+        "printer": {"private": None, "public": [{"setting_id": "printer-1"}], "revision": 3},
+        "print": {"private": [{"setting_id": "process-1"}], "public": None},
+        "next_page": "cursor",
+    }
+    cloud = BambuCloudService()
+    cloud.set_token("test-token")
+    try:
+        with patch.object(cloud._client, "get", new_callable=AsyncMock) as mock_get:
+            mock_get.return_value = MagicMock(status_code=200, **{"json.return_value": source})
+            result = await cloud.get_slicer_settings("1.2.3.4")
+            assert mock_get.call_args.kwargs["params"] == {"version": "1.2.3.4"}
+    finally:
+        await cloud.close()
+
+    assert result == {
+        "filament": {"private": [], "public": []},
+        "printer": {"private": [], "public": [{"setting_id": "printer-1"}], "revision": 3},
+        "print": {"private": [{"setting_id": "process-1"}], "public": []},
+        "next_page": "cursor",
+    }
+    assert source["filament"] is None
+    assert source["printer"]["private"] is None
+    assert source["print"]["public"] is None
+
+
+@pytest.mark.asyncio
+async def test_slicer_settings_accepts_missing_keys_and_preserves_valid_entries():
+    entries = [{"name": "First", "setting_id": "P1", "metadata": {"updated": 42}}, {"id": "P2"}]
+    source = {"filament": {"private": entries, "public": []}, "printer": {}}
+    response = httpx.Response(200, json=source)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(lambda _: response)) as client:
+        cloud = BambuCloudService(client=client)
+        cloud.set_token("test-token")
+        settings = await cloud.get_slicer_settings()
+
+    assert settings == {
+        "filament": {"private": entries, "public": []},
+        "printer": {"private": [], "public": []},
+        "print": {"private": [], "public": []},
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("response", "error"),
+    [
+        (httpx.Response(200, content=b"not JSON"), "Invalid response from Bambu Cloud"),
+        (httpx.Response(200, json=[]), "Invalid response from Bambu Cloud"),
+        (httpx.Response(200, json={"filament": []}), "category: filament"),
+        (httpx.Response(200, json={"printer": {"private": {}}}), "list: printer.private"),
+        (httpx.Response(200, json={"print": {"public": [None]}}), "list: print.public"),
+        (httpx.Response(401, json={}), "Failed to get settings: 401"),
+        (httpx.Response(503, json={}), "Failed to get settings: 503"),
+    ],
+)
+async def test_slicer_settings_rejects_unexpected_responses(response, error):
+    async with httpx.AsyncClient(transport=httpx.MockTransport(lambda _: response)) as client:
+        cloud = BambuCloudService(client=client)
+        cloud.set_token("test-token")
+        with pytest.raises(BambuCloudError, match=error):
+            await cloud.get_slicer_settings()
+
+
+@pytest.mark.asyncio
+async def test_slicer_settings_preserves_authentication_and_transport_errors():
+    def offline(request):
+        raise httpx.ConnectError("offline", request=request)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(offline)) as client:
+        cloud = BambuCloudService(client=client)
+        with pytest.raises(BambuCloudAuthError, match="Not authenticated"):
+            await cloud.get_slicer_settings()
+        cloud.set_token("test-token")
+        with pytest.raises(BambuCloudError, match="Bambu Cloud is unreachable"):
+            await cloud.get_slicer_settings()

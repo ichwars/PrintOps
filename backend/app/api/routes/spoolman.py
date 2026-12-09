@@ -55,6 +55,7 @@ from backend.app.utils.filament_types import (
     generic_filament_id,
     nozzle_temp_range,
     printer_filament_type,
+    support_slot_identity,
     tray_sub_brand,
 )
 
@@ -975,6 +976,9 @@ async def link_spool(
                         "printer" if printer_kp else "stored",
                     )
 
+                tray_type, effective_tray_info_idx, effective_setting_id = support_slot_identity(
+                    tray_type, effective_tray_info_idx, effective_setting_id, tray_sub_brands
+                )
                 async with get_ams_assignment_lock(p_id):
                     if not await slot_matches_spool(db, p_id, a_id, t_id, spool_id):
                         return {"success": True, "message": f"Spool {spool_id} linked to AMS tag"}
@@ -990,7 +994,7 @@ async def link_spool(
                         setting_id=effective_setting_id,
                     )
 
-                    if matching_kp and matching_kp.cali_idx is not None:
+                    if effective_tray_info_idx and matching_kp and matching_kp.cali_idx is not None:
                         cali_filament_id = (
                             printer_kp.filament_id if printer_kp and printer_kp.filament_id else None
                         ) or effective_tray_info_idx

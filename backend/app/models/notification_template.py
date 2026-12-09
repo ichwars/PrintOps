@@ -160,6 +160,12 @@ DEFAULT_TEMPLATES = [
         "body_template": "{printer}: {filename}\nPauses in {time_to_pause} (about {eta}), at layer {layer}/{total_layers}",
     },
     {
+        "event_type": "print_pause_scripted",
+        "name": "Slicer Pause Reached",
+        "title_template": "Slicer Pause Reached",
+        "body_template": "{printer}: {filename} reached a programmed pause.",
+    },
+    {
         "event_type": "first_layer_complete",
         "name": "First Layer Complete",
         "title_template": "First Layer Complete",
