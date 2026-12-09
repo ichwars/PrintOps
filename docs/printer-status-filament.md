@@ -57,6 +57,10 @@ anderen Einheiten. Meldet ein Drucker mit einer Düse ausdrücklich kein AMS,
 verwendet der Druckstart den externen Halter. Bei zwei Düsen bleibt die
 Düsenzuordnung maßgeblich.
 
+Wenn das AMS nur eine neue Spulen-UUID meldet, wird eine bereits erfasste
+Spule sofort zugeordnet. Das gilt im internen Lager und in Spoolman auch
+bei gleicher Farbe und gleichem gemeldetem Füllstand.
+
 H2D-Slots werden mit den Düsendaten derselben Meldung ausgewertet. Alte,
 abweichende Düsendaten überstimmen keinen neu gemeldeten Slot. Bleibt die
 AMS-Einheit mehrdeutig, hält PrintOps den zuletzt belastbar erkannten Slot,
