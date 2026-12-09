@@ -25,7 +25,7 @@ import { PRINTER_CONTROL_CAPABILITIES, isCloudControlCandidate, isCloudControlUn
 import { FilamentSlotCircle } from '../../components/FilamentSlotCircle';
 import { getColorName } from '../../utils/colors';
 import { MODELS_WITH_CHAMBER_FAN, getStatusDisplay } from './printer-status';
-import { CoverImage, DualNozzleHoverCard, HeaterTemperatureReadings, HeaterThermometer, HumidityIndicator, NozzleBadge, NozzleIcon, NozzleRackCard, NozzleSlotHoverCard, TemperatureIndicator } from './printer-card-visuals';
+import { CoverImage, DualNozzleHoverCard, HeaterTemperatureReadings, HeaterThermometer, HumidityIndicator, NozzleBadge, NozzleIcon, NozzleRackCard, NozzleSlotHoverCard, PrinterPauseDetails, TemperatureIndicator } from './printer-card-visuals';
 import { IndicatorControlPopover, NozzleTemperatureControlBox } from './printer-toolbar';
 import { AmsNameHoverCard } from './AmsNameHoverCard';
 import { DRYING_POPOVER_ESTIMATED_HEIGHT, DRYING_POPOVER_WIDTH } from './printer-card-constants';
@@ -748,17 +748,7 @@ return (
               </>
             )}
 
-            {status.state === 'RUNNING' && status.next_pause && (
-              <p className="mt-1 flex items-center gap-1 text-xs text-blue-700 dark:text-blue-400">
-                <Pause className="w-3 h-3 shrink-0" aria-hidden="true" />
-                {status.next_pause.minutes == null
-                  ? t('printers.pauseAtLayer', { layer: status.next_pause.layer })
-                  : t('printers.pauseIn', {
-                    layer: status.next_pause.layer,
-                    time: formatDuration(Math.max(status.next_pause.minutes, 1) * 60),
-                  })}
-              </p>
-            )}
+            <PrinterPauseDetails status={status} />
 
             {/* Temperatures */}
             {status.temperatures && viewMode === 'expanded' && (() => {

@@ -3,16 +3,42 @@ import { useState, useEffect, useMemo, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '../../contexts/ThemeContext';
-import { Box, Repeat } from 'lucide-react';
+import { Box, Pause, Repeat } from 'lucide-react';
 import { withMediaToken } from '../../api/client';
 import { formatDuration } from '../../utils/date';
-import type { Printer, HMSError } from '../../api/client';
+import type { Printer, HMSError, PrinterStatus } from '../../api/client';
 import { filterKnownHMSErrors } from '../../components/HMSErrorModal';
 import { parseFilamentColor, isLightColor } from '../../utils/colors';
 import { nozzleFlowName, nozzleTypeName } from './printer-card-utils';
 
 // Color names resolve via getColorName() which reads the backend color_catalog
 // (loaded once by ColorCatalogProvider). No hardcoded tables here — see #857.
+
+export function PrinterPauseDetails({
+  status,
+}: {
+  status: Pick<PrinterStatus, 'state' | 'plate_detection_paused' | 'next_pause'>;
+}) {
+  const { t } = useTranslation();
+  if (status.state === 'PAUSE' && status.plate_detection_paused) {
+    return (
+      <p className="mt-1 flex items-start gap-1 text-xs text-yellow-700 dark:text-yellow-400">
+        <Pause className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
+        {t('printers.plateDetection.pauseReason')}
+      </p>
+    );
+  }
+  if (status.state !== 'RUNNING' || !status.next_pause) return null;
+  const { layer, minutes } = status.next_pause;
+  return (
+    <p className="mt-1 flex items-center gap-1 text-xs text-blue-700 dark:text-blue-400">
+      <Pause className="w-3 h-3 shrink-0" aria-hidden="true" />
+      {minutes == null
+        ? t('printers.pauseAtLayer', { layer })
+        : t('printers.pauseIn', { layer, time: formatDuration(Math.max(minutes, 1) * 60) })}
+    </p>
+  );
+}
 
 // Nozzle side indicators (Bambu Lab style - square badge with L/R)
 export function NozzleBadge({ side }: { side: 'L' | 'R' }) {

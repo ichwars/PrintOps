@@ -53,6 +53,7 @@ from backend.app.services.bambu_kprofiles import (
     publish_cali_write,
 )
 from backend.app.services.bambu_print_identity import update_job_identity, update_print_layer
+from backend.app.services.bambu_print_pause import publish_print_pause
 from backend.app.services.bambu_state import (
     _HMS_USER_ACTION_CODES as _HMS_USER_ACTION_CODES,
     STAGE_NAMES as STAGE_NAMES,
@@ -1798,7 +1799,7 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
         observe_printer_state(self.state, data)
         if "gcode_state" in data:
             self.state.state = data["gcode_state"]
-        update_job_identity(self, data)
+        update_job_identity(self, data, _previous_state)
         if "mc_percent" in data:
             # Save last non-zero progress for usage tracking (firmware resets to 0 on cancel)
             if self.state.progress > 0:
@@ -4065,16 +4066,8 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
 
     # Printer Control Commands
 
-    def pause_print(self) -> bool:
-        """Pause the current print job."""
-        if not self._client or not self.state.connected:
-            logger.warning("[%s] Cannot pause print: not connected", self.serial_number)
-            return False
-
-        command = {"print": {"command": "pause", "sequence_id": "0"}}
-        self._client.publish(self.topic_publish, json.dumps(command), qos=1)
-        logger.info("[%s] Sent pause print command", self.serial_number)
-        return True
+    def pause_print(self, *, plate_detection: bool = False) -> bool:
+        return publish_print_pause(self, plate_detection=plate_detection)
 
     def resume_print(self) -> bool:
         """Resume a paused print job."""

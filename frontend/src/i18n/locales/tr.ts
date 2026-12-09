@@ -3039,6 +3039,7 @@ export default {
     firmwareUpdateButton: 'Güncelle',
     // Plaka algılama
     plateDetection: {
+      pauseReason: 'Baskı plakasında nesneler algılandı',
       noPermission: 'Yazıcıları güncellemek için izniniz yok',
       enabledClick: 'Plaka kontrolü etkin - Devre dışı bırakmak için tıklayın',
       disabledClick: 'Plaka kontrolü devre dışı - Etkinleştirmek için tıklayın',

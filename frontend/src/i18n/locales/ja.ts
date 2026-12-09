@@ -3039,6 +3039,7 @@ export default {
     firmwareUpdateButton: 'アップデート',
     // Plate detection
     plateDetection: {
+      pauseReason: '造形プレート上に物体を検出',
       noPermission: 'このページにアクセスする権限がありません。',
       enabledClick: 'プレートチェック有効 - クリックして無効化',
       disabledClick: 'プレートチェック無効 - クリックして有効化',
