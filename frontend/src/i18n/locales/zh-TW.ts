@@ -207,6 +207,7 @@ export default {
     logout: '登出',
     installApp: '安裝應用程式',
     installAppSuccess: 'PrintOps 已安裝',
+    installAppIosHint: '若要在 iPhone 或 iPad 上安裝 PrintOps：請點一下 Safari 中的分享按鈕，然後選擇「加入主畫面」。',
   },
 
   printops: {
@@ -220,10 +221,28 @@ export default {
       calculation: '計算',
       customers: '客戶',
       invoice: '發票',
+      "reorder": "補貨",
     },
   },
 
   orders: {
+    documentDetails: {
+      invoicePositions: "發票明細",
+      positions: "單據明細",
+      orderPositions: "訂單明細",
+      offerPositions: "報價明細",
+      noPositions: "沒有可顯示的單據明細。",
+      unitPriceNet: "未稅單價",
+      lineTotalNet: "未稅明細金額",
+    },
+    rowActions: {
+      openOrder: "開啟訂單",
+      openOffer: "開啟報價",
+      openDocument: "開啟單據",
+      cancelOrder: "取消訂單",
+      showOffers: "查看報價",
+      showInvoices: "查看發票",
+    },
     default: 'Default',
     businessProfile: { title: 'Business Profile', loading: 'Loading business profiles...', error: 'Unable to load business profiles.', empty: 'No business profiles yet.', permissionDenied: 'You do not have permission to view business profiles.', add: 'Add business profile', includeInactive: 'Include inactive profiles', profile: 'Profile', country: 'Country', currency: 'Currency', timezone: 'Timezone', billingMode: 'Billing mode', status: 'Status', actions: 'Actions', active: 'Active', inactive: 'Inactive', edit: 'Edit {{name}}', setDefault: 'Set {{name}} as default', activate: 'Activate {{name}}', deactivate: 'Deactivate {{name}}', delete: 'Delete {{name}}', deleteConfirm: 'Delete {{name}}? This cannot be undone.', dismiss: 'Dismiss', createTitle: 'Add business profile', editTitle: 'Edit business profile', identity: 'Identity', address: 'Address', taxAndBank: 'Tax and bank', localeSection: 'Locale', profileName: 'Profile name', legalName: 'Legal name', tradingName: 'Trading name', profileCountry: 'Profile country', street: 'Street', city: 'City', postalCode: 'Postal code', addAddress: 'Add address', removeAddress: 'Remove address {{number}}', defaultAddress: 'Default address {{number}}', taxIdKind: 'Tax ID kind', taxIdValue: 'Tax ID value', addTaxId: 'Add tax ID', removeTaxId: 'Remove tax ID {{number}}', primaryTaxId: 'Primary tax ID {{number}}', bankAccountLabel: 'Bank account label', accountHolder: 'Account holder', bankName: 'Bank name', bankCountry: 'Bank country', bankCurrency: 'Bank currency', iban: 'IBAN', bic: 'BIC', accountNumber: 'Account number', routingNumber: 'Routing number', defaultBankAccount: 'Default bank account {{number}}', addBankAccount: 'Add bank account', removeBankAccount: 'Remove bank account {{number}}', locale: 'Locale', save: 'Save business profile' },
     customers: { title: 'Customers', subtitle: 'Customer master data for the selected business profile.', businessProfile: 'Business profile', loading: 'Loading customers...', error: 'Unable to load customers.', noBusinessProfile: 'No active business profile is available.', empty: 'No customers yet.', customer: 'Customer', discount: 'Discount', permissionDenied: 'You do not have permission to view customers.', configureProfiles: 'Configure business profiles', add: 'Add customer', search: 'Search customers', statusFilter: 'Customer status', kindFilter: 'Customer kind', emptyFiltered: 'No customers match the current filters.', number: 'Number', name: 'Name', primaryContact: 'Primary contact', billingAddress: 'Billing address', actions: 'Actions', view: 'View details', viewAria: 'View {{name}}', editCustomer: 'Edit customer', editAria: 'Edit {{name}}', deleteCustomer: 'Delete customer', deleteAria: 'Delete {{name}}', deleteTitle: 'Delete {{name}}?', deleteConfirm: 'This customer will be permanently deleted.', pagination: '{{start}}-{{end}} of {{total}}', previous: 'Previous page', next: 'Next page' ,
@@ -554,7 +573,12 @@ export default {
       "blockerSellableLine": "Add a sellable line or project plate.",
       "blockerProductionOperation": "Add a production operation or project plate.",
       "blockerInvalidProvenance": "The source data for a production operation is invalid.",
-      "shippingCost": "Shipping"
+      "shippingCost": "Shipping",
+      "acceptOfferConfirmTitle": "Accept offer?",
+      "searchOffers": "Search offers",
+      "searchOffersPlaceholder": "Number, calculation, or customer …",
+      "clearSearch": "Clear search",
+      "noOffersMatchSearch": "No offers match your search."
     },
 
     // Runtime commerce text. Older locales inherit the previously shipped English UI.
@@ -692,10 +716,6 @@ export default {
         "subtitle": "Inventory overview for filament, materials, and stock position.",
         "openFilament": "Open filament",
         "open": "Open",
-        "planned": "Planned",
-        "dataModelNext": "Data model follows in the next step",
-        "empty": "No records yet",
-        "foundation": "Foundation",
         "metrics": {
           "activeSpools": "Active spools",
           "lowStock": "Low stock",
@@ -708,42 +728,23 @@ export default {
           },
           "parts": {
             "title": "Material",
-            "body": "Reserved for purchased parts, packaging, hardware, and consumables."
+            "body": "Purchased parts, hardware, packaging and consumables — with live stock, reservations and reorder points."
           },
           "stock": {
             "title": "Stock position",
-            "body": "Reserved for stock movement, reorder needs, and dispatchable items."
+            "body": "Finished and trade goods with stock movements, reservations and reorder needs."
           }
         },
-        "page": {
-          "overview": {
-            "title": "Warehouse overview",
-            "subtitle": "Live filament status plus the next warehouse areas.",
-            "columns": [
-              "Area",
-              "Status",
-              "Next step"
-            ]
-          },
-          "parts": {
-            "title": "Material",
-            "subtitle": "Hardware, packaging, magnets, inserts, and consumables.",
-            "columns": [
-              "Item",
-              "Location",
-              "Status"
-            ]
-          },
-          "stock": {
-            "title": "Stock position",
-            "subtitle": "Inbound, reserved, available, and reorder-relevant stock.",
-            "columns": [
-              "Article",
-              "Available",
-              "Reorder point"
-            ]
-          }
-        }
+        "stats": {
+          "activeItems": "Active items",
+          "reserved": "Reserved",
+          "stockValue": "Stock value"
+        },
+        "reorder": {
+          "title": "Reorder needs",
+          "items": "items below reorder point",
+          "open": "Open reorder list"
+        },
       },
       "orderPage": {
         "empty": "No records yet",
@@ -788,6 +789,17 @@ export default {
         }
       },
       "warehouseGoods": {
+        "forecastPeriod": "根據過去 {{days}} 天記錄的庫存用量預測。",
+        "forecastDailyUsage": "平均每日用量",
+        "forecastProjectedStock": "{{days}} 天後的庫存",
+        "forecastDaysToMinimum": "距離最低庫存的天數",
+        "forecastMinimumReached": "已達最低庫存",
+        "forecastNoConsumption": "此期間無用量",
+        "forecastEmpty": "沒有啟用庫存追蹤的有效商品。",
+        "quickBookingSaved": "已儲存庫存異動。",
+        "articleCount": "{{count}} 件商品",
+        "articleCount_one": "{{count}} 件商品",
+        "articleCount_other": "{{count}} 件商品",
         "title": "Warehouse goods",
         "subtitle": "Sales articles, physical stock and reservations managed in PrintOps.",
         "search": "Search articles",
@@ -1597,6 +1609,45 @@ export default {
         "loadSuppliersFailed": "Suppliers could not be loaded. The spool can still be saved without changing procurement sources.",
         "offersNotReady": "Procurement sources are not fully loaded yet.",
         "saveOffersFailed": "Procurement sources could not be saved."
+      },
+      "warehouseReorder": {
+        "preparePurchaseOrder": "建立採購訂單草稿",
+        "purchaseOrders": "採購訂單",
+        "purchaseOrdersDescription": "登記部分收貨並查看每張訂單的收貨單。",
+        "openOrders": "未完成訂單",
+        "completedOrders": "已完成訂單",
+        "noOpenOrders": "沒有未完成訂單。",
+        "noCompletedOrders": "沒有已完成訂單。",
+        "receiptHistory": "收貨紀錄",
+        "fullyReceived": "已全數收貨",
+        "orderNumber": "採購單編號",
+        "orderedQuantity": "已訂購",
+        "noReceipts": "此採購單尚未登記收貨。",
+        "receivedQuantity": "已收貨",
+        "openQuantity": "待收貨",
+        "reproduce": "追加生產",
+        "prepareProduction": "準備生產工單",
+        "productionProjectName": "補充生產 · {{name}}",
+        "productionProjectDescription": "商品 {{sku}}\n建議生產數量 {{quantity}}",
+        "colProduce": "待生產數量",
+        "purchasingTitle": "物料採購需求",
+        "productionTitle": "生產補充需求",
+        "shoppingList": "採購清單",
+        "shoppingListEmpty": "採購清單是空的。",
+        "addToShoppingList": "將 {{name}} 加入採購清單",
+        "onShoppingList": "{{name}} 已在採購清單中",
+        "addedToShoppingList": "已將 {{name}} 加入採購清單。",
+        "removeFromShoppingList": "從採購清單移除 {{name}}",
+        "shoppingListLoadError": "無法載入採購清單。",
+        "shoppingListSaveError": "無法更新採購清單。",
+        "title": "Reorder needs",
+        "subtitle": "透過追加生產補充成品庫存，並採購所需物料。",
+        "empty": "No reorder needs.",
+        "open": "Open",
+        "summaryWarehouse": "待生產成品",
+        "summaryMaterial": "待採購物料",
+        "summaryTotal": "Total",
+        "colSuggested": "建議採購數量"
       }
     },
 
@@ -2338,6 +2389,12 @@ export default {
   },
   // Common
   common: {
+    stockChecked: "已盤點",
+    confirmStockCheck: "確認盤點",
+    stockCheckDescription: "確認所選庫存已計數或秤重。",
+    stockCheckFailed: "無法確認盤點。請檢查所選庫存是否仍處於啟用狀態。",
+    unitShortPiece: "件",
+    scrollTableHorizontally: '水平捲動{{table}}表格',
     secretKept: '將保留已儲存的值。',
     secretReenter: '目的地已變更，請重新輸入認證資訊。',
     plusNMore: '另 {{count}} 個',
@@ -2490,6 +2547,8 @@ export default {
       "title": "狀態",
     },
     temperatures: {
+      actual: '實際',
+      target: '目標',
       nozzle: '噴嘴',
       // The H3C's nozzle on the toolhead, by its rack position (#3442).
       mounted: '噴嘴 {{n}}',
@@ -2706,7 +2765,7 @@ export default {
       printerUpdated: '印表機已更新',
       failedToDelete: '刪除印表機失敗',
       failedToAdd: '新增印表機失敗',
-      connectionFailedNotAdded: '無法連線到印表機。請檢查 IP 位址、序號和存取碼，並確認已啟用僅區域網路（LAN-only）模式。該印表機未被新增。',
+      connectionFailedNotAdded: '無法連線到印表機。請檢查 IP 位址、序號和存取碼。該印表機未被新增。',
       failedToUpdate: '更新印表機失敗',
       commandSent: '命令已傳送',
       failedToSendCommand: '傳送命令失敗',
@@ -4765,6 +4824,7 @@ export default {
     messageTemplatesDescription: '自訂每個事件的通知訊息。',
     // API Keys section
     apiKeys: 'API 金鑰',
+    apiMetricsNoAccess: "你的帳戶沒有存取這些整合設定的權限。",
     apiKeysDescription: '建立 API 金鑰用於外部整合和 Webhook。',
     createKey: '建立金鑰',
     apiKeyCreated: 'API 金鑰建立成功',
@@ -4865,6 +4925,8 @@ export default {
     tempFanPresetsChamber: '腔室溫度',
     tempFanPresetsFan: '風扇速度',
     tempFanPresetsReset: '還原預設值',
+    tempFanPresetsResetRow: '重設{{row}}預設值',
+    tempFanPresetsResetDone: '已重設{{row}}預設值',
     staggeredStart: '錯開啟動',
     staggeredStartDescription: '多台印表機批次啟動時的預設群組大小與間隔。可在列印對話框中逐批覆寫。',
     preheatTitle: '預熱與熱保溫',
@@ -5303,6 +5365,10 @@ export default {
     mqttPublishing: 'MQTT發布',
     mqttDescription: '將PrintOps事件發布到外部MQTT代理，用於與Node-RED、Home Assistant和其他自動化系統整合。',
     mqttEnableDescription: '向外部MQTT代理發布事件',
+    haDiscovery: 'Home Assistant 探索',
+    haDiscoveryDescription: '將每台印表機通告為 Home Assistant 裝置 — 感測器與事件自動出現，無需 YAML。',
+    discoveryPrefix: '探索前綴',
+    discoveryPrefixHint: 'Home Assistant 監聽此前綴（預設：homeassistant）。必須與主題前綴不同。',
     brokerHostname: '代理主機名稱',
     port: '連接埠',
     usernameOptional: '使用者名稱（可選）',
@@ -5312,7 +5378,7 @@ export default {
     prometheusMetrics: 'Prometheus 指標',
     prometheusEndpointDescription: '在 <code>/api/v1/metrics</code> 公開印表機指標，用於Prometheus/Grafana監控。',
     bearerTokenOptional: 'Bearer權杖（可選）',
-    bearerTokenHint: '設定後，請求必須包含 <code>Authorization: Bearer <token></code>',
+    bearerTokenHint: '設定後，請求必須包含 <code>Authorization: Bearer &lt;token&gt;</code>',
     metricsConnectionStatus: '連線狀態',
     metricsPrinterState: '印表機狀態（空閒/列印中等）',
     metricsPrintProgress: '列印進度 0-100%',
@@ -8019,7 +8085,7 @@ useEmbedded: '使用檔案內建設定',
       confirmMessageOverwrite: '將從此提交還原所選類別，並覆寫本機已存在的項目。此操作無法復原。',
       kprofilesOverwriteCaveat: 'K 值設定檔是例外：寫入插槽一定會取代印表機上的校準資料。',
       tally: '已還原 {{restored}} 筆、略過 {{skipped}} 筆、失敗 {{failed}} 筆',
-      reloadHint: '請重新載入 Bambuddy，讓還原的資料在各處生效。',
+      reloadHint: '請重新載入 PrintOps，讓還原的資料在各處生效。',
       partialHint: '上方列出的類別已完成並已儲存。未列出的類別沒有執行。',
       failed: '還原失敗。',
       loadFailed: '無法讀取備份儲存庫。',
@@ -8057,7 +8123,7 @@ useEmbedded: '使用檔案內建設定',
         settingsUnknownSkipped: '已略過 {{count}} 項未知設定',
         settingsAddressKept: '已保留 {{keys}} 的目前值。可在設定中修改這些目的地。',
         settingsCompanionSkipped: '{{keys}} 維持關閉 - 它們各自所需的憑證無法從備份還原，本執行個體也沒有儲存，開啟會讓整合處於未驗證狀態',
-        settingsMqttRelayFailed: 'MQTT 設定已還原，但中繼無法重新連線 - 請重新啟動 Bambuddy',
+        settingsMqttRelayFailed: 'MQTT 設定已還原，但中繼無法重新連線 - 請重新啟動 PrintOps',
         kprofilesAlwaysOverwrite: 'K 值設定檔一律覆寫印表機上對應的插槽',
         kprofilesAckUnreliable: '印表機未回應時仍計為已還原 - 請在印表機上核對設定檔',
         kprofilesPrinterMissing: '沒有序號為 {{serial}} 的印表機 - 已略過',
@@ -8834,6 +8900,7 @@ useEmbedded: '使用檔案內建設定',
     onValue: 'ON值',
     mqttPowerHint: 'JSON路徑從JSON負載中提取值（例如"power_l1"）。如果主題發布原始數值，請留空。\n乘數：mW→W使用0.001，kW→W使用1000。',
     mqttEnergyHint: 'JSON路徑從JSON負載中提取值。原始值請留空。\n乘數：Wh→kWh使用0.001，MWh→kWh使用1000。',
+    mqttEnergyTotalHint: "若要追蹤跨午夜的耗電量，請使用 MQTT 訊息中的累計計數值。",
     mqttStateHint: 'JSON路徑從JSON負載中提取值。原始值請留空。\nON值：表示"ON"的確切字串。留空以自動檢測（ON、true、1）。',
     // REST smart plug
     restControl: '控制',
@@ -9117,6 +9184,7 @@ useEmbedded: '使用檔案內建設定',
       print_progress: '進度',
       printer_offline: '印表機離線',
       printer_error: '印表機錯誤',
+      print_pause_scripted: '已到達切片暫停點',
       filament_low: '耗材不足',
       maintenance_due: '需要維護',
       test: '測試',
@@ -9557,7 +9625,7 @@ useEmbedded: '使用檔案內建設定',
       nfcHint: 'NFC 標籤將自動讀取',
       device: '裝置',
       syncWeight: '同步重量',
-      weightSynced: '已同步！',
+      weightSynced: '已同步',
       unknownTag: '未知標籤',
       newTag: '偵測到新標籤',
       onScale: '在磅秤上',
@@ -9585,7 +9653,7 @@ useEmbedded: '使用檔案內建設定',
       spoolDetected: '偵測到耗材',
       assignToAms: '分配到 AMS',
       syncWeight: '同步重量',
-      weightSynced: '已同步！',
+      weightSynced: '已同步',
       syncing: '同步中...',
       newTagDetected: '偵測到新標籤',
       addToInventory: '新增到庫存',
@@ -10460,7 +10528,12 @@ useEmbedded: '使用檔案內建設定',
     noReadAccess: '您沒有查看庫存預測的權限。',
     noWriteAccess: '您沒有修改預測設定的權限。',
   },
-  suppliers: { navTitle: '供應商', title: '供應商', subtitle: '管理採購聯絡人和採購條款。', createTitle: '新增供應商', editTitle: '編輯供應商', searchLabel: '搜尋供應商', searchPlaceholder: '公司、聯絡人、電子郵件、客戶編號 …', activeFilter: '狀態', loading: '正在載入供應商 …', empty: '找不到相符的供應商。', noContact: '無聯絡資訊', leadTime: '預設交貨期：{{count}} 天', sections: { masterData: '基本資料', contactAddress: '聯絡方式與地址', procurement: '採購', internalNotes: '內部備註' }, fields: { name: '公司名稱', customerNumber: '客戶編號', active: '啟用供應商', contactName: '聯絡人', email: '電子郵件', phone: '電話', website: '網站', addressLine1: '地址行 1', addressLine2: '地址行 2', postalCode: '郵遞區號', city: '城市', countryCode: '國家代碼', paymentTerms: '付款條件', defaultLeadTime: '預設交貨期', internalNotes: '內部備註' }, filters: { active: '已啟用', inactive: '已停用', all: '全部供應商' }, actions: { create: '新增供應商', save: '儲存供應商', edit: '編輯 {{name}}', delete: '刪除供應商' }, validation: { nameRequired: '公司名稱為必填欄位。' }, errors: { load: '無法載入供應商。', save: '無法儲存供應商。', delete: '無法刪除供應商。', noReadPermission: '您沒有檢視供應商的權限。' } },
+  suppliers: { navTitle: '供應商', title: '供應商', subtitle: '管理採購聯絡人和採購條款。', createTitle: '新增供應商', editTitle: '編輯供應商', searchLabel: '搜尋供應商', searchPlaceholder: '公司、聯絡人、電子郵件、客戶編號 …', activeFilter: '狀態', loading: '正在載入供應商 …', empty: '找不到相符的供應商。', noContact: '無聯絡資訊', leadTime: '預設交貨期：{{count}} 天', sections: { masterData: '基本資料', contactAddress: '聯絡方式與地址', procurement: '採購', internalNotes: '內部備註' }, fields: { name: '公司名稱', customerNumber: '客戶編號', active: '啟用供應商', contactName: '聯絡人', email: '電子郵件', phone: '電話', website: '網站', addressLine1: '地址行 1', addressLine2: '地址行 2', postalCode: '郵遞區號', city: '城市', countryCode: '國家代碼', paymentTerms: '付款條件', defaultLeadTime: '預設交貨期', internalNotes: '內部備註' }, filters: { active: '已啟用', inactive: '已停用', all: '全部供應商' }, actions: { create: '新增供應商', save: '儲存供應商', edit: '編輯 {{name}}', delete: '刪除供應商' }, validation: { nameRequired: '公司名稱為必填欄位。' }, errors: { load: '無法載入供應商。', save: '無法儲存供應商。', delete: '無法刪除供應商。', noReadPermission: '您沒有檢視供應商的權限。' },
+  "pagination": "共 {{total}} 條，第 {{start}}–{{end}} 條",
+  "previous": "上一頁",
+  "next": "下一頁",
+  "emptyFiltered": "沒有符合目前篩選條件的供應商。",
+  "clearSearch": "清除搜尋" },
   storageSensors: {
     environment: "環境",
     manage: "感測器",

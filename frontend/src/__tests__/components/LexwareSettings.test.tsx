@@ -13,6 +13,7 @@ import { server } from '../mocks/server';
 const auth = vi.hoisted(() => ({ permissions: ['*'], loading: false }));
 vi.mock('../../contexts/AuthContext', () => ({ useAuth: () => ({ loading: auth.loading, hasPermission: (permission: string) => auth.permissions.includes('*') || auth.permissions.includes(permission) }) }));
 vi.mock('../../contexts/ToastContext', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
+vi.mock('../../contexts/ThemeContext', () => ({ useTheme: () => ({ resolvedMode: 'light' }) }));
 
 const profiles = [{ id: 7, name: 'Studio Berlin', is_active: true }, { id: 8, name: 'Studio Hamburg', is_active: true }];
 const connection: LexwareConnection = { id: 3, business_profile_id: 7, organization_id: 'org-one', company_name: 'Source GmbH', enabled: true, connected: true,
@@ -251,7 +252,9 @@ describe('Lexware explicit imports', () => {
     const close = vi.fn();
     const imported = vi.fn();
     mount(<LexwareImportReview connection={connection} kind="contacts" resources={[resource]} onClose={close} onImported={imported} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Import selected fields' }));
+    const confirmImport = await screen.findByRole('button', { name: 'Import selected fields' });
+    expect(confirmImport.closest('.overflow-y-auto')).toBeNull();
+    fireEvent.click(confirmImport);
     await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
     const dialog = screen.getByRole('dialog', { name: 'Import preview' });
     expect(within(dialog).getByRole('button', { name: 'Close preview' })).toBeDisabled();

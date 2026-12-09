@@ -3033,7 +3033,7 @@ class TestMqttRelayReconfigure:
         with patch("backend.app.services.mqtt_relay.mqtt_relay", relay):
             await _service()._reconfigure_mqtt_relay(db_session, {"mqtt_enabled"}, tally)
 
-        assert any("restart Bambuddy" in note for note in _messages(tally))
+        assert any("restart PrintOps" in note for note in _messages(tally))
 
     @pytest.mark.asyncio
     async def test_restore_settings_reports_the_keys_it_wrote(self, db_session):

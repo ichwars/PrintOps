@@ -14,6 +14,7 @@ import pytest
 import backend.app.utils.threemf_tools as threemf_tools
 from backend.app.utils.archive_budget import ArchiveBudgetError
 from backend.app.utils.threemf_tools import (
+    extract_bed_temperature_from_3mf,
     extract_bed_type_from_3mf,
     extract_embedded_presets_from_3mf,
     extract_filament_usage_from_3mf,
@@ -614,6 +615,42 @@ class TestExtractPlateExtruderSetFrom3mf:
         with self._painted(["4"] * 99 + ["1C"], object_extruder=3) as zf:
             assert extract_plate_extruder_set_from_3mf(zf, plate_id=1) == {1, 3, 4}
 
+    def test_inline_model_streams_paint_for_the_selected_plate_only(self, monkeypatch):
+        def reject_full_model_read(*args, **kwargs):
+            raise AssertionError("the mesh must be streamed")
+
+        monkeypatch.setattr(threemf_tools, "read_text_member", reject_full_model_read)
+        model = (
+            '<model xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" '
+            'xmlns:paint="http://schemas.bambulab.com/package/2021"><resources>'
+            '<object id="10"><mesh><triangles>'
+            + '<triangle v1="0" v2="1" v3="2"/>'
+            * 50_000
+            + '<triangle paint:paint_color="4"/><triangle paint_color="1C"/><triangle paint_color="ZZ"/>'
+            "</triangles></mesh></object>"
+            '<object id="20"><mesh><triangles><triangle paint_color="8"/>'
+            "</triangles></mesh></object></resources></model>"
+        )
+        model_settings = _model_settings(1, [{"id": "10", "extruder": 3}]).replace(
+            "</config>",
+            '<plate><metadata key="plater_id" value="2"/><model_instance>'
+            '<metadata key="object_id" value="20"/></model_instance></plate></config>',
+        )
+        with _make_3mf_with(
+            {"Metadata/model_settings.config": model_settings, "3D/3dmodel.model": model},
+        ) as zf:
+            assert extract_plate_extruder_set_from_3mf(zf, plate_id=1) == {1, 3, 4}
+            assert extract_plate_extruder_set_from_3mf(zf, plate_id=2) == {2}
+
+    def test_inline_model_respects_xml_depth_budget(self):
+        config = _model_settings(1, [{"id": "10", "extruder": 3}])
+        model = "<root>" + "<nested>" * 130 + "</nested>" * 130 + "</root>"
+        with (
+            _make_3mf_with({"Metadata/model_settings.config": config, "3D/3dmodel.model": model}) as zf,
+            pytest.raises(ArchiveBudgetError, match="maximum nesting depth"),
+        ):
+            extract_plate_extruder_set_from_3mf(zf, plate_id=1)
+
     def test_real_bambu_studio_cube_paint_keeps_every_filament(self):
         from backend.tests._fixtures.painted_cube_3355 import CUBE_PAINT_COLORS
 
@@ -781,6 +818,41 @@ class TestExtractBedTypeFrom3mf:
         file_path.write_bytes(create_mock_3mf(xml_content).read())
 
         assert extract_bed_type_from_3mf(file_path, plate_id=99) is None
+
+    @pytest.mark.parametrize(
+        ("override", "expected_bed", "expected_temperature"),
+        [
+            ("Cool Plate", "Cool Plate", 35),
+            ("Default Plate", "Textured PEI Plate", 50),
+            ("3D Effect Plate", "3D Effect Plate", 60),
+        ],
+    )
+    def test_model_settings_override_selects_the_actual_preheat_temperature(
+        self, tmp_path, override, expected_bed, expected_temperature
+    ):
+        file_path = tmp_path / "two-beds.3mf"
+        with zipfile.ZipFile(file_path, "w") as zf:
+            zf.writestr(
+                "Metadata/model_settings.config",
+                '<config><plate><metadata key="plater_id" value="2"/>'
+                f'<metadata key="bed_type" value="{override}"/></plate></config>',
+            )
+            zf.writestr(
+                "Metadata/slice_info.config",
+                '<config><plate><metadata key="index" value="1"/>'
+                '<metadata key="curr_bed_type" value="Textured PEI Plate"/><filament id="1" used_g="4"/></plate>'
+                '<plate><metadata key="index" value="2"/>'
+                '<metadata key="curr_bed_type" value="Textured PEI Plate"/><filament id="2" used_g="7"/></plate></config>',
+            )
+            zf.writestr(
+                "Metadata/project_settings.config",
+                '{"curr_bed_type":"Textured PEI Plate","textured_plate_temp_initial_layer":["55","50"],'
+                '"cool_plate_temp_initial_layer":["95","35"],"effect_plate_temp_initial_layer":["70","60"]}',
+            )
+
+        assert extract_bed_type_from_3mf(file_path, plate_id=2) == expected_bed
+        assert extract_bed_temperature_from_3mf(file_path, plate_id=1) == 55
+        assert extract_bed_temperature_from_3mf(file_path, plate_id=2) == expected_temperature
 
     def test_plate_without_bed_type_returns_none(self, tmp_path):
         # Older slicers may export a plate without curr_bed_type. The

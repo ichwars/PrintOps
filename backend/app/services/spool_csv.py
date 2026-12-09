@@ -14,6 +14,9 @@ only the rows that came back `valid`.
 
 import csv
 import io
+import math
+import re
+from collections.abc import Mapping
 from datetime import datetime, timezone
 
 from pydantic import BaseModel, ValidationError
@@ -23,16 +26,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.app.models.color_catalog import ColorCatalogEntry
 from backend.app.models.spool import Spool
 from backend.app.schemas.spool import SpoolCreate
+from backend.app.services.filament_sku_identity import ensure_sku
+from backend.app.services.location_service import lock_entered_spool_weight
+from backend.app.services.warehouse_number_sequence import lock_material_numbers, reserve_number
+from backend.app.utils.tag_normalization import MAX_TAG_UID_LENGTH, normalize_hex, normalize_tag_uid
 
 # Fixed CSV header, in output order. Round-trips cleanly: export writes these
 # columns, import expects them. `material` is the only required field; the rest
 # are optional. Keep aligned with the SpoolCreate fields referenced below.
 #
 # `remaining` is a derived, export-only column (= label_weight - weight_used).
-# It's written out for human readability and round-trip clarity, but ignored on
-# import — `weight_used` is the source of truth, and accepting both would let
-# them contradict. `last_used` is a timestamp the model carries but SpoolCreate
-# does not, so import applies it to the ORM object directly (see persist path).
+# On import it only disambiguates an overdrawn row with zero remaining.
+# `weight_used` remains the source of truth. `last_used` is a timestamp the model
+# carries but SpoolCreate does not, so import applies it to the ORM object directly.
 # `storage_location`, `category` and `low_stock_threshold_pct` are SpoolCreate
 # fields included so a round-trip preserves them (they'd otherwise be lost).
 CSV_COLUMNS = [
@@ -54,6 +60,10 @@ CSV_COLUMNS = [
     "storage_location",
     "category",
     "low_stock_threshold_pct",
+    "spool_number",
+    "tag_uid",
+    "tray_uuid",
+    "tag_type",
 ]
 
 # Upload ceiling for the import endpoint. A spool inventory CSV is a few KB
@@ -261,6 +271,81 @@ def _readable_validation_error(exc: ValidationError) -> str:
     return "; ".join(parts)
 
 
+_IDENTITY_FIELDS = ("spool_number", "tag_uid", "tray_uuid")
+_IDENTITY_COLUMNS = (*_IDENTITY_FIELDS, "tag_type")
+_FORMATTED_TAG = re.compile(r"[0-9A-Fa-f][0-9A-Fa-f:\- ]*")
+
+
+def _tag_identity(value: str | None) -> str:
+    value = (value or "").strip()
+    return normalize_hex(value) if _FORMATTED_TAG.fullmatch(value) else value.casefold()
+
+
+def _identity_keys(row: Mapping[str, str | None]) -> dict[str, str]:
+    fields = (
+        ("spool_number", row.get("spool_number")),
+        ("tag_uid", _tag_identity(row.get("tag_uid"))),
+        ("tray_uuid", _tag_identity(row.get("tray_uuid"))),
+    )
+    return {field: value for field, value in fields if value}
+
+
+class _ImportIdentities:
+    def __init__(self):
+        self.keys: set[tuple[str, str]] = set()
+        self.long_uid_suffixes: set[str] = set()
+
+    def add(self, row: Mapping[str, str | None]) -> None:
+        keys = _identity_keys(row)
+        self.keys.update(keys.items())
+        uid = keys.get("tag_uid", "")
+        if _FORMATTED_TAG.fullmatch(uid) and (legacy_uid := normalize_tag_uid(uid)) != uid:
+            self.long_uid_suffixes.add(legacy_uid)
+
+    def conflict(self, row: Mapping[str, str | None]) -> str | None:
+        keys = _identity_keys(row)
+        conflicts = self.keys.intersection(keys.items())
+        uid = keys.get("tag_uid", "")
+        if _FORMATTED_TAG.fullmatch(uid):
+            legacy_uid = normalize_tag_uid(uid)
+            # A short tag can alias a full one. Full tags sharing a suffix are independent.
+            if (legacy_uid != uid and ("tag_uid", legacy_uid) in self.keys) or uid in self.long_uid_suffixes:
+                conflicts.add(("tag_uid", uid))
+        return min((field for field, _ in conflicts), default=None)
+
+
+async def _import_identities(db: AsyncSession) -> _ImportIdentities:
+    rows = await db.execute(select(Spool.spool_number, Spool.tag_uid, Spool.tray_uuid))
+    existing = _ImportIdentities()
+    for spool_number, tag_uid, tray_uuid in rows:
+        existing.add({"spool_number": spool_number, "tag_uid": tag_uid, "tray_uuid": tray_uuid})
+    return existing
+
+
+def _identity_error(identities: dict, occupied: _ImportIdentities) -> str | None:
+    for field, limit in (("spool_number", 100), ("tag_uid", MAX_TAG_UID_LENGTH), ("tray_uuid", 32), ("tag_type", 20)):
+        value = identities[field]
+        if len(value) > limit or chr(0) in value:
+            return f"{field} must be at most {limit} characters and contain no null bytes"
+    if field := occupied.conflict(identities):
+        return f"{field} already exists in this inventory or file"
+    return None
+
+
+def _parse_number(value: str, delimiter: str) -> float:
+    number = float(value.replace(",", ".") if delimiter == ";" else value)
+    if not math.isfinite(number):
+        raise ValueError
+    return number
+
+
+def _reports_no_remaining(value: str, delimiter: str) -> bool:
+    try:
+        return _parse_number(value, delimiter) == 0
+    except ValueError:
+        return False
+
+
 def _empty_preview(warnings: list[str]) -> ImportPreview:
     """A preview with no rows — used for the early-exit cases (bad/empty file)."""
     return ImportPreview(
@@ -288,7 +373,17 @@ async def parse_and_validate(raw_bytes: bytes, db: AsyncSession) -> ImportPrevie
     except UnicodeDecodeError:
         return _empty_preview(["File is not valid UTF-8 text."])
 
-    reader = csv.reader(io.StringIO(text))
+    # Match the delimiter against known columns in the header. Sniffing the
+    # body would confuse decimal commas and delimiters in quoted notes.
+    stream = io.StringIO(text)
+    candidates = [",", ";"]
+    header_scores = []
+    for delimiter in candidates:
+        candidate = {_normalize_header(c) for c in next(csv.reader(stream, delimiter=delimiter), [])}
+        header_scores.append(("material" in candidate, len(candidate.intersection(CSV_COLUMNS))))
+        stream.seek(0)
+    delimiter = candidates[header_scores.index(max(header_scores))]
+    reader = csv.reader(stream, delimiter=delimiter)
     try:
         header = next(reader)
     except StopIteration:
@@ -313,11 +408,16 @@ async def parse_and_validate(raw_bytes: bytes, db: AsyncSession) -> ImportPrevie
     # issuing a SELECT per row.
     catalog = await _load_color_catalog(db)
     existing_keys = await _load_existing_spool_keys(db)
+    identities_in_use = (
+        await _import_identities(db) if any(field in col_index for field in _IDENTITY_FIELDS) else _ImportIdentities()
+    )
 
     def cell(row: list[str], field: str) -> str:
         idx = col_index.get(field)
         if idx is None or idx >= len(row):
             return ""
+        if field in _IDENTITY_COLUMNS:
+            return _desanitize_cell(row[idx], preserve_quotes=True)
         # Strip whitespace, then undo any export-side formula-injection quoting
         # so export → import round-trips without accumulating a leading quote.
         return _desanitize_cell(row[idx].strip())
@@ -377,21 +477,19 @@ async def parse_and_validate(raw_bytes: bytes, db: AsyncSession) -> ImportPrevie
                 value = cell(raw_row, field)
                 if value:
                     try:
-                        data[field] = float(value)
+                        data[field] = _parse_number(value, delimiter)
                     except ValueError:
                         row_error = f"{field} must be a number (got '{value}')"
                         break
 
-        # Bounds check: weight_used must be within [0, label_weight]. The schema
-        # accepts any float, so a negative or over-full value would otherwise be
-        # imported silently. label_weight falls back to the schema default when
-        # the CSV omits it.
+        # Native exports explicitly record zero remaining for an overdrawn spool.
+        # Keep the measured usage in those rows and keep rejecting ambiguous imports.
         if row_error is None and "weight_used" in data:
             used = data["weight_used"]
             label = data.get("label_weight", _DEFAULT_LABEL_WEIGHT)
             if used < 0:
                 row_error = f"weight_used cannot be negative (got {used})"
-            elif used > label:
+            elif used > label and not _reports_no_remaining(cell(raw_row, "remaining"), delimiter):
                 row_error = f"weight_used ({used}) exceeds label_weight ({label})"
 
         # `last_used` is an ORM-only timestamp (not on SpoolCreate); parse it
@@ -429,6 +527,14 @@ async def parse_and_validate(raw_bytes: bytes, db: AsyncSession) -> ImportPrevie
                         data["effect_type"] = effect_val
                     resolved_color = True
 
+        identities = {field: cell(raw_row, field) for field in _IDENTITY_COLUMNS}
+        for field in ("tag_uid", "tray_uuid"):
+            value = identities[field].strip()
+            if _FORMATTED_TAG.fullmatch(value):
+                identities[field] = normalize_hex(value)
+        if row_error is None:
+            row_error = _identity_error(identities, identities_in_use)
+
         if row_error is not None:
             rows.append(
                 ImportRowResult(
@@ -462,6 +568,8 @@ async def parse_and_validate(raw_bytes: bytes, db: AsyncSession) -> ImportPrevie
             continue
 
         spool_data = spool.model_dump()
+        identities_in_use.add(identities)
+        spool_data.update({field: value for field, value in identities.items() if value})
         if last_used is not None:
             # last_used isn't a SpoolCreate field; graft it onto the persisted
             # dict so the ORM object carries it.
@@ -506,11 +614,13 @@ def serialize(spools: list[Spool]) -> bytes:
     writer = csv.writer(output)
     writer.writerow(CSV_COLUMNS)
     for spool in spools:
-        writer.writerow([_sanitize_cell(_cell_value(spool, col)) for col in CSV_COLUMNS])
+        writer.writerow(
+            [_sanitize_cell(_cell_value(spool, col), preserve_quotes=col in _IDENTITY_COLUMNS) for col in CSV_COLUMNS]
+        )
     return output.getvalue().encode("utf-8")
 
 
-def _sanitize_cell(value: str) -> str:
+def _sanitize_cell(value: str, *, preserve_quotes: bool = False) -> str:
     """Neutralise spreadsheet formula injection.
 
     A free-text field (note, color_name) starting with =, +, -, @, tab, or CR
@@ -518,12 +628,13 @@ def _sanitize_cell(value: str) -> str:
     opened. Prefixing with a single quote forces it to render as literal text.
     `_desanitize_cell` is the exact inverse, applied on import.
     """
-    if value and value[0] in _FORMULA_INJECTION_PREFIXES:
+    candidate = value.lstrip("'") if preserve_quotes else value
+    if candidate.startswith(_FORMULA_INJECTION_PREFIXES):
         return "'" + value
     return value
 
 
-def _desanitize_cell(value: str) -> str:
+def _desanitize_cell(value: str, *, preserve_quotes: bool = False) -> str:
     """Undo `_sanitize_cell` on import so the round-trip is lossless.
 
     Export prefixes formula-looking cells with a single quote; strip exactly
@@ -533,7 +644,8 @@ def _desanitize_cell(value: str) -> str:
     else is left untouched — only the prefix `_sanitize_cell` could have added
     is removed.
     """
-    if len(value) >= 2 and value[0] == "'" and value[1] in _FORMULA_INJECTION_PREFIXES:
+    candidate = value.lstrip("'") if preserve_quotes else value[1:]
+    if value.startswith("'") and candidate.startswith(_FORMULA_INJECTION_PREFIXES):
         return value[1:]
     return value
 
@@ -554,3 +666,36 @@ def _cell_value(spool: Spool, col: str) -> str:
     if isinstance(value, float) and value.is_integer():
         return str(int(value))
     return str(value)
+
+
+async def persist_valid_rows(db: AsyncSession, preview: ImportPreview) -> int:
+    """Add validated CSV rows and reserve their spool numbers in the same transaction."""
+    created = 0
+    if not preview.valid_count:
+        return created
+
+    # The inventory writer also serializes competing CSV writes. Recheck after
+    # obtaining it so another request cannot import the same identity twice.
+    await lock_material_numbers(db)
+    occupied = await _import_identities(db)
+    # Reserve explicit numbers first so a preceding legacy row cannot consume
+    # a number later in this file.
+    ordered = sorted(preview.rows, key=lambda row: not (row.spool or {}).get("spool_number"))
+    for row in ordered:
+        if row.status != "valid" or row.spool is None:
+            continue
+        if field := occupied.conflict(row.spool):
+            row.status = "error"
+            row.reason = f"{field} already exists in this inventory"
+            row.spool = None
+            preview.valid_count -= 1
+            preview.error_count += 1
+            continue
+        spool = Spool(**lock_entered_spool_weight(dict(row.spool), set()))
+        await ensure_sku(db, spool)
+        if not spool.spool_number:
+            spool.spool_number = await reserve_number(db, key="spool")
+        db.add(spool)
+        occupied.add({"spool_number": spool.spool_number, "tag_uid": spool.tag_uid, "tray_uuid": spool.tray_uuid})
+        created += 1
+    return created

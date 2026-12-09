@@ -2,9 +2,9 @@
  * Tests for the StatsPage component.
  */
 
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
-import { render } from '../utils';
+import { fireEvent, render } from '../utils';
 import { StatsPage } from '../../pages/StatsPage';
 import { http, HttpResponse } from 'msw';
 import { server } from '../mocks/server';
@@ -498,12 +498,47 @@ describe('StatsPage', () => {
   });
 
   describe('export', () => {
-    it('has export button', async () => {
-      render(<StatsPage />);
-
-      await waitFor(() => {
-        expect(screen.getByText('Export Stats')).toBeInTheDocument();
-      });
+    it.each([
+      { preset: 'custom', format: 'csv', label: 'Export as CSV' },
+      { preset: 'custom', format: 'xlsx', label: 'Export as Excel' },
+      { preset: 'all-time', format: 'csv', label: 'Export as CSV' },
+    ])('uses the $preset dashboard period for $format and failure analysis', async ({ preset, format, label }) => {
+      const bounds = preset === 'custom' ? { dateFrom: '2024-01-01', dateTo: '2024-01-03' } : {};
+      const readStorage = vi.spyOn(localStorage, 'getItem').mockImplementation((key) =>
+        key === 'bambusy-stats-timeframe' ? JSON.stringify({ preset, ...bounds }) : null,
+      );
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      const expected = preset === 'custom'
+        ? { date_from: bounds.dateFrom, date_to: bounds.dateTo, tz }
+        : { all_time: 'true', tz };
+      const exports = vi.fn();
+      const analyses = vi.fn();
+      server.use(
+        http.get('/api/v1/archives/stats/export', ({ request }) => {
+          exports(Object.fromEntries(new URL(request.url).searchParams));
+          return new HttpResponse('statistics');
+        }),
+        http.get('/api/v1/archives/analysis/failures', ({ request }) => {
+          analyses(Object.fromEntries(new URL(request.url).searchParams));
+          return HttpResponse.json(mockFailureAnalysis);
+        }),
+      );
+      const makeUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:statistics');
+      const revokeUrl = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+      const clickDownload = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+      try {
+        render(<StatsPage />);
+        fireEvent.click(await screen.findByRole('button', { name: 'Export Stats' }));
+        fireEvent.click(screen.getByRole('button', { name: label }));
+        await waitFor(() => expect(exports).toHaveBeenCalledWith({ format, ...expected }));
+        await waitFor(() => expect(analyses).toHaveBeenCalledWith(expected));
+        await waitFor(() => expect(clickDownload).toHaveBeenCalledOnce());
+      } finally {
+        makeUrl.mockRestore();
+        revokeUrl.mockRestore();
+        clickDownload.mockRestore();
+        readStorage.mockRestore();
+      }
     });
   });
 

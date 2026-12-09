@@ -207,6 +207,7 @@ export default {
     logout: 'Abmelden',
     installApp: 'App installieren',
     installAppSuccess: 'PrintOps wurde installiert',
+    installAppIosHint: 'So installierst du PrintOps auf iPhone oder iPad: Tippe in Safari auf die Teilen-Taste und wähle dann „Zum Home-Bildschirm“.',
   },
 
   printops: {
@@ -220,10 +221,28 @@ export default {
       calculation: 'Kalkulation',
       customers: 'Kunden',
       invoice: 'Rechnung',
+      "reorder": "Nachbestellung",
     },
   },
 
   orders: {
+    documentDetails: {
+      invoicePositions: "Rechnungspositionen",
+      positions: "Belegpositionen",
+      orderPositions: "Auftragspositionen",
+      offerPositions: "Angebotspositionen",
+      noPositions: "Keine Belegpositionen verfügbar.",
+      unitPriceNet: "Einzelpreis netto",
+      lineTotalNet: "Positionssumme netto",
+    },
+    rowActions: {
+      openOrder: "Auftrag öffnen",
+      openOffer: "Angebot öffnen",
+      openDocument: "Beleg öffnen",
+      cancelOrder: "Auftrag stornieren",
+      showOffers: "Angebote anzeigen",
+      showInvoices: "Rechnungen anzeigen",
+    },
     default: 'Standard',
     businessProfile: {
       title: 'Unternehmensprofil',
@@ -590,7 +609,12 @@ export default {
       "blockerSellableLine": "Eine verkaufbare Position oder Projektplatte hinzufügen.",
       "blockerProductionOperation": "Einen Produktionsvorgang oder eine Projektplatte hinzufügen.",
       "blockerInvalidProvenance": "Die Quelldaten eines Produktionsvorgangs sind ungültig.",
-      "shippingCost": "Versand"
+      "shippingCost": "Versand",
+      "acceptOfferConfirmTitle": "Angebot annehmen?",
+      "searchOffers": "Angebote durchsuchen",
+      "searchOffersPlaceholder": "Nummer, Kalkulation oder Kunde …",
+      "clearSearch": "Suche löschen",
+      "noOffersMatchSearch": "Keine Angebote entsprechen der Suche."
     },
 
     // Runtime commerce text. Older locales inherit the previously shipped English UI.
@@ -728,10 +752,6 @@ export default {
         "subtitle": "Bestandsübersicht für Filament, Materialien und Warenlager.",
         "openFilament": "Filament öffnen",
         "open": "Öffnen",
-        "planned": "Geplant",
-        "dataModelNext": "Datenmodell folgt im nächsten Schritt",
-        "empty": "Noch keine Datensätze",
-        "foundation": "Basis",
         "metrics": {
           "activeSpools": "Aktive Spulen",
           "lowStock": "Niedriger Bestand",
@@ -744,42 +764,23 @@ export default {
           },
           "parts": {
             "title": "Material",
-            "body": "Vorgesehen für Zukaufteile, Verpackung, Hardware und Verbrauchsmaterial."
+            "body": "Zukaufteile, Hardware, Verpackung und Verbrauchsmaterial — mit Live-Bestand, Reservierungen und Meldebestand."
           },
           "stock": {
             "title": "Warenlager",
-            "body": "Vorgesehen für Warenbewegungen, Nachbestellbedarf und verfügbare Ware."
+            "body": "Fertig- und Handelswaren mit Warenbewegungen, Reservierungen und Nachbestellbedarf."
           }
         },
-        "page": {
-          "overview": {
-            "title": "Lagerübersicht",
-            "subtitle": "Live-Filamentstatus plus die nächsten Lagerbereiche.",
-            "columns": [
-              "Bereich",
-              "Status",
-              "Nächster Schritt"
-            ]
-          },
-          "parts": {
-            "title": "Material",
-            "subtitle": "Hardware, Verpackung, Magnete, Einsätze und Verbrauchsmaterial.",
-            "columns": [
-              "Artikel",
-              "Lagerort",
-              "Status"
-            ]
-          },
-          "stock": {
-            "title": "Warenlager",
-            "subtitle": "Zulauf, reserviert, verfügbar und nachbestellrelevante Bestände.",
-            "columns": [
-              "Artikel",
-              "Verfügbar",
-              "Meldebestand"
-            ]
-          }
-        }
+        "stats": {
+          "activeItems": "Aktive Artikel",
+          "reserved": "Reserviert",
+          "stockValue": "Bestandswert"
+        },
+        "reorder": {
+          "title": "Nachbestellbedarf",
+          "items": "Artikel unter Meldebestand",
+          "open": "Zur Nachbestellung"
+        },
       },
       "orderPage": {
         "empty": "Noch keine Datensätze",
@@ -824,6 +825,17 @@ export default {
         }
       },
       "warehouseGoods": {
+        "forecastPeriod": "Basis ist der gebuchte Verbrauch der letzten {{days}} Tage.",
+        "forecastDailyUsage": "Ø Verbrauch pro Tag",
+        "forecastProjectedStock": "Bestand in {{days}} Tagen",
+        "forecastDaysToMinimum": "Tage bis Mindestbestand",
+        "forecastMinimumReached": "Mindestbestand erreicht",
+        "forecastNoConsumption": "Kein Verbrauch im Zeitraum",
+        "forecastEmpty": "Keine aktiven Waren mit Bestandspflege vorhanden.",
+        "quickBookingSaved": "Bestandsbuchung gespeichert.",
+        "articleCount": "{{count}} Artikel",
+        "articleCount_one": "{{count}} Artikel",
+        "articleCount_other": "{{count}} Artikel",
         "title": "Warenlager",
         "subtitle": "Verkaufsartikel, physischer Bestand und Reservierungen in PrintOps.",
         "search": "Artikel suchen",
@@ -1633,6 +1645,45 @@ export default {
         "loadSuppliersFailed": "Lieferanten konnten nicht geladen werden. Die Spule kann weiterhin ohne Änderung der Bezugsquellen gespeichert werden.",
         "offersNotReady": "Bezugsquellen sind noch nicht vollständig geladen.",
         "saveOffersFailed": "Bezugsquellen konnten nicht gespeichert werden."
+      },
+      "warehouseReorder": {
+        "preparePurchaseOrder": "Bestellentwurf anlegen",
+        "purchaseOrders": "Bestellungen",
+        "purchaseOrdersDescription": "Teilwareneingänge buchen und Lieferbelege je Bestellung aufrufen.",
+        "openOrders": "Offene Bestellungen",
+        "completedOrders": "Abgeschlossene Bestellungen",
+        "noOpenOrders": "Keine offenen Bestellungen.",
+        "noCompletedOrders": "Keine abgeschlossenen Bestellungen.",
+        "receiptHistory": "Wareneingänge",
+        "fullyReceived": "Vollständig eingegangen",
+        "orderNumber": "Bestellnummer",
+        "orderedQuantity": "Bestellt",
+        "noReceipts": "Für diese Bestellung wurden noch keine Wareneingänge gebucht.",
+        "receivedQuantity": "Eingegangen",
+        "openQuantity": "Offen",
+        "reproduce": "Nachproduzieren",
+        "prepareProduction": "Produktionsauftrag vorbereiten",
+        "productionProjectName": "Nachproduktion · {{name}}",
+        "productionProjectDescription": "Artikel {{sku}}\nVorgeschlagene Produktionsmenge {{quantity}}",
+        "colProduce": "Nachzuproduzierende Menge",
+        "purchasingTitle": "Einkaufsbedarf für Material",
+        "productionTitle": "Nachproduktionsbedarf",
+        "shoppingList": "Einkaufsliste",
+        "shoppingListEmpty": "Die Einkaufsliste ist leer.",
+        "addToShoppingList": "{{name}} auf die Einkaufsliste setzen",
+        "onShoppingList": "{{name}} steht auf der Einkaufsliste",
+        "addedToShoppingList": "{{name}} zur Einkaufsliste hinzugefügt.",
+        "removeFromShoppingList": "{{name}} von der Einkaufsliste entfernen",
+        "shoppingListLoadError": "Die Einkaufsliste konnte nicht geladen werden.",
+        "shoppingListSaveError": "Die Einkaufsliste konnte nicht geändert werden.",
+        "title": "Nachbestellbedarf",
+        "subtitle": "Fertigprodukte nachproduzieren und Material einkaufen.",
+        "empty": "Kein Nachbestellbedarf.",
+        "open": "Öffnen",
+        "summaryWarehouse": "Fertigprodukte zur Nachproduktion",
+        "summaryMaterial": "Materialien zum Einkauf",
+        "summaryTotal": "Gesamt",
+        "colSuggested": "Empfohlene Einkaufsmenge"
       }
     },
 
@@ -2375,6 +2426,12 @@ export default {
 
   // Common
   common: {
+    stockChecked: "Geprüft",
+    confirmStockCheck: "Inventur bestätigen",
+    stockCheckDescription: "Bestätige, dass die ausgewählten Bestände gezählt oder gewogen wurden.",
+    stockCheckFailed: "Die Inventur konnte nicht bestätigt werden. Prüfe, ob die Auswahl noch aktiv ist.",
+    unitShortPiece: "Stk.",
+    scrollTableHorizontally: 'Tabelle {{table}} horizontal scrollen',
     secretKept: 'Der gespeicherte Wert wird beibehalten.',
     secretReenter: 'Zugangsdaten für das geänderte Ziel erneut eingeben.',
     plusNMore: '+{{count}} weitere',
@@ -2527,6 +2584,8 @@ export default {
       "title": "Status",
     },
     temperatures: {
+      actual: 'Ist',
+      target: 'Soll',
       nozzle: 'Düse',
       // The H3C's nozzle on the toolhead, by its rack position (#3442).
       mounted: 'Düse {{n}}',
@@ -2743,7 +2802,7 @@ export default {
       printerUpdated: 'Drucker aktualisiert',
       failedToDelete: 'Drucker konnte nicht gelöscht werden',
       failedToAdd: 'Drucker konnte nicht hinzugefügt werden',
-      connectionFailedNotAdded: 'Keine Verbindung zum Drucker möglich. Prüfen Sie IP-Adresse, Seriennummer und Zugangscode und stellen Sie sicher, dass der Nur-LAN-Modus aktiv ist. Der Drucker wurde nicht hinzugefügt.',
+      connectionFailedNotAdded: 'Keine Verbindung zum Drucker möglich. Prüfen Sie IP-Adresse, Seriennummer und Zugangscode. Der Drucker wurde nicht hinzugefügt.',
       failedToUpdate: 'Drucker konnte nicht aktualisiert werden',
       commandSent: 'Befehl gesendet',
       failedToSendCommand: 'Befehl konnte nicht gesendet werden',
@@ -4806,6 +4865,7 @@ export default {
     messageTemplatesDescription: 'Passen Sie Benachrichtigungen für jedes Ereignis an.',
     // API Keys section
     apiKeys: 'API-Schlüssel',
+    apiMetricsNoAccess: "Dein Konto hat keinen Zugriff auf diese Integrationseinstellungen.",
     apiKeysDescription: 'Erstellen Sie API-Schlüssel für externe Integrationen und Webhooks.',
     createKey: 'Schlüssel erstellen',
     apiKeyCreated: 'API-Schlüssel erfolgreich erstellt',
@@ -4906,6 +4966,8 @@ export default {
     tempFanPresetsChamber: 'Kammertemperatur',
     tempFanPresetsFan: 'Lüftergeschwindigkeit',
     tempFanPresetsReset: 'Auf Standardwerte zurücksetzen',
+    tempFanPresetsResetRow: 'Vorgaben für {{row}} zurücksetzen',
+    tempFanPresetsResetDone: 'Vorgaben für {{row}} zurückgesetzt',
     staggeredStart: 'Versetzter Start',
     staggeredStartDescription: 'Standard-Gruppengröße und -Intervall beim Staffeln von Mehrdrucker-Batchstarts. Pro Batch im Druck-Dialog überschreibbar.',
     preheatTitle: 'Vorheizen & Heat Soak',
@@ -5350,6 +5412,10 @@ export default {
     mqttPublishing: 'MQTT-Veröffentlichung',
     mqttDescription: 'PrintOps-Ereignisse an einen externen MQTT-Broker zur Integration mit Node-RED, Home Assistant und anderen Automatisierungssystemen veröffentlichen.',
     mqttEnableDescription: 'Ereignisse an externen MQTT-Broker veröffentlichen',
+    haDiscovery: 'Home-Assistant-Discovery',
+    haDiscoveryDescription: 'Jeden Drucker als Home-Assistant-Gerät ankündigen — Sensoren und Ereignisse erscheinen automatisch, ganz ohne YAML.',
+    discoveryPrefix: 'Discovery-Präfix',
+    discoveryPrefixHint: 'Home Assistant hört auf dieses Präfix (Standard: homeassistant). Muss sich vom Topic-Präfix unterscheiden.',
     brokerHostname: 'Broker-Hostname',
     port: 'Port',
     usernameOptional: 'Benutzername (optional)',
@@ -5360,7 +5426,7 @@ export default {
     prometheusMetrics: 'Prometheus-Metriken',
     prometheusEndpointDescription: 'Druckermetriken unter <code>/api/v1/metrics</code> für Prometheus/Grafana-Überwachung bereitstellen.',
     bearerTokenOptional: 'Bearer-Token (optional)',
-    bearerTokenHint: 'Wenn gesetzt, müssen Anfragen <code>Authorization: Bearer <token></code> enthalten',
+    bearerTokenHint: 'Wenn gesetzt, müssen Anfragen <code>Authorization: Bearer &lt;token&gt;</code> enthalten',
     metricsConnectionStatus: 'Verbindungsstatus',
     metricsPrinterState: 'Druckerstatus (idle/printing/etc)',
     metricsPrintProgress: 'Druckfortschritt 0-100%',
@@ -8068,7 +8134,7 @@ useEmbedded: 'Datei-eigene Einstellungen verwenden',
       confirmMessageOverwrite: 'Die ausgewählten Kategorien werden aus diesem Commit wiederhergestellt und lokal vorhandene Einträge überschrieben. Dies kann nicht rückgängig gemacht werden.',
       kprofilesOverwriteCaveat: 'K-Profile sind die Ausnahme: Das Schreiben eines Slots ersetzt immer die Kalibrierung auf dem Drucker.',
       tally: '{{restored}} wiederhergestellt, {{skipped}} übersprungen, {{failed}} fehlgeschlagen',
-      reloadHint: 'Bambuddy neu laden, damit die wiederhergestellten Daten überall erscheinen.',
+      reloadHint: 'PrintOps neu laden, damit die wiederhergestellten Daten überall erscheinen.',
       partialHint: 'Die oben aufgeführten Kategorien wurden abgeschlossen und sind gespeichert. Fehlende Kategorien wurden nicht ausgeführt.',
       failed: 'Wiederherstellung fehlgeschlagen.',
       loadFailed: 'Das Backup-Repository konnte nicht gelesen werden.',
@@ -8106,7 +8172,7 @@ useEmbedded: 'Datei-eigene Einstellungen verwenden',
         settingsUnknownSkipped: '{{count}} unbekannte Einstellungen übersprungen',
         settingsAddressKept: 'Die Werte dieser Instanz für {{keys}} wurden beibehalten. Diese Ziele lassen sich in den Einstellungen bearbeiten.',
         settingsCompanionSkipped: '{{keys}} bleiben ausgeschaltet - die jeweils benötigten Zugangsdaten lassen sich nicht aus einem Backup wiederherstellen und sind auf dieser Instanz nicht hinterlegt, ein Einschalten würde die Integration also ohne Authentifizierung lassen',
-        settingsMqttRelayFailed: 'MQTT-Einstellungen wiederhergestellt, aber das Relay konnte nicht neu verbunden werden - Bambuddy neu starten',
+        settingsMqttRelayFailed: 'MQTT-Einstellungen wiederhergestellt, aber das Relay konnte nicht neu verbunden werden - PrintOps neu starten',
         kprofilesAlwaysOverwrite: 'K-Profile überschreiben immer den passenden Slot auf dem Drucker',
         kprofilesAckUnreliable: 'Ein Drucker, der nicht antwortet, zählt weiterhin als wiederhergestellt - überprüfen Sie die Profile am Drucker',
         kprofilesPrinterMissing: 'Kein Drucker mit der Seriennummer {{serial}} - übersprungen',
@@ -8882,6 +8948,7 @@ useEmbedded: 'Datei-eigene Einstellungen verwenden',
     onValue: 'EIN-Wert',
     mqttPowerHint: 'JSON-Pfad extrahiert Wert aus JSON-Payload (z.B. "power_l1"). Leer lassen wenn Topic rohe numerische Werte sendet.\nMultiplikator 0.001 für mW→W, 1000 für kW→W verwenden.',
     mqttEnergyHint: 'JSON-Pfad extrahiert Wert aus JSON-Payload. Leer lassen für rohe Werte.\nMultiplikator 0.001 für Wh→kWh, 1000 für MWh→kWh verwenden.',
+    mqttEnergyTotalHint: "Der Gesamtzähler liefert die Basis für die Energiebuchung über Mitternacht. Verwende einen kumulativen Wert aus der MQTT-Nachricht.",
     mqttStateHint: 'JSON-Pfad extrahiert Wert aus JSON-Payload. Leer lassen für rohe Werte.\nEIN-Wert: der genaue String der "EIN" bedeutet. Leer lassen für Auto-Erkennung (ON, true, 1).',
     // REST smart plug
     restControl: 'Steuerung',
@@ -9165,6 +9232,7 @@ useEmbedded: 'Datei-eigene Einstellungen verwenden',
       print_progress: 'Fortschritt',
       printer_offline: 'Drucker offline',
       printer_error: 'Druckerfehler',
+      print_pause_scripted: 'Slicer-Pause erreicht',
       filament_low: 'Filament niedrig',
       maintenance_due: 'Wartung fällig',
       test: 'Test',
@@ -9606,7 +9674,7 @@ useEmbedded: 'Datei-eigene Einstellungen verwenden',
       nfcHint: 'NFC-Tag wird automatisch gelesen',
       device: 'Gerät',
       syncWeight: 'Gewicht sync.',
-      weightSynced: 'Synchronisiert!',
+      weightSynced: 'Synchronisiert',
       unknownTag: 'Unbekannter Tag',
       newTag: 'Neuer Tag erkannt',
       onScale: 'auf der Waage',
@@ -9634,7 +9702,7 @@ useEmbedded: 'Datei-eigene Einstellungen verwenden',
       spoolDetected: 'Spule erkannt',
       assignToAms: 'AMS zuweisen',
       syncWeight: 'Gewicht sync.',
-      weightSynced: 'Synchronisiert!',
+      weightSynced: 'Synchronisiert',
       syncing: 'Synchronisiere...',
       newTagDetected: 'Neuer Tag erkannt',
       addToInventory: 'Zum Inventar hinzufügen',
@@ -10511,7 +10579,12 @@ useEmbedded: 'Datei-eigene Einstellungen verwenden',
     noReadAccess: 'Sie haben keine Berechtigung, Bestandsprognosen anzuzeigen.',
     noWriteAccess: 'Sie haben keine Berechtigung, Prognoseeinstellungen zu ändern.',
   },
-  suppliers: { navTitle: 'Lieferanten', title: 'Lieferanten', subtitle: 'Beschaffungskontakte und Einkaufsbedingungen verwalten.', createTitle: 'Lieferant anlegen', editTitle: 'Lieferant bearbeiten', searchLabel: 'Lieferanten durchsuchen', searchPlaceholder: 'Firma, Kontakt, E-Mail, Kundennummer …', activeFilter: 'Status', loading: 'Lieferanten werden geladen …', empty: 'Noch keine passenden Lieferanten vorhanden.', noContact: 'Keine Kontaktdaten', leadTime: '{{count}} Tage Standard-Lieferzeit', sections: { masterData: 'Stammdaten', contactAddress: 'Kontakt & Adresse', procurement: 'Beschaffung', internalNotes: 'Notiz intern' }, fields: { name: 'Firma', customerNumber: 'Kundennummer', active: 'Lieferant aktiv', contactName: 'Ansprechperson', email: 'E-Mail', phone: 'Telefon', website: 'Webseite', addressLine1: 'Adresszeile 1', addressLine2: 'Adresszeile 2', postalCode: 'Postleitzahl', city: 'Ort', countryCode: 'Ländercode', paymentTerms: 'Zahlungsbedingungen', defaultLeadTime: 'Standard-Lieferzeit', internalNotes: 'Interne Notizen' }, filters: { active: 'Aktiv', inactive: 'Inaktiv', all: 'Alle Lieferanten' }, actions: { create: 'Lieferant anlegen', save: 'Lieferant speichern', edit: '{{name}} bearbeiten', delete: 'Lieferant löschen' }, validation: { nameRequired: 'Firma ist erforderlich.' }, errors: { load: 'Lieferanten konnten nicht geladen werden.', save: 'Lieferant konnte nicht gespeichert werden.', delete: 'Lieferant konnte nicht gelöscht werden.', noReadPermission: 'Sie haben keine Berechtigung, Lieferanten anzuzeigen.' } },
+  suppliers: { navTitle: 'Lieferanten', title: 'Lieferanten', subtitle: 'Beschaffungskontakte und Einkaufsbedingungen verwalten.', createTitle: 'Lieferant anlegen', editTitle: 'Lieferant bearbeiten', searchLabel: 'Lieferanten durchsuchen', searchPlaceholder: 'Firma, Kontakt, E-Mail, Kundennummer …', activeFilter: 'Status', loading: 'Lieferanten werden geladen …', empty: 'Noch keine passenden Lieferanten vorhanden.', noContact: 'Keine Kontaktdaten', leadTime: '{{count}} Tage Standard-Lieferzeit', sections: { masterData: 'Stammdaten', contactAddress: 'Kontakt & Adresse', procurement: 'Beschaffung', internalNotes: 'Notiz intern' }, fields: { name: 'Firma', customerNumber: 'Kundennummer', active: 'Lieferant aktiv', contactName: 'Ansprechperson', email: 'E-Mail', phone: 'Telefon', website: 'Webseite', addressLine1: 'Adresszeile 1', addressLine2: 'Adresszeile 2', postalCode: 'Postleitzahl', city: 'Ort', countryCode: 'Ländercode', paymentTerms: 'Zahlungsbedingungen', defaultLeadTime: 'Standard-Lieferzeit', internalNotes: 'Interne Notizen' }, filters: { active: 'Aktiv', inactive: 'Inaktiv', all: 'Alle Lieferanten' }, actions: { create: 'Lieferant anlegen', save: 'Lieferant speichern', edit: '{{name}} bearbeiten', delete: 'Lieferant löschen' }, validation: { nameRequired: 'Firma ist erforderlich.' }, errors: { load: 'Lieferanten konnten nicht geladen werden.', save: 'Lieferant konnte nicht gespeichert werden.', delete: 'Lieferant konnte nicht gelöscht werden.', noReadPermission: 'Sie haben keine Berechtigung, Lieferanten anzuzeigen.' },
+  "pagination": "{{start}}–{{end}} von {{total}}",
+  "previous": "Zurück",
+  "next": "Weiter",
+  "emptyFiltered": "Keine Lieferanten entsprechen den aktuellen Filtern.",
+  "clearSearch": "Suche löschen" },
   storageSensors: {
     environment: "Umgebung",
     manage: "Sensoren",

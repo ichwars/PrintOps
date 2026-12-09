@@ -45,7 +45,11 @@ Use main as the PR target. Never reset or clean another checkout.
    version (e.g. 1.2.8.0 -> 1.2.8.1). Check existing tags/releases to prevent reuse;
    reconcile pyproject.toml, runtime default, Docker default, CHANGELOG.md and the
    intentional native static bundle. Include already merged unreleased security
-   fixes and list the actual released scope. A development-only fix needs no release.
+   fixes. Review all commits and merged PRs since the previous published tag
+   and write the detailed changelog required by .github/MAINTAINERS.md,
+   including notable changes shipped alongside the security fixes. Omit the
+   Unreleased heading when no pending changelog entries remain.
+   A development-only fix needs no release.
    Complete and merge the release preparation through the same green PR checks.
 7. Create an annotated tag at the exact tested main SHA. Do not move an existing
    tag. Signed tags are optional under current project policy; never weaken the

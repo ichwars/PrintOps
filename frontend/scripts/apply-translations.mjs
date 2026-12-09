@@ -70,11 +70,7 @@ function literalReplacement(node, newValue) {
   return `'${esc}'`;
 }
 
-function applyToLocale(code, map) {
-  const file = path.join(localesDir, `${code}.ts`);
-  if (!fs.existsSync(file)) {
-    throw new Error(`Locale file not found: ${file}`);
-  }
+function applyToLocale(code, file, map) {
   let { src, leaves } = loadLocaleNodes(file);
 
   // Apply edits in reverse-position order so earlier edits don't shift later positions.
@@ -123,9 +119,22 @@ async function main() {
     process.exit(2);
   }
   const data = JSON.parse(fs.readFileSync(arg, 'utf8'));
+  const localeFiles = new Map(
+    fs.readdirSync(localesDir, { withFileTypes: true })
+      .filter((entry) => entry.isFile() && entry.name.endsWith('.ts'))
+      .map((entry) => [path.basename(entry.name, '.ts'), path.join(localesDir, entry.name)]),
+  );
+  const updates = Object.entries(data).map(([code, map]) => {
+    const file = localeFiles.get(code);
+    if (!file) {
+      throw new Error(`Unsupported locale: ${JSON.stringify(code)}`);
+    }
+    return { code, file, map };
+  });
+
   let totalErrors = 0;
-  for (const [code, map] of Object.entries(data)) {
-    const { errors } = applyToLocale(code, map);
+  for (const { code, file, map } of updates) {
+    const { errors } = applyToLocale(code, file, map);
     totalErrors += errors.length;
   }
   if (totalErrors > 0) {

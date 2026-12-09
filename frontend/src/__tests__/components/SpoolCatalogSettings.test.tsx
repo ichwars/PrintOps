@@ -1,13 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { render } from '../utils';
 import { SpoolCatalogSettings } from '../../components/SpoolCatalogSettings';
 
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({
-    t: (key: string, fallback?: string) => fallback ?? key,
-  }),
-}));
+vi.mock('react-i18next', () => {
+  const t = (key: string, fallback?: unknown) => typeof fallback === 'string' ? fallback : key;
+  return { useTranslation: () => ({ t }) };
+});
 
 const mockShowToast = vi.fn();
 vi.mock('../../contexts/ToastContext', async (importOriginal) => {
@@ -22,6 +22,8 @@ vi.mock('../../api/client', () => ({
     getUiFlags: async () => ({}),
     getSettings: vi.fn().mockResolvedValue({}),
     getSpoolCatalog: vi.fn().mockResolvedValue([]),
+    updateCatalogEntry: vi.fn(),
+    deleteCatalogEntry: vi.fn().mockResolvedValue(undefined),
   },
   ApiError: class ApiError extends Error {
     status: number;
@@ -67,5 +69,36 @@ describe('SpoolCatalogSettings — local catalog UI', () => {
     expect(screen.queryByText('settings.catalog.material')).toBeNull();
     expect(screen.queryByText('settings.catalog.spoolWeight')).toBeNull();
     expect(screen.queryByText('settings.spoolmanFilamentCatalogTitle')).toBeNull();
+  });
+});
+
+describe('SpoolCatalogSettings row focus', () => {
+  it('restores focus on cancel and save, then selects the remaining row or Add after deletion', async () => {
+    const user = userEvent.setup();
+    const alpha = { id: 1, name: 'Alpha', weight: 150, is_default: false };
+    const beta = { id: 2, name: 'Beta', weight: 200, is_default: false };
+    vi.mocked(api.getSpoolCatalog).mockResolvedValueOnce([alpha, beta]);
+    vi.mocked(api.updateCatalogEntry).mockResolvedValueOnce({ ...alpha, name: 'Gamma' });
+    render(<SpoolCatalogSettings />);
+
+    await user.click(await screen.findByRole('button', { name: 'common.edit · Alpha' }));
+    await user.click(screen.getByRole('button', { name: 'common.cancel' }));
+    expect(screen.getByRole('button', { name: 'common.edit · Alpha' })).toHaveFocus();
+
+    await user.keyboard('{Enter}');
+    const name = screen.getByDisplayValue('Alpha');
+    await user.clear(name);
+    await user.type(name, 'Gamma');
+    await user.click(screen.getByRole('button', { name: 'common.save' }));
+    expect(await screen.findByRole('button', { name: 'common.edit · Gamma' })).toHaveFocus();
+
+    const remove = async (label: string) => {
+      await user.click(screen.getByRole('button', { name: `common.delete · ${label}` }));
+      await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'common.delete' }));
+    };
+    await remove('Gamma');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'common.delete · Beta' })).toHaveFocus());
+    await remove('Beta');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'common.add' })).toHaveFocus());
   });
 });

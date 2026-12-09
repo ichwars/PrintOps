@@ -23,6 +23,7 @@ from backend.app.core.h3c_queue_migration import (
     H3C_QUEUE_TRAY_MIGRATION_KEY as H3C_QUEUE_TRAY_MIGRATION_KEY,
     _migrate_h3c_queue_tray_ids as _migrate_h3c_queue_tray_ids,
 )
+from backend.app.core.inventory_migrations import migrate_inventory_fields
 from backend.app.core.library_migrations import reclassify_sliced_3mf_library_files, repair_compound_3mf_library_types
 from backend.app.core.number_sequence_migrations import migrate_number_sequence_monthly_reset_policy
 from backend.app.core.postgres_migration_ddl import (
@@ -32,6 +33,7 @@ from backend.app.core.postgres_migration_ddl import (
     quiet_postgres_migration_ddl,
 )
 from backend.app.core.rfid_core_weight_migration import repair_rfid_core_weights
+from backend.app.core.smart_plug_migration import migrate_mqtt_smart_plug_fields
 from backend.app.core.spool_k_profile_migration import migrate_spool_k_profile_contexts
 from backend.app.core.sqlite_driver import make_aiosqlite_stop_idempotent
 
@@ -303,6 +305,7 @@ def load_all_models():
         procurement,
         project,
         project_bom,
+        project_production,
         settings,
         shopping_list,
         slicer_pipeline,
@@ -325,6 +328,7 @@ def load_all_models():
         user_otp_code,
         user_totp,
         virtual_printer,
+        warehouse_article,
         warehouse_number_sequence,
     )
 
@@ -374,10 +378,10 @@ async def init_db():
     # to avoid SQLite WAL writer contention.
     await _migrate_encrypt_legacy_secrets()
     await _migrate_default_document_layouts()
-    from backend.app.services.filament_sku_identity import backfill_material_numbers
+    from backend.app.core.inventory_migrations import backfill_inventory_data
 
     async with async_session() as session:
-        await backfill_material_numbers(session)
+        await backfill_inventory_data(session)
         await session.commit()
 
     await seed_notification_templates()
@@ -765,11 +769,7 @@ async def run_migrations(conn):
     await migrate_number_sequence_monthly_reset_policy(conn, _safe_execute)
     await _migrate_document_payments(conn)
     await migrate_notification_options(conn, _safe_execute)
-    await _safe_execute(
-        conn,
-        "ALTER TABLE small_parts ADD COLUMN default_consumption_reason VARCHAR(120) NOT NULL DEFAULT 'Produktion'",
-    )
-    await _safe_execute(conn, "ALTER TABLE small_parts ADD COLUMN internal_notes TEXT")
+    await migrate_inventory_fields(conn, _safe_execute)
 
     await _safe_execute(conn, "ALTER TABLE spool_usage_history ADD COLUMN spoolman_spool_id INTEGER")
     await conn.exec_driver_sql(
@@ -1531,20 +1531,7 @@ async def run_migrations(conn):
     # Migration: Add show_on_printer_card column to smart_plugs
     await _safe_execute(conn, "ALTER TABLE smart_plugs ADD COLUMN show_on_printer_card BOOLEAN DEFAULT 1")
 
-    # Migration: Add MQTT smart plug fields (legacy)
-    await _safe_execute(conn, "ALTER TABLE smart_plugs ADD COLUMN mqtt_topic VARCHAR(200)")
-    await _safe_execute(conn, "ALTER TABLE smart_plugs ADD COLUMN mqtt_power_path VARCHAR(100)")
-    await _safe_execute(conn, "ALTER TABLE smart_plugs ADD COLUMN mqtt_energy_path VARCHAR(100)")
-    await _safe_execute(conn, "ALTER TABLE smart_plugs ADD COLUMN mqtt_state_path VARCHAR(100)")
-    await _safe_execute(conn, "ALTER TABLE smart_plugs ADD COLUMN mqtt_multiplier REAL DEFAULT 1.0")
-
-    # Migration: Add enhanced MQTT smart plug fields (separate topics and multipliers)
-    await _safe_execute(conn, "ALTER TABLE smart_plugs ADD COLUMN mqtt_power_topic VARCHAR(200)")
-    await _safe_execute(conn, "ALTER TABLE smart_plugs ADD COLUMN mqtt_power_multiplier REAL DEFAULT 1.0")
-    await _safe_execute(conn, "ALTER TABLE smart_plugs ADD COLUMN mqtt_energy_topic VARCHAR(200)")
-    await _safe_execute(conn, "ALTER TABLE smart_plugs ADD COLUMN mqtt_energy_multiplier REAL DEFAULT 1.0")
-    await _safe_execute(conn, "ALTER TABLE smart_plugs ADD COLUMN mqtt_state_topic VARCHAR(200)")
-    await _safe_execute(conn, "ALTER TABLE smart_plugs ADD COLUMN mqtt_state_on_value VARCHAR(50)")
+    await migrate_mqtt_smart_plug_fields(conn, _safe_execute)
 
     # Migration: Copy existing mqtt_topic to mqtt_power_topic for backward compatibility
     try:

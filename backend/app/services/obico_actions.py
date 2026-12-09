@@ -60,6 +60,8 @@ async def _turn_off_linked_plugs(printer_id: int) -> None:
                 continue
             try:
                 service = await smart_plug_manager.get_service_for_plug(plug, db)
+                if await smart_plug_manager.is_mqtt_meter(plug.id, db):
+                    continue
                 if await service.turn_off(plug):
                     await smart_plug_manager.on_plug_switched(plug, False, db, automatic=True)
                     logger.info("Obico action: turned off plug %s for printer %s", plug.name, printer_id)

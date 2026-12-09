@@ -772,7 +772,7 @@ async def create_queue_items(
         ):
             raise HTTPException(404, "Batch not found")
         await _ensure_batch_in_scope(db, existing_batch.id, visibility.printer_ids)
-        if not reopen_batch_for_add(existing_batch):
+        if not await reopen_batch_for_add(db, existing_batch):
             raise HTTPException(400, "Cannot add items to a non-active batch")
         batch = existing_batch
         batch_id = existing_batch.id
@@ -1107,56 +1107,57 @@ async def update_batch(
     """Edit an order's header and targets, retaining previously dispatched jobs."""
     visibility = await resolve_row_visibility(db, access.user, access.api_key)
     current_user = visibility.user
-    batch = await _load_batch_for_write(db, batch_id, current_user, visibility.printer_ids, Permission.QUEUE_UPDATE_ALL)
+    async with batch_dispatch_lock(db, batch_id):
+        batch = await _load_batch_for_write(
+            db, batch_id, current_user, visibility.printer_ids, Permission.QUEUE_UPDATE_ALL
+        )
+        if "legacy_status" in data.model_fields_set:
+            raise HTTPException(400, "Batch status is managed by the queue. Use DELETE to cancel the batch.")
 
-    plate_targets = _validate_plate_targets(data.plates)
-    if data.project_id is not None:
-        await _validate_batch_project(db, data.project_id, current_user)
+        plate_targets = _validate_plate_targets(data.plates)
+        if data.project_id is not None:
+            await _validate_batch_project(db, data.project_id, current_user)
 
-    if data.name is not None:
-        if not data.name.strip():
-            raise HTTPException(400, "Batch name is required")
-        batch.name = data.name.strip()[:255]
-    if data.project_id is not None:
-        batch.project_id = data.project_id
-    if data.due_date is not None:
-        batch.due_date = data.due_date
-    if data.notes is not None:
-        batch.notes = data.notes
-    if data.status is not None:
-        batch.status = data.status
+        if data.name is not None:
+            if not data.name.strip():
+                raise HTTPException(400, "Batch name is required")
+            batch.name = data.name.strip()[:255]
+        if data.project_id is not None:
+            batch.project_id = data.project_id
+        if data.due_date is not None:
+            batch.due_date = data.due_date
+        if data.notes is not None:
+            batch.notes = data.notes
 
-    if plate_targets is not None:
-        existing = {row.plate_id: row for row in batch.plates}
-        for target in plate_targets:
-            row = existing.pop(target.plate_id, None)
-            if row is None:
-                db.add(
-                    PrintBatchPlate(
-                        batch_id=batch.id,
-                        plate_id=target.plate_id,
-                        plate_name=target.plate_name,
-                        quantity_target=target.quantity_target,
-                        sort_order=target.sort_order,
+        if plate_targets is not None:
+            existing = {row.plate_id: row for row in batch.plates}
+            for target in plate_targets:
+                row = existing.pop(target.plate_id, None)
+                if row is None:
+                    db.add(
+                        PrintBatchPlate(
+                            batch_id=batch.id,
+                            plate_id=target.plate_id,
+                            plate_name=target.plate_name,
+                            quantity_target=target.quantity_target,
+                            sort_order=target.sort_order,
+                        )
                     )
-                )
-            else:
-                row.quantity_target = target.quantity_target
-                row.sort_order = target.sort_order
-                if target.plate_name is not None:
-                    row.plate_name = target.plate_name
-        # Plates absent from the payload are dropped — the list is the order.
-        for orphan in existing.values():
-            await db.delete(orphan)
-        batch.quantity = max(1, sum(t.quantity_target for t in plate_targets))
+                else:
+                    row.quantity_target = target.quantity_target
+                    row.sort_order = target.sort_order
+                    if target.plate_name is not None:
+                        row.plate_name = target.plate_name
+            # Plates absent from the payload are dropped — the list is the order.
+            for orphan in existing.values():
+                await db.delete(orphan)
+            batch.quantity = max(1, sum(t.quantity_target for t in plate_targets))
 
-    await db.flush()
-    await db.refresh(batch)
-    # Raising a target on a finished order reopens it; lowering one on a
-    # running order can complete it.
-    await refresh_batch_status(db, batch)
-    await db.commit()
-    await db.refresh(batch)
+        await db.flush()
+        await db.refresh(batch)
+        await refresh_batch_status(db, batch)
+        await db.commit()
+        await db.refresh(batch)
 
     logger.info("Updated batch %s", batch.id)
     return await _build_batch_response(db, batch)
@@ -1336,31 +1337,27 @@ async def cancel_batch(
     access: OwnershipAccess = Depends(require_permission_with_key(Permission.QUEUE_DELETE_ALL)),
 ):
     """Cancel all pending items in a batch and mark batch as cancelled."""
-    result = await db.execute(select(PrintBatch).where(PrintBatch.id == batch_id))
-    batch = result.scalar_one_or_none()
-    if not batch:
-        raise HTTPException(404, "Batch not found")
-
-    await _ensure_batch_in_scope(db, batch_id, access.printer_ids)
-    # Cancel all pending queue items in this batch
-    result = await db.execute(
-        select(PrintQueueItem).where(and_(PrintQueueItem.batch_id == batch_id, PrintQueueItem.status == "pending"))
-    )
-    pending_items = result.scalars().all()
-    cancelled_count = 0
-    for item in pending_items:
-        item.status = "cancelled"
-        item.completed_at = datetime.now(timezone.utc)
-        cancelled_count += 1
-
-    batch.status = "cancelled"
-    await db.commit()
+    async with batch_dispatch_lock(db, batch_id):
+        batch = await db.scalar(select(PrintBatch).where(PrintBatch.id == batch_id).with_for_update())
+        if batch is None:
+            raise HTTPException(404, "Batch not found")
+        await _ensure_batch_in_scope(db, batch_id, access.printer_ids)
+        cancelled_ids = (
+            await db.scalars(
+                update(PrintQueueItem)
+                .where(PrintQueueItem.batch_id == batch_id, PrintQueueItem.status == "pending")
+                .values(status="cancelled", completed_at=datetime.now(timezone.utc))
+                .returning(PrintQueueItem.id)
+            )
+        ).all()
+        batch.status = "cancelled"
+        await db.commit()
 
     from backend.app.services.print_scheduler import scheduler
 
-    for item in pending_items:
-        scheduler.notify_dispatch_cancelled(item.id)
-    return {"message": f"Batch cancelled, {cancelled_count} pending items cancelled"}
+    for item_id in cancelled_ids:
+        scheduler.notify_dispatch_cancelled(item_id)
+    return {"message": f"Batch cancelled, {len(cancelled_ids)} pending items cancelled"}
 
 
 async def _build_batch_response(

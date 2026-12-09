@@ -2,6 +2,8 @@ import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { localDateKey } from '../../utils/date';
+import { businessLayoutKey } from '../../utils/businessDashboardDisplay';
 import { BusinessDashboardPage } from '../../pages/BusinessDashboardPage';
 import i18n from '../../i18n';
 import { server } from '../mocks/server';
@@ -72,7 +74,7 @@ describe('BusinessDashboardPage runtime translations', () => {
     expect(screen.getByRole('button', { name: 'Inkomsten' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Kosten en marge' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Voorraad en verbruik' })).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'Periode' })).toHaveTextContent('afgelopen 30 dagen');
+    expect(screen.getByRole('button', { name: 'Altijd' })).toHaveAttribute('aria-expanded', 'false');
     expect(document.body).not.toHaveTextContent(/Zahlungswirksam|Lager & Verbrauch|Nächster Schritt|keine Daten|Aufwärmphase/);
   });
 
@@ -130,5 +132,63 @@ describe('BusinessDashboardPage runtime translations', () => {
     expect(csv).toContain('"Bankoverschrijving"');
     expect(csv).toContain('30,00');
     expect(csv).not.toMatch(/Zahlungsstatus|Zahlungseingänge|Kunde #|bank_transfer/);
+  });
+});
+
+describe('Business dashboard timeframe and layouts', () => {
+  it('applies the selected custom range to archive queries and retains it across tabs', async () => {
+    const user = userEvent.setup();
+    const requested: URLSearchParams[] = [];
+    server.use(http.get('/api/v1/archives/stats', ({ request }) => {
+      requested.push(new URL(request.url).searchParams);
+      return HttpResponse.json({ total_prints: 0 });
+    }));
+    render(<BusinessDashboardPage />);
+
+    await user.click(await screen.findByRole('button', { name: 'All Time' }));
+    const timeframe = screen.getByRole('group', { name: 'Period' });
+    expect(within(timeframe).getAllByRole('button').map(button => button.textContent)).toEqual([
+      'Today', 'This Week', 'This Month', 'Last 7 Days', 'Last 30 Days',
+      'Last 90 Days', 'This Year', 'All Time', 'Custom Range',
+    ]);
+    await user.click(within(timeframe).getByRole('button', { name: 'Custom Range' }));
+    const today = new Date();
+    const first = new Date(today.getFullYear(), today.getMonth(), 1);
+    const dateLabel = new Intl.DateTimeFormat('en', { dateStyle: 'long' });
+    await user.click(within(timeframe).getByRole('button', { name: 'From' }));
+    await user.click(await screen.findByRole('button', { name: dateLabel.format(first) }));
+    await user.click(within(timeframe).getByRole('button', { name: 'To' }));
+    await user.click(await screen.findByRole('button', { name: dateLabel.format(today) }));
+    await user.click(within(timeframe).getByRole('button', { name: 'Apply' }));
+    await waitFor(() => {
+      expect(requested.some(params => params.get('date_from') === localDateKey(first) && params.get('date_to') === localDateKey(today))).toBe(true);
+    });
+    await user.click(screen.getByRole('button', { name: 'Revenue', exact: true }));
+    expect(window.location.search).toContain('range=custom');
+    expect(window.location.search).toContain(`from=${localDateKey(first)}`);
+    expect(window.location.search).toContain(`to=${localDateKey(today)}`);
+  });
+
+  it('resets the current tab layout and preserves the other tab layout', async () => {
+    const user = userEvent.setup();
+    const storage = new Map<string, string>();
+    vi.mocked(localStorage.getItem).mockImplementation(key => storage.get(key) ?? null);
+    vi.mocked(localStorage.setItem).mockImplementation((key, value) => { storage.set(key, value); });
+    vi.mocked(localStorage.removeItem).mockImplementation(key => { storage.delete(key); });
+    window.history.replaceState({}, '', '/business-dashboard?tab=overview');
+    render(<BusinessDashboardPage />);
+    const overviewHeading = await screen.findByRole('heading', { name: /Financial trend/ });
+    await user.click(within(overviewHeading.parentElement!.parentElement!.parentElement!).getByRole('button', { name: 'Hide widget' }));
+    expect(overviewHeading).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Revenue', exact: true }));
+    const revenueHeading = await screen.findByRole('heading', { name: /Orders, offers and payment source/i });
+    await user.click(within(revenueHeading.parentElement!.parentElement!.parentElement!).getByRole('button', { name: 'Hide widget' }));
+    expect(revenueHeading).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Reset Layout' }));
+    expect(await screen.findByRole('heading', { name: /Orders, offers and payment source/i })).toBeVisible();
+
+    expect(JSON.parse(localStorage.getItem(businessLayoutKey('overview'))!).hidden).toContain('financialTrendWithCostsEnergyAndMargin');
+    expect(JSON.parse(localStorage.getItem(businessLayoutKey('revenue'))!).hidden).toEqual([]);
   });
 });

@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useMemo } from 'react';
+import { useState, useRef, useEffect, useId, useMemo } from 'react';
 import { Search, Loader2, ChevronDown, Cloud, CloudOff } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { NumberField , TextField} from '../ui';
@@ -11,8 +11,7 @@ export function FilamentSection({
   updateField,
   cloudAuthenticated,
   loadingCloudPresets,
-  presetInputValue,
-  setPresetInputValue,
+  presetRequired = false,
   selectedPresetOption,
   filamentOptions,
   availableBrands,
@@ -25,6 +24,9 @@ export function FilamentSection({
   const { t: translateInterface } = useTranslation();
   const { t } = useTranslation();
   const [presetDropdownOpen, setPresetDropdownOpen] = useState(false);
+  const [presetSearch, setPresetSearch] = useState('');
+  const presetInputId = useId();
+  const presetName = formData.slicer_filament_name || selectedPresetOption?.displayName || formData.slicer_filament;
   const [brandDropdownOpen, setBrandDropdownOpen] = useState(false);
   const [subtypeDropdownOpen, setSubtypeDropdownOpen] = useState(false);
   const [materialDropdownOpen, setMaterialDropdownOpen] = useState(false);
@@ -40,10 +42,15 @@ export function FilamentSection({
 
   // Close dropdowns on outside click
   useEffect(() => {
-    const handleClick = (e: MouseEvent) => {
-      if (presetRef.current && !presetRef.current.contains(e.target as Node)) {
+    const handlePresetPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node;
+      const keyboardClick = target instanceof Element && target.closest('[data-virtual-keyboard]');
+      if (presetRef.current && !presetRef.current.contains(target) && !keyboardClick) {
         setPresetDropdownOpen(false);
       }
+    };
+
+    const handleClick = (e: MouseEvent) => {
       if (materialRef.current && !materialRef.current.contains(e.target as Node)) {
         setMaterialDropdownOpen(false);
       }
@@ -54,19 +61,24 @@ export function FilamentSection({
         setSubtypeDropdownOpen(false);
       }
     };
+    // The kiosk keyboard can dismiss on pointerdown, before mousedown reaches the page.
+    document.addEventListener('pointerdown', handlePresetPointerDown, true);
     document.addEventListener('mousedown', handleClick);
-    return () => document.removeEventListener('mousedown', handleClick);
+    return () => {
+      document.removeEventListener('pointerdown', handlePresetPointerDown, true);
+      document.removeEventListener('mousedown', handleClick);
+    };
   }, []);
 
   // Filtered presets based on search
   const filteredPresets = useMemo(() => {
-    if (!presetInputValue) return filamentOptions;
-    const search = presetInputValue.toLowerCase();
+    if (!presetSearch) return filamentOptions;
+    const search = presetSearch.toLowerCase();
     return filamentOptions.filter(o =>
       o.displayName.toLowerCase().includes(search) ||
       o.code.toLowerCase().includes(search),
     );
-  }, [filamentOptions, presetInputValue]);
+  }, [filamentOptions, presetSearch]);
 
   // Filtered brands
   const filteredBrands = useMemo(() => {
@@ -112,7 +124,7 @@ export function FilamentSection({
   // Handle preset selection
   const handlePresetSelect = (option: FilamentOption) => {
     updateField('slicer_filament', option.code);
-    setPresetInputValue(option.displayName);
+    updateField('slicer_filament_name', option.displayName);
     setPresetDropdownOpen(false);
 
     // Auto-fill material, brand, subtype from preset name
@@ -120,6 +132,20 @@ export function FilamentSection({
     if (parsed.material) updateField('material', parsed.material);
     if (parsed.brand) updateField('brand', parsed.brand);
     if (parsed.variant) updateField('subtype', parsed.variant);
+  };
+
+  const openPresetSearch = () => {
+    if (!presetDropdownOpen) {
+      setPresetSearch('');
+      setPresetDropdownOpen(true);
+    }
+  };
+
+  const clearPreset = () => {
+    updateField('slicer_filament', '');
+    updateField('slicer_filament_name', null);
+    presetRef.current?.focus();
+    setPresetDropdownOpen(false);
   };
 
   return (
@@ -140,51 +166,78 @@ export function FilamentSection({
       {/* Slicer Preset (autocomplete) — hidden in quick-add mode */}
       {!quickAdd && (
         <div>
-          <label className="block text-sm font-medium text-bambu-gray mb-1">
-            {t('inventory.slicerPreset')} *
-          </label>
-          <div className="relative" ref={presetRef}>
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-bambu-gray/50 pointer-events-none" />
-            <TextField
-              type="text"
-              className="w-full pl-9 pr-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white text-sm placeholder:text-bambu-gray/50 focus:outline-none focus:border-bambu-green"
-              placeholder={t('inventory.searchPresets')}
-              value={presetInputValue}
-              onChange={(e) => {
-                setPresetInputValue(e.target.value);
-                setPresetDropdownOpen(true);
-              }}
-              onFocus={() => {
-                setPresetDropdownOpen(true);
-                setPresetInputValue('');
-              }}
-            />
-            {presetDropdownOpen && (
-              <div className="absolute z-50 w-full mt-1 bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-lg shadow-lg max-h-64 overflow-y-auto">
-                {filteredPresets.length === 0 ? (
-                  <div className="px-3 py-2 text-sm text-bambu-gray">{t('inventory.noPresetsFound')}</div>
-                ) : (
-                  filteredPresets.map(option => (
-                    <button
-                      key={`${option.code}::${option.name}`}
-                      type="button"
-                      className={`w-full px-3 py-2 text-left text-sm hover:bg-bambu-dark-tertiary truncate ${
-                        selectedPresetOption?.code === option.code
-                          ? 'bg-bambu-green/10 text-bambu-green'
-                          : 'text-white'
-                      }`}
-                      onClick={() => handlePresetSelect(option)}
-                    >
-                      {option.displayName}
-                    </button>
-                  ))
-                )}
-              </div>
-            )}
+          <div
+            ref={presetRef}
+            tabIndex={-1}
+            onBlur={e => {
+              // SpoolBuddy blurs the input when its on-screen keyboard closes.
+              if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setPresetDropdownOpen(false);
+            }}
+            onKeyDown={e => {
+              if (e.key === 'Escape' && presetDropdownOpen) {
+                e.stopPropagation();
+                setPresetDropdownOpen(false);
+              }
+            }}
+          >
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <label htmlFor={presetInputId} className="text-sm font-medium text-bambu-gray">
+                {t('inventory.slicerPreset')}{presetRequired && ' *'}
+              </label>
+              {!presetRequired && presetName && (
+                <button
+                  type="button"
+                  className="min-h-8 rounded px-2 text-sm text-bambu-gray hover:text-white focus-visible:outline focus-visible:outline-bambu-green"
+                  aria-label={`${t('common.remove')} (${t('inventory.slicerPreset')})`}
+                  onClick={clearPreset}
+                >
+                  {t('common.remove')}
+                </button>
+              )}
+            </div>
+            <div className="relative">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-bambu-gray/50 pointer-events-none" />
+              <TextField
+                type="text"
+                className="w-full pl-9 pr-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white text-sm placeholder:text-bambu-gray/50 focus:outline-none focus:border-bambu-green"
+                id={presetInputId}
+                aria-required={presetRequired || undefined}
+                placeholder={t('inventory.searchPresets')}
+                value={presetDropdownOpen ? presetSearch : presetName}
+                onChange={(e) => {
+                  setPresetSearch(e.target.value);
+                  setPresetDropdownOpen(true);
+                }}
+                onFocus={openPresetSearch}
+                onClick={openPresetSearch}
+              />
+              {presetDropdownOpen && (
+                <div className="absolute z-50 w-full mt-1 bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-lg shadow-lg max-h-64 overflow-y-auto">
+                  {filteredPresets.length === 0 ? (
+                    <div className="px-3 py-2 text-sm text-bambu-gray">{t('inventory.noPresetsFound')}</div>
+                  ) : (
+                    filteredPresets.map(option => (
+                      <button
+                        key={`${option.code}::${option.name}`}
+                        type="button"
+                        className={`w-full px-3 py-2 text-left text-sm hover:bg-bambu-dark-tertiary truncate ${
+                          selectedPresetOption?.code === option.code && presetName === option.displayName
+                            ? 'bg-bambu-green/10 text-bambu-green'
+                            : 'text-white'
+                        }`}
+                        onClick={() => handlePresetSelect(option)}
+                      >
+                        {option.displayName}
+                      </button>
+                    ))
+                  )}
+                </div>
+              )}
+            </div>
           </div>
-          {selectedPresetOption && (
+          {formData.slicer_filament && (
             <div className="mt-1 text-xs text-bambu-gray">
-              {t('inventory.selectedPreset')}: <span className="font-mono text-bambu-green">{selectedPresetOption.code}</span>
+              {t('inventory.selectedPreset')}: <span className="font-mono text-bambu-green">{formData.slicer_filament}</span>
             </div>
           )}
           {errors?.slicer_filament && (

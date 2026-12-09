@@ -1,5 +1,8 @@
 <p align="center">
-  <img src="static/img/printops_logo.svg" alt="PrintOps logo" width="360">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/printops-readme-logo-dark.svg">
+    <img src="docs/images/printops-readme-logo-light.svg" alt="PrintOps logo" width="360">
+  </picture>
 </p>
 
 <h1 align="center">PrintOps</h1>
@@ -249,6 +252,14 @@ promise that every workflow is finished in the current release.
 
 Contributions are welcome. Start with an issue so scope and direction can be
 agreed before implementation.
+
+## Contributors
+
+- [ichwars](https://github.com/ichwars)
+- [xeonixo](https://github.com/xeonixo)
+- [Codex](https://github.com/codex)
+
+See the [full contributor list](https://github.com/ichwars/PrintOps/graphs/contributors).
 
 ## License, origin, and independence
 

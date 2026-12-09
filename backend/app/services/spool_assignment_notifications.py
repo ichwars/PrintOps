@@ -11,11 +11,9 @@ from backend.app.services.notification_service import notification_service
 from backend.app.services.printer_manager import printer_manager, printer_tray_layout
 from backend.app.utils.tray_ids import (
     EXTERNAL_DEPUTY_ID,
-    RACK_EXTERNAL_IDS,
-    AmsType,
     TrayLayout,
     decode_wire_slot,
-    external_hotend,
+    slot_label_from_global_tray,
 )
 
 
@@ -25,30 +23,6 @@ def _global_tray_from_assignment(ams_id: int, tray_id: int, layout: TrayLayout |
         # Older records keep the left external spool as its own ams_id.
         return EXTERNAL_DEPUTY_ID + tray_id
     return (layout or TrayLayout()).tray_from_slot_key(ams_id, tray_id)
-
-
-def _slot_label_from_global_tray(global_tray_id: int, layout: TrayLayout | None = None) -> str:
-    """Return a human-readable slot label from a global tray ID."""
-    layout = layout or TrayLayout()
-    if (layout.rack and layout.is_external(global_tray_id)) or (
-        RACK_EXTERNAL_IDS.start <= global_tray_id < EXTERNAL_DEPUTY_ID
-    ):
-        # One external input per hotend, numbered like Bambu Studio's "Ext-n".
-        # 247-253 are only ever such inputs, so they read so without a layout.
-        return f"Ext-{external_hotend(global_tray_id) + 1}"
-    if global_tray_id == 254:
-        return "Ext-L"
-    if global_tray_id == 255:
-        return "Ext-R"
-    if global_tray_id >= 128:
-        return f"HT-{chr(65 + (global_tray_id - 128))}"
-    ams_id, tray_id = layout.slot_key(global_tray_id)
-    kind = layout.ams_type(ams_id)
-    if kind == AmsType.ZMULTI_A:
-        return f"3H-{tray_id + 1}"
-    if kind == AmsType.ZMULTI_B:
-        return f"B-{tray_id + 1}"
-    return f"{chr(65 + ams_id)}{tray_id + 1}"
 
 
 def _tray_profile_and_color_for_global_id(state: PrinterState | None, global_tray_id: int) -> tuple[str, str]:
@@ -144,7 +118,7 @@ async def _send_missing_assignment_notification(printer_id: int, printer_name: s
     for global_id in missing:
         profile, color = _tray_profile_and_color_for_global_id(state, global_id)
         missing_slots.append(
-            {"slot": _slot_label_from_global_tray(global_id, layout), "profile": profile, "color": color}
+            {"slot": slot_label_from_global_tray(global_id, layout), "profile": profile, "color": color}
         )
     await ws_manager.send_missing_spool_assignment(
         printer_id=printer_id,

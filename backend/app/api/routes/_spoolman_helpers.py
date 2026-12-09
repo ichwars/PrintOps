@@ -141,23 +141,21 @@ def _safe_optional_float(value: object) -> float | None:
     return None
 
 
-def _extract_extra_str(extra: dict, key: str) -> str:
-    """Extract a JSON-encoded string from a Spoolman extra dict.
+def _extract_extra_str(extra: dict, key: str, *, default: str = "") -> str:
+    """Read a Spoolman extra string while preserving an explicitly empty value.
 
-    Spoolman stores extra values as JSON-stringified text — a stored string
-    "GFL05" appears as `'"GFL05"'` (six chars including the quotes). This
-    unwraps that, returning the bare string. Returns "" for missing keys,
-    non-strings, or invalid JSON.
+    Spoolman normally stores JSON-encoded strings. Accept legacy bare strings
+    and use the default when the key is absent or its value is not a string.
     """
     raw = extra.get(key)
     if not isinstance(raw, str):
-        return ""
+        return default
     try:
         decoded = json.loads(raw)
     except (json.JSONDecodeError, ValueError):
         # Tolerate bare-string values written without JSON encoding.
         return raw
-    return decoded if isinstance(decoded, str) else ""
+    return decoded if isinstance(decoded, str) else default
 
 
 def _extract_extra_float(extra: dict, key: str) -> float | None:
@@ -332,10 +330,10 @@ def _map_spoolman_spool(spool: dict) -> MappedSpoolFields:
         # BambuStudio slicer preset — Spoolman has no native field, so the
         # update endpoint persists these under bambu_slicer_filament[_name]
         # in the spool's extra dict. Values are JSON-encoded strings; an
-        # empty string ("") means cleared. Falls back to Spoolman's
-        # filament_name for slicer_filament_name when nothing is stored.
+        # empty string ("") means cleared. Use the Spoolman filament name
+        # as a legacy fallback when there is no stored preset name.
         "slicer_filament": (_extract_extra_str(extra, "bambu_slicer_filament") or None),
-        "slicer_filament_name": (_extract_extra_str(extra, "bambu_slicer_filament_name") or (filament_name or None)),
+        "slicer_filament_name": _extract_extra_str(extra, "bambu_slicer_filament_name", default=filament_name) or None,
         "nozzle_temp_min": nozzle_temp_min,
         "nozzle_temp_max": None,
         "note": spool.get("comment") or None,

@@ -65,6 +65,10 @@ CloseApplications=no
 Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "german"; MessagesFile: "compiler:Languages\German.isl"
 
+[CustomMessages]
+english.OpenDashboard=Open PrintOps Dashboard
+german.OpenDashboard=PrintOps-Dashboard öffnen
+
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional shortcuts:"; Flags: unchecked
 Name: "firewallrule"; Description: "Add Windows Firewall rule for PrintOps (port {#DefaultPort})"; GroupDescription: "Network:"
@@ -101,8 +105,8 @@ Name: "{commonappdata}\PrintOps\logs"; Permissions: users-modify
 
 [Icons]
 Name: "{group}\Open PrintOps Dashboard"; Filename: "http://localhost:{#DefaultPort}"; IconFilename: "{app}\printops.ico"
-Name: "{group}\PrintOps Logs"; Filename: "{commonappdata}\PrintOps\logs"
-Name: "{group}\Uninstall PrintOps"; Filename: "{uninstallexe}"
+Name: "{group}\PrintOps Logs"; Filename: "{commonappdata}\PrintOps\logs"; IconFilename: "{app}\printops.ico"
+Name: "{group}\Uninstall PrintOps"; Filename: "{uninstallexe}"; IconFilename: "{app}\printops.ico"
 Name: "{commondesktop}\PrintOps"; Filename: "http://localhost:{#DefaultPort}"; IconFilename: "{app}\printops.ico"; Tasks: desktopicon
 
 [Run]
@@ -114,8 +118,8 @@ Filename: "{app}\service\install-service.bat"; Parameters: """{app}"" ""{commona
 ; firewall centrally and prefer to handle this themselves.
 Filename: "netsh.exe"; Parameters: "advfirewall firewall add rule name=""PrintOps Dashboard"" dir=in action=allow protocol=TCP localport={#DefaultPort}"; Flags: runhidden waituntilterminated; Tasks: firewallrule; StatusMsg: "Adding firewall rule..."
 
-; Open the dashboard in the user's default browser at the end of install
-Filename: "http://localhost:{#DefaultPort}"; Flags: shellexec postinstall nowait skipifsilent; Description: "Open PrintOps Dashboard"
+; Check service readiness and then open the browser under the original user.
+Filename: "{app}\python\pythonw.exe"; Parameters: """{app}\service\dashboard_launcher.py"" {#DefaultPort} {language}"; Flags: postinstall runasoriginaluser skipifsilent waituntilterminated; Description: "{cm:OpenDashboard}"
 
 [UninstallRun]
 ; Stop + deregister the service before file removal. RunOnceId makes the
@@ -165,16 +169,4 @@ begin
     // and it's released the moment the process exits.
     Sleep(1500);
   end;
-end;
-
-// Pre-install check: refuse to install if port 8000 is already in use by
-// something other than a previous PrintOps install. This catches the
-// "I have something else on 8000" case early instead of after install.
-function InitializeSetup(): Boolean;
-begin
-  Result := True;
-  // TODO: optional port-conflict check. Inno Setup doesn't have a
-  // native socket API; would need a tiny helper exe or a netstat parse.
-  // Defer to v1.1 — for v1, accept that conflicts surface at first
-  // service start and the user reads the log.
 end;

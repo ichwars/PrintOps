@@ -207,6 +207,7 @@ export default {
     logout: 'Sair',
     installApp: 'Instalar app',
     installAppSuccess: 'PrintOps foi instalado',
+    installAppIosHint: 'Para instalar o PrintOps no seu iPhone ou iPad: toque no botão Compartilhar no Safari e escolha “Adicionar à Tela de Início”.',
   },
 
   printops: {
@@ -220,10 +221,28 @@ export default {
       calculation: 'Cálculo',
       customers: 'Clientes',
       invoice: 'Fatura',
+      "reorder": "Reposição",
     },
   },
 
   orders: {
+    documentDetails: {
+      invoicePositions: "Itens da fatura",
+      positions: "Itens do documento",
+      orderPositions: "Itens do pedido",
+      offerPositions: "Itens do orçamento",
+      noPositions: "Nenhum item disponível.",
+      unitPriceNet: "Preço unitário líquido",
+      lineTotalNet: "Total líquido do item",
+    },
+    rowActions: {
+      openOrder: "Abrir pedido",
+      openOffer: "Abrir orçamento",
+      openDocument: "Abrir documento",
+      cancelOrder: "Cancelar pedido",
+      showOffers: "Mostrar orçamentos",
+      showInvoices: "Mostrar faturas",
+    },
     default: 'Default',
     businessProfile: { title: 'Business Profile', loading: 'Loading business profiles...', error: 'Unable to load business profiles.', empty: 'No business profiles yet.', permissionDenied: 'You do not have permission to view business profiles.', add: 'Add business profile', includeInactive: 'Include inactive profiles', profile: 'Profile', country: 'Country', currency: 'Currency', timezone: 'Timezone', billingMode: 'Billing mode', status: 'Status', actions: 'Actions', active: 'Active', inactive: 'Inactive', edit: 'Edit {{name}}', setDefault: 'Set {{name}} as default', activate: 'Activate {{name}}', deactivate: 'Deactivate {{name}}', delete: 'Delete {{name}}', deleteConfirm: 'Delete {{name}}? This cannot be undone.', dismiss: 'Dismiss', createTitle: 'Add business profile', editTitle: 'Edit business profile', identity: 'Identity', address: 'Address', taxAndBank: 'Tax and bank', localeSection: 'Locale', profileName: 'Profile name', legalName: 'Legal name', tradingName: 'Trading name', profileCountry: 'Profile country', street: 'Street', city: 'City', postalCode: 'Postal code', addAddress: 'Add address', removeAddress: 'Remove address {{number}}', defaultAddress: 'Default address {{number}}', taxIdKind: 'Tax ID kind', taxIdValue: 'Tax ID value', addTaxId: 'Add tax ID', removeTaxId: 'Remove tax ID {{number}}', primaryTaxId: 'Primary tax ID {{number}}', bankAccountLabel: 'Bank account label', accountHolder: 'Account holder', bankName: 'Bank name', bankCountry: 'Bank country', bankCurrency: 'Bank currency', iban: 'IBAN', bic: 'BIC', accountNumber: 'Account number', routingNumber: 'Routing number', defaultBankAccount: 'Default bank account {{number}}', addBankAccount: 'Add bank account', removeBankAccount: 'Remove bank account {{number}}', locale: 'Locale', save: 'Save business profile' },
     customers: { title: 'Customers', subtitle: 'Customer master data for the selected business profile.', businessProfile: 'Business profile', loading: 'Loading customers...', error: 'Unable to load customers.', noBusinessProfile: 'No active business profile is available.', empty: 'No customers yet.', customer: 'Customer', discount: 'Discount', permissionDenied: 'You do not have permission to view customers.', configureProfiles: 'Configure business profiles', add: 'Add customer', search: 'Search customers', statusFilter: 'Customer status', kindFilter: 'Customer kind', emptyFiltered: 'No customers match the current filters.', number: 'Number', name: 'Name', primaryContact: 'Primary contact', billingAddress: 'Billing address', actions: 'Actions', view: 'View details', viewAria: 'View {{name}}', editCustomer: 'Edit customer', editAria: 'Edit {{name}}', deleteCustomer: 'Delete customer', deleteAria: 'Delete {{name}}', deleteTitle: 'Delete {{name}}?', deleteConfirm: 'This customer will be permanently deleted.', pagination: '{{start}}-{{end}} of {{total}}', previous: 'Previous page', next: 'Next page' ,
@@ -554,7 +573,12 @@ export default {
       "blockerSellableLine": "Add a sellable line or project plate.",
       "blockerProductionOperation": "Add a production operation or project plate.",
       "blockerInvalidProvenance": "The source data for a production operation is invalid.",
-      "shippingCost": "Shipping"
+      "shippingCost": "Shipping",
+      "acceptOfferConfirmTitle": "Accept offer?",
+      "searchOffers": "Search offers",
+      "searchOffersPlaceholder": "Number, calculation, or customer …",
+      "clearSearch": "Clear search",
+      "noOffersMatchSearch": "No offers match your search."
     },
 
     // Runtime commerce text. Older locales inherit the previously shipped English UI.
@@ -692,10 +716,6 @@ export default {
         "subtitle": "Inventory overview for filament, materials, and stock position.",
         "openFilament": "Open filament",
         "open": "Open",
-        "planned": "Planned",
-        "dataModelNext": "Data model follows in the next step",
-        "empty": "No records yet",
-        "foundation": "Foundation",
         "metrics": {
           "activeSpools": "Active spools",
           "lowStock": "Low stock",
@@ -708,42 +728,23 @@ export default {
           },
           "parts": {
             "title": "Material",
-            "body": "Reserved for purchased parts, packaging, hardware, and consumables."
+            "body": "Purchased parts, hardware, packaging and consumables — with live stock, reservations and reorder points."
           },
           "stock": {
             "title": "Stock position",
-            "body": "Reserved for stock movement, reorder needs, and dispatchable items."
+            "body": "Finished and trade goods with stock movements, reservations and reorder needs."
           }
         },
-        "page": {
-          "overview": {
-            "title": "Warehouse overview",
-            "subtitle": "Live filament status plus the next warehouse areas.",
-            "columns": [
-              "Area",
-              "Status",
-              "Next step"
-            ]
-          },
-          "parts": {
-            "title": "Material",
-            "subtitle": "Hardware, packaging, magnets, inserts, and consumables.",
-            "columns": [
-              "Item",
-              "Location",
-              "Status"
-            ]
-          },
-          "stock": {
-            "title": "Stock position",
-            "subtitle": "Inbound, reserved, available, and reorder-relevant stock.",
-            "columns": [
-              "Article",
-              "Available",
-              "Reorder point"
-            ]
-          }
-        }
+        "stats": {
+          "activeItems": "Active items",
+          "reserved": "Reserved",
+          "stockValue": "Stock value"
+        },
+        "reorder": {
+          "title": "Reorder needs",
+          "items": "items below reorder point",
+          "open": "Open reorder list"
+        },
       },
       "orderPage": {
         "empty": "No records yet",
@@ -788,6 +789,17 @@ export default {
         }
       },
       "warehouseGoods": {
+        "forecastPeriod": "Com base no consumo registrado nos últimos {{days}} dias.",
+        "forecastDailyUsage": "Consumo médio diário",
+        "forecastProjectedStock": "Estoque em {{days}} dias",
+        "forecastDaysToMinimum": "Dias até o estoque mínimo",
+        "forecastMinimumReached": "Estoque mínimo atingido",
+        "forecastNoConsumption": "Sem consumo no período",
+        "forecastEmpty": "Nenhum artigo ativo com controle de estoque.",
+        "quickBookingSaved": "Movimentação de estoque salva.",
+        "articleCount": "{{count}} artigos",
+        "articleCount_one": "{{count}} artigo",
+        "articleCount_other": "{{count}} artigos",
         "title": "Warehouse goods",
         "subtitle": "Sales articles, physical stock and reservations managed in PrintOps.",
         "search": "Search articles",
@@ -1597,6 +1609,45 @@ export default {
         "loadSuppliersFailed": "Suppliers could not be loaded. The spool can still be saved without changing procurement sources.",
         "offersNotReady": "Procurement sources are not fully loaded yet.",
         "saveOffersFailed": "Procurement sources could not be saved."
+      },
+      "warehouseReorder": {
+        "preparePurchaseOrder": "Criar rascunho de pedido",
+        "purchaseOrders": "Pedidos de compra",
+        "purchaseOrdersDescription": "Registre recebimentos parciais e consulte os comprovantes de cada pedido.",
+        "openOrders": "Pedidos em aberto",
+        "completedOrders": "Pedidos concluídos",
+        "noOpenOrders": "Nenhum pedido em aberto.",
+        "noCompletedOrders": "Nenhum pedido concluído.",
+        "receiptHistory": "Recebimentos de mercadorias",
+        "fullyReceived": "Recebido integralmente",
+        "orderNumber": "Número do pedido",
+        "orderedQuantity": "Pedido",
+        "noReceipts": "Ainda não há recebimentos de mercadoria registrados para este pedido.",
+        "receivedQuantity": "Recebido",
+        "openQuantity": "Pendente",
+        "reproduce": "Produzir mais",
+        "prepareProduction": "Preparar ordem de produção",
+        "productionProjectName": "Reposição · {{name}}",
+        "productionProjectDescription": "Artigo {{sku}}\nQuantidade de produção sugerida {{quantity}}",
+        "colProduce": "Quantidade a produzir",
+        "purchasingTitle": "Necessidade de compra",
+        "productionTitle": "Necessidade de produção",
+        "shoppingList": "Lista de compras",
+        "shoppingListEmpty": "A lista de compras está vazia.",
+        "addToShoppingList": "Adicionar {{name}} à lista de compras",
+        "onShoppingList": "{{name}} está na lista de compras",
+        "addedToShoppingList": "{{name}} foi adicionado à lista de compras.",
+        "removeFromShoppingList": "Remover {{name}} da lista de compras",
+        "shoppingListLoadError": "Não foi possível carregar a lista de compras.",
+        "shoppingListSaveError": "Não foi possível atualizar a lista de compras.",
+        "title": "Reorder needs",
+        "subtitle": "Reponha os produtos acabados por meio da produção e compre materiais.",
+        "empty": "No reorder needs.",
+        "open": "Open",
+        "summaryWarehouse": "Produtos acabados a produzir",
+        "summaryMaterial": "Materiais a comprar",
+        "summaryTotal": "Total",
+        "colSuggested": "Quantidade de compra recomendada"
       }
     },
 
@@ -2338,6 +2389,12 @@ export default {
   },
   // Common
   common: {
+    stockChecked: "Conferido",
+    confirmStockCheck: "Confirmar inventário",
+    stockCheckDescription: "Confirme que o estoque selecionado foi contado ou pesado.",
+    stockCheckFailed: "Não foi possível confirmar o inventário. Verifique se a seleção ainda está ativa.",
+    unitShortPiece: "un.",
+    scrollTableHorizontally: 'Rolar horizontalmente a tabela {{table}}',
     secretKept: 'O valor salvo será mantido.',
     secretReenter: 'Digite a credencial novamente para o destino alterado.',
     plusNMore: '+{{count}} outros',
@@ -2490,6 +2547,8 @@ export default {
       "title": "Status",
     },
     temperatures: {
+      actual: 'Atual',
+      target: 'Alvo',
       nozzle: 'Bico',
       // The H3C's nozzle on the toolhead, by its rack position (#3442).
       mounted: 'Bico {{n}}',
@@ -2706,7 +2765,7 @@ export default {
       printerUpdated: 'Impressora atualizada',
       failedToDelete: 'Falha ao excluir impressora',
       failedToAdd: 'Falha ao adicionar impressora',
-      connectionFailedNotAdded: 'Não foi possível conectar à impressora. Verifique o IP, o número de série e o código de acesso, e confirme que o modo somente LAN está ativado. A impressora não foi adicionada.',
+      connectionFailedNotAdded: 'Não foi possível conectar à impressora. Verifique o IP, o número de série e o código de acesso. A impressora não foi adicionada.',
       failedToUpdate: 'Falha ao atualizar impressora',
       commandSent: 'Comando enviado',
       failedToSendCommand: 'Falha ao enviar comando',
@@ -4518,6 +4577,7 @@ export default {
     messageTemplatesDescription: 'Personalize as mensagens de notificação para cada evento.',
     // API Keys section
     apiKeys: 'Chaves API',
+    apiMetricsNoAccess: "Sua conta não tem acesso a estas configurações de integração.",
     apiKeysDescription: 'Crie chaves API para integrações externas e webhooks.',
     createKey: 'Criar Chave',
     apiKeyCreated: 'Chave API criada com sucesso',
@@ -4618,6 +4678,8 @@ export default {
     tempFanPresetsChamber: 'Temperatura da câmara',
     tempFanPresetsFan: 'Velocidade do ventilador',
     tempFanPresetsReset: 'Restaurar padrões',
+    tempFanPresetsResetRow: 'Redefinir predefinições de {{row}}',
+    tempFanPresetsResetDone: 'Predefinições de {{row}} redefinidas',
     staggeredStart: 'Início escalonado',
     staggeredStartDescription: 'Tamanho de grupo e intervalo padrão ao escalonar inícios de lotes multi-impressora. Pode ser sobrescrito por lote no modal de impressão.',
     preheatTitle: 'Pré-aquecimento & Heat Soak',
@@ -5056,6 +5118,10 @@ export default {
     mqttPublishing: 'Publicação MQTT',
     mqttDescription: 'Publique eventos do PrintOps para um broker MQTT externo para integração com Node-RED, Home Assistant e outros sistemas de automação.',
     mqttEnableDescription: 'Publicar eventos no broker MQTT externo',
+    haDiscovery: 'Descoberta do Home Assistant',
+    haDiscoveryDescription: 'Anuncia cada impressora como dispositivo do Home Assistant — sensores e eventos aparecem automaticamente, sem YAML.',
+    discoveryPrefix: 'Prefixo de descoberta',
+    discoveryPrefixHint: 'O Home Assistant ouve este prefixo (padrão: homeassistant). Deve ser diferente do prefixo de tópicos.',
     brokerHostname: 'Hostname do broker',
     port: 'Porta',
     usernameOptional: 'Usuário (opcional)',
@@ -5065,7 +5131,7 @@ export default {
     prometheusMetrics: 'Métricas Prometheus',
     prometheusEndpointDescription: 'Expor métricas da impressora em <code>/api/v1/metrics</code> para monitoramento Prometheus/Grafana.',
     bearerTokenOptional: 'Token Bearer (opcional)',
-    bearerTokenHint: 'Se definido, as requisições devem incluir <code>Authorization: Bearer <token></code>',
+    bearerTokenHint: 'Se definido, as requisições devem incluir <code>Authorization: Bearer &lt;token&gt;</code>',
     metricsConnectionStatus: 'Status da conexão',
     metricsPrinterState: 'Estado da impressora (idle/printing/etc)',
     metricsPrintProgress: 'Progresso da impressão 0-100%',
@@ -8019,7 +8085,7 @@ useEmbedded: 'Usar as configurações internas do arquivo',
       confirmMessageOverwrite: 'As categorias selecionadas serão restauradas deste commit, sobrescrevendo as entradas que já existem localmente. Não é possível desfazer.',
       kprofilesOverwriteCaveat: 'Os perfis K são a exceção: gravar um slot sempre substitui a calibração na impressora.',
       tally: '{{restored}} restaurados, {{skipped}} ignorados, {{failed}} com falha',
-      reloadHint: 'Recarregue o Bambuddy para que os dados restaurados apareçam em todos os lugares.',
+      reloadHint: 'Recarregue o PrintOps para que os dados restaurados apareçam em todos os lugares.',
       partialHint: 'As categorias listadas acima foram concluídas e estão salvas. As que faltam não chegaram a ser executadas.',
       failed: 'Falha na restauração.',
       loadFailed: 'Não foi possível ler o repositório de backup.',
@@ -8057,7 +8123,7 @@ useEmbedded: 'Usar as configurações internas do arquivo',
         settingsUnknownSkipped: '{{count}} configurações desconhecidas foram ignoradas',
         settingsAddressKept: 'Os valores atuais de {{keys}} foram mantidos. Altere esses destinos em Configurações.',
         settingsCompanionSkipped: '{{keys}} ficaram desligados - a credencial que cada um precisa não pode ser restaurada de um backup e esta instância não tem nenhuma armazenada, então ligá-los deixaria a integração sem autenticação',
-        settingsMqttRelayFailed: 'Configurações MQTT restauradas, mas o relay não pôde ser reconectado - reinicie o Bambuddy',
+        settingsMqttRelayFailed: 'Configurações MQTT restauradas, mas o relay não pôde ser reconectado - reinicie o PrintOps',
         kprofilesAlwaysOverwrite: 'Os perfis K sempre sobrescrevem o slot correspondente na impressora',
         kprofilesAckUnreliable: 'Uma impressora que não responde ainda conta como restaurada - verifique os perfis na impressora',
         kprofilesPrinterMissing: 'Nenhuma impressora com o número de série {{serial}} - ignorado',
@@ -8834,6 +8900,7 @@ useEmbedded: 'Usar as configurações internas do arquivo',
     onValue: 'Valor ON',
     mqttPowerHint: 'O caminho JSON extrai o valor do payload JSON (ex: "power_l1"). Deixe vazio se o tópico publica valores numéricos brutos.\nUse multiplicador 0.001 para mW→W, 1000 para kW→W.',
     mqttEnergyHint: 'O caminho JSON extrai o valor do payload JSON. Deixe vazio para valores brutos.\nUse multiplicador 0.001 para Wh→kWh, 1000 para MWh→kWh.',
+    mqttEnergyTotalHint: "Para registrar o consumo na virada do dia, use um contador acumulado da mensagem MQTT.",
     mqttStateHint: 'O caminho JSON extrai o valor do payload JSON. Deixe vazio para valores brutos.\nValor ON: a string exata que significa "ON". Deixe vazio para detecção automática (ON, true, 1).',
     // REST smart plug
     restControl: 'Controle',
@@ -9117,6 +9184,7 @@ useEmbedded: 'Usar as configurações internas do arquivo',
       print_progress: 'Progresso',
       printer_offline: 'Impressora Offline',
       printer_error: 'Erro da Impressora',
+      print_pause_scripted: 'Pausa do fatiador atingida',
       filament_low: 'Filamento Baixo',
       maintenance_due: 'Manutenção Necessária',
       test: 'Teste',
@@ -9558,7 +9626,7 @@ useEmbedded: 'Usar as configurações internas do arquivo',
       nfcHint: 'A tag NFC será lida automaticamente',
       device: 'Dispositivo',
       syncWeight: 'Sincronizar peso',
-      weightSynced: 'Sincronizado!',
+      weightSynced: 'Sincronizado',
       unknownTag: 'Tag desconhecida',
       newTag: 'Nova tag detectada',
       onScale: 'na balança',
@@ -9586,7 +9654,7 @@ useEmbedded: 'Usar as configurações internas do arquivo',
       spoolDetected: 'Carretel Detectado',
       assignToAms: 'Atribuir ao AMS',
       syncWeight: 'Sincronizar Peso',
-      weightSynced: 'Sincronizado!',
+      weightSynced: 'Sincronizado',
       syncing: 'Sincronizando...',
       newTagDetected: 'Nova Tag Detectada',
       addToInventory: 'Adicionar ao Inventário',
@@ -10461,7 +10529,12 @@ useEmbedded: 'Usar as configurações internas do arquivo',
     noReadAccess: 'Você não tem permissão para visualizar previsões de inventário.',
     noWriteAccess: 'Você não tem permissão para modificar as configurações de previsão.',
   },
-  suppliers: { navTitle: 'Fornecedores', title: 'Fornecedores', subtitle: 'Gerencie os contatos e as condições de compra.', createTitle: 'Adicionar fornecedor', editTitle: 'Editar fornecedor', searchLabel: 'Buscar fornecedores', searchPlaceholder: 'Empresa, contato, e-mail, número do cliente …', activeFilter: 'Situação', loading: 'Carregando fornecedores …', empty: 'Nenhum fornecedor correspondente encontrado.', noContact: 'Sem dados de contato', leadTime: '{{count}} dias de prazo de entrega padrão', sections: { masterData: 'Dados cadastrais', contactAddress: 'Contato e endereço', procurement: 'Compras', internalNotes: 'Nota interna' }, fields: { name: 'Empresa', customerNumber: 'Número do cliente', active: 'Fornecedor ativo', contactName: 'Nome do contato', email: 'E-mail', phone: 'Telefone', website: 'Site', addressLine1: 'Linha de endereço 1', addressLine2: 'Linha de endereço 2', postalCode: 'CEP', city: 'Cidade', countryCode: 'Código do país', paymentTerms: 'Condições de pagamento', defaultLeadTime: 'Prazo de entrega padrão', internalNotes: 'Notas internas' }, filters: { active: 'Ativos', inactive: 'Inativos', all: 'Todos os fornecedores' }, actions: { create: 'Adicionar fornecedor', save: 'Salvar fornecedor', edit: 'Editar {{name}}', delete: 'Excluir fornecedor' }, validation: { nameRequired: 'O nome da empresa é obrigatório.' }, errors: { load: 'Não foi possível carregar os fornecedores.', save: 'Não foi possível salvar o fornecedor.', delete: 'Não foi possível excluir o fornecedor.', noReadPermission: 'Você não tem permissão para ver os fornecedores.' } },
+  suppliers: { navTitle: 'Fornecedores', title: 'Fornecedores', subtitle: 'Gerencie os contatos e as condições de compra.', createTitle: 'Adicionar fornecedor', editTitle: 'Editar fornecedor', searchLabel: 'Buscar fornecedores', searchPlaceholder: 'Empresa, contato, e-mail, número do cliente …', activeFilter: 'Situação', loading: 'Carregando fornecedores …', empty: 'Nenhum fornecedor correspondente encontrado.', noContact: 'Sem dados de contato', leadTime: '{{count}} dias de prazo de entrega padrão', sections: { masterData: 'Dados cadastrais', contactAddress: 'Contato e endereço', procurement: 'Compras', internalNotes: 'Nota interna' }, fields: { name: 'Empresa', customerNumber: 'Número do cliente', active: 'Fornecedor ativo', contactName: 'Nome do contato', email: 'E-mail', phone: 'Telefone', website: 'Site', addressLine1: 'Linha de endereço 1', addressLine2: 'Linha de endereço 2', postalCode: 'CEP', city: 'Cidade', countryCode: 'Código do país', paymentTerms: 'Condições de pagamento', defaultLeadTime: 'Prazo de entrega padrão', internalNotes: 'Notas internas' }, filters: { active: 'Ativos', inactive: 'Inativos', all: 'Todos os fornecedores' }, actions: { create: 'Adicionar fornecedor', save: 'Salvar fornecedor', edit: 'Editar {{name}}', delete: 'Excluir fornecedor' }, validation: { nameRequired: 'O nome da empresa é obrigatório.' }, errors: { load: 'Não foi possível carregar os fornecedores.', save: 'Não foi possível salvar o fornecedor.', delete: 'Não foi possível excluir o fornecedor.', noReadPermission: 'Você não tem permissão para ver os fornecedores.' },
+  "pagination": "{{start}}–{{end}} de {{total}}",
+  "previous": "Anterior",
+  "next": "Próximo",
+  "emptyFiltered": "Nenhum fornecedor corresponde aos filtros atuais.",
+  "clearSearch": "Limpar pesquisa" },
   storageSensors: {
     environment: "Ambiente",
     manage: "Sensores",

@@ -207,6 +207,7 @@ export default {
     logout: 'Çıkış',
     installApp: 'Uygulamayı yükle',
     installAppSuccess: 'PrintOps yüklendi',
+    installAppIosHint: 'PrintOps’u iPhone veya iPad’inize yüklemek için: Safari’deki Paylaş düğmesine dokunun ve “Ana Ekrana Ekle”yi seçin.',
   },
 
   printops: {
@@ -220,9 +221,27 @@ export default {
       calculation: 'Hesaplama',
       customers: 'Müşteriler',
       invoice: 'Fatura',
+      "reorder": "Yeniden sipariş",
     },
   },
   orders: {
+    documentDetails: {
+      invoicePositions: "Fatura kalemleri",
+      positions: "Belge kalemleri",
+      orderPositions: "Sipariş kalemleri",
+      offerPositions: "Teklif kalemleri",
+      noPositions: "Belge kalemi bulunmuyor.",
+      unitPriceNet: "Net birim fiyat",
+      lineTotalNet: "Net kalem toplamı",
+    },
+    rowActions: {
+      openOrder: "Siparişi aç",
+      openOffer: "Teklifi aç",
+      openDocument: "Belgeyi aç",
+      cancelOrder: "Siparişi iptal et",
+      showOffers: "Teklifleri göster",
+      showInvoices: "Faturaları göster",
+    },
     default: 'Default',
     businessProfile: { title: 'Business Profile', loading: 'Loading business profiles...', error: 'Unable to load business profiles.', empty: 'No business profiles yet.', permissionDenied: 'You do not have permission to view business profiles.', add: 'Add business profile', includeInactive: 'Include inactive profiles', profile: 'Profile', country: 'Country', currency: 'Currency', timezone: 'Timezone', billingMode: 'Billing mode', status: 'Status', actions: 'Actions', active: 'Active', inactive: 'Inactive', edit: 'Edit {{name}}', setDefault: 'Set {{name}} as default', activate: 'Activate {{name}}', deactivate: 'Deactivate {{name}}', delete: 'Delete {{name}}', deleteConfirm: 'Delete {{name}}? This cannot be undone.', dismiss: 'Dismiss', createTitle: 'Add business profile', editTitle: 'Edit business profile', identity: 'Identity', address: 'Address', taxAndBank: 'Tax and bank', localeSection: 'Locale', profileName: 'Profile name', legalName: 'Legal name', tradingName: 'Trading name', profileCountry: 'Profile country', street: 'Street', city: 'City', postalCode: 'Postal code', addAddress: 'Add address', removeAddress: 'Remove address {{number}}', defaultAddress: 'Default address {{number}}', taxIdKind: 'Tax ID kind', taxIdValue: 'Tax ID value', addTaxId: 'Add tax ID', removeTaxId: 'Remove tax ID {{number}}', primaryTaxId: 'Primary tax ID {{number}}', bankAccountLabel: 'Bank account label', accountHolder: 'Account holder', bankName: 'Bank name', bankCountry: 'Bank country', bankCurrency: 'Bank currency', iban: 'IBAN', bic: 'BIC', accountNumber: 'Account number', routingNumber: 'Routing number', defaultBankAccount: 'Default bank account {{number}}', addBankAccount: 'Add bank account', removeBankAccount: 'Remove bank account {{number}}', locale: 'Locale', save: 'Save business profile' },
     customers: { title: 'Customers', subtitle: 'Customer master data for the selected business profile.', businessProfile: 'Business profile', loading: 'Loading customers...', error: 'Unable to load customers.', noBusinessProfile: 'No active business profile is available.', empty: 'No customers yet.', customer: 'Customer', discount: 'Discount', permissionDenied: 'You do not have permission to view customers.', configureProfiles: 'Configure business profiles', add: 'Add customer', search: 'Search customers', statusFilter: 'Customer status', kindFilter: 'Customer kind', emptyFiltered: 'No customers match the current filters.', number: 'Number', name: 'Name', primaryContact: 'Primary contact', billingAddress: 'Billing address', actions: 'Actions', view: 'View details', viewAria: 'View {{name}}', editCustomer: 'Edit customer', editAria: 'Edit {{name}}', deleteCustomer: 'Delete customer', deleteAria: 'Delete {{name}}', deleteTitle: 'Delete {{name}}?', deleteConfirm: 'This customer will be permanently deleted.', pagination: '{{start}}-{{end}} of {{total}}', previous: 'Previous page', next: 'Next page' ,
@@ -553,7 +572,12 @@ export default {
       "blockerSellableLine": "Add a sellable line or project plate.",
       "blockerProductionOperation": "Add a production operation or project plate.",
       "blockerInvalidProvenance": "The source data for a production operation is invalid.",
-      "shippingCost": "Shipping"
+      "shippingCost": "Shipping",
+      "acceptOfferConfirmTitle": "Accept offer?",
+      "searchOffers": "Search offers",
+      "searchOffersPlaceholder": "Number, calculation, or customer …",
+      "clearSearch": "Clear search",
+      "noOffersMatchSearch": "No offers match your search."
     },
 
     // Runtime commerce text. Older locales inherit the previously shipped English UI.
@@ -691,10 +715,6 @@ export default {
         "subtitle": "Inventory overview for filament, materials, and stock position.",
         "openFilament": "Open filament",
         "open": "Open",
-        "planned": "Planned",
-        "dataModelNext": "Data model follows in the next step",
-        "empty": "No records yet",
-        "foundation": "Foundation",
         "metrics": {
           "activeSpools": "Active spools",
           "lowStock": "Low stock",
@@ -707,42 +727,23 @@ export default {
           },
           "parts": {
             "title": "Material",
-            "body": "Reserved for purchased parts, packaging, hardware, and consumables."
+            "body": "Purchased parts, hardware, packaging and consumables — with live stock, reservations and reorder points."
           },
           "stock": {
             "title": "Stock position",
-            "body": "Reserved for stock movement, reorder needs, and dispatchable items."
+            "body": "Finished and trade goods with stock movements, reservations and reorder needs."
           }
         },
-        "page": {
-          "overview": {
-            "title": "Warehouse overview",
-            "subtitle": "Live filament status plus the next warehouse areas.",
-            "columns": [
-              "Area",
-              "Status",
-              "Next step"
-            ]
-          },
-          "parts": {
-            "title": "Material",
-            "subtitle": "Hardware, packaging, magnets, inserts, and consumables.",
-            "columns": [
-              "Item",
-              "Location",
-              "Status"
-            ]
-          },
-          "stock": {
-            "title": "Stock position",
-            "subtitle": "Inbound, reserved, available, and reorder-relevant stock.",
-            "columns": [
-              "Article",
-              "Available",
-              "Reorder point"
-            ]
-          }
-        }
+        "stats": {
+          "activeItems": "Active items",
+          "reserved": "Reserved",
+          "stockValue": "Stock value"
+        },
+        "reorder": {
+          "title": "Reorder needs",
+          "items": "items below reorder point",
+          "open": "Open reorder list"
+        },
       },
       "orderPage": {
         "empty": "No records yet",
@@ -787,6 +788,17 @@ export default {
         }
       },
       "warehouseGoods": {
+        "forecastPeriod": "Son {{days}} günde kaydedilen stok tüketimine göre.",
+        "forecastDailyUsage": "Ortalama günlük tüketim",
+        "forecastProjectedStock": "{{days}} gün sonraki stok",
+        "forecastDaysToMinimum": "Asgari stok düzeyine kalan gün",
+        "forecastMinimumReached": "Asgari stok düzeyine ulaşıldı",
+        "forecastNoConsumption": "Bu dönemde tüketim yok",
+        "forecastEmpty": "Stok takibi yapılan etkin ürün yok.",
+        "quickBookingSaved": "Stok hareketi kaydedildi.",
+        "articleCount": "{{count}} ürün",
+        "articleCount_one": "{{count}} ürün",
+        "articleCount_other": "{{count}} ürün",
         "title": "Warehouse goods",
         "subtitle": "Sales articles, physical stock and reservations managed in PrintOps.",
         "search": "Search articles",
@@ -1596,6 +1608,45 @@ export default {
         "loadSuppliersFailed": "Suppliers could not be loaded. The spool can still be saved without changing procurement sources.",
         "offersNotReady": "Procurement sources are not fully loaded yet.",
         "saveOffersFailed": "Procurement sources could not be saved."
+      },
+      "warehouseReorder": {
+        "preparePurchaseOrder": "Satın alma siparişi taslağı oluştur",
+        "purchaseOrders": "Satın alma siparişleri",
+        "purchaseOrdersDescription": "Kısmi teslimatları kaydedin ve her siparişin mal girişlerini görüntüleyin.",
+        "openOrders": "Açık siparişler",
+        "completedOrders": "Tamamlanan siparişler",
+        "noOpenOrders": "Açık sipariş yok.",
+        "noCompletedOrders": "Tamamlanan sipariş yok.",
+        "receiptHistory": "Mal girişleri",
+        "fullyReceived": "Tamamı teslim alındı",
+        "orderNumber": "Sipariş numarası",
+        "orderedQuantity": "Sipariş edilen",
+        "noReceipts": "Bu sipariş için henüz mal kabulü kaydedilmedi.",
+        "receivedQuantity": "Teslim alındı",
+        "openQuantity": "Açık",
+        "reproduce": "Yeniden üret",
+        "prepareProduction": "Üretim emrini hazırla",
+        "productionProjectName": "Stok yenileme · {{name}}",
+        "productionProjectDescription": "Ürün {{sku}}\nÖnerilen üretim miktarı {{quantity}}",
+        "colProduce": "Üretilecek miktar",
+        "purchasingTitle": "Satın alma ihtiyacı",
+        "productionTitle": "Üretim ihtiyacı",
+        "shoppingList": "Alışveriş listesi",
+        "shoppingListEmpty": "Alışveriş listesi boş.",
+        "addToShoppingList": "{{name}} ürününü alışveriş listesine ekle",
+        "onShoppingList": "{{name}} alışveriş listesinde",
+        "addedToShoppingList": "{{name}} alışveriş listesine eklendi.",
+        "removeFromShoppingList": "{{name}} ürününü alışveriş listesinden çıkar",
+        "shoppingListLoadError": "Alışveriş listesi yüklenemedi.",
+        "shoppingListSaveError": "Alışveriş listesi güncellenemedi.",
+        "title": "Reorder needs",
+        "subtitle": "Tamamlanmış ürün stokunu üretimle yenileyin ve malzeme satın alın.",
+        "empty": "No reorder needs.",
+        "open": "Open",
+        "summaryWarehouse": "Üretilecek bitmiş ürünler",
+        "summaryMaterial": "Satın alınacak malzemeler",
+        "summaryTotal": "Total",
+        "colSuggested": "Önerilen satın alma miktarı"
       }
     },
 
@@ -2337,6 +2388,12 @@ export default {
   },
   // Ortak
   common: {
+    stockChecked: "Kontrol edildi",
+    confirmStockCheck: "Sayımı onayla",
+    stockCheckDescription: "Seçilen stokların sayıldığını veya tartıldığını onaylayın.",
+    stockCheckFailed: "Sayım onaylanamadı. Seçimin hâlâ etkin olduğunu kontrol edin.",
+    unitShortPiece: "ad.",
+    scrollTableHorizontally: '{{table}} tablosunu yatay kaydır',
     secretKept: 'Kayıtlı değer korunacak.',
     secretReenter: 'Değişen hedef için kimlik bilgisini yeniden girin.',
     plusNMore: '+{{count}} tane daha',
@@ -2489,6 +2546,8 @@ export default {
       "title": "Durum",
     },
     temperatures: {
+      actual: 'Anlık',
+      target: 'Hedef',
       nozzle: 'Nozul',
       // The H3C's nozzle on the toolhead, by its rack position (#3442).
       mounted: 'Nozul {{n}}',
@@ -2705,7 +2764,7 @@ export default {
       printerUpdated: 'Yazıcı güncellendi',
       failedToDelete: 'Yazıcı silinemedi',
       failedToAdd: 'Yazıcı eklenemedi',
-      connectionFailedNotAdded: 'Yazıcıya bağlanılamadı. IP, seri numarası ve erişim kodunu doğrulayın ve yalnızca LAN modunun açık olduğunu onaylayın. Yazıcı eklenmedi.',
+      connectionFailedNotAdded: 'Yazıcıya bağlanılamadı. IP, seri numarası ve erişim kodunu doğrulayın. Yazıcı eklenmedi.',
       failedToUpdate: 'Yazıcı güncellenemedi',
       commandSent: 'Komut gönderildi',
       failedToSendCommand: 'Komut gönderilemedi',
@@ -4767,6 +4826,7 @@ export default {
     messageTemplatesDescription: 'Her olay için bildirim mesajlarını özelleştirin.',
     // API Anahtarları bölümü
     apiKeys: 'API Anahtarları',
+    apiMetricsNoAccess: "Hesabınız bu entegrasyon ayarlarına erişemiyor.",
     apiKeysDescription: 'Harici entegrasyonlar ve webhook\'lar için API anahtarları oluşturun.',
     createKey: 'Anahtar Oluştur',
     apiKeyCreated: 'API Anahtarı Başarıyla Oluşturuldu',
@@ -4867,6 +4927,8 @@ export default {
     tempFanPresetsChamber: 'Hazne sıcaklığı',
     tempFanPresetsFan: 'Fan hızı',
     tempFanPresetsReset: 'Varsayılanlara sıfırla',
+    tempFanPresetsResetRow: '{{row}} ön ayarlarını sıfırla',
+    tempFanPresetsResetDone: '{{row}} ön ayarları sıfırlandı',
     staggeredStart: 'Kademeli Başlatma',
     staggeredStartDescription: 'Çoklu yazıcı toplu başlatmaları kademelendirilirken varsayılan grup boyutu ve aralığı. Baskı modalinde yığın başına geçersiz kılınabilir.',
     preheatTitle: 'Ön Isıtma & Heat Soak',
@@ -5316,6 +5378,10 @@ export default {
     mqttPublishing: 'MQTT Yayınlama',
     mqttDescription: 'Node-RED, Home Assistant ve diğer otomasyon sistemleriyle entegrasyon için PrintOps olaylarını harici bir MQTT brokerına yayınla.',
     mqttEnableDescription: 'Olayları harici MQTT brokerına yayınla',
+    haDiscovery: 'Home Assistant keşfi',
+    haDiscoveryDescription: 'Her yazıcıyı Home Assistant cihazı olarak duyurur — sensörler ve olaylar otomatik görünür, YAML gerekmez.',
+    discoveryPrefix: 'Keşif öneki',
+    discoveryPrefixHint: 'Home Assistant bu öneki dinler (varsayılan: homeassistant). Konu önekinden farklı olmalıdır.',
     brokerHostname: 'Broker ana bilgisayar adı',
     port: 'Port',
     usernameOptional: 'Kullanıcı adı (isteğe bağlı)',
@@ -5326,7 +5392,7 @@ export default {
     prometheusMetrics: 'Prometheus Metrikleri',
     prometheusEndpointDescription: 'Prometheus/Grafana izleme için yazıcı metriklerini <code>/api/v1/metrics</code> adresinde sun.',
     bearerTokenOptional: 'Bearer Belirteci (isteğe bağlı)',
-    bearerTokenHint: 'Ayarlandıysa, isteklerin <code>Authorization: Bearer <token></code> içermesi gerekir',
+    bearerTokenHint: 'Ayarlandıysa, isteklerin <code>Authorization: Bearer &lt;token&gt;</code> içermesi gerekir',
     metricsConnectionStatus: 'Bağlantı durumu',
     metricsPrinterState: 'Yazıcı durumu (boşta/yazdırılıyor/vb.)',
     metricsPrintProgress: 'Baskı ilerlemesi 0-100%',
@@ -8008,7 +8074,7 @@ useEmbeddedHint: 'Yukarıdaki profiller yerine tasarımcının ayarlarıyla (duv
       confirmMessageOverwrite: 'Seçilen kategoriler bu commit\'ten geri yüklenecek ve yerelde bulunan kayıtların üzerine yazılacak. Bu işlem geri alınamaz.',
       kprofilesOverwriteCaveat: 'K profilleri istisnadır: bir yuvaya yazmak yazıcıdaki kalibrasyonu her zaman değiştirir.',
       tally: '{{restored}} geri yüklendi, {{skipped}} atlandı, {{failed}} başarısız',
-      reloadHint: 'Geri yüklenen verilerin her yerde görünmesi için Bambuddy\'yi yeniden yükleyin.',
+      reloadHint: 'Geri yüklenen verilerin her yerde görünmesi için PrintOps\'yi yeniden yükleyin.',
       partialHint: 'Yukarıda listelenen kategoriler tamamlandı ve kaydedildi. Eksik olanlar hiç çalıştırılmadı.',
       failed: 'Geri yükleme başarısız oldu.',
       loadFailed: 'Yedek deposu okunamadı.',
@@ -8046,7 +8112,7 @@ useEmbeddedHint: 'Yukarıdaki profiller yerine tasarımcının ayarlarıyla (duv
         settingsUnknownSkipped: 'Bilinmeyen {{count}} ayar atlandı',
         settingsAddressKept: '{{keys}} için mevcut değerler korundu. Bu hedefleri Ayarlar bölümünden düzenleyin.',
         settingsCompanionSkipped: '{{keys}} kapalı bırakıldı - her birinin ihtiyaç duyduğu kimlik bilgisi bir yedekten geri yüklenemez ve bu örnekte kayıtlı değil, dolayısıyla açmak entegrasyonu kimlik doğrulamasız bırakırdı',
-        settingsMqttRelayFailed: 'MQTT ayarları geri yüklendi ancak röle yeniden bağlanamadı - Bambuddy\'yi yeniden başlatın',
+        settingsMqttRelayFailed: 'MQTT ayarları geri yüklendi ancak röle yeniden bağlanamadı - PrintOps\'yi yeniden başlatın',
         kprofilesAlwaysOverwrite: 'K profilleri yazıcıdaki eşleşen yuvanın her zaman üzerine yazar',
         kprofilesAckUnreliable: 'Yanıt vermeyen bir yazıcı yine de geri yüklendi sayılır - profilleri yazıcıda doğrulayın',
         kprofilesPrinterMissing: '{{serial}} seri numaralı yazıcı yok - atlandı',
@@ -8807,6 +8873,7 @@ useEmbeddedHint: 'Yukarıdaki profiller yerine tasarımcının ayarlarıyla (duv
     onValue: 'ON Değeri',
     mqttPowerHint: 'JSON yolu JSON yükten değer çıkarır (örn., "power_l1"). Konu ham sayısal değerler yayınlıyorsa boş bırakın.\nmW→W için 0.001, kW→W için 1000 çarpanı kullanın.',
     mqttEnergyHint: 'JSON yolu JSON yükten değer çıkarır. Ham değerler için boş bırakın.\nWh→kWh için 0.001, MWh→kWh için 1000 çarpanı kullanın.',
+    mqttEnergyTotalHint: "Gece yarısını aşan enerji tüketimini kaydetmek için MQTT mesajındaki birikimli sayacı kullanın.",
     mqttStateHint: 'JSON yolu JSON yükten değer çıkarır. Ham değerler için boş bırakın.\nON değeri: "ON" anlamına gelen tam string. Otomatik algılama için boş bırakın (ON, true, 1).',
     // REST akıllı priz
     restControl: 'Kontrol',
@@ -9073,6 +9140,7 @@ useEmbeddedHint: 'Yukarıdaki profiller yerine tasarımcının ayarlarıyla (duv
       print_progress: 'İlerleme',
       printer_offline: 'Yazıcı Çevrimdışı',
       printer_error: 'Yazıcı Hatası',
+      print_pause_scripted: 'Dilimleyici duraklatma noktasına ulaşıldı',
       filament_low: 'Az Filament',
       maintenance_due: 'Bakım Zamanı',
       test: 'Test',
@@ -9513,7 +9581,7 @@ useEmbeddedHint: 'Yukarıdaki profiller yerine tasarımcının ayarlarıyla (duv
       nfcHint: 'NFC etiketi otomatik olarak okunacak',
       device: 'Cihaz',
       syncWeight: 'Ağırlığı Senkronize Et',
-      weightSynced: 'Senkronize edildi!',
+      weightSynced: 'Senkronize edildi',
       unknownTag: 'Bilinmeyen Etiket',
       newTag: 'Yeni Etiket Algılandı',
       onScale: 'tartıda',
@@ -9541,7 +9609,7 @@ useEmbeddedHint: 'Yukarıdaki profiller yerine tasarımcının ayarlarıyla (duv
       spoolDetected: 'Makara Algılandı',
       assignToAms: "AMS'e Ata",
       syncWeight: 'Ağırlığı Senkronize Et',
-      weightSynced: 'Senkronize edildi!',
+      weightSynced: 'Senkronize edildi',
       syncing: 'Senkronize ediliyor...',
       newTagDetected: 'Yeni Etiket Algılandı',
       addToInventory: 'Envantere Ekle',
@@ -10401,7 +10469,12 @@ useEmbeddedHint: 'Yukarıdaki profiller yerine tasarımcının ayarlarıyla (duv
     noReadAccess: 'Envanter tahminlerini görüntüleme izniniz yok.',
     noWriteAccess: 'Tahmin ayarlarını değiştirme izniniz yok.',
   },
-  suppliers: { navTitle: 'Tedarikçiler', title: 'Tedarikçiler', subtitle: 'Satın alma kişilerini ve satın alma koşullarını yönetin.', createTitle: 'Tedarikçi ekle', editTitle: 'Tedarikçiyi düzenle', searchLabel: 'Tedarikçi ara', searchPlaceholder: 'Şirket, ilgili kişi, e-posta, müşteri numarası …', activeFilter: 'Durum', loading: 'Tedarikçiler yükleniyor …', empty: 'Eşleşen tedarikçi bulunamadı.', noContact: 'İletişim bilgisi yok', leadTime: 'Varsayılan teslim süresi: {{count}} gün', sections: { masterData: 'Ana bilgiler', contactAddress: 'İletişim ve adres', procurement: 'Satın alma', internalNotes: 'Dahili not' }, fields: { name: 'Şirket', customerNumber: 'Müşteri numarası', active: 'Aktif tedarikçi', contactName: 'İlgili kişi', email: 'E-posta', phone: 'Telefon', website: 'Web sitesi', addressLine1: 'Adres satırı 1', addressLine2: 'Adres satırı 2', postalCode: 'Posta kodu', city: 'Şehir', countryCode: 'Ülke kodu', paymentTerms: 'Ödeme koşulları', defaultLeadTime: 'Varsayılan teslim süresi', internalNotes: 'Dahili notlar' }, filters: { active: 'Aktif', inactive: 'Pasif', all: 'Tüm tedarikçiler' }, actions: { create: 'Tedarikçi ekle', save: 'Tedarikçiyi kaydet', edit: '{{name}} tedarikçisini düzenle', delete: 'Tedarikçiyi sil' }, validation: { nameRequired: 'Şirket adı zorunludur.' }, errors: { load: 'Tedarikçiler yüklenemedi.', save: 'Tedarikçi kaydedilemedi.', delete: 'Tedarikçi silinemedi.', noReadPermission: 'Tedarikçileri görüntüleme izniniz yok.' } },
+  suppliers: { navTitle: 'Tedarikçiler', title: 'Tedarikçiler', subtitle: 'Satın alma kişilerini ve satın alma koşullarını yönetin.', createTitle: 'Tedarikçi ekle', editTitle: 'Tedarikçiyi düzenle', searchLabel: 'Tedarikçi ara', searchPlaceholder: 'Şirket, ilgili kişi, e-posta, müşteri numarası …', activeFilter: 'Durum', loading: 'Tedarikçiler yükleniyor …', empty: 'Eşleşen tedarikçi bulunamadı.', noContact: 'İletişim bilgisi yok', leadTime: 'Varsayılan teslim süresi: {{count}} gün', sections: { masterData: 'Ana bilgiler', contactAddress: 'İletişim ve adres', procurement: 'Satın alma', internalNotes: 'Dahili not' }, fields: { name: 'Şirket', customerNumber: 'Müşteri numarası', active: 'Aktif tedarikçi', contactName: 'İlgili kişi', email: 'E-posta', phone: 'Telefon', website: 'Web sitesi', addressLine1: 'Adres satırı 1', addressLine2: 'Adres satırı 2', postalCode: 'Posta kodu', city: 'Şehir', countryCode: 'Ülke kodu', paymentTerms: 'Ödeme koşulları', defaultLeadTime: 'Varsayılan teslim süresi', internalNotes: 'Dahili notlar' }, filters: { active: 'Aktif', inactive: 'Pasif', all: 'Tüm tedarikçiler' }, actions: { create: 'Tedarikçi ekle', save: 'Tedarikçiyi kaydet', edit: '{{name}} tedarikçisini düzenle', delete: 'Tedarikçiyi sil' }, validation: { nameRequired: 'Şirket adı zorunludur.' }, errors: { load: 'Tedarikçiler yüklenemedi.', save: 'Tedarikçi kaydedilemedi.', delete: 'Tedarikçi silinemedi.', noReadPermission: 'Tedarikçileri görüntüleme izniniz yok.' },
+  "pagination": "{{total}} kayıttan {{start}}–{{end}}",
+  "previous": "Önceki",
+  "next": "Sonraki",
+  "emptyFiltered": "Geçerli filtrelere uyan tedarikçi yok.",
+  "clearSearch": "Aramayı temizle" },
   storageSensors: {
     environment: "Ortam",
     manage: "Sensörler",

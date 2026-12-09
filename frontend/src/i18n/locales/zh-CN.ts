@@ -207,6 +207,7 @@ export default {
     logout: '退出登录',
     installApp: '安装应用',
     installAppSuccess: 'PrintOps 已安装',
+    installAppIosHint: '要在 iPhone 或 iPad 上安装 PrintOps：请点击 Safari 中的分享按钮，然后选择“添加到主屏幕”。',
   },
 
   printops: {
@@ -220,10 +221,28 @@ export default {
       calculation: '计算',
       customers: '客户',
       invoice: '发票',
+      "reorder": "补货",
     },
   },
 
   orders: {
+    documentDetails: {
+      invoicePositions: "发票明细",
+      positions: "单据明细",
+      orderPositions: "订单明细",
+      offerPositions: "报价明细",
+      noPositions: "没有可显示的单据明细。",
+      unitPriceNet: "不含税单价",
+      lineTotalNet: "不含税行金额",
+    },
+    rowActions: {
+      openOrder: "打开订单",
+      openOffer: "打开报价",
+      openDocument: "打开单据",
+      cancelOrder: "取消订单",
+      showOffers: "查看报价",
+      showInvoices: "查看发票",
+    },
     default: 'Default',
     businessProfile: { title: 'Business Profile', loading: 'Loading business profiles...', error: 'Unable to load business profiles.', empty: 'No business profiles yet.', permissionDenied: 'You do not have permission to view business profiles.', add: 'Add business profile', includeInactive: 'Include inactive profiles', profile: 'Profile', country: 'Country', currency: 'Currency', timezone: 'Timezone', billingMode: 'Billing mode', status: 'Status', actions: 'Actions', active: 'Active', inactive: 'Inactive', edit: 'Edit {{name}}', setDefault: 'Set {{name}} as default', activate: 'Activate {{name}}', deactivate: 'Deactivate {{name}}', delete: 'Delete {{name}}', deleteConfirm: 'Delete {{name}}? This cannot be undone.', dismiss: 'Dismiss', createTitle: 'Add business profile', editTitle: 'Edit business profile', identity: 'Identity', address: 'Address', taxAndBank: 'Tax and bank', localeSection: 'Locale', profileName: 'Profile name', legalName: 'Legal name', tradingName: 'Trading name', profileCountry: 'Profile country', street: 'Street', city: 'City', postalCode: 'Postal code', addAddress: 'Add address', removeAddress: 'Remove address {{number}}', defaultAddress: 'Default address {{number}}', taxIdKind: 'Tax ID kind', taxIdValue: 'Tax ID value', addTaxId: 'Add tax ID', removeTaxId: 'Remove tax ID {{number}}', primaryTaxId: 'Primary tax ID {{number}}', bankAccountLabel: 'Bank account label', accountHolder: 'Account holder', bankName: 'Bank name', bankCountry: 'Bank country', bankCurrency: 'Bank currency', iban: 'IBAN', bic: 'BIC', accountNumber: 'Account number', routingNumber: 'Routing number', defaultBankAccount: 'Default bank account {{number}}', addBankAccount: 'Add bank account', removeBankAccount: 'Remove bank account {{number}}', locale: 'Locale', save: 'Save business profile' },
     customers: { title: 'Customers', subtitle: 'Customer master data for the selected business profile.', businessProfile: 'Business profile', loading: 'Loading customers...', error: 'Unable to load customers.', noBusinessProfile: 'No active business profile is available.', empty: 'No customers yet.', customer: 'Customer', discount: 'Discount', permissionDenied: 'You do not have permission to view customers.', configureProfiles: 'Configure business profiles', add: 'Add customer', search: 'Search customers', statusFilter: 'Customer status', kindFilter: 'Customer kind', emptyFiltered: 'No customers match the current filters.', number: 'Number', name: 'Name', primaryContact: 'Primary contact', billingAddress: 'Billing address', actions: 'Actions', view: 'View details', viewAria: 'View {{name}}', editCustomer: 'Edit customer', editAria: 'Edit {{name}}', deleteCustomer: 'Delete customer', deleteAria: 'Delete {{name}}', deleteTitle: 'Delete {{name}}?', deleteConfirm: 'This customer will be permanently deleted.', pagination: '{{start}}-{{end}} of {{total}}', previous: 'Previous page', next: 'Next page' ,
@@ -554,7 +573,12 @@ export default {
       "blockerSellableLine": "Add a sellable line or project plate.",
       "blockerProductionOperation": "Add a production operation or project plate.",
       "blockerInvalidProvenance": "The source data for a production operation is invalid.",
-      "shippingCost": "Shipping"
+      "shippingCost": "Shipping",
+      "acceptOfferConfirmTitle": "Accept offer?",
+      "searchOffers": "Search offers",
+      "searchOffersPlaceholder": "Number, calculation, or customer …",
+      "clearSearch": "Clear search",
+      "noOffersMatchSearch": "No offers match your search."
     },
 
     // Runtime commerce text. Older locales inherit the previously shipped English UI.
@@ -692,10 +716,6 @@ export default {
         "subtitle": "Inventory overview for filament, materials, and stock position.",
         "openFilament": "Open filament",
         "open": "Open",
-        "planned": "Planned",
-        "dataModelNext": "Data model follows in the next step",
-        "empty": "No records yet",
-        "foundation": "Foundation",
         "metrics": {
           "activeSpools": "Active spools",
           "lowStock": "Low stock",
@@ -708,42 +728,23 @@ export default {
           },
           "parts": {
             "title": "Material",
-            "body": "Reserved for purchased parts, packaging, hardware, and consumables."
+            "body": "Purchased parts, hardware, packaging and consumables — with live stock, reservations and reorder points."
           },
           "stock": {
             "title": "Stock position",
-            "body": "Reserved for stock movement, reorder needs, and dispatchable items."
+            "body": "Finished and trade goods with stock movements, reservations and reorder needs."
           }
         },
-        "page": {
-          "overview": {
-            "title": "Warehouse overview",
-            "subtitle": "Live filament status plus the next warehouse areas.",
-            "columns": [
-              "Area",
-              "Status",
-              "Next step"
-            ]
-          },
-          "parts": {
-            "title": "Material",
-            "subtitle": "Hardware, packaging, magnets, inserts, and consumables.",
-            "columns": [
-              "Item",
-              "Location",
-              "Status"
-            ]
-          },
-          "stock": {
-            "title": "Stock position",
-            "subtitle": "Inbound, reserved, available, and reorder-relevant stock.",
-            "columns": [
-              "Article",
-              "Available",
-              "Reorder point"
-            ]
-          }
-        }
+        "stats": {
+          "activeItems": "Active items",
+          "reserved": "Reserved",
+          "stockValue": "Stock value"
+        },
+        "reorder": {
+          "title": "Reorder needs",
+          "items": "items below reorder point",
+          "open": "Open reorder list"
+        },
       },
       "orderPage": {
         "empty": "No records yet",
@@ -788,6 +789,17 @@ export default {
         }
       },
       "warehouseGoods": {
+        "forecastPeriod": "根据过去 {{days}} 天记录的库存用量预测。",
+        "forecastDailyUsage": "平均每日用量",
+        "forecastProjectedStock": "{{days}} 天后的库存",
+        "forecastDaysToMinimum": "距离最低库存的天数",
+        "forecastMinimumReached": "已达到最低库存",
+        "forecastNoConsumption": "此期间无用量",
+        "forecastEmpty": "没有启用库存跟踪的有效商品。",
+        "quickBookingSaved": "库存变动已保存。",
+        "articleCount": "{{count}} 件商品",
+        "articleCount_one": "{{count}} 件商品",
+        "articleCount_other": "{{count}} 件商品",
         "title": "Warehouse goods",
         "subtitle": "Sales articles, physical stock and reservations managed in PrintOps.",
         "search": "Search articles",
@@ -1597,6 +1609,45 @@ export default {
         "loadSuppliersFailed": "Suppliers could not be loaded. The spool can still be saved without changing procurement sources.",
         "offersNotReady": "Procurement sources are not fully loaded yet.",
         "saveOffersFailed": "Procurement sources could not be saved."
+      },
+      "warehouseReorder": {
+        "preparePurchaseOrder": "创建采购订单草稿",
+        "purchaseOrders": "采购订单",
+        "purchaseOrdersDescription": "登记部分收货并查看每张订单的收货单。",
+        "openOrders": "未完成订单",
+        "completedOrders": "已完成订单",
+        "noOpenOrders": "没有未完成订单。",
+        "noCompletedOrders": "没有已完成订单。",
+        "receiptHistory": "收货记录",
+        "fullyReceived": "已全部收货",
+        "orderNumber": "采购订单编号",
+        "orderedQuantity": "已订购",
+        "noReceipts": "此采购订单尚未登记收货。",
+        "receivedQuantity": "已收货",
+        "openQuantity": "待收货",
+        "reproduce": "追加生产",
+        "prepareProduction": "准备生产工单",
+        "productionProjectName": "补充生产 · {{name}}",
+        "productionProjectDescription": "商品 {{sku}}\n建议生产数量 {{quantity}}",
+        "colProduce": "待生产数量",
+        "purchasingTitle": "物料采购需求",
+        "productionTitle": "生产补充需求",
+        "shoppingList": "采购清单",
+        "shoppingListEmpty": "采购清单为空。",
+        "addToShoppingList": "将 {{name}} 添加到采购清单",
+        "onShoppingList": "{{name}} 已在采购清单中",
+        "addedToShoppingList": "已将 {{name}} 添加到采购清单。",
+        "removeFromShoppingList": "从采购清单中移除 {{name}}",
+        "shoppingListLoadError": "无法加载采购清单。",
+        "shoppingListSaveError": "无法更新采购清单。",
+        "title": "Reorder needs",
+        "subtitle": "通过追加生产补充成品库存，并采购所需物料。",
+        "empty": "No reorder needs.",
+        "open": "Open",
+        "summaryWarehouse": "待生产成品",
+        "summaryMaterial": "待采购物料",
+        "summaryTotal": "Total",
+        "colSuggested": "建议采购数量"
       }
     },
 
@@ -2338,6 +2389,12 @@ export default {
   },
   // Common
   common: {
+    stockChecked: "已盘点",
+    confirmStockCheck: "确认盘点",
+    stockCheckDescription: "确认所选库存已经计数或称重。",
+    stockCheckFailed: "无法确认盘点。请检查所选库存是否仍处于启用状态。",
+    unitShortPiece: "件",
+    scrollTableHorizontally: '横向滚动{{table}}表格',
     secretKept: '将保留已保存的值。',
     secretReenter: '目标已变更，请重新输入凭据。',
     plusNMore: '另 {{count}} 个',
@@ -2490,6 +2547,8 @@ export default {
       "title": "状态",
     },
     temperatures: {
+      actual: '实际',
+      target: '目标',
       nozzle: '喷嘴',
       // The H3C's nozzle on the toolhead, by its rack position (#3442).
       mounted: '喷嘴 {{n}}',
@@ -2706,7 +2765,7 @@ export default {
       printerUpdated: '打印机已更新',
       failedToDelete: '删除打印机失败',
       failedToAdd: '添加打印机失败',
-      connectionFailedNotAdded: '无法连接到打印机。请检查 IP 地址、序列号和访问码，并确认已启用仅局域网（LAN-only）模式。该打印机未被添加。',
+      connectionFailedNotAdded: '无法连接到打印机。请检查 IP 地址、序列号和访问码。该打印机未被添加。',
       failedToUpdate: '更新打印机失败',
       commandSent: '命令已发送',
       failedToSendCommand: '发送命令失败',
@@ -4765,6 +4824,7 @@ export default {
     messageTemplatesDescription: '自定义每个事件的通知消息。',
     // API Keys section
     apiKeys: 'API 密钥',
+    apiMetricsNoAccess: "你的账号无权访问这些集成设置。",
     apiKeysDescription: '创建 API 密钥用于外部集成和 Webhook。',
     createKey: '创建密钥',
     apiKeyCreated: 'API 密钥创建成功',
@@ -4865,6 +4925,8 @@ export default {
     tempFanPresetsChamber: '腔室温度',
     tempFanPresetsFan: '风扇速度',
     tempFanPresetsReset: '恢复默认值',
+    tempFanPresetsResetRow: '重置{{row}}预设',
+    tempFanPresetsResetDone: '已重置{{row}}预设',
     staggeredStart: '错峰启动',
     staggeredStartDescription: '错峰启动多台打印机批次时的默认组大小和间隔。可在打印对话框中按批次覆盖。',
     preheatTitle: '预热与热保温',
@@ -5303,6 +5365,10 @@ export default {
     mqttPublishing: 'MQTT发布',
     mqttDescription: '将PrintOps事件发布到外部MQTT代理，用于与Node-RED、Home Assistant和其他自动化系统集成。',
     mqttEnableDescription: '向外部MQTT代理发布事件',
+    haDiscovery: 'Home Assistant 发现',
+    haDiscoveryDescription: '将每台打印机通告为 Home Assistant 设备 — 传感器和事件自动出现，无需 YAML。',
+    discoveryPrefix: '发现前缀',
+    discoveryPrefixHint: 'Home Assistant 监听此前缀（默认：homeassistant）。必须与主题前缀不同。',
     brokerHostname: '代理主机名',
     port: '端口',
     usernameOptional: '用户名（可选）',
@@ -5312,7 +5378,7 @@ export default {
     prometheusMetrics: 'Prometheus 指标',
     prometheusEndpointDescription: '在 <code>/api/v1/metrics</code> 公开打印机指标，用于Prometheus/Grafana监控。',
     bearerTokenOptional: 'Bearer令牌（可选）',
-    bearerTokenHint: '设置后，请求必须包含 <code>Authorization: Bearer <token></code>',
+    bearerTokenHint: '设置后，请求必须包含 <code>Authorization: Bearer &lt;token&gt;</code>',
     metricsConnectionStatus: '连接状态',
     metricsPrinterState: '打印机状态（空闲/打印中等）',
     metricsPrintProgress: '打印进度 0-100%',
@@ -8019,7 +8085,7 @@ useEmbedded: '使用文件内置设置',
       confirmMessageOverwrite: '将从此提交恢复所选类别，并覆盖本地已存在的条目。此操作无法撤销。',
       kprofilesOverwriteCaveat: 'K 值配置是例外：写入插槽总会替换打印机上的校准数据。',
       tally: '已恢复 {{restored}} 项，跳过 {{skipped}} 项，失败 {{failed}} 项',
-      reloadHint: '请重新加载 Bambuddy，以便恢复的数据在各处生效。',
+      reloadHint: '请重新加载 PrintOps，以便恢复的数据在各处生效。',
       partialHint: '上面列出的类别已完成并已保存。未列出的类别没有执行。',
       failed: '恢复失败。',
       loadFailed: '无法读取备份仓库。',
@@ -8057,7 +8123,7 @@ useEmbedded: '使用文件内置设置',
         settingsUnknownSkipped: '已跳过 {{count}} 项未知设置',
         settingsAddressKept: '已保留 {{keys}} 的当前值。可在设置中修改这些目标。',
         settingsCompanionSkipped: '{{keys}} 保持关闭 - 它们各自所需的凭据无法从备份恢复，本实例也没有存储，开启会让集成处于未认证状态',
-        settingsMqttRelayFailed: 'MQTT 设置已恢复，但中继无法重新连接 - 请重启 Bambuddy',
+        settingsMqttRelayFailed: 'MQTT 设置已恢复，但中继无法重新连接 - 请重启 PrintOps',
         kprofilesAlwaysOverwrite: 'K 值配置总是覆盖打印机上对应的槽位',
         kprofilesAckUnreliable: '打印机不回应时仍计为已恢复 - 请在打印机上核对配置',
         kprofilesPrinterMissing: '没有序列号为 {{serial}} 的打印机 - 已跳过',
@@ -8834,6 +8900,7 @@ useEmbedded: '使用文件内置设置',
     onValue: 'ON值',
     mqttPowerHint: 'JSON路径从JSON负载中提取值（例如"power_l1"）。如果主题发布原始数值，请留空。\n乘数：mW→W使用0.001，kW→W使用1000。',
     mqttEnergyHint: 'JSON路径从JSON负载中提取值。原始值请留空。\n乘数：Wh→kWh使用0.001，MWh→kWh使用1000。',
+    mqttEnergyTotalHint: "要跟踪跨午夜的能耗，请使用 MQTT 消息中的累计计数值。",
     mqttStateHint: 'JSON路径从JSON负载中提取值。原始值请留空。\nON值：表示"ON"的确切字符串。留空以自动检测（ON、true、1）。',
     // REST smart plug
     restControl: '控制',
@@ -9117,6 +9184,7 @@ useEmbedded: '使用文件内置设置',
       print_progress: '进度',
       printer_offline: '打印机离线',
       printer_error: '打印机错误',
+      print_pause_scripted: '已到达切片暂停点',
       filament_low: '耗材不足',
       maintenance_due: '需要维护',
       test: '测试',
@@ -9557,7 +9625,7 @@ useEmbedded: '使用文件内置设置',
       nfcHint: 'NFC 标签将自动读取',
       device: '设备',
       syncWeight: '同步重量',
-      weightSynced: '已同步！',
+      weightSynced: '已同步',
       unknownTag: '未知标签',
       newTag: '检测到新标签',
       onScale: '在秤上',
@@ -9585,7 +9653,7 @@ useEmbedded: '使用文件内置设置',
       spoolDetected: '检测到耗材',
       assignToAms: '分配到 AMS',
       syncWeight: '同步重量',
-      weightSynced: '已同步！',
+      weightSynced: '已同步',
       syncing: '同步中...',
       newTagDetected: '检测到新标签',
       addToInventory: '添加到库存',
@@ -10460,7 +10528,12 @@ useEmbedded: '使用文件内置设置',
     noReadAccess: '您没有查看库存预测的权限。',
     noWriteAccess: '您没有修改预测设置的权限。',
   },
-  suppliers: { navTitle: '供应商', title: '供应商', subtitle: '管理采购联系人和采购条款。', createTitle: '新建供应商', editTitle: '编辑供应商', searchLabel: '搜索供应商', searchPlaceholder: '公司、联系人、电子邮件、客户编号 …', activeFilter: '状态', loading: '正在加载供应商 …', empty: '没有找到匹配的供应商。', noContact: '无联系信息', leadTime: '默认交货期：{{count}} 天', sections: { masterData: '基本资料', contactAddress: '联系方式与地址', procurement: '采购', internalNotes: '内部备注' }, fields: { name: '公司名称', customerNumber: '客户编号', active: '启用供应商', contactName: '联系人', email: '电子邮件', phone: '电话', website: '网站', addressLine1: '地址行 1', addressLine2: '地址行 2', postalCode: '邮政编码', city: '城市', countryCode: '国家代码', paymentTerms: '付款条件', defaultLeadTime: '默认交货期', internalNotes: '内部备注' }, filters: { active: '已启用', inactive: '已停用', all: '全部供应商' }, actions: { create: '新建供应商', save: '保存供应商', edit: '编辑 {{name}}', delete: '删除供应商' }, validation: { nameRequired: '公司名称为必填项。' }, errors: { load: '无法加载供应商。', save: '无法保存供应商。', delete: '无法删除供应商。', noReadPermission: '您没有查看供应商的权限。' } },
+  suppliers: { navTitle: '供应商', title: '供应商', subtitle: '管理采购联系人和采购条款。', createTitle: '新建供应商', editTitle: '编辑供应商', searchLabel: '搜索供应商', searchPlaceholder: '公司、联系人、电子邮件、客户编号 …', activeFilter: '状态', loading: '正在加载供应商 …', empty: '没有找到匹配的供应商。', noContact: '无联系信息', leadTime: '默认交货期：{{count}} 天', sections: { masterData: '基本资料', contactAddress: '联系方式与地址', procurement: '采购', internalNotes: '内部备注' }, fields: { name: '公司名称', customerNumber: '客户编号', active: '启用供应商', contactName: '联系人', email: '电子邮件', phone: '电话', website: '网站', addressLine1: '地址行 1', addressLine2: '地址行 2', postalCode: '邮政编码', city: '城市', countryCode: '国家代码', paymentTerms: '付款条件', defaultLeadTime: '默认交货期', internalNotes: '内部备注' }, filters: { active: '已启用', inactive: '已停用', all: '全部供应商' }, actions: { create: '新建供应商', save: '保存供应商', edit: '编辑 {{name}}', delete: '删除供应商' }, validation: { nameRequired: '公司名称为必填项。' }, errors: { load: '无法加载供应商。', save: '无法保存供应商。', delete: '无法删除供应商。', noReadPermission: '您没有查看供应商的权限。' },
+  "pagination": "共 {{total}} 条，第 {{start}}–{{end}} 条",
+  "previous": "上一页",
+  "next": "下一页",
+  "emptyFiltered": "没有符合当前筛选条件的供应商。",
+  "clearSearch": "清除搜索" },
   storageSensors: {
     environment: "环境",
     manage: "传感器",

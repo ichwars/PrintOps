@@ -2,8 +2,9 @@
 
 import logging
 
-from fastapi import APIRouter, Path
+from fastapi import APIRouter, Path, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
+from starlette.concurrency import run_in_threadpool
 
 from backend.app.core.auth import RequireAdminIfAuthEnabled, RequirePermissionIfAuthEnabled
 from backend.app.core.permissions import Permission
@@ -82,24 +83,18 @@ async def restore_backup(
     _: User | None = RequirePermissionIfAuthEnabled(Permission.SETTINGS_RESTORE),
 ):
     """Restore from a scheduled backup file on the server."""
-    import io
+    from backend.app.api.routes.settings import _restore_full_backup
+    from backend.app.services.full_backup_files import finish_restore_on_cancel, full_backup_operation
 
-    from fastapi import UploadFile
-    from fastapi.responses import JSONResponse
+    async with full_backup_operation():
+        settings = await local_backup_service._load_settings()
+        file_path = local_backup_service.resolve_backup_file(settings["path"], filename)
+        if file_path is None:
+            return JSONResponse(status_code=404, content={"success": False, "message": "Backup not found"})
 
-    settings = await local_backup_service._load_settings()
-    file_path = local_backup_service.resolve_backup_file(settings["path"], filename)
-    if file_path is None:
-        return JSONResponse(status_code=404, content={"success": False, "message": "Backup not found"})
-
-    from backend.app.api.routes.settings import restore_backup as settings_restore_backup
-    from backend.app.core.database import async_session
-
-    content = file_path.read_bytes()
-    upload = UploadFile(filename=filename, file=io.BytesIO(content))
-
-    async with async_session() as db:
-        return await settings_restore_backup(file=upload, db=db)
+        with await run_in_threadpool(file_path.open, "rb") as backup:
+            upload = UploadFile(filename=filename, file=backup)
+            return await finish_restore_on_cancel(_restore_full_backup(upload))
 
 
 @router.delete("/backups/{filename}")

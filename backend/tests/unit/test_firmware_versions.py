@@ -32,15 +32,23 @@ WIKI_SAMPLE = """
 """
 
 
+@pytest.mark.parametrize(
+    ("model_key", "release_history"),
+    [
+        ("h2d", "https://wiki.bambulab.com/en/h2d/manual/h2d-firmware-release-history"),
+        ("p3c", "https://wiki.bambulab.com/en/p3c/manual/firmware-release-history"),
+    ],
+)
 @pytest.mark.asyncio
-async def test_wiki_extraction_ignores_prose_version_mentions():
+async def test_wiki_extraction_ignores_prose_version_mentions(model_key: str, release_history: str):
     """02.00.19.47 appears only in release notes prose — it must not be listed."""
     svc = FirmwareCheckService()
     mock_resp = AsyncMock()
     mock_resp.status_code = 200
     mock_resp.text = WIKI_SAMPLE
-    with patch.object(svc._client, "get", AsyncMock(return_value=mock_resp)):
-        versions = await svc._fetch_all_versions_from_wiki("h2d")
+    with patch.object(svc._client, "get", AsyncMock(return_value=mock_resp)) as download:
+        versions = await svc._fetch_all_versions_from_wiki(model_key)
+    download.assert_awaited_once_with(release_history, follow_redirects=True)
 
     version_strs = [v for v, _ in versions]
     assert version_strs == ["01.03.00.00", "01.02.10.00", "01.02.02.00"]

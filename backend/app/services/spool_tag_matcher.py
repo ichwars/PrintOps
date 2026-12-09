@@ -11,6 +11,8 @@ from backend.app.models.spool_assignment import SpoolAssignment
 from backend.app.services import spool_swaps
 from backend.app.utils.spool_core_weights import BAMBU_RFID_CORE_CATALOG_NAME, BAMBU_RFID_CORE_WEIGHT
 from backend.app.utils.tag_normalization import (
+    LEGACY_TAG_UID_LENGTH,
+    normalize_hex,
     normalize_tag_uid as _normalize_tag_uid,
     normalize_tray_uuid as _normalize_tray_uuid,
 )
@@ -171,9 +173,10 @@ async def create_spool_from_tray(db: AsyncSession, tray_data: dict) -> Spool:
         remain_pct = int(remain_raw) if remain_raw is not None else 100
     except (TypeError, ValueError):
         remain_pct = 100
-    # Clamp to valid range: negative means unknown, >100 is invalid
-    if remain_pct < 0 or remain_pct > 100:
-        remain_pct = 100  # Unknown → assume full
+    # A newly detected tag may report zero before the AMS has measured it.
+    # Only a positive measurement can establish its initial used weight.
+    if not 1 <= remain_pct <= 100:
+        remain_pct = 100
     weight_used = round(label_weight * (100 - remain_pct) / 100.0, 1)
 
     spool = Spool(
@@ -206,9 +209,11 @@ async def create_spool_from_tray(db: AsyncSession, tray_data: dict) -> Spool:
     db.add(spool)
     from backend.app.services.filament_profile_defaults import apply_product_defaults
     from backend.app.services.filament_sku_identity import ensure_sku
+    from backend.app.services.warehouse_number_sequence import reserve_number
 
     await apply_product_defaults(db, spool)
     await ensure_sku(db, spool)
+    spool.spool_number = await reserve_number(db, key="spool")
     await db.flush()
 
     logger.info(
@@ -366,12 +371,12 @@ async def tag_belongs_to_archived_spool(db: AsyncSession, tag_uid: str, tray_uui
     to a matching unopened spool or become a new one.
     """
     tray_uuid_norm = _normalize_tray_uuid(tray_uuid)
-    tag_uid_norm = _normalize_tag_uid(tag_uid)
+    exact_tag_uids = {uid for uid in (normalize_hex(tag_uid), _normalize_tag_uid(tag_uid)) if uid.strip("0")}
     conditions = []
     if tray_uuid_norm and tray_uuid_norm != ZERO_TRAY_UUID and tray_uuid_norm != "0" * len(tray_uuid_norm):
         conditions.append(func.upper(Spool.tray_uuid) == tray_uuid_norm)
-    if tag_uid_norm and tag_uid_norm != ZERO_TAG_UID and tag_uid_norm != "0" * len(tag_uid_norm):
-        conditions.append(func.upper(Spool.tag_uid) == tag_uid_norm)
+    if exact_tag_uids:
+        conditions.append(func.upper(Spool.tag_uid).in_(exact_tag_uids))
     if not conditions:
         return False
     found = await db.scalar(select(Spool.id).where(Spool.archived_at.is_not(None), or_(*conditions)).limit(1))
@@ -384,7 +389,8 @@ async def get_spool_by_tag(db: AsyncSession, tag_uid: str, tray_uuid: str) -> Sp
     Prefers tray_uuid match over tag_uid (more reliable).
     """
     tray_uuid_norm = _normalize_tray_uuid(tray_uuid)
-    tag_uid_norm = _normalize_tag_uid(tag_uid)
+    full_tag_uid = normalize_hex(tag_uid)
+    tag_uid_norm = _normalize_tag_uid(full_tag_uid)
 
     # Try tray_uuid first (Bambu Lab spools — more reliable)
     if tray_uuid_norm and tray_uuid_norm != ZERO_TRAY_UUID and tray_uuid_norm != "0" * len(tray_uuid_norm):
@@ -398,18 +404,21 @@ async def get_spool_by_tag(db: AsyncSession, tag_uid: str, tray_uuid: str) -> Sp
         if spool:
             return spool
 
-    # Fall back to tag_uid
-    if tag_uid_norm and tag_uid_norm != ZERO_TAG_UID and tag_uid_norm != "0" * len(tag_uid_norm):
+    # Prefer the full tag to the shortened value stored by older writers.
+    for uid in dict.fromkeys((full_tag_uid, tag_uid_norm)):
+        if not uid.strip("0"):
+            continue
         result = await db.execute(
             select(Spool)
             .options(selectinload(Spool.k_profiles), selectinload(Spool.assignments))
-            .where(func.upper(Spool.tag_uid) == tag_uid_norm, Spool.archived_at.is_(None))
+            .where(func.upper(Spool.tag_uid) == uid, Spool.archived_at.is_(None))
             .limit(1)
         )
         spool = result.scalar_one_or_none()
         if spool:
             return spool
 
+    if tag_uid_norm.strip("0"):
         # Compatibility fallback: some readers report 4-byte UID (8 hex) while
         # stored values may contain longer forms. Prefer suffix match only.
         if len(tag_uid_norm) >= 8:
@@ -435,7 +444,10 @@ async def get_spool_by_tag(db: AsyncSession, tag_uid: str, tray_uuid: str) -> Sp
                 .limit(100)
             )
             for candidate in candidates.scalars().all():
-                candidate_uid = _normalize_tag_uid(candidate.tag_uid)
+                candidate_full_uid = normalize_hex(candidate.tag_uid)
+                if len(full_tag_uid) > LEGACY_TAG_UID_LENGTH and len(candidate_full_uid) > LEGACY_TAG_UID_LENGTH:
+                    continue
+                candidate_uid = _normalize_tag_uid(candidate_full_uid)
                 if not candidate_uid:
                     continue
                 if candidate_uid == tag_uid_norm:

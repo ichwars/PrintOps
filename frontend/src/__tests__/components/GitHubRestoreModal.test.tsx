@@ -3,7 +3,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { delay, http, HttpResponse } from 'msw';
 import { QueryClient } from '@tanstack/react-query';
@@ -85,6 +85,11 @@ function mockEndpoints(overrides: { preview?: JsonBody; commits?: JsonBody } = {
       HttpResponse.json(overrides.preview ?? (mockPreview as unknown as JsonBody))
     ),
   );
+}
+
+async function confirmRestore() {
+  const confirmation = await screen.findByRole('dialog', { name: 'Restore from backup?' });
+  await userEvent.click(within(confirmation).getByRole('button', { name: 'Restore', exact: true }));
 }
 
 describe('GitHubRestoreModal', () => {
@@ -256,10 +261,7 @@ describe('GitHubRestoreModal', () => {
     const checkboxes = await waitFor(() => screen.getAllByRole('checkbox') as HTMLInputElement[]);
     await userEvent.click(checkboxes[1]);
     await userEvent.click(screen.getByRole('button', { name: /Restore$/ }));
-    await waitFor(() => screen.getByText('Restore from backup?'));
-
-    const confirmButtons = screen.getAllByRole('button', { name: /Restore$/ });
-    await userEvent.click(confirmButtons[confirmButtons.length - 1]);
+    await confirmRestore();
 
     await waitFor(() => {
       expect(screen.getByText('Restored 4 item(s) from aaa1111')).toBeInTheDocument();
@@ -325,9 +327,7 @@ describe('GitHubRestoreModal', () => {
     await userEvent.click(checkboxes[1]);
     await userEvent.click(screen.getByRole('switch'));
     await userEvent.click(screen.getByRole('button', { name: /Restore$/ }));
-    await waitFor(() => screen.getByText('Restore from backup?'));
-    const confirmButtons = screen.getAllByRole('button', { name: /Restore$/ });
-    await userEvent.click(confirmButtons[confirmButtons.length - 1]);
+    await confirmRestore();
 
     await waitFor(() => expect(body).toMatchObject({ overwrite_existing: true }));
   });
@@ -459,9 +459,7 @@ describe('GitHubRestoreModal', () => {
     const checkboxes = await waitFor(() => screen.getAllByRole('checkbox') as HTMLInputElement[]);
     await userEvent.click(checkboxes[1]);
     await userEvent.click(screen.getByRole('button', { name: /Restore$/ }));
-    await waitFor(() => screen.getByText('Restore from backup?'));
-    const confirmButtons = screen.getAllByRole('button', { name: /Restore$/ });
-    await userEvent.click(confirmButtons[confirmButtons.length - 1]);
+    await confirmRestore();
 
     await waitFor(() => {
       expect(
@@ -471,7 +469,7 @@ describe('GitHubRestoreModal', () => {
 
     // Not the success panel: no reload hint, no "Reload now", and the form is
     // still there so the user can retry once the backup finishes.
-    expect(screen.queryByText(/Reload Bambuddy so the restored data appears/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Reload PrintOps so the restored data appears/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Reload now/ })).not.toBeInTheDocument();
     expect(screen.getByLabelText('Backup commit')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Restore$/ })).toBeEnabled();
@@ -489,9 +487,7 @@ describe('GitHubRestoreModal', () => {
     const checkboxes = await waitFor(() => screen.getAllByRole('checkbox') as HTMLInputElement[]);
     await userEvent.click(checkboxes[1]);
     await userEvent.click(screen.getByRole('button', { name: /Restore$/ }));
-    await waitFor(() => screen.getByText('Restore from backup?'));
-    const confirmButtons = screen.getAllByRole('button', { name: /Restore$/ });
-    await userEvent.click(confirmButtons[confirmButtons.length - 1]);
+    await confirmRestore();
     await waitFor(() => screen.getByText('A restore is already running'));
 
     const keys = invalidate.mock.calls.map((c) => JSON.stringify(c[0]?.queryKey));
@@ -526,9 +522,7 @@ describe('GitHubRestoreModal', () => {
     const checkboxes = await waitFor(() => screen.getAllByRole('checkbox') as HTMLInputElement[]);
     await userEvent.click(checkboxes[1]);
     await userEvent.click(screen.getByRole('button', { name: /Restore$/ }));
-    await waitFor(() => screen.getByText('Restore from backup?'));
-    const confirmButtons = screen.getAllByRole('button', { name: /Restore$/ });
-    await userEvent.click(confirmButtons[confirmButtons.length - 1]);
+    await confirmRestore();
   };
 
   it('reports the categories a part-way failure already committed', async () => {
@@ -560,6 +554,9 @@ describe('GitHubRestoreModal', () => {
     await runRestore();
     await userEvent.click(await screen.findByRole('button', { name: 'Merge duplicates' }));
     expect(await screen.findByText('No duplicate archive groups found.')).toBeInTheDocument();
+    const mergeDialog = screen.getByRole('dialog', { name: 'Merge duplicates' });
+    await userEvent.tab();
+    expect(mergeDialog).toContainElement(document.activeElement as HTMLElement);
     await userEvent.keyboard('{Escape}');
     expect(screen.queryByRole('dialog', { name: 'Merge duplicates' })).toBeNull();
     expect(close).not.toHaveBeenCalled();
@@ -645,9 +642,7 @@ describe('GitHubRestoreModal', () => {
       const checkboxes = await waitFor(() => screen.getAllByRole('checkbox') as HTMLInputElement[]);
       await userEvent.click(checkboxes[1]);
       await userEvent.click(screen.getByRole('button', { name: /Restore$/ }));
-      await waitFor(() => screen.getByText('Restore from backup?'));
-      const confirmButtons = screen.getAllByRole('button', { name: /Restore$/ });
-      await userEvent.click(confirmButtons[confirmButtons.length - 1]);
+      await confirmRestore();
       await waitFor(() => screen.getByText('Restored 77 item(s) from aaa1111'));
       return onClose;
     }
@@ -675,6 +670,20 @@ describe('GitHubRestoreModal', () => {
       expect(keys).toContain(JSON.stringify(['spools']));
       expect(keys).toContain(JSON.stringify(['settings']));
       invalidate.mockRestore();
+    });
+
+    it('uses the PrintOps name in restore results and localized relay warnings', async () => {
+      await restoreWith({
+        settings: {
+          restored: 1,
+          skipped: 0,
+          failed: 0,
+          notes: [{ code: 'settingsMqttRelayFailed', message: 'Fallback from the server' }],
+        },
+      });
+
+      expect(screen.getByText('Reload PrintOps so the restored data appears everywhere.')).toBeInTheDocument();
+      expect(screen.getByText(/relay could not be reconnected - restart PrintOps/)).toBeInTheDocument();
     });
 
     it('reloads instead of merely closing after a settings restore', async () => {

@@ -42,16 +42,21 @@ def manifest(*shas):
 class FakeGitHub:
     def __init__(self):
         self.issues = {}
+        self.priorities = {}
         self.creations = 0
         self.fail_after_creation = False
 
     def existing(self):
         return dict(self.issues)
 
+    def set_priority(self, url, priority):
+        self.priorities[url] = priority
+
     def create(self, number, document):
         self.creations += 1
         url = f"https://github.com/ichwars/PrintOps/issues/{number + 300}"
         self.issues[document["sha"]] = url
+        self.priorities[url] = document.get("priority")
         if self.fail_after_creation:
             raise ValueError("Simulated lost response after GitHub accepted creation")
         return url
@@ -181,13 +186,31 @@ class SelectionTests(unittest.TestCase):
             with self.subTest(scope=scope), self.assertRaises(ValueError):
                 self.catalog.bind(*scope)
 
-    def test_number_parser_rejects_commands_ranges_and_injected_shell_text(self):
-        self.assertEqual(workflow.parse_numbers("/issues 2, 5 7"), [2, 5, 7])
+    def test_number_parser_accepts_multiline_comma_separated_lists(self):
+        for text in ("1,\n2", "/issues 1\r\n,\r\n2", "1\n\n2"):
+            with self.subTest(text=text):
+                self.assertEqual(workflow.parse_selection(text), {1: None, 2: None})
+
+        self.assertEqual(
+            workflow.parse_selection("Wichtig: 1,\n2\nOptional: 3 - 4"),
+            {1: "Wichtig", 2: "Wichtig", 3: "Optional", 4: "Optional"},
+        )
+
+    def test_number_parser_rejects_invalid_ranges_and_injected_shell_text(self):
+        self.assertEqual(workflow.parse_selection("/issues 2, 5 7"), {2: None, 5: None, 7: None})
+        self.assertEqual(workflow.parse_selection("Wichtig: 1 - 10"), dict.fromkeys(range(1, 11), "Wichtig"))
+        self.assertEqual(workflow.parse_selection("optional 3–16"), dict.fromkeys(range(3, 17), "Optional"))
+        self.assertEqual(workflow.parse_selection("1-3, 2"), dict.fromkeys([1, 2, 3]))
+        self.assertEqual(
+            workflow.parse_selection("Wichtig 2, Optional 3-4"), {2: "Wichtig", 3: "Optional", 4: "Optional"}
+        )
         for text in [
             "",
             "0",
             "-1",
-            "2-5",
+            "5-2",
+            "1-99999999",
+            "optional 1-3; Wichtig: 3",
             "1, $(whoami)",
             "1; rm -rf /",
             "１２",
@@ -197,7 +220,49 @@ class SelectionTests(unittest.TestCase):
             ",".join(str(i) for i in range(1, 52)),
         ]:
             with self.subTest(text=text), self.assertRaises(ValueError):
-                workflow.parse_numbers(text)
+                workflow.parse_selection(text)
+
+    def test_all_selected_priorities_create_or_reuse_issues_and_manual_changes_apply(self):
+        self.process(self.update("Wichtig: 1-2"))
+        self.assertEqual(self.github.creations, 2)
+        self.assertEqual(set(self.github.priorities.values()), {"Wichtig"})
+        self.process(self.update("Optional (1): 1\n\nUnwichtig 2"))
+        self.assertEqual(self.github.creations, 2)
+        self.assertEqual(list(self.github.priorities.values()), ["Optional", "Unwichtig"])
+        self.process(self.update("Wichtig 1-3"))
+        self.assertEqual(list(self.github.priorities.values()), ["Optional", "Unwichtig"])
+        self.github.issues.clear()
+        entry = self.catalog.register(manifest("c" * 40))[0]
+        self.assertEqual(entry["number"], 3)
+        self.catalog.publish([3])
+        self.process(self.update("Unwichtig: 3"))
+        self.assertEqual(self.github.creations, 3)
+        self.assertEqual(self.github.priorities["https://github.com/ichwars/PrintOps/issues/303"], "Unwichtig")
+
+    def test_summary_lists_actual_stable_numbers_after_details_and_instructions(self):
+        report = self.root / "report"
+        report.mkdir()
+        document = manifest("b" * 40, "c" * 40, "a" * 40, "d" * 40)
+        for entry, subject in zip(
+            document["entries"], ("Fix crash", "Add filter", "Fix dispatch", "docs: manual"), strict=True
+        ):
+            entry["subject"] = subject
+        (report / "selection.json").write_text(json.dumps(document))
+        workflow.deliver_numbered(report, self.catalog, self.telegram)
+        last = self.telegram.messages[-1][0]
+        self.assertEqual(
+            [line for line in last.splitlines()[1:] if not line.startswith("  ")],
+            ["Wichtig (2): 1-2", "Optional (1): 3", "Prüfen (0): keine", "Unwichtig (1): 4"],
+        )
+        self.assertIn("#2 Fix crash", last)
+        self.assertIn("Prüf-Issues anlegen", self.telegram.messages[-2][0])
+        entries = [
+            {"number": n, "subject": "Fix crash", "paths": [], "patch_status": "kein_identischer_patch"}
+            for n in range(1, 6500, 2)
+        ]
+        chunks = workflow.priority_summary(entries)
+        self.assertGreater(len(chunks), 1)
+        self.assertTrue(all(len(chunk.encode("utf-16-le")) // 2 < 4096 for chunk in chunks))
 
     def test_numbered_messages_keep_all_entries_and_obey_unicode_size_limit(self):
         document = manifest(*[f"{i:040x}" for i in range(1, 41)])
@@ -249,6 +314,19 @@ class ApiContractTests(unittest.TestCase):
         self.assertNotIn("@someone", data["body"])
         self.assertNotIn("TEST_GITHUB_TOKEN", data["body"])
 
+    def test_recategorizing_an_existing_issue_preserves_its_title_and_body(self):
+        github = workflow.GitHub("TEST_GITHUB_TOKEN")
+        url = "https://github.com/ichwars/PrintOps/issues/8"
+        with patch.object(
+            workflow, "request_json", side_effect=[{"title": "[Wichtig] Manually edited"}, {}]
+        ) as request:
+            github.set_priority(url, "Optional")
+            self.assertEqual(request.call_args.kwargs["data"], {"title": "[Optional] Manually edited"})
+            self.assertEqual(request.call_args.kwargs["method"], "PATCH")
+        with patch.object(workflow, "request_json", return_value={"title": "[Optional] Manually edited"}) as request:
+            github.set_priority(url, "Optional")
+            request.assert_called_once()
+
     def test_telegram_send_uses_plain_text_and_keeps_chat_thread_reply(self):
         with patch.object(workflow, "request_json", return_value={"ok": True, "result": {"message_id": 20}}) as request:
             workflow.Telegram("123456:TEST_TOKEN", "-100123", 42).send("1. <special> _text_", reply_to=3)
@@ -265,7 +343,18 @@ class WireFlowTests(unittest.TestCase):
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self):
                 calls.append(("GET", self.path))
-                self.respond(issues)
+                if self.path.endswith("/issues/500"):
+                    self.respond(issues[0])
+                elif self.path.endswith("/issues/501"):
+                    self.respond(issues[1])
+                else:
+                    self.respond(issues)
+
+            def do_PATCH(self):
+                data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                calls.append(("PATCH", self.path))
+                issues[0].update(data)
+                self.respond(issues[0])
 
             def do_POST(self):
                 data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -320,16 +409,22 @@ class WireFlowTests(unittest.TestCase):
                     "chat": {"id": -100123},
                     "message_thread_id": 42,
                     "from": {"id": 77, "is_bot": False},
-                    "text": "1, 2",
+                    "text": "Unwichtig 1 - 2",
                 },
             }
             github = workflow.GitHub("TEST_GITHUB_TOKEN")
             workflow.process_update(update, catalog, telegram, github, {77})
             workflow.process_update(update, catalog, telegram, github, {77})
             self.assertEqual(len(issues), 2)
+            self.assertTrue(all(issue["title"].startswith("[Unwichtig]") for issue in issues))
             self.assertIn("issues/500", messages[-1]["text"])
             self.assertIn("issues/501", messages[-1]["text"])
             self.assertEqual(messages[-1]["reply_parameters"]["message_id"], 99)
+            update["message"]["text"] = "Wichtig: 1"
+            workflow.process_update(update, catalog, telegram, github, {77})
+            self.assertTrue(issues[0]["title"].startswith("[Wichtig]"))
+            self.assertTrue(issues[1]["title"].startswith("[Unwichtig]"))
+            self.assertEqual(len([c for c in calls if c == ("PATCH", "/repos/ichwars/PrintOps/issues/500")]), 1)
             self.assertEqual(len([c for c in calls if c == ("POST", "/repos/ichwars/PrintOps/issues")]), 2)
 
 

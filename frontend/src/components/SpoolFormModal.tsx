@@ -17,7 +17,7 @@ import { formatSpoolDryingDetails } from '../utils/spoolDrying';
 import { useToast } from '../contexts/ToastContext';
 import type { SpoolFormData, PrinterWithCalibrations, ColorPreset } from './spool-form/types';
 import { defaultFormData, validateForm, SPOOLMAN_LINKED_FIELDS } from './spool-form/types';
-import { buildFilamentOptions, extractBrandsFromPresets, fetchPrinterCalibrations, findPresetOption, loadRecentColors, parsePresetName, saveRecentColor } from './spool-form/utils';
+import { buildFilamentOptions, extractBrandsFromPresets, fetchPrinterCalibrations, findPresetOption, loadRecentColors, parsePresetName, repairLegacyBambuFilamentId, saveRecentColor } from './spool-form/utils';
 import { MATERIALS } from './spool-form/constants';
 import { FilamentSection } from './spool-form/FilamentSection';
 import { ColorSection } from './spool-form/ColorSection';
@@ -104,6 +104,7 @@ export function SpoolFormModal({
 
   const isEditing = mode === 'edit';
   const isCopying = mode === 'copy';
+  const presetRequired = mode === 'create' && !spoolmanMode;
 
   // Retain successful creation results until the separate profile saves finish.
   const createdTargets = useRef<InventorySpool[]>([]);
@@ -138,7 +139,6 @@ export function SpoolFormModal({
   const [cloudAuthenticated, setCloudAuthenticated] = useState(false);
   const [loadingCloudPresets, setLoadingCloudPresets] = useState(false);
   const [cloudPresets, setCloudPresets] = useState<SlicerSetting[]>([]);
-  const [presetInputValue, setPresetInputValue] = useState('');
 
   // Spool catalog
   const [spoolCatalog, setSpoolCatalog] = useState<SpoolCatalogEntry[]>([]);
@@ -449,7 +449,8 @@ export function SpoolFormModal({
           core_weight: spool.core_weight ?? 250,
           core_weight_catalog_id: spool.core_weight_catalog_id ?? null,
           weight_used: isCopying ? 0 : spool.weight_used || 0,
-          slicer_filament: spool.slicer_filament || '',
+          slicer_filament: repairLegacyBambuFilamentId(spool.slicer_filament, spool.slicer_filament_name),
+          slicer_filament_name: spool.slicer_filament_name ?? null,
           note: spool.note || '',
           cost_per_kg: spool.cost_per_kg ?? null,
           category: spool.category || '',
@@ -457,7 +458,6 @@ export function SpoolFormModal({
           location_id: spool.location_id ?? null,
           spoolman_filament_id: null,
         });
-        setPresetInputValue(spool.slicer_filament_name || spool.slicer_filament || '');
 
         // Load K-profiles for this spool
         if (spool.k_profiles && spool.k_profiles.length > 0) {
@@ -473,7 +473,6 @@ export function SpoolFormModal({
         }
       } else {
         setFormData(defaultFormData);
-        setPresetInputValue('');
         setSelectedProfiles(new Set());
         setQuickAdd(false);
         setQuantity(1);
@@ -893,7 +892,7 @@ export function SpoolFormModal({
   if (!isOpen) return null;
 
   const handleSubmit = () => {
-    const validation = validateForm(formData, quickAdd, spoolmanMode);
+    const validation = validateForm(formData, quickAdd, spoolmanMode, presetRequired);
     if (!validation.isValid) {
       setErrors(validation.errors);
       if (validation.errors.slicer_filament || validation.errors.material || validation.errors.brand || validation.errors.subtype) {
@@ -901,9 +900,6 @@ export function SpoolFormModal({
       }
       return;
     }
-
-    // Find preset name from selected option
-    const presetName = selectedPresetOption?.displayName || presetInputValue || null;
 
     const data: Record<string, unknown> = {
       material: formData.material || null,
@@ -919,7 +915,7 @@ export function SpoolFormModal({
           ? { core_weight: formData.core_weight } : {})
         : { core_weight: formData.core_weight, core_weight_catalog_id: formData.core_weight_catalog_id }),
       slicer_filament: formData.slicer_filament || null,
-      slicer_filament_name: presetName,
+      slicer_filament_name: formData.slicer_filament_name || selectedPresetOption?.displayName || null,
       nozzle_temp_min: null,
       nozzle_temp_max: null,
       note: formData.note || null,
@@ -960,11 +956,11 @@ export function SpoolFormModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center">
       <div
-        className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+        className="absolute inset-0 bg-black/60"
         onClick={onClose}
       />
 
-      <div className="relative w-full max-w-xl mx-4 bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-xl shadow-2xl max-h-[90vh] flex flex-col">
+      <div className="relative w-full max-w-xl mx-4 bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-xl shadow-lg max-h-[90vh] flex flex-col">
         {/* Header */}
         <div className="flex items-center justify-between p-4 border-b border-bambu-dark-tertiary flex-shrink-0">
           <h2 className="text-lg font-semibold text-white flex items-baseline gap-2">
@@ -1083,8 +1079,7 @@ export function SpoolFormModal({
                   updateField={updateField}
                   cloudAuthenticated={cloudAuthenticated}
                   loadingCloudPresets={loadingCloudPresets}
-                  presetInputValue={presetInputValue}
-                  setPresetInputValue={setPresetInputValue}
+                  presetRequired={presetRequired}
                   selectedPresetOption={selectedPresetOption}
                   filamentOptions={filamentOptions}
                   availableBrands={availableBrands}
@@ -1222,33 +1217,37 @@ export function SpoolFormModal({
         </div>
 
         {/* Footer */}
-        <div className="flex gap-2 p-4 border-t border-bambu-dark-tertiary flex-shrink-0">
+        <div className="flex shrink-0 flex-col gap-3 border-t border-bambu-dark-tertiary p-4">
           {isEditing && (
-            <div className="flex gap-2 mr-auto">
+            <div className="flex min-w-0 flex-wrap gap-2">
               <Button
+                size="sm"
+                className="h-auto! min-h-[34px] max-w-full text-left"
                 variant="secondary"
                 onClick={() => deleteTagMutation.mutate()}
                 disabled={isPending || !(spool?.tag_uid || spool?.tray_uuid)}
               >
-                <Tag className="w-4 h-4" />
+                <Tag className="h-4 w-4 shrink-0" />
                 {t('inventory.clearRfid', 'Clear RFID Tag')}
               </Button>
-              <Button variant="secondary" onClick={() => clearTrayUuidMutation.mutate()}
+              <Button size="sm" className="h-auto! min-h-[34px] max-w-full text-left" variant="secondary" onClick={() => clearTrayUuidMutation.mutate()}
                 disabled={isPending || !spool?.tray_uuid}>
-                <Tag className="w-4 h-4" />
+                <Tag className="h-4 w-4 shrink-0" />
                 {t('inventory.clearTrayUuid', 'Clear Tray UUID')}
               </Button>
               <Button
+                size="sm"
+                className="h-auto! min-h-[34px] max-w-full text-left"
                 variant="secondary"
                 onClick={() => unassignMutation.mutate()}
                 disabled={isPending || !spoolAssignment}
               >
-                <Unlink className="w-4 h-4" />
+                <Unlink className="h-4 w-4 shrink-0" />
                 {t('inventory.unassignSpool', 'Unassign')}
               </Button>
             </div>
           )}
-          <div className="flex gap-2 ml-auto">
+          <div className="flex min-w-0 flex-wrap justify-end gap-2">
           <Button variant="secondary" onClick={onClose}>
             {t('common.cancel')}
           </Button>

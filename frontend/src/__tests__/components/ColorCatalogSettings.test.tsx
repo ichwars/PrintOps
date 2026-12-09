@@ -11,7 +11,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { render } from '../utils';
 import { api } from '../../api/client';
 import { ColorCatalogSettings } from '../../components/ColorCatalogSettings';
@@ -80,9 +80,8 @@ describe('ColorCatalogSettings — Add form (#1154)', () => {
     fireEvent.change(screen.getByPlaceholderText('EC984C,#6CD4BC,A66EB9,D87694'), {
       target: { value: 'EC984C,#6CD4BC,A66EB9,D87694' },
     });
-    // The manufacturer filter is the first combobox; the add-form effect
-    // picker is the last one.
-    const effectSelectAdd = screen.getAllByRole('combobox').at(-1)!;
+    // Open the add-form effect picker.
+    const effectSelectAdd = screen.getByRole('combobox', { name: 'Effect' });
     fireEvent.click(effectSelectAdd);
     fireEvent.click(screen.getByRole('option', { name: /sparkle/i }));
 
@@ -112,7 +111,7 @@ describe('ColorCatalogSettings — Add form (#1154)', () => {
     );
 
     fireEvent.click(screen.getByRole('button', { name: /Add$/i }));
-    const effectSelect = screen.getAllByRole('combobox').at(-1)!;
+    const effectSelect = screen.getByRole('combobox', { name: 'Effect' });
     fireEvent.click(effectSelect);
     const options = screen.getAllByRole('option').map((option) => option.textContent?.toLowerCase());
 
@@ -155,13 +154,7 @@ describe('ColorCatalogSettings — inline edit (#1154)', () => {
     render(<ColorCatalogSettings />);
     await waitFor(() => expect(screen.getByText('Galaxy')).toBeInTheDocument());
 
-    // Click the Edit button on the seeded row.
-    // The row's edit button has no accessible label so query by SVG-bearing
-    // button containing the Pencil icon — there's only one in the rendered tree.
-    const buttons = screen.getAllByRole('button');
-    const editButton = buttons.find((b) => b.querySelector('svg.lucide-pencil'));
-    expect(editButton).toBeDefined();
-    fireEvent.click(editButton!);
+    fireEvent.click(screen.getByRole('button', { name: /Edit.*Bambu Lab.*PLA.*Galaxy.*#1A2B3C/ }));
 
     // The extra-colors input should now be populated with the seeded value.
     const extraColorsInputs = screen.getAllByPlaceholderText(
@@ -169,7 +162,36 @@ describe('ColorCatalogSettings — inline edit (#1154)', () => {
     ) as HTMLInputElement[];
     expect(extraColorsInputs[0].value).toBe('aabbcc,ddeeff');
 
-    // The final combobox is the inline effect editor and reflects the seed.
-    expect(screen.getAllByRole('combobox').at(-1)).toHaveTextContent(/galaxy/i);
+    // The inline effect editor reflects the seed.
+    expect(screen.getByRole('combobox', { name: 'Effect' })).toHaveTextContent(/galaxy/i);
   });
+});
+
+it('announces the deleted color after closing the confirmation dialog', async () => {
+  vi.mocked(api.getColorCatalog).mockResolvedValueOnce([{
+    id: 7,
+    manufacturer: 'Test',
+    color_name: 'Ocean',
+    hex_color: '#125678',
+    material: 'PLA',
+    is_default: false,
+  }]);
+  vi.mocked(api.deleteColorEntry).mockResolvedValueOnce({ status: 'ok' });
+  const { container } = render(<ColorCatalogSettings />);
+  fireEvent.click(await screen.findByRole('button', { name: /Delete.*Ocean/ }));
+
+  vi.useFakeTimers();
+  try {
+    const dialog = screen.getByRole('dialog');
+    await act(async () => fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' })));
+
+    expect(api.deleteColorEntry).toHaveBeenCalledWith(7);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    const status = container.querySelector('[role="status"][aria-live="polite"]');
+    expect(status).toBeEmptyDOMElement();
+    act(() => vi.advanceTimersByTime(800));
+    expect(status).toHaveTextContent('Color deleted · Test · PLA · Ocean · #125678');
+  } finally {
+    vi.useRealTimers();
+  }
 });

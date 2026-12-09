@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, type SpoolFilamentPreset } from '../../api/client';
+import { repairLegacyBambuFilamentId } from './utils';
 
 export function useModelPresets(isOpen: boolean, sourceId: number | undefined, spoolman: boolean) {
   const [presets, setPresets] = useState<SpoolFilamentPreset[]>([]);
@@ -26,7 +27,13 @@ export function useModelPresets(isOpen: boolean, sourceId: number | undefined, s
     if (sourceId) {
       const get = spoolman ? api.getSpoolmanFilamentPresets : api.getSpoolFilamentPresets;
       get(sourceId).then(rows => {
-        if (!cancelled) { setPresets(rows); setLoadedFor(`${spoolman}:${sourceId}`); }
+        if (!cancelled) {
+          setPresets(rows.map(row => ({
+            ...row,
+            slicer_filament: repairLegacyBambuFilamentId(row.slicer_filament, row.slicer_filament_name) || null,
+          })));
+          setLoadedFor(`${spoolman}:${sourceId}`);
+        }
       }).catch(() => {
         if (!cancelled) setError(true);
       }).finally(() => {

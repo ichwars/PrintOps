@@ -58,3 +58,19 @@ def test_shipped_product_names_are_placed_or_explicitly_left_unknown():
     known = set(_PRINTER_TYPES)
     leftovers = {row[3] for row in DEFAULT_COLOR_CATALOG if printer_filament_type(row[3]) not in known}
     assert leftovers == {"CPE HG100", "FiberSilk Metallic", "NylonG", "NylonX", "XT"}
+
+
+@pytest.mark.parametrize(
+    "filament_id,setting_id,expected",
+    [
+        ("", "GFSL99", ("PLA-S", "", "")),
+        ("P4D64437", "GFSL99", ("PLA-S", "P4D64437", "")),
+        ("P4D64437", "PFUS0001", ("PLA-S", "P4D64437", "PFUS0001")),
+        ("GFS02", "GFSS02", ("PLA-S", "GFS02", "GFSS02")),
+        ("GFS02", "GFSS01", ("PLA-S", "GFS02", "")),
+    ],
+)
+def test_support_identity_preserves_only_matching_or_custom_presets(filament_id, setting_id, expected):
+    from backend.app.utils.filament_types import support_slot_identity
+
+    assert support_slot_identity("PLA-S", filament_id, setting_id, None) == expected

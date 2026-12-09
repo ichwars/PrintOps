@@ -2,6 +2,11 @@
 
 REST-Abfragen und laufende WebSocket-Updates verwenden dieselbe AMS-Darstellung.
 
+In der erweiterten Druckerkarte stehen beim **Druckbett** und bei der
+**Kammer** vorliegende Temperaturen mit den Beschriftungen **Ist** und **Soll**.
+Ein gemeldeter Sollwert von 0 °C bleibt sichtbar. Bei fehlendem Sollwert oder
+einer Kammer mit Sensor ohne Heizung zeigt die Karte den Istwert.
+
 Bei LAN- und Displaystarts ohne echte Auftragskennung kann die Statusanzeige
 das passende laufende Archiv anhand seines Namens verlinken. Objektlisten zur
 Steuerung benötigen eine echte Kennung oder die explizite Bindung dieses

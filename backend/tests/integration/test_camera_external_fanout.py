@@ -63,7 +63,9 @@ async def viewer():
 
 
 @pytest.mark.asyncio
-async def test_two_viewers_share_one_usb_upstream_and_the_same_buffer(usb_camera):
+async def test_two_viewers_share_one_usb_upstream_and_the_same_buffer(usb_camera, monkeypatch):
+    now = 100.0
+    monkeypatch.setattr(camera_fanout, "monotonic", lambda: now)
     usb_camera.close_allowed.set()
     async with aclosing(await viewer()) as first, aclosing(await viewer()) as second:
         assert usb_camera.started == []
@@ -74,6 +76,7 @@ async def test_two_viewers_share_one_usb_upstream_and_the_same_buffer(usb_camera
 
         await first.aclose()
         assert await camera.stop_camera_stream(4321, _=None) == {"stopped": 0, "skipped": True}
+        now += 1.0
         usb_camera.frames.put_nowait(JPEG)
         assert await asyncio.wait_for(anext(second), 2) == JPEG
 
@@ -106,3 +109,23 @@ async def test_changing_the_camera_waits_until_the_old_device_is_released(usb_ca
                 if not replacement.done():
                     replacement.cancel()
                     await asyncio.gather(replacement, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+async def test_viewer_does_not_subscribe_when_restore_begins_during_startup(usb_camera, monkeypatch):
+    acquired = False
+    start_broadcaster = camera.get_or_create_broadcaster
+
+    async def acquire(*args, **kwargs):
+        nonlocal acquired
+        broadcaster = await start_broadcaster(*args, **kwargs)
+        acquired = True
+        return broadcaster
+
+    monkeypatch.setattr(camera, "get_or_create_broadcaster", acquire)
+    monkeypatch.setattr(camera, "restore_active", lambda: acquired)
+    async with aclosing(await viewer()) as frames:
+        with pytest.raises(StopAsyncIteration):
+            await asyncio.wait_for(anext(frames), 2)
+    assert acquired
+    assert usb_camera.started == []

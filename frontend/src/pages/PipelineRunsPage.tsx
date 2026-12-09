@@ -1,3 +1,4 @@
+import { TablePagination } from '../components/ui/TablePagination';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -32,8 +33,6 @@ const STATUSES = [
   'cancelled',
 ] as const;
 
-const PAGE_LIMIT = 25;
-
 // Dashboard for Slicer Pipeline runs (#1425 PR C).
 // Renders the content of the Pipelines tab on the Print Queue page. Lists
 // every run across every pipeline with status + pipeline filters and
@@ -51,6 +50,7 @@ export function PipelineRunsView() {
   // Target filter — same encoded shape as SlicerPipelinesPanel: '' = all,
   // 'p:<printer_id>' = specific printer, 'c:<model_class>' = printer class.
   const [targetFilter, setTargetFilter] = useState<string>('');
+  const [pageSize, setPageSize] = useState(25);
   const [offset, setOffset] = useState(0);
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
   const [showClearConfirm, setShowClearConfirm] = useState(false);
@@ -81,10 +81,10 @@ export function PipelineRunsView() {
     : undefined;
 
   const { data: runsList, isLoading } = useQuery({
-    queryKey: ['pipeline-runs-all', statusFilter, pipelineFilter, offset, targetFilter],
+    queryKey: ['pipeline-runs-all', statusFilter, pipelineFilter, offset, targetFilter, pageSize],
     queryFn: () =>
       api.listAllPipelineRuns({
-        limit: PAGE_LIMIT,
+        limit: pageSize,
         offset,
         pipelineId: pipelineFilter ?? undefined,
         status: statusFilter || undefined,
@@ -268,7 +268,7 @@ export function PipelineRunsView() {
             type="button"
             onClick={() => setShowClearConfirm(true)}
             disabled={total === 0}
-            className="flex items-center gap-1 px-2 py-1 text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 rounded disabled:opacity-50 disabled:cursor-not-allowed"
+            className="flex items-center gap-1 px-2 py-1 text-red-700 dark:text-red-400 hover:bg-red-500/10 rounded disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Trash2 className="w-3 h-3" />
             {t('pipelineRuns.clearLog', 'Clear log')}
@@ -287,7 +287,7 @@ export function PipelineRunsView() {
           aria-modal="true"
         >
           <div
-            className="bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-lg shadow-2xl w-full max-w-md p-4"
+            className="bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-lg shadow-lg w-full max-w-md p-4"
             onClick={(e) => e.stopPropagation()}
           >
             <h3 className="text-base font-semibold text-white flex items-center gap-2">
@@ -356,33 +356,9 @@ export function PipelineRunsView() {
         </div>
       )}
 
-      {!isLoading && total > PAGE_LIMIT && (
-        <div className="flex items-center justify-between mt-4 text-sm">
-          <button
-            type="button"
-            onClick={() => setOffset(Math.max(0, offset - PAGE_LIMIT))}
-            disabled={offset === 0}
-            className="px-3 py-1.5 rounded border border-bambu-dark-tertiary disabled:opacity-50 text-bambu-gray hover:text-white"
-          >
-            {t('common.previous', 'Previous')}
-          </button>
-          <span className="text-bambu-gray text-xs">
-            {t('pipelineRuns.pagination', '{{start}}–{{end}} of {{total}}', {
-              start: offset + 1,
-              end: Math.min(offset + PAGE_LIMIT, total),
-              total,
-            })}
-          </span>
-          <button
-            type="button"
-            onClick={() => setOffset(offset + PAGE_LIMIT)}
-            disabled={offset + PAGE_LIMIT >= total}
-            className="px-3 py-1.5 rounded border border-bambu-dark-tertiary disabled:opacity-50 text-bambu-gray hover:text-white"
-          >
-            {t('common.next', 'Next')}
-          </button>
-        </div>
-      )}
+      {!isLoading && total > 0 && <TablePagination total={total} offset={offset} pageSize={pageSize}
+        sizes={[15, 25, 30, 50, 100]} onOffsetChange={setOffset}
+        onPageSizeChange={value => { setPageSize(value); setOffset(0); }} />}
     </div>
   );
 }
@@ -506,7 +482,7 @@ function RunRow({
               onClick={onCancel}
               disabled={cancelling}
               aria-label={t('common.cancel', 'Cancel')}
-              className="text-xs px-2 py-1 text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 rounded disabled:opacity-50 flex items-center gap-1"
+              className="text-xs px-2 py-1 text-red-700 dark:text-red-400 hover:bg-red-500/10 rounded disabled:opacity-50 flex items-center gap-1"
             >
               <X className="w-3 h-3" />
               {t('common.cancel', 'Cancel')}

@@ -209,6 +209,7 @@ export default {
     logout: "Uitloggen",
     installApp: "App installeren",
     installAppSuccess: "PrintOps is geïnstalleerd",
+    installAppIosHint: "Om PrintOps op je iPhone of iPad te installeren: tik in Safari op de deelknop en kies “Voeg toe aan beginscherm”.",
   },
 
   printops: {
@@ -222,10 +223,28 @@ export default {
       calculation: "Calculatie",
       customers: "Klanten",
       invoice: "Factuur",
+      "reorder": "Bijbestellen",
     },
   },
 
   orders: {
+    documentDetails: {
+      invoicePositions: "Factuurregels",
+      positions: "Documentregels",
+      orderPositions: "Orderregels",
+      offerPositions: "Offerteregels",
+      noPositions: "Geen documentregels beschikbaar.",
+      unitPriceNet: "Nettoprijs per eenheid",
+      lineTotalNet: "Netto regelbedrag",
+    },
+    rowActions: {
+      openOrder: "Order openen",
+      openOffer: "Offerte openen",
+      openDocument: "Document openen",
+      cancelOrder: "Order annuleren",
+      showOffers: "Offertes tonen",
+      showInvoices: "Facturen tonen",
+    },
     default: "Standaard",
     businessProfile: {
       title: "Bedrijfsprofiel",
@@ -592,7 +611,12 @@ export default {
       "blockerSellableLine": "Voeg een verkoopbare regel of projectplaat toe.",
       "blockerProductionOperation": "Voeg een productiebewerking of projectplaat toe.",
       "blockerInvalidProvenance": "De brongegevens van een productiebewerking zijn ongeldig.",
-      "shippingCost": "Verzendkosten"
+      "shippingCost": "Verzendkosten",
+      "acceptOfferConfirmTitle": "Aanbod accepteren?",
+      "searchOffers": "Aanbiedingen zoeken",
+      "searchOffersPlaceholder": "Nummer, calculatie of klant …",
+      "clearSearch": "Zoekopdracht wissen",
+      "noOffersMatchSearch": "Geen aanbiedingen komen overeen met de zoekopdracht."
     },
 
     // Runtime commerce text. Older locales inherit the previously shipped English UI.
@@ -730,10 +754,6 @@ export default {
         "subtitle": "Voorraadoverzicht van filament, materialen en magazijngoederen.",
         "openFilament": "Filament openen",
         "open": "Openen",
-        "planned": "Gepland",
-        "dataModelNext": "Het gegevensmodel volgt in de volgende stap",
-        "empty": "Nog geen gegevens",
-        "foundation": "Basis",
         "metrics": {
           "activeSpools": "Actieve spoelen",
           "lowStock": "Lage voorraad",
@@ -746,42 +766,23 @@ export default {
           },
           "parts": {
             "title": "Materiaal",
-            "body": "Bedoeld voor ingekochte onderdelen, verpakking, bevestigingsmateriaal en verbruiksartikelen."
+            "body": "Inkoopdelen, hardware, verpakking en verbruiksmateriaal — met live voorraad, reserveringen en bestelpunten."
           },
           "stock": {
             "title": "Magazijnvoorraad",
-            "body": "Bedoeld voor voorraadmutaties, nabestellingen en goederen die kunnen worden verzonden."
+            "body": "Afgewerkte en handelsgoederen met voorraadbewegingen, reserveringen en bijbestellingsbehoefte."
           }
         },
-        "page": {
-          "overview": {
-            "title": "Magazijnoverzicht",
-            "subtitle": "Actuele filamentvoorraad en de volgende magazijnonderdelen.",
-            "columns": [
-              "Onderdeel",
-              "Status",
-              "Volgende stap"
-            ]
-          },
-          "parts": {
-            "title": "Materiaal",
-            "subtitle": "Bevestigingsmateriaal, verpakking, magneten, inzetstukken en verbruiksartikelen.",
-            "columns": [
-              "Artikel",
-              "Locatie",
-              "Status"
-            ]
-          },
-          "stock": {
-            "title": "Magazijnvoorraad",
-            "subtitle": "Inkomende, gereserveerde, beschikbare en na te bestellen voorraad.",
-            "columns": [
-              "Artikel",
-              "Beschikbaar",
-              "Bestelpunt"
-            ]
-          }
-        }
+        "stats": {
+          "activeItems": "Actieve artikelen",
+          "reserved": "Gereserveerd",
+          "stockValue": "Voorraadwaarde"
+        },
+        "reorder": {
+          "title": "Bijbestellingsbehoefte",
+          "items": "artikelen onder het bestelpunt",
+          "open": "Bijbestellijst openen"
+        },
       },
       "orderPage": {
         "empty": "Nog geen gegevens",
@@ -826,6 +827,17 @@ export default {
         }
       },
       "warehouseGoods": {
+        "forecastPeriod": "Gebaseerd op het geboekte verbruik van de afgelopen {{days}} dagen.",
+        "forecastDailyUsage": "Gem. verbruik per dag",
+        "forecastProjectedStock": "Voorraad over {{days}} dagen",
+        "forecastDaysToMinimum": "Dagen tot minimumvoorraad",
+        "forecastMinimumReached": "Minimumvoorraad bereikt",
+        "forecastNoConsumption": "Geen verbruik in deze periode",
+        "forecastEmpty": "Geen actieve artikelen met voorraadbeheer.",
+        "quickBookingSaved": "Voorraadmutatie opgeslagen.",
+        "articleCount": "{{count}} artikelen",
+        "articleCount_one": "{{count}} artikel",
+        "articleCount_other": "{{count}} artikelen",
         "title": "Magazijngoederen",
         "subtitle": "Verkoopartikelen, fysieke voorraad en reserveringen in PrintOps.",
         "search": "Artikelen zoeken",
@@ -1635,6 +1647,45 @@ export default {
         "loadSuppliersFailed": "Leveranciers konden niet worden geladen. De spoel kan nog steeds worden opgeslagen zonder de inkoopbronnen te wijzigen.",
         "offersNotReady": "Inkoopbronnen zijn nog niet volledig geladen.",
         "saveOffersFailed": "Inkoopbronnen konden niet worden opgeslagen."
+      },
+      "warehouseReorder": {
+        "preparePurchaseOrder": "Conceptinkooporder maken",
+        "purchaseOrders": "Inkooporders",
+        "purchaseOrdersDescription": "Boek deelontvangsten en bekijk de leverbonnen per inkooporder.",
+        "openOrders": "Open inkooporders",
+        "completedOrders": "Afgeronde inkooporders",
+        "noOpenOrders": "Geen open inkooporders.",
+        "noCompletedOrders": "Geen afgeronde inkooporders.",
+        "receiptHistory": "Goederenontvangsten",
+        "fullyReceived": "Volledig ontvangen",
+        "orderNumber": "Bestelnummer",
+        "orderedQuantity": "Besteld",
+        "noReceipts": "Voor deze bestelling zijn nog geen goederenontvangsten geboekt.",
+        "receivedQuantity": "Ontvangen",
+        "openQuantity": "Openstaand",
+        "reproduce": "Bijproduceren",
+        "prepareProduction": "Productieorder voorbereiden",
+        "productionProjectName": "Aanvulproductie · {{name}}",
+        "productionProjectDescription": "Artikel {{sku}}\nVoorgestelde productiehoeveelheid {{quantity}}",
+        "colProduce": "Te produceren hoeveelheid",
+        "purchasingTitle": "Inkoopbehoefte",
+        "productionTitle": "Productiebehoefte",
+        "shoppingList": "Inkooplijst",
+        "shoppingListEmpty": "De inkooplijst is leeg.",
+        "addToShoppingList": "{{name}} aan de inkooplijst toevoegen",
+        "onShoppingList": "{{name}} staat op de inkooplijst",
+        "addedToShoppingList": "{{name}} is toegevoegd aan de inkooplijst.",
+        "removeFromShoppingList": "{{name}} van de inkooplijst verwijderen",
+        "shoppingListLoadError": "De inkooplijst kon niet worden geladen.",
+        "shoppingListSaveError": "De inkooplijst kon niet worden bijgewerkt.",
+        "title": "Bijbestellingsbehoefte",
+        "subtitle": "Vul de voorraad eindproducten aan via productie en koop materialen in.",
+        "empty": "Geen bijbestellingsbehoefte.",
+        "open": "Openen",
+        "summaryWarehouse": "Te produceren eindproducten",
+        "summaryMaterial": "In te kopen materialen",
+        "summaryTotal": "Totaal",
+        "colSuggested": "Aanbevolen inkoophoeveelheid"
       }
     },
 
@@ -2377,6 +2428,12 @@ export default {
 
   // Common
   common: {
+    stockChecked: "Gecontroleerd",
+    confirmStockCheck: "Inventarisatie bevestigen",
+    stockCheckDescription: "Bevestig dat de geselecteerde voorraad is geteld of gewogen.",
+    stockCheckFailed: "De inventarisatie kon niet worden bevestigd. Controleer of de selectie nog actief is.",
+    unitShortPiece: "st.",
+    scrollTableHorizontally: 'Tabel {{table}} horizontaal scrollen',
     secretKept: 'De opgeslagen waarde blijft behouden.',
     secretReenter: 'Voer de inloggegevens opnieuw in voor de gewijzigde bestemming.',
     plusNMore: "+{{count}} meer",
@@ -2529,6 +2586,8 @@ export default {
       "title": "Status",
     },
     temperatures: {
+      actual: 'Actueel',
+      target: 'Doel',
       nozzle: "Mondstuk",
       // The H3C's nozzle on the toolhead, by its rack position (#3442).
       mounted: 'Spuitmond {{n}}',
@@ -2748,7 +2807,7 @@ export default {
       printerUpdated: "Printer bijgewerkt",
       failedToDelete: "Printer verwijderen mislukt",
       failedToAdd: "Printer toevoegen mislukt",
-      connectionFailedNotAdded: "Kan geen verbinding maken met de printer. Controleer het IP-adres, serienummer en de toegangscode en bevestig dat LAN-only-modus is ingeschakeld. De printer is niet toegevoegd.",
+      connectionFailedNotAdded: "Kan geen verbinding maken met de printer. Controleer het IP-adres, serienummer en de toegangscode. De printer is niet toegevoegd.",
       failedToUpdate: "Printer bijwerken mislukt",
       commandSent: "Opdracht verzonden",
       failedToSendCommand: "Opdracht verzenden mislukt",
@@ -4827,6 +4886,7 @@ export default {
     messageTemplatesDescription: "Meldingsberichten voor elke gebeurtenis aanpassen.",
     // API Keys section
     apiKeys: "API-sleutels",
+    apiMetricsNoAccess: "Je account heeft geen toegang tot deze integratie-instellingen.",
     apiKeysDescription: "API-sleutels maken voor externe integraties en webhooks.",
     createKey: "Sleutel maken",
     apiKeyCreated: "API-sleutel succesvol gemaakt",
@@ -4927,6 +4987,8 @@ export default {
     tempFanPresetsChamber: "Kamertemperatuur",
     tempFanPresetsFan: "Ventilatorsnelheid",
     tempFanPresetsReset: "Standaardwaarden herstellen",
+    tempFanPresetsResetRow: 'Voorinstellingen voor {{row}} terugzetten',
+    tempFanPresetsResetDone: 'Voorinstellingen voor {{row}} teruggezet',
     staggeredStart: "Gespreide start",
     staggeredStartDescription: "Standaard groepsgrootte en interval bij gespreid starten van batches over meerdere printers. Kan per batch in het afdrukvenster worden overschreven.",
     preheatTitle: "Voorverwarmen en warmtestabilisatie",
@@ -5371,6 +5433,10 @@ export default {
     mqttPublishing: "MQTT-publicatie",
     mqttDescription: "Publiceer PrintOps-gebeurtenissen naar een externe MQTT-broker voor integratie met Node-RED, Home Assistant en andere automatiseringssystemen.",
     mqttEnableDescription: "Gebeurtenissen publiceren naar externe MQTT-broker",
+    haDiscovery: 'Home Assistant discovery',
+    haDiscoveryDescription: 'Kondig elke printer aan als Home Assistant-apparaat — sensoren en events verschijnen automatisch, zonder YAML.',
+    discoveryPrefix: 'Discovery-prefix',
+    discoveryPrefixHint: 'Home Assistant luistert op deze prefix (standaard: homeassistant). Moet verschillen van de topic-prefix.',
     brokerHostname: "Hostnaam broker",
     port: "Poort",
     usernameOptional: "Gebruikersnaam (optioneel)",
@@ -5381,7 +5447,7 @@ export default {
     prometheusMetrics: "Prometheus-metrics",
     prometheusEndpointDescription: "Printermetrics beschikbaar stellen op <code>/api/v1/metrics</code> voor bewaking met Prometheus/Grafana.",
     bearerTokenOptional: "Bearer-token (optioneel)",
-    bearerTokenHint: "Indien ingesteld moeten verzoeken <code>Authorization: Bearer <token></code> bevatten",
+    bearerTokenHint: "Indien ingesteld moeten verzoeken <code>Authorization: Bearer &lt;token&gt;</code> bevatten",
     metricsConnectionStatus: "Verbindingsstatus",
     metricsPrinterState: "Printerstatus (inactief/afdrukken/enz.)",
     metricsPrintProgress: "Afdrukvoortgang 0-100%",
@@ -8934,6 +9000,7 @@ export default {
     onValue: "AAN-waarde",
     mqttPowerHint: "JSON-pad haalt de waarde uit een JSON-payload (bijv. \"power_l1\"). Laat leeg als het topic ruwe numerieke waarden publiceert.\nGebruik vermenigvuldigingsfactor 0.001 voor mW→W, 1000 voor kW→W.",
     mqttEnergyHint: "JSON-pad haalt de waarde uit een JSON-payload. Laat leeg voor ruwe waarden.\nGebruik vermenigvuldigingsfactor 0.001 voor Wh→kWh, 1000 voor MWh→kWh.",
+    mqttEnergyTotalHint: "Gebruik een cumulatieve teller uit het MQTT-bericht om het energieverbruik rond middernacht te registreren.",
     mqttStateHint: "JSON-pad haalt de waarde uit een JSON-payload. Laat leeg voor ruwe waarden.\nAAN-waarde: de exacte tekenreeks die \"AAN\" betekent. Laat leeg voor automatische detectie (ON, true, 1).",
     // REST smart plug
     restControl: "Bedienen",
@@ -9217,6 +9284,7 @@ export default {
       print_progress: "Voortgang",
       printer_offline: "Printer offline",
       printer_error: "Printerfout",
+      print_pause_scripted: "Slicerpauze bereikt",
       filament_low: "Weinig filament",
       maintenance_due: "Onderhoud nodig",
       test: "Testen",
@@ -9658,7 +9726,7 @@ export default {
       nfcHint: "NFC-tag wordt automatisch gelezen",
       device: "Apparaat",
       syncWeight: "Gewicht synchroniseren",
-      weightSynced: "Gesynchroniseerd!",
+      weightSynced: "Gesynchroniseerd",
       unknownTag: "Onbekende tag",
       newTag: "Nieuwe tag gedetecteerd",
       onScale: "op weegschaal",
@@ -9686,7 +9754,7 @@ export default {
       spoolDetected: "Spoel gedetecteerd",
       assignToAms: "Aan AMS toewijzen",
       syncWeight: "Gewicht synchroniseren",
-      weightSynced: "Gesynchroniseerd!",
+      weightSynced: "Gesynchroniseerd",
       syncing: "Synchroniseren...",
       newTagDetected: "Nieuwe tag gedetecteerd",
       addToInventory: "Aan voorraad toevoegen",
@@ -10570,6 +10638,11 @@ export default {
     fields: { name: "Bedrijf", customerNumber: "Klantnummer", active: "Actieve leverancier", contactName: "Naam contactpersoon", email: "E-mail", phone: "Telefoon", website: "Website", addressLine1: "Adresregel 1", addressLine2: "Adresregel 2", postalCode: "Postcode", city: "Plaats", countryCode: "Landcode", paymentTerms: "Betalingsvoorwaarden", defaultLeadTime: "Standaardlevertijd", internalNotes: "Interne notities" },
     filters: { active: "Actief", inactive: "Inactief", all: "Alle leveranciers" }, actions: { create: "Leverancier toevoegen", save: "Leverancier opslaan", edit: "{{name}} bewerken", delete: "Leverancier verwijderen" }, validation: { nameRequired: "Bedrijfsnaam is verplicht." },
     errors: { load: "Leveranciers konden niet worden geladen.", save: "De leverancier kon niet worden opgeslagen.", delete: "De leverancier kon niet worden verwijderd.", noReadPermission: "Je hebt geen toestemming om leveranciers te bekijken." },
+    "pagination": "{{start}}–{{end}} van {{total}}",
+    "previous": "Vorige",
+    "next": "Volgende",
+    "emptyFiltered": "Geen leveranciers voldoen aan de huidige filters.",
+    "clearSearch": "Zoekopdracht wissen",
   },
   storageSensors: {
     environment: "Omgeving",

@@ -1,14 +1,20 @@
-"""Scheduled power changes run the corresponding enabled Home Assistant scripts."""
+"""Verify smart plug switching and publication across automation paths."""
 
 from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
+import pytest
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
+from backend.app.api.routes import settings as settings_routes
 from backend.app.core import database
-from backend.app.services import smart_plug_manager as plug_module
+from backend.app.models.smart_plug import SmartPlug
+from backend.app.services import obico_actions, smart_plug_manager as plug_module
+from backend.app.services.homeassistant import homeassistant_service
 from backend.app.services.mqtt_relay import mqtt_relay
+from backend.app.services.rest_smart_plug import rest_smart_plug_service
 
 
 async def test_schedules_run_power_scripts_once_for_multiple_plugs(
@@ -67,6 +73,113 @@ async def test_schedules_run_power_scripts_once_for_multiple_plugs(
         *[("on", printer.name)] * 3,
         *[("off", printer.name)] * 3,
     ]
+
+
+@pytest.fixture
+def convert_to_mqtt_during_ha_setup(test_engine, monkeypatch):
+    def install(plug_id):
+        async def load_settings(_db):
+            async with sessions() as writer:
+                await writer.execute(update(SmartPlug).where(SmartPlug.id == plug_id).values(plug_type="mqtt"))
+                await writer.commit()
+            return {"ha_url": "http://homeassistant.test", "ha_token": "test-token"}
+
+        monkeypatch.setattr(settings_routes, "get_homeassistant_settings", load_settings)
+        return commands
+
+    sessions = async_sessionmaker(test_engine, expire_on_commit=False)
+    monkeypatch.setattr(database, "async_session", sessions)
+    monkeypatch.setattr(obico_actions, "async_session", sessions)
+    monkeypatch.setattr(homeassistant_service, "configure", Mock())
+    commands = {action: AsyncMock(return_value=True) for action in ("turn_on", "turn_off", "toggle")}
+    for action, command in commands.items():
+        monkeypatch.setattr(homeassistant_service, action, command)
+    return install
+
+
+@pytest.mark.parametrize("test_engine", ["file"], indirect=True)
+@pytest.mark.parametrize("path", ["schedule", "linked_script", "obico", "delayed", "temperature"])
+async def test_automatic_switch_skips_plug_converted_to_mqtt_during_service_setup(
+    path, db_session, printer_factory, smart_plug_factory, monkeypatch, convert_to_mqtt_during_ha_setup
+):
+    printer = await printer_factory()
+    plug = await smart_plug_factory(
+        printer_id=printer.id,
+        plug_type="homeassistant",
+        ha_entity_id="script.power_on" if path == "linked_script" else "switch.printer",
+        schedule_enabled=path == "schedule",
+        schedule_on_time="13:00",
+    )
+    commands = convert_to_mqtt_during_ha_setup(plug.id)
+    clock = Mock()
+    clock.now.return_value = datetime(2026, 11, 9, 13)
+    monkeypatch.setattr(plug_module, "datetime", clock)
+    monkeypatch.setattr(plug_module.printer_manager, "is_print_active", lambda _: False)
+    monkeypatch.setattr(
+        plug_module.printer_manager, "get_status", lambda _: SimpleNamespace(state="IDLE", temperatures={"nozzle": 20})
+    )
+    monkeypatch.setattr(plug_module.printer_manager, "mark_printer_offline", Mock())
+    manager = plug_module.smart_plug_manager
+    pending_args = (plug.id, plug.plug_type, plug.ip_address, plug.ha_entity_id, None, None, printer.id)
+
+    match path:
+        case "schedule":
+            await manager._check_schedules()
+        case "linked_script":
+            await manager._run_linked_scripts(printer.id, True, db_session)
+        case "obico":
+            await obico_actions._turn_off_linked_plugs(printer.id)
+        case "delayed":
+            await manager._delayed_off(*pending_args, delay_seconds=0)
+        case "temperature":
+            await manager._temp_based_off(*pending_args, temp_threshold=50, controls_printer_power=False)
+
+    await db_session.refresh(plug)
+    assert plug.plug_type == "mqtt"
+    for command in commands.values():
+        command.assert_not_awaited()
+
+
+@pytest.mark.parametrize("test_engine", ["file"], indirect=True)
+@pytest.mark.parametrize("action", ["on", "off", "toggle"])
+async def test_manual_switch_rejects_plug_converted_to_mqtt_during_service_setup(
+    action, async_client, smart_plug_factory, convert_to_mqtt_during_ha_setup
+):
+    plug = await smart_plug_factory(plug_type="homeassistant")
+    commands = convert_to_mqtt_during_ha_setup(plug.id)
+
+    response = await async_client.post(f"/api/v1/smart-plugs/{plug.id}/control", json={"action": action})
+
+    assert response.status_code == 400, response.text
+    assert "monitor-only" in response.json()["detail"]
+    for command in commands.values():
+        command.assert_not_awaited()
+
+
+@pytest.mark.parametrize("test_engine", ["file"], indirect=True)
+async def test_rest_toggle_rejects_plug_converted_to_mqtt_during_status_read(
+    async_client, test_engine, smart_plug_factory, monkeypatch
+):
+    plug = await smart_plug_factory(
+        plug_type="rest", rest_on_url="http://plug.test/on", rest_off_url="http://plug.test/off"
+    )
+    sessions = async_sessionmaker(test_engine, expire_on_commit=False)
+
+    async def read_status(_plug):
+        async with sessions() as writer:
+            await writer.execute(update(SmartPlug).where(SmartPlug.id == plug.id).values(plug_type="mqtt"))
+            await writer.commit()
+        return {"state": "OFF", "reachable": True}
+
+    turn_on = AsyncMock(return_value=True)
+    monkeypatch.setattr(rest_smart_plug_service, "get_status", read_status)
+    monkeypatch.setattr(rest_smart_plug_service, "turn_on", turn_on)
+
+    response = await async_client.post(f"/api/v1/smart-plugs/{plug.id}/control", json={"action": "toggle"})
+
+    assert response.status_code == 400, response.text
+    assert "monitor-only" in response.json()["detail"]
+    turn_on.assert_not_awaited()
 
 
 async def test_background_meter_reports_fresh_readings_and_alerts_once_per_crossing(

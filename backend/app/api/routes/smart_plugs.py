@@ -7,6 +7,7 @@ from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.attributes import flag_modified
 
 from backend.app.api.routes.settings import get_homeassistant_settings, get_setting
 from backend.app.core.auth import (
@@ -44,7 +45,7 @@ from backend.app.schemas.smart_plug import (
 from backend.app.services.discovery import tasmota_scanner
 from backend.app.services.homeassistant import homeassistant_service
 from backend.app.services.mqtt_relay import mqtt_relay
-from backend.app.services.mqtt_smart_plug import subscribe_plug_to_mqtt
+from backend.app.services.mqtt_smart_plug import mqtt_meter_definition, mqtt_meter_reading, subscribe_plug_to_mqtt
 from backend.app.services.plug_energy_history import fill_derived_energy
 from backend.app.services.printer_manager import printer_manager
 from backend.app.services.rest_smart_plug import rest_smart_plug_service
@@ -575,7 +576,7 @@ async def update_smart_plug(
 
     merged = {field: update_data.get(field, getattr(plug, field)) for field in SmartPlugBase.model_fields}
     try:
-        SmartPlugBase.model_validate(merged)
+        validated_plug = SmartPlugBase.model_validate(merged)
     except ValidationError as error:
         raise RequestValidationError(
             [
@@ -583,6 +584,9 @@ async def update_smart_plug(
                 for issue in error.errors(include_url=False, include_input=False, include_context=False)
             ]
         ) from None
+
+    if mqtt_meter_definition(plug) != mqtt_meter_definition(validated_plug):
+        plug.mqtt_meter_config_changed_at = utcnow_naive()
 
     # Track old MQTT settings for comparison
     old_plug_type = plug.plug_type
@@ -593,6 +597,8 @@ async def update_smart_plug(
         "energy_topic": plug.mqtt_energy_topic or plug.mqtt_topic,
         "energy_path": plug.mqtt_energy_path,
         "energy_multiplier": plug.mqtt_energy_multiplier,
+        "energy_total_path": plug.mqtt_energy_total_path,
+        "energy_total_multiplier": plug.mqtt_energy_total_multiplier,
         "state_topic": plug.mqtt_state_topic or plug.mqtt_topic,
         "state_path": plug.mqtt_state_path,
         "state_on_value": plug.mqtt_state_on_value,
@@ -601,10 +607,13 @@ async def update_smart_plug(
     for field, value in update_data.items():
         setattr(plug, field, value)
 
-    if printer_changed:
+    if printer_changed or (old_plug_type != "mqtt" and plug.plug_type == "mqtt"):
         smart_plug_manager.cancel_pending_off(plug.id)
         plug.auto_off_pending = False
         plug.auto_off_pending_since = None
+        # A delayed task may have written these fields after we read the plug.
+        flag_modified(plug, "auto_off_pending")
+        flag_modified(plug, "auto_off_pending_since")
 
     await db.commit()
     await db.refresh(plug)
@@ -622,6 +631,8 @@ async def update_smart_plug(
             "energy_topic": plug.mqtt_energy_topic or plug.mqtt_topic,
             "energy_path": plug.mqtt_energy_path,
             "energy_multiplier": plug.mqtt_energy_multiplier,
+            "energy_total_path": plug.mqtt_energy_total_path,
+            "energy_total_multiplier": plug.mqtt_energy_total_multiplier,
             "state_topic": plug.mqtt_state_topic or plug.mqtt_topic,
             "state_path": plug.mqtt_state_path,
             "state_on_value": plug.mqtt_state_on_value,
@@ -703,14 +714,15 @@ async def control_smart_plug(
     if not plug:
         raise HTTPException(404, "Smart plug not found")
 
-    # MQTT plugs are monitor-only - cannot control them
-    if plug.plug_type == "mqtt":
-        raise HTTPException(
-            400,
-            "MQTT plugs are monitor-only. Use your MQTT broker or home automation system to control them.",
-        )
+    async def require_switchable() -> None:
+        if plug.plug_type == "mqtt" or await smart_plug_manager.is_mqtt_meter(plug.id, db):
+            raise HTTPException(
+                400,
+                "MQTT plugs are monitor-only. Use your MQTT broker or home automation system to control them.",
+            )
 
     service = await _get_service_for_plug(plug, db)
+    await require_switchable()
 
     if control.action == "on":
         success = await service.turn_on(plug)
@@ -719,7 +731,10 @@ async def control_smart_plug(
         success = await service.turn_off(plug)
         expected_state = "OFF"
     elif control.action == "toggle":
-        success = await service.toggle(plug)
+        if plug.plug_type == "rest":
+            success = await rest_smart_plug_service.toggle(plug, before_switch=require_switchable)
+        else:
+            success = await service.toggle(plug)
         expected_state = None
         if success:
             try:
@@ -775,15 +790,9 @@ async def get_plug_status(
                 await db.commit()
 
             energy_data = None
-            if data.power is not None or data.energy is not None:
-                energy = {
-                    "power": data.power,
-                    "today": data.energy,
-                }
-                energy = await fill_derived_energy(db, plug.id, energy)
-                energy_data = SmartPlugEnergy(
-                    **energy,
-                )
+            energy = mqtt_meter_reading(plug, data)
+            if energy and any(value is not None for value in energy.values()):
+                energy_data = SmartPlugEnergy(**energy)
 
             return SmartPlugStatus(
                 state=data.state,

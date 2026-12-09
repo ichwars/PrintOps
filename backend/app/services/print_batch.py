@@ -24,7 +24,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -440,12 +440,15 @@ async def load_progress(db: AsyncSession, batch: PrintBatch) -> BatchProgress:
     return progress
 
 
-def reopen_batch_for_add(batch: PrintBatch) -> bool:
-    """Only an active or failed grouping accepts another job."""
-    if batch.status not in ("active", "failed"):
-        return False
-    batch.status = "active"
-    return True
+async def reopen_batch_for_add(db: AsyncSession, batch: PrintBatch) -> bool:
+    """Reserve the batch row for an add only while it still accepts jobs."""
+    claimed_id = await db.scalar(
+        update(PrintBatch)
+        .where(PrintBatch.id == batch.id, PrintBatch.status.in_(("active", "failed")))
+        .values(status="active")
+        .returning(PrintBatch.id)
+    )
+    return claimed_id is not None
 
 
 async def refresh_batch_status(db: AsyncSession, batch: PrintBatch) -> bool:

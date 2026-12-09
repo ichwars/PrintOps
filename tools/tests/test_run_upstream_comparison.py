@@ -212,6 +212,72 @@ class LocalRunnerTests(TelegramServerMixin, unittest.TestCase):
         with zipfile.ZipFile(io.BytesIO(fields["document"].get_payload(decode=True))) as archive:
             self.assertIn(self.upstream_sha, archive.read("commits.csv").decode())
 
+    def test_checkpoint_advances_only_after_confirmed_delivery_including_summary(self):
+        runner = load_runner()
+        env = {
+            **self.env,
+            "TELEGRAM_BOT_TOKEN": TOKEN,
+            "TELEGRAM_CHAT_ID": "123",
+            "TELEGRAM_ALLOWED_USER_IDS": "77",
+            "GITHUB_TOKEN": "test",
+        }
+
+        def latest():
+            path = sorted(self.state.glob("reports/*/selection.json"), key=lambda p: p.stat().st_mtime_ns)[-1]
+            return path.parent, json.loads(path.read_text())
+
+        with (
+            patch.dict(os.environ, env, clear=True),
+            patch.object(runner, "send_telegram"),
+            patch.object(runner, "Telegram") as telegram,
+        ):
+            args = [*self.args, "--numbered"]
+            self.assertEqual(runner.main([*args, "--dry-run"]), 0)
+            self.assertEqual([e["sha"] for e in latest()[1]["entries"]], [self.upstream_sha])
+            telegram.return_value.send.side_effect = [1, 2, 3, ValueError("summary failed")]
+            self.assertEqual(runner.main(args), 1)
+            failed, _ = latest()
+            telegram.return_value.send.side_effect = None
+            self.assertEqual(runner.main([*args, "--dry-run"]), 0)
+            self.assertEqual([e["sha"] for e in latest()[1]["entries"]], [self.upstream_sha])
+            self.assertEqual(runner.main([*args, "--send-existing", str(failed)]), 0)
+            newer = self.history.commit("optional.py", "new", "Add an option")
+            self.history.git("push", str(self.upstream_remote), "HEAD:main")
+            self.assertEqual(runner.main(args), 0)
+            self.assertEqual([e["sha"] for e in latest()[1]["entries"]], [newer])
+            self.assertEqual(runner.main([*args, "--send-existing", str(failed)]), 0)
+            self.assertEqual(runner.main([*args, "--dry-run"]), 0)
+            self.assertEqual(latest()[1]["since"], newer)
+            self.assertEqual(latest()[1]["entries"], [])
+            telegram.reset_mock()
+            self.assertEqual(runner.main(args), 0)
+            telegram.assert_not_called()
+            self.assertIn("Keine neuen Änderungen", runner.send_telegram.call_args.args[3])
+
+    def test_zip_delivery_keeps_the_numbered_cursor_independent(self):
+        runner = load_runner()
+        env = {
+            **self.env,
+            "TELEGRAM_BOT_TOKEN": TOKEN,
+            "TELEGRAM_CHAT_ID": "123",
+            "TELEGRAM_ALLOWED_USER_IDS": "77",
+            "GITHUB_TOKEN": "test",
+        }
+        with (
+            patch.dict(os.environ, env, clear=True),
+            patch.object(runner, "send_telegram"),
+            patch.object(runner, "Telegram"),
+        ):
+            self.assertEqual(runner.main(self.args), 0)
+            with contextlib.closing(runner.Catalog(self.state)) as catalog:
+                self.assertEqual(catalog.get("zip_delivery"), self.upstream_sha)
+                self.assertIsNone(catalog.get("numbered_delivery"))
+
+            self.assertEqual(runner.main([*self.args, "--numbered"]), 0)
+            with contextlib.closing(runner.Catalog(self.state)) as catalog:
+                self.assertEqual(catalog.get("numbered_delivery"), self.upstream_sha)
+                self.assertEqual(catalog.selected([1])[0]["sha"], self.upstream_sha)
+
     def test_existing_report_can_be_delivered_without_refetching(self):
         result = self.run_cli("--dry-run")
         self.assertEqual(result.returncode, 0, result.stderr)

@@ -537,7 +537,7 @@ class TestMapSpoolmanSpoolSlicerFilament:
         assert result["slicer_filament"] is None
         assert result["slicer_filament_name"] == "PLA Basic"  # from filament.name
 
-    def test_empty_string_extra_treated_as_unset(self):
+    def test_empty_string_extra_does_not_restore_filament_name(self):
         # JSON-encoded empty string is how the user clears the field
         spool = {
             **MINIMAL_SPOOL,
@@ -548,8 +548,7 @@ class TestMapSpoolmanSpoolSlicerFilament:
         }
         result = _map_spoolman_spool(spool)
         assert result["slicer_filament"] is None
-        # Falls back to filament.name when the override is cleared
-        assert result["slicer_filament_name"] == "PLA Basic"
+        assert result["slicer_filament_name"] is None
 
     def test_non_json_extra_value_passed_through(self):
         # Tolerate bare-string values written without JSON encoding

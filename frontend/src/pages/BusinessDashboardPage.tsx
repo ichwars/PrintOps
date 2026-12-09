@@ -1,4 +1,6 @@
-import { isValidElement, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { TablePagination } from '../components/ui/TablePagination';
+import { useTablePagination } from '../hooks/useTablePagination';
+import { isValidElement, useMemo, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router';
@@ -9,14 +11,13 @@ import {
   ArrowUpDown,
   BarChart3,
   BatteryCharging,
-  CalendarDays,
   CircleDollarSign,
   ClipboardList,
   Clock,
   Download,
+  RotateCcw,
   Factory,
   Gauge,
-  Lightbulb,
   Package,
   Receipt,
   TrendingUp,
@@ -43,12 +44,17 @@ import {
   type Supplier,
 } from '../api/procurement';
 import { smallPartsApi, type SmallPart } from '../api/smallParts';
-import { Select } from '../components/ui';
+import { Button } from '../components/ui';
+import { DashboardTimeframePicker } from '../components/DashboardTimeframePicker';
+import { BusinessPanels, BusinessWidget } from '../components/BusinessPanels';
+import { parseDateKey } from '../components/ui/dateMath';
+import { effectiveDateRange, isTimeframePreset, type TimeframeState } from '../utils/dashboardTimeframe';
+import { dashboardStyles } from '../components/dashboardStyles';
 import { useAuth } from '../contexts/AuthContext';
 import { useDisplayCurrency } from '../hooks/useDisplayCurrency';
 import { formatMoney } from '../utils/calculationFormatting';
 import i18n from '../i18n';
-import { dashboardEnergySource, dashboardPaymentMethod, dashboardText, dateRangeOptions, isDateRangeValue, type DateRangeValue } from '../utils/businessDashboardDisplay';
+import { dashboardEnergySource, dashboardPaymentMethod, dashboardText, businessLayoutKey } from '../utils/businessDashboardDisplay';
 
 type DashboardTab = 'overview' | 'revenue' | 'margin' | 'inventory' | 'energy';
 type Tone = 'green' | 'blue' | 'amber' | 'red' | 'violet' | 'cyan' | 'neutral';
@@ -119,6 +125,8 @@ type DashboardProcurementResource = {
   resource: SpoolProcurementResource;
 };
 
+const touchControl = 'max-[768px]:min-h-[44px]!';
+
 const tabs: Array<{ value: DashboardTab; label: string; icon: LucideIcon }> = [
   { value: 'overview', get label() { return dashboardText('overview'); }, icon: BarChart3 },
   { value: 'revenue', get label() { return dashboardText('revenue'); }, icon: Receipt },
@@ -131,20 +139,18 @@ const isDashboardTab = (value: string | null): value is DashboardTab =>
   tabs.some((tab) => tab.value === value);
 
 const surface = {
-  panel: 'rounded-lg border border-bambu-dark-tertiary bg-bambu-dark-secondary p-4 shadow-sm',
-  panelQuiet: 'rounded-lg border border-bambu-dark-tertiary bg-bambu-dark p-4',
-  tile: 'rounded-lg border border-bambu-dark-tertiary bg-bambu-dark-secondary',
+  panelQuiet: 'min-w-0 rounded-lg border border-bambu-dark-tertiary bg-bambu-dark p-4',
   rail: 'var(--bg-tertiary)',
 };
 
-const toneClasses: Record<Tone, { bg: string; text: string; bar: string }> = {
-  green: { bg: 'bg-[#0f2b1d]', text: 'text-[#35c46f]', bar: 'bg-[#00a14a]' },
-  blue: { bg: 'bg-[#102737]', text: 'text-[#65b7dc]', bar: 'bg-[#38a8d5]' },
-  amber: { bg: 'bg-[#302510]', text: 'text-[#e1ad43]', bar: 'bg-[#d89a18]' },
-  red: { bg: 'bg-[#341c20]', text: 'text-[#e1727b]', bar: 'bg-[#dc5b64]' },
-  violet: { bg: 'bg-[#261f35]', text: 'text-[#a992df]', bar: 'bg-[#8d73d9]' },
-  cyan: { bg: 'bg-[#0d2b31]', text: 'text-[#5bc2d1]', bar: 'bg-[#21b7cf]' },
-  neutral: { bg: 'bg-white/[0.04]', text: 'text-bambu-gray', bar: 'bg-[#78828b]' },
+const toneClasses: Record<Tone, { text: string; bar: string }> = {
+  green: { text: 'text-green-700 dark:text-green-400', bar: 'bg-status-ok' },
+  blue: { text: 'text-blue-700 dark:text-blue-300', bar: 'bg-blue-500' },
+  amber: { text: 'text-amber-800 dark:text-amber-300', bar: 'bg-status-warning' },
+  red: { text: 'text-red-700 dark:text-red-300', bar: 'bg-status-error' },
+  violet: { text: 'text-violet-700 dark:text-violet-300', bar: 'bg-violet-500' },
+  cyan: { text: 'text-cyan-800 dark:text-cyan-300', bar: 'bg-cyan-500' },
+  neutral: { text: 'text-table-secondary', bar: 'bg-bambu-gray' },
 };
 
 const clamp = (value: number, min = 0, max = 100) => Math.max(min, Math.min(max, value));
@@ -334,16 +340,32 @@ const startOfDay = (date: Date) => new Date(date.getFullYear(), date.getMonth(),
 
 const endOfDay = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate(), 23, 59, 59, 999);
 
-function createDateRange(days: number, today: Date) {
-  const end = endOfDay(today);
-  const start = startOfDay(today);
-  start.setDate(start.getDate() - (days - 1));
-  return {
-    start,
-    end,
-    dateFrom: toLocalIsoDate(start),
-    dateTo: toLocalIsoDate(end),
+function readTimeframe(params: URLSearchParams): TimeframeState {
+  const rawPreset = params.get('range');
+  const legacyPreset = { '7': 'last-7', '30': 'last-30', '90': 'last-90', '365': 'last-365' } as const;
+  const preset = isTimeframePreset(rawPreset) ? rawPreset
+    : rawPreset && Object.hasOwn(legacyPreset, rawPreset) ? legacyPreset[rawPreset as keyof typeof legacyPreset] : 'all-time';
+  const dateKey = (name: string) => {
+    const value = params.get(name);
+    return value && parseDateKey(value) ? value : undefined;
   };
+  const dateFrom = preset === 'custom' ? dateKey('from') : undefined;
+  const dateTo = preset === 'custom' ? dateKey('to') : undefined;
+  return { preset, dateFrom: dateFrom && dateTo && dateFrom > dateTo ? undefined : dateFrom, dateTo };
+}
+
+function writeTimeframe(params: URLSearchParams, { preset, dateFrom, dateTo }: TimeframeState) {
+  if (preset === 'all-time') params.delete('range');
+  else params.set('range', preset);
+  if (preset === 'custom' && dateFrom) params.set('from', dateFrom);
+  else params.delete('from');
+  if (preset === 'custom' && dateTo) params.set('to', dateTo);
+  else params.delete('to');
+}
+
+function calendarDays(start: Date, end: Date) {
+  const day = (date: Date) => Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+  return Math.max(1, Math.round((day(end) - day(start)) / 86400000) + 1);
 }
 
 function createPreviousDateRange(days: number, currentStart: Date) {
@@ -359,8 +381,8 @@ function createPreviousDateRange(days: number, currentStart: Date) {
   };
 }
 
-function isInDateRange(value: string | null | undefined, start: Date, end: Date) {
-  if (!value) return false;
+function isInDateRange(value: string | null | undefined, start?: Date, end?: Date) {
+  if (!value || !start || !end) return false;
   const date = parseBusinessDate(value);
   if (!date) return false;
   return date.getTime() >= start.getTime() && date.getTime() <= end.getTime();
@@ -400,7 +422,7 @@ function createTrend(
   currency: string,
   locale: string,
 ): TrendPoint[] {
-  const bucketCount = 7;
+  const bucketCount = Math.min(7, calendarDays(rangeStart, rangeEnd));
   const rangeMs = Math.max(rangeEnd.getTime() - rangeStart.getTime(), 86400000);
   const bucketMs = rangeMs / bucketCount;
   const useDailyLabels = rangeMs <= 31 * 86400000;
@@ -596,23 +618,21 @@ function deriveMaterialUsage(spools: InventorySpool[], smallParts: SmallPart[]):
 
 function BusinessTabs({ value, onChange }: { value: DashboardTab; onChange: (value: DashboardTab) => void }) {
   return (
-    <div className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+    <div className="flex min-w-0 flex-wrap gap-2">
       {tabs.map((tab) => {
         const selected = tab.value === value;
         return (
-          <button
+          <Button
             key={tab.value}
             type="button"
+            variant={selected ? 'primary' : 'secondary'}
+            aria-pressed={selected}
             onClick={() => onChange(tab.value)}
-            className={`flex min-h-10 shrink-0 items-center gap-2 rounded px-4 text-sm font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-bambu-green ${
-              selected
-                ? 'bg-[#00a14a] text-[#07120b] shadow-[0_0_0_1px_rgba(0,0,0,0.25)]'
-                : 'border border-bambu-dark-tertiary bg-bambu-dark-secondary text-bambu-gray hover:border-bambu-green/60 hover:text-white'
-            }`}
+            className={`${touchControl} max-w-full aria-pressed:text-black!`}
           >
-            <tab.icon className="h-4 w-4" />
+            <tab.icon className="h-4 w-4 shrink-0" />
             {tab.label}
-          </button>
+          </Button>
         );
       })}
     </div>
@@ -635,19 +655,15 @@ function Panel({
   tone?: Tone;
 }) {
   return (
-    <section className={`${surface.panel} ${className}`}>
-      <div className="mb-4 flex items-start gap-2.5">
-        {Icon ? (
-          <span className={`mt-[3px] flex h-4 w-4 shrink-0 items-center justify-center ${toneClasses[tone].text}`}>
-            <Icon className="h-4 w-4" />
-          </span>
-        ) : null}
+    <section className={`${dashboardStyles.card} min-w-0 ${className}`}>
+      <div className={`${dashboardStyles.cardHeader} flex items-start gap-2.5 rounded-t-xl`}>
+        {Icon ? <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${toneClasses[tone].text}`} /> : null}
         <div className="min-w-0">
-          <h2 className="text-base font-semibold leading-6 text-white">{title}</h2>
-          {subtitle ? <p className="mt-0.5 text-xs leading-5 text-bambu-gray">{subtitle}</p> : null}
+          <h2 className={dashboardStyles.cardTitle}>{title}</h2>
+          {subtitle ? <p className="mt-0.5 text-xs text-table-secondary">{subtitle}</p> : null}
         </div>
       </div>
-      {children}
+      <div className={dashboardStyles.cardBody}>{children}</div>
     </section>
   );
 }
@@ -671,24 +687,24 @@ function MetricCard({
 }) {
   const trendClass = trend
     ? trend.direction === 'flat'
-      ? 'text-bambu-gray'
+      ? 'text-table-secondary'
       : trend.positive
-        ? 'text-[#35c46f]'
-        : 'text-amber-300'
+        ? toneClasses.green.text
+        : toneClasses.amber.text
     : '';
   const TrendIcon = trend?.direction === 'up' ? ArrowUp : trend?.direction === 'down' ? ArrowDown : ArrowUpDown;
   const content = (
     <>
       <div className="flex items-center gap-2.5">
         {Icon ? <Icon className={`h-4 w-4 shrink-0 ${toneClasses[tone].text}`} /> : null}
-        <p className="min-w-0 text-[11px] font-medium leading-4 text-bambu-gray">{label}</p>
+        <p className="min-w-0 text-xs text-table-secondary">{label}</p>
       </div>
-      <strong className="mt-3 block text-[1.35rem] font-semibold leading-none text-white">{value}</strong>
-      <p className="mt-2 truncate text-[11px] leading-4 text-bambu-gray">{detail}</p>
+      <strong className={`${dashboardStyles.metricValue} mt-2 block wrap-break-word`}>{value}</strong>
+      <p className="mt-1 text-xs text-table-secondary">{detail}</p>
       {trend ? (
-        <p className={`mt-2 flex items-center gap-1 text-[11px] leading-4 ${trendClass}`}>
+        <p className={`mt-2 flex items-center gap-1 text-xs ${trendClass}`}>
           <TrendIcon className="h-3 w-3 shrink-0" />
-          <span className="truncate">{trend.label}</span>
+          <span>{trend.label}</span>
         </p>
       ) : null}
     </>
@@ -697,13 +713,13 @@ function MetricCard({
     return (
       <Link
         to={to}
-        className={`${surface.tile} block min-h-[108px] p-4 transition-colors hover:border-bambu-green/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-bambu-green`}
+        className={`${dashboardStyles.card} ${dashboardStyles.cardBody} block min-w-0 transition-colors hover:border-bambu-green/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-bambu-green`}
       >
         {content}
       </Link>
     );
   }
-  return <section className={`${surface.tile} min-h-[108px] p-4`}>{content}</section>;
+  return <section className={`${dashboardStyles.card} ${dashboardStyles.cardBody} min-w-0`}>{content}</section>;
 }
 
 function MiniMetric({
@@ -718,14 +734,14 @@ function MiniMetric({
   tone: Tone;
 }) {
   return (
-    <div className={`${surface.panelQuiet} p-3`}>
+    <div className={surface.panelQuiet}>
       <div className="flex items-center justify-between gap-3">
-        <p className="text-[11px] font-medium text-bambu-gray">{label}</p>
+        <p className="min-w-0 text-xs text-table-secondary">{label}</p>
         <span className={toneClasses[tone].text}>
           <Icon className="h-4 w-4" />
         </span>
       </div>
-      <strong className="mt-2 block text-lg font-semibold text-white">{value}</strong>
+      <strong className={`${dashboardStyles.metricValue} mt-1 block wrap-break-word`}>{value}</strong>
     </div>
   );
 }
@@ -753,7 +769,7 @@ function ChartTooltip({
         <span className="mt-2 block space-y-1">
           {lines.map((line) => (
             <span key={`${line.label}-${line.value}`} className="flex items-center justify-between gap-4 text-xs">
-              <span className="whitespace-nowrap text-bambu-gray">{line.label}</span>
+              <span className="whitespace-nowrap text-table-secondary">{line.label}</span>
               <span className="whitespace-nowrap font-medium text-white">{line.value}</span>
             </span>
           ))}
@@ -786,15 +802,15 @@ function FinanceTrendChart({
           <span key={index} className="border-t border-bambu-dark-tertiary" />
         ))}
       </div>
-      <div className="absolute inset-x-5 bottom-8 top-4 flex items-end justify-between gap-4">
-        {data.map((item) => {
+      <div className="absolute inset-x-1 bottom-8 top-4 flex items-end justify-between gap-1 sm:inset-x-5 sm:gap-4">
+        {data.map((item, index) => {
           const total = item.revenue + item.costs + item.energy;
           const totalHeight = (total / max) * 180;
           const revenueHeight = item.revenue > 0 ? Math.max(4, (item.revenue / max) * 180) : 0;
           const costsHeight = item.costs > 0 ? Math.max(4, (item.costs / max) * 180) : 0;
           const energyHeight = item.energy > 0 ? Math.max(3, (item.energy / max) * 180) : 0;
           return (
-            <div key={item.label} className="flex flex-1 flex-col items-center gap-2">
+            <div key={index} className="flex min-w-0 flex-1 flex-col items-center gap-2">
               <ChartTooltip
                 title={item.label}
                 lines={[
@@ -807,19 +823,19 @@ function FinanceTrendChart({
               >
                 <span className="block w-full overflow-hidden rounded-t-md transition-opacity group-hover/tooltip:opacity-80" style={{ height: `${total > 0 ? clamp(totalHeight, 6, 178) : 0}px` }}>
                   <span className="block bg-[#21b7cf]" style={{ height: `${energyHeight}px` }} />
-                  <span className="block bg-[#d89a18]" style={{ height: `${costsHeight}px` }} />
-                  <span className="block bg-[#00a14a]" style={{ height: `${revenueHeight}px` }} />
+                  <span className="block bg-[#f59e0b]" style={{ height: `${costsHeight}px` }} />
+                  <span className="block bg-[#00ae42]" style={{ height: `${revenueHeight}px` }} />
                 </span>
               </ChartTooltip>
-              <span className="text-xs text-bambu-gray">{item.label}</span>
+              <span className="w-full truncate text-center text-xs text-table-secondary" title={item.label}>{item.label}</span>
             </div>
           );
         })}
       </div>
-      <svg className="pointer-events-none absolute inset-x-5 bottom-8 top-4 h-[178px] w-[calc(100%-2.5rem)] overflow-visible" preserveAspectRatio="none" viewBox="0 0 400 178">
-        <polyline points={points} fill="none" stroke="#00a14a" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+      <svg className="pointer-events-none absolute inset-x-1 bottom-8 top-4 h-[178px] w-[calc(100%-0.5rem)] overflow-visible sm:inset-x-5 sm:w-[calc(100%-2.5rem)]" preserveAspectRatio="none" viewBox="0 0 400 178">
+        <polyline points={points} fill="none" stroke="#00ae42" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
       </svg>
-      <div className="absolute bottom-0 left-0 text-xs text-bambu-gray">
+      <div className="absolute bottom-0 left-0 text-xs text-table-secondary">
         {dashboardText('greenOrderValueOrangeCostsBlueEnergyLineMargin')}
       </div>
     </div>
@@ -829,25 +845,22 @@ function FinanceTrendChart({
 function Donut({
   slices,
   center,
-  size = 'large',
+  centerLabel,
   valueFormatter,
 }: {
   slices: CostSlice[];
   center: string;
-  size?: 'large' | 'small';
+  centerLabel: string;
   valueFormatter?: (value: number) => string;
 }) {
-  const total = Math.max(slices.reduce((sum, slice) => sum + slice.value, 0), 1);
+  const total = slices.reduce((sum, slice) => sum + slice.value, 0) || 1;
   const formatValue = valueFormatter ?? ((value: number) => String(value));
-  let offset = 25;
-  const dimension = size === 'large' ? 'h-36 w-36' : 'h-24 w-24';
-  const spacing = size === 'large' ? 'gap-5' : 'gap-4';
-  const rowText = size === 'large' ? 'text-sm' : 'text-xs';
+  let offset = 0;
   return (
-    <div className={`flex items-center ${spacing}`}>
-      <div className={`relative shrink-0 ${dimension}`}>
-        <svg viewBox="0 0 42 42" className={`${dimension} -rotate-90`}>
-          <circle cx="21" cy="21" r="15.9" fill="transparent" stroke={surface.rail} strokeWidth="7" />
+    <div className="flex flex-wrap items-center gap-4">
+      <div className="relative size-28 shrink-0">
+        <svg viewBox="0 0 42 42" className="size-full -rotate-90" aria-hidden="true">
+          <circle cx="21" cy="21" r="18" fill="none" stroke={surface.rail} strokeWidth="4" />
           {slices.map((slice) => {
             const length = (slice.value / total) * 100;
             const dashOffset = offset;
@@ -857,10 +870,11 @@ function Donut({
                 key={slice.label}
                 cx="21"
                 cy="21"
-                r="15.9"
-                fill="transparent"
+                r="18"
+                fill="none"
+                pathLength="100"
                 stroke={slice.color}
-                strokeWidth="7"
+                strokeWidth="4"
                 strokeDasharray={`${length} ${100 - length}`}
                 strokeDashoffset={dashOffset}
               >
@@ -870,8 +884,8 @@ function Donut({
           })}
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-          <span className="text-xs text-bambu-gray">{dashboardText('costs')}</span>
-          <strong className="text-sm text-white">{center}</strong>
+          <span className="text-xs text-table-secondary">{centerLabel}</span>
+          <strong className="max-w-[78%] wrap-anywhere text-sm font-bold text-white">{center}</strong>
         </div>
       </div>
       <div className="min-w-0 flex-1 space-y-3">
@@ -883,10 +897,10 @@ function Donut({
               { label: dashboardText('value'), value: formatValue(slice.value) },
               { label: dashboardText('share'), value: `${Math.round((slice.value / total) * 100)}%` },
             ]}
-            className={`grid w-full grid-cols-[minmax(0,1fr)_32px] items-center gap-2 ${rowText}`}
+            className="grid w-full grid-cols-[minmax(0,1fr)_32px] items-center gap-2 text-xs"
           >
             <>
-              <span className="flex min-w-0 items-center gap-2 text-bambu-gray">
+              <span className="flex min-w-0 items-center gap-2 text-table-secondary">
                 <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: slice.color }} />
                 <span className="truncate">{slice.label}</span>
               </span>
@@ -903,23 +917,23 @@ function PipelineChart({ stages, currency, locale }: { stages: PipelineStage[]; 
   const max = Math.max(...stages.map((stage) => stage.value), 1);
   return (
     <div>
-      <div className="mb-4 grid h-[150px] grid-cols-5 items-end gap-5 border-y border-bambu-dark-tertiary py-4">
+      <div className="mb-4 grid h-[150px] grid-cols-5 items-end gap-2 border-y border-bambu-dark-tertiary py-4">
         {stages.map((stage) => (
-          <div key={stage.label} className="flex h-full flex-col justify-end gap-3">
+          <div key={stage.label} className="flex h-full min-w-0 flex-col gap-2">
             <ChartTooltip
               title={stage.label}
               lines={[
                 { label: dashboardText('value'), value: formatMoney(stage.value, locale, currency) },
                 { label: dashboardText('shareOfMaximum'), value: `${Math.round((stage.value / max) * 100)}%` },
               ]}
-              className="mx-auto h-full w-full max-w-[54px] items-end"
+              className="mx-auto min-h-0 w-full max-w-[54px] flex-1 items-end"
             >
               <span
                 className="block w-full rounded-t transition-opacity group-hover/tooltip:opacity-80"
                 style={{ height: `${stage.value > 0 ? clamp((stage.value / max) * 100, 4, 100) : 0}%`, backgroundColor: stage.color }}
               />
             </ChartTooltip>
-            <span className="w-full truncate text-center text-xs text-bambu-gray" title={stage.label}>{stage.label}</span>
+            <span className="min-h-7 text-center text-xs leading-tight wrap-break-word text-table-secondary">{stage.label}</span>
           </div>
         ))}
       </div>
@@ -943,7 +957,7 @@ function ProgressRow({
   return (
     <div>
       <div className="mb-2 flex items-center justify-between gap-3 text-sm">
-        <span className="truncate text-bambu-gray">{label}</span>
+        <span className="truncate text-table-secondary">{label}</span>
         <span className="shrink-0 font-medium text-white">{suffix}</span>
       </div>
       <ChartTooltip
@@ -1039,7 +1053,7 @@ function EnergyHeatmap({
         <div className="grid grid-cols-[24px_repeat(24,minmax(5px,1fr))] gap-1">
           {days.map((day) => (
             <div key={day} className="contents">
-              <span className="text-xs text-bambu-gray">{day}</span>
+              <span className="text-xs text-table-secondary">{day}</span>
               {hours.map((hour) => {
                 const cell = cells.get(`${days.indexOf(day)}-${hour}`) ?? { kwh: 0, cost: 0, runs: 0, source: dashboardText('noData') };
                 const value = cell.kwh > 0 ? clamp((cell.kwh / maxKwh) * 100, 12, 100) : 0;
@@ -1057,7 +1071,7 @@ function EnergyHeatmap({
                   >
                     <span
                       className="block h-4 rounded-sm transition-opacity group-hover/tooltip:opacity-80"
-                      style={{ backgroundColor: `rgba(0, 161, 74, ${0.08 + (value / 100) * 0.62})` }}
+                      style={{ backgroundColor: `rgba(0, 174, 66, ${0.08 + (value / 100) * 0.62})` }}
                     />
                   </ChartTooltip>
                 );
@@ -1065,7 +1079,7 @@ function EnergyHeatmap({
             </div>
           ))}
         </div>
-        <div className="mt-3 flex justify-between text-xs text-bambu-gray">
+        <div className="mt-3 flex justify-between text-xs text-table-secondary">
           <span>00</span>
           <span>12</span>
           <span>23</span>
@@ -1087,21 +1101,21 @@ function RevenueStatus({ status }: { status: RevenueRow['status'] }) {
     missing_payment_source: dashboardText('paymentSourceMissing'),
   };
   const tones = {
-    paid: 'text-[#35c46f]',
-    partially_paid: 'text-amber-300',
-    unpaid: 'text-bambu-gray',
-    overdue: 'text-red-300',
-    completed: 'text-[#35c46f]',
-    active: 'text-bambu-gray',
-    offer: 'text-amber-300',
-    missing_payment_source: 'text-red-300',
+    paid: toneClasses.green.text,
+    partially_paid: toneClasses.amber.text,
+    unpaid: 'text-table-secondary',
+    overdue: toneClasses.red.text,
+    completed: toneClasses.green.text,
+    active: 'text-table-secondary',
+    offer: toneClasses.amber.text,
+    missing_payment_source: toneClasses.red.text,
   };
   return <span className={tones[status]}>{labels[status]}</span>;
 }
 
 function EntityLink({ to, children }: { to: string; children: ReactNode }) {
   return (
-    <Link to={to} className="font-medium text-white underline-offset-4 hover:text-bambu-green hover:underline">
+    <Link to={to} className="font-medium text-white underline-offset-4 hover:text-accent-foreground hover:underline">
       {children}
     </Link>
   );
@@ -1109,7 +1123,7 @@ function EntityLink({ to, children }: { to: string; children: ReactNode }) {
 
 function EmptyState({ label }: { label: string }) {
   return (
-    <div className={`${surface.panelQuiet} flex min-h-24 items-center text-sm text-bambu-gray`}>
+    <div className={`${surface.panelQuiet} flex min-h-24 items-center text-sm text-table-secondary`}>
       {label}
     </div>
   );
@@ -1117,19 +1131,19 @@ function EmptyState({ label }: { label: string }) {
 
 function ActionStrip({ actions }: { actions: ActionShortcut[] }) {
   return (
-    <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+    <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
       {actions.map((action) => {
         const Icon = action.icon;
         return (
           <Link
             key={`${action.label}-${action.to}`}
             to={action.to}
-            className={`${surface.tile} flex min-h-[76px] items-start gap-3 px-4 py-3 transition-colors hover:border-bambu-green/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-bambu-green`}
+            className={`${dashboardStyles.card} flex min-h-[76px] min-w-0 items-start gap-3 px-4 py-3 transition-colors hover:border-bambu-green/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-bambu-green`}
           >
             <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${toneClasses[action.tone].text}`} />
             <span className="min-w-0">
-              <span className="block text-sm font-semibold leading-5 text-white">{action.label}</span>
-              <span className="mt-0.5 block truncate text-xs leading-5 text-bambu-gray">{action.detail}</span>
+              <span className="block text-sm font-medium text-white">{action.label}</span>
+              <span className="mt-0.5 block truncate text-xs leading-5 text-table-secondary">{action.detail}</span>
             </span>
           </Link>
         );
@@ -1200,10 +1214,12 @@ function CompactTable({
     });
   }, [rows, sort]);
 
+  const pagination = useTablePagination(sortedRows, JSON.stringify(sort));
   return (
+    <div className="min-w-0">
     <div className="overflow-x-auto">
       <table className="min-w-full text-left text-sm">
-        <thead className="text-xs text-bambu-gray">
+        <thead className="text-xs text-table-secondary">
           <tr>
             {columns.map((column, columnIndex) => {
               const active = sort?.column === columnIndex;
@@ -1220,7 +1236,7 @@ function CompactTable({
                     ))}
                   >
                     <span className="truncate">{column}</span>
-                    <SortIcon className={`h-3.5 w-3.5 shrink-0 ${active ? 'text-[#35c46f]' : 'text-[#7f978b]'}`} />
+                    <SortIcon className={`h-3.5 w-3.5 shrink-0 ${active ? 'text-accent-foreground' : 'text-table-secondary'}`} />
                   </button>
                 </th>
               );
@@ -1228,20 +1244,23 @@ function CompactTable({
           </tr>
         </thead>
         <tbody className="divide-y divide-bambu-dark-tertiary">
-          {sortedRows.map((row, rowIndex) => (
+          {pagination.rows.map((row, rowIndex) => (
             <tr key={rowIndex}>
               {row.map((cell, cellIndex) => (
-                <td key={cellIndex} className="py-2.5 pr-4 text-bambu-gray first:text-white">{cell}</td>
+                <td key={cellIndex} className="py-2.5 pr-4 text-table-secondary first:text-(color:--text-primary)">{cell}</td>
               ))}
             </tr>
           ))}
         </tbody>
       </table>
     </div>
+    <TablePagination {...pagination.footer} density="compact" />
+    </div>
   );
 }
 
 function Overview({
+  layoutRevision,
   trend,
   costSlices,
   pipelineStages,
@@ -1261,6 +1280,7 @@ function Overview({
   dataQualityRows,
   forecastRows,
 }: {
+  layoutRevision: number;
   trend: TrendPoint[];
   costSlices: CostSlice[];
   pipelineStages: PipelineStage[];
@@ -1292,20 +1312,20 @@ function Overview({
 
   return (
     <div className="mt-5 space-y-5">
-      <div className="grid gap-5 xl:grid-cols-[1.12fr_1.18fr_1fr]">
-        <Panel icon={BarChart3} title={dashboardText('financialTrendWithCostsEnergyAndMargin')} subtitle={dashboardText('orderValuesCostsAndEnergyCostsFromAvailableSources')}>
+      <BusinessPanels tab="overview" revision={layoutRevision}>
+        <BusinessWidget id="financialTrendWithCostsEnergyAndMargin" size={3} title={dashboardText('financialTrendWithCostsEnergyAndMargin')} subtitle={dashboardText('orderValuesCostsAndEnergyCostsFromAvailableSources')}>
           <FinanceTrendChart data={trend} currency={currency} locale={locale} />
-        </Panel>
+        </BusinessWidget>
 
-        <Panel icon={Zap} title={dashboardText('energyElectricityCosts')} subtitle={dashboardText('smartPlugPrintLogSourceWithANoticeWhenDataIsMissing')}>
-          <div className="mb-4 grid grid-cols-3 gap-3">
+        <BusinessWidget id="energyElectricityCosts" size={3} title={dashboardText('energyElectricityCosts')} subtitle={dashboardText('smartPlugPrintLogSourceWithANoticeWhenDataIsMissing')}>
+          <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
             <MiniMetric icon={Zap} label={dashboardText('usage')} value={formatKwh(stats?.total_energy_kwh ?? 0, locale)} tone="cyan" />
             <MiniMetric icon={CircleDollarSign} label={dashboardText('costs')} value={formatMoney(stats?.total_energy_cost ?? 0, locale, currency)} tone="amber" />
             <MiniMetric icon={BatteryCharging} label="kWh/h" value={energyPerHour.toFixed(2)} tone="green" />
           </div>
-          <div className="grid gap-4 min-[1500px]:grid-cols-[1.05fr_1fr]">
+          <div className="grid grid-cols-1 gap-4 min-[1500px]:grid-cols-[1.05fr_1fr]">
             <Donut
-              size="small"
+              centerLabel={dashboardText('usage')}
               center={String(Math.round(stats?.total_energy_kwh ?? 0))}
               valueFormatter={(value) => formatKwh(value, locale)}
               slices={(stats?.total_energy_kwh ?? 0) > 0
@@ -1314,42 +1334,38 @@ function Overview({
             />
             <div className={`${surface.panelQuiet} text-sm`}>
               <strong className="block text-white">{dashboardText('energySignals')}</strong>
-              <p className="mt-3 text-bambu-gray">{dashboardText('period')} {formatKwh(stats?.total_energy_kwh ?? 0, locale)}</p>
-              <p className="mt-2 text-bambu-gray">{dashboardText('costs2')} {formatMoney(stats?.total_energy_cost ?? 0, locale, currency)}</p>
-              <p className="mt-2 text-bambu-gray">{dashboardText('source2')} {dashboardEnergySource(stats?.energy_source, dashboardText('archiveStatistics'))}</p>
+              <p className="mt-3 text-table-secondary">{dashboardText('period')} {formatKwh(stats?.total_energy_kwh ?? 0, locale)}</p>
+              <p className="mt-2 text-table-secondary">{dashboardText('costs2')} {formatMoney(stats?.total_energy_cost ?? 0, locale, currency)}</p>
+              <p className="mt-2 text-table-secondary">{dashboardText('source2')} {dashboardEnergySource(stats?.energy_source, dashboardText('archiveStatistics'))}</p>
             </div>
           </div>
-        </Panel>
+        </BusinessWidget>
 
-        <Panel icon={TrendingUp} title={dashboardText('pipelineSeparateFromReceivedRevenue')} subtitle={dashboardText('offersActiveOrdersAndCompletedOrdersShownSeparately')}>
+        <BusinessWidget id="pipelineSeparateFromReceivedRevenue" size={3} title={dashboardText('pipelineSeparateFromReceivedRevenue')} subtitle={dashboardText('offersActiveOrdersAndCompletedOrdersShownSeparately')}>
           <PipelineChart stages={pipelineStages} currency={currency} locale={locale} />
           <div className={`${surface.panelQuiet} text-sm`}>
             <div className="flex items-center justify-between gap-3">
               <strong className="text-white">{dashboardText('expectedRevenue')}</strong>
-              <span className="text-bambu-gray">{formatMoney(pipelineTotal, locale, currency)}</span>
+              <span className="text-table-secondary">{formatMoney(pipelineTotal, locale, currency)}</span>
             </div>
-            <div className="mt-2 flex items-center justify-between gap-3 text-bambu-gray">
+            <div className="mt-2 flex items-center justify-between gap-3 text-table-secondary">
               <span>{dashboardText('ofWhichCompleted')}</span>
               <span>{formatMoney(completedStage, locale, currency)}</span>
             </div>
           </div>
-        </Panel>
-      </div>
+        </BusinessWidget>
 
-      <div className="grid gap-5 xl:grid-cols-[1.05fr_0.95fr_0.9fr]">
-        <Panel icon={Lightbulb} title={dashboardText('priorities')} subtitle={dashboardText('nextStepsForRevenueMarginInventoryAndEnergy')}>
+        <BusinessWidget id="priorities" size={3} title={dashboardText('priorities')} subtitle={dashboardText('nextStepsForRevenueMarginInventoryAndEnergy')}>
           <CompactTable columns={[dashboardText('area'), dashboardText('signal'), dashboardText('value'), dashboardText('action')]} rows={priorityRows} />
-        </Panel>
-        <Panel icon={TrendingUp} title={dashboardText('label30DayForecast')} subtitle={dashboardText('projectionFromTheSelectedPeriod')}>
+        </BusinessWidget>
+        <BusinessWidget id="label30DayForecast" size={3} title={dashboardText('label30DayForecast')} subtitle={dashboardText('projectionFromTheSelectedPeriod')}>
           <CompactTable columns={[dashboardText('metric'), dashboardText('label30Days'), dashboardText('basis'), dashboardText('nextStep')]} rows={forecastRows} />
-        </Panel>
-        <Panel icon={Gauge} title={dashboardText('dataQuality')} subtitle={dashboardText('whichDataIsCurrentlyReliable')}>
+        </BusinessWidget>
+        <BusinessWidget id="dataQuality" size={3} title={dashboardText('dataQuality')} subtitle={dashboardText('whichDataIsCurrentlyReliable')}>
           <CompactTable columns={[dashboardText('source'), dashboardText('coverage'), dashboardText('impact'), dashboardText('nextStep')]} rows={dataQualityRows} />
-        </Panel>
-      </div>
+        </BusinessWidget>
 
-      <div className="grid gap-5 xl:grid-cols-4">
-        <Panel icon={Receipt} title={dashboardText('revenueSummary')} subtitle={dashboardText('actualOrderAndOfferValues')}>
+        <BusinessWidget id="revenueSummary" size={1} title={dashboardText('revenueSummary')} subtitle={dashboardText('actualOrderAndOfferValues')}>
           {revenueRows.length > 0 ? (
             <>
               <div className="flex h-24 items-end gap-3 border-b border-bambu-dark-tertiary pb-1">
@@ -1365,24 +1381,24 @@ function Overview({
                     className="h-full flex-1 items-end"
                   >
                     <span
-                      className={`block w-full rounded-t transition-opacity group-hover/tooltip:opacity-80 ${row.status === 'overdue' ? 'bg-[#dc5b64]' : row.status === 'offer' || row.status === 'unpaid' || row.status === 'partially_paid' ? 'bg-[#d89a18]' : 'bg-[#00a14a]'}`}
+                      className={`block w-full rounded-t transition-opacity group-hover/tooltip:opacity-80 ${row.status === 'overdue' ? 'bg-[#ef4444]' : row.status === 'offer' || row.status === 'unpaid' || row.status === 'partially_paid' ? 'bg-[#f59e0b]' : 'bg-[#00ae42]'}`}
                       style={{ height: `${clamp((row.amount / Math.max(...revenueRows.map((item) => item.amount), 1)) * 100, 6, 100)}%` }}
                     />
                   </ChartTooltip>
                 ))}
               </div>
-              <p className="mt-8 text-xs text-bambu-gray">
+              <p className="mt-8 text-xs text-table-secondary">
                 {dashboardText('paid')} {formatMoney(revenueRows.filter((row) => row.status === 'paid').reduce((sum, row) => sum + row.amount, 0), locale, currency)} {dashboardText('open2')} {formatMoney(revenueRows.filter((row) => row.status === 'unpaid' || row.status === 'partially_paid' || row.status === 'overdue').reduce((sum, row) => sum + row.amount, 0), locale, currency)}
               </p>
             </>
           ) : <EmptyState label={dashboardText('noOfferOrOrderValuesYet')} />}
-        </Panel>
+        </BusinessWidget>
 
-        <Panel icon={CircleDollarSign} title={dashboardText('costsMarginSummary')} subtitle={dashboardText('costCategoriesIncludingEnergy')}>
-          <Donut size="small" slices={costSlices} center={dashboardText('costs')} valueFormatter={(value) => formatMoney(value, locale, currency)} />
-        </Panel>
+        <BusinessWidget id="costsMarginSummary" size={1} title={dashboardText('costsMarginSummary')} subtitle={dashboardText('costCategoriesIncludingEnergy')}>
+          <Donut centerLabel={dashboardText('costs')} slices={costSlices} center={formatMoney(costSlices.reduce((sum, slice) => sum + slice.value, 0), locale, currency)} valueFormatter={(value) => formatMoney(value, locale, currency)} />
+        </BusinessWidget>
 
-        <Panel icon={Warehouse} title={dashboardText('inventoryUsageSummary')} subtitle={dashboardText('valueReservationsAndStockCoverage')}>
+        <BusinessWidget id="inventoryUsageSummary" size={1} title={dashboardText('inventoryUsageSummary')} subtitle={dashboardText('valueReservationsAndStockCoverage')}>
           {materialUsage.length > 0 ? (
             <div className="space-y-4">
               {materialUsage.slice(0, 4).map((item, index) => (
@@ -1397,12 +1413,12 @@ function Overview({
               ))}
             </div>
           ) : <EmptyState label={dashboardText('noActiveInventoryItemsFound')} />}
-          <p className="mt-5 text-xs text-bambu-gray">
+          <p className="mt-5 text-xs text-table-secondary">
             {dashboardText('inventoryValue')} {formatMoney(stockValue, locale, currency)} {dashboardText('reserved')} {formatMoney(reservedValue, locale, currency)}
           </p>
-        </Panel>
+        </BusinessWidget>
 
-        <Panel icon={BatteryCharging} title={dashboardText('energyProfileSummary')} subtitle={dashboardText('hourlyPatternsFromPrintLogsOrTimeSharesOfThePeriodTotal')}>
+        <BusinessWidget id="energyProfileSummary" size={1} title={dashboardText('energyProfileSummary')} subtitle={dashboardText('hourlyPatternsFromPrintLogsOrTimeSharesOfThePeriodTotal')}>
           <EnergyHeatmap
             archiveEvents={archiveEvents}
             energyHistory={energyHistory}
@@ -1411,44 +1427,43 @@ function Overview({
             locale={locale}
             currency={currency}
           />
-        </Panel>
-      </div>
+        </BusinessWidget>
 
-      <div className="grid gap-5 xl:grid-cols-[1fr_1fr_1fr]">
-        <Panel icon={Receipt} title={dashboardText('ordersAndOffers')}>
+        <BusinessWidget id="ordersAndOffers" size={3} title={dashboardText('ordersAndOffers')}>
           <CompactTable columns={[dashboardText('document'), dashboardText('customer'), dashboardText('status'), dashboardText('amount')]} rows={revenueRowsForTable} />
-        </Panel>
-        <Panel icon={ClipboardList} title={dashboardText('ordersByMargin')}>
+        </BusinessWidget>
+        <BusinessWidget id="ordersByMargin" size={3} title={dashboardText('ordersByMargin')}>
           {orderMarginRows.length > 0 ? (
             <CompactTable
               columns={[dashboardText('order'), dashboardText('revenueTitle'), dashboardText('costs'), dashboardText('margin'), dashboardText('signal')]}
               rows={orderMarginRows}
             />
           ) : <EmptyState label={dashboardText('noCalculatedOrdersYet')} />}
-        </Panel>
-        <Panel icon={AlertTriangle} title={dashboardText('inventoryRisks')}>
+        </BusinessWidget>
+        <BusinessWidget id="inventoryRisks" size={3} title={dashboardText('inventoryRisks')}>
           {riskRows.length > 0 ? (
             <CompactTable columns={[dashboardText('resource'), dashboardText('stock'), dashboardText('locationSource'), dashboardText('signal')]} rows={riskRows} />
           ) : <EmptyState label={dashboardText('noCriticalInventorySignalsInTheCurrentPeriod')} />}
-        </Panel>
-      </div>
+        </BusinessWidget>
+      </BusinessPanels>
     </div>
   );
 }
 
+
 export function BusinessDashboardPage() {
-  const { i18n } = useTranslation();
+  const { i18n, t } = useTranslation();
   const { hasAllPermissions, hasAnyPermission } = useAuth();
   const locale = i18n.language || 'de-DE';
   const [searchParams, setSearchParams] = useSearchParams();
-  const initialTabParam = searchParams.get('tab');
-  const initialRangeParam = searchParams.get('range');
-  const [activeTab, setActiveTab] = useState<DashboardTab>(() =>
-    isDashboardTab(initialTabParam) ? initialTabParam : 'overview',
-  );
-  const [dateRangeValue, setDateRangeValue] = useState<DateRangeValue>(() =>
-    isDateRangeValue(initialRangeParam) ? initialRangeParam : '30',
-  );
+  const tabParam = searchParams.get('tab');
+  const activeTab = isDashboardTab(tabParam) ? tabParam : 'overview';
+  const timeframe = readTimeframe(searchParams);
+  const [layoutRevision, setLayoutRevision] = useState(0);
+  const resetLayout = () => {
+    localStorage.removeItem(businessLayoutKey(activeTab));
+    setLayoutRevision(revision => revision + 1);
+  };
   const today = useMemo(() => new Date(), []);
   const canReadBusinessDashboard = hasAllPermissions(
     'stats:read',
@@ -1457,33 +1472,31 @@ export function BusinessDashboardPage() {
     'commercial_documents:read',
     'payments:read',
   ) && hasAnyPermission('archives:read', 'archives:read_own', 'archives:read_all');
-  const selectedDateRange = dateRangeOptions.find((option) => option.value === dateRangeValue) ?? dateRangeOptions[1];
-  const { start: rangeStart, end: rangeEnd, dateFrom, dateTo } = useMemo(
-    () => createDateRange(selectedDateRange.days, today),
-    [selectedDateRange.days, today],
-  );
-  const { start: previousRangeStart, end: previousRangeEnd, dateFrom: previousDateFrom, dateTo: previousDateTo } = useMemo(
-    () => createPreviousDateRange(selectedDateRange.days, rangeStart),
-    [rangeStart, selectedDateRange.days],
-  );
-  const updateDashboardParams = (tab: DashboardTab, range: DateRangeValue) => {
-    const next = new URLSearchParams(searchParams);
-    if (tab === 'overview') {
-      next.delete('tab');
-    } else {
-      next.set('tab', tab);
-    }
-    if (range === '30') {
-      next.delete('range');
-    } else {
-      next.set('range', range);
-    }
-    setSearchParams(next, { replace: true });
+  const { dateFrom, dateTo } = effectiveDateRange(timeframe, today);
+  const selectedDateLabel = timeframe.preset === 'last-365'
+    ? dashboardText('last12Months')
+    : t(`stats.timeframe.${timeframe.preset}`);
+  const rangeEnd = useMemo(() => endOfDay(parseBusinessDate(dateTo) ?? today), [dateTo, today]);
+  const comparableStart = useMemo(() => parseBusinessDate(dateFrom), [dateFrom]);
+  const previousRange = useMemo(() => {
+    if (!comparableStart || !dateTo) return null;
+    return createPreviousDateRange(calendarDays(comparableStart, rangeEnd), comparableStart);
+  }, [comparableStart, dateTo, rangeEnd]);
+  const previousRangeStart = previousRange?.start;
+  const previousRangeEnd = previousRange?.end;
+
+  const dashboardParams = (tab: DashboardTab, range: TimeframeState, existing?: URLSearchParams) => {
+    const params = new URLSearchParams(existing);
+    if (tab === 'overview') params.delete('tab');
+    else params.set('tab', tab);
+    writeTimeframe(params, range);
+    return params;
   };
-  const dashboardTabUrl = (tab: DashboardTab) =>
-    dateRangeValue === '30'
-      ? `/business-dashboard?tab=${tab}`
-      : `/business-dashboard?tab=${tab}&range=${dateRangeValue}`;
+
+  const dashboardTabUrl = (tab: DashboardTab) => {
+    const params = dashboardParams(tab, timeframe);
+    return params.size ? `/business-dashboard?${params}` : '/business-dashboard';
+  };
   const invoiceListUrl = (filter?: 'open' | 'overdue' | 'paid') =>
     filter ? `/orders/invoices?filter=${filter}` : '/orders/invoices';
   const invoicePaymentUrl = (documentId: number) => `/orders/invoices?payment=${documentId}&filter=open`;
@@ -1504,21 +1517,11 @@ export function BusinessDashboardPage() {
     return queryString ? `/archives?${queryString}` : '/archives';
   };
   const handleTabChange = (tab: DashboardTab) => {
-    setActiveTab(tab);
-    updateDashboardParams(tab, dateRangeValue);
+    setSearchParams(dashboardParams(tab, timeframe, searchParams), { replace: true });
   };
-  const handleDateRangeChange = (range: DateRangeValue) => {
-    setDateRangeValue(range);
-    updateDashboardParams(activeTab, range);
+  const handleDateRangeChange = (range: TimeframeState) => {
+    setSearchParams(dashboardParams(activeTab, range, searchParams), { replace: true });
   };
-  useEffect(() => {
-    const tabFromUrl = searchParams.get('tab');
-    const rangeFromUrl = searchParams.get('range');
-    const nextTab = isDashboardTab(tabFromUrl) ? tabFromUrl : 'overview';
-    const nextRange = isDateRangeValue(rangeFromUrl) ? rangeFromUrl : '30';
-    if (nextTab !== activeTab) setActiveTab(nextTab);
-    if (nextRange !== dateRangeValue) setDateRangeValue(nextRange);
-  }, [activeTab, dateRangeValue, searchParams]);
 
   const settingsQuery = useQuery({ queryKey: ['settings'], queryFn: () => api.getSettings() });
   const energyTrackingMode = settingsQuery.data?.energy_tracking_mode ?? 'total';
@@ -1528,9 +1531,9 @@ export function BusinessDashboardPage() {
     enabled: canReadBusinessDashboard,
   });
   const previousStatsQuery = useQuery<ArchiveStats>({
-    queryKey: ['business-dashboard', 'archive-stats-previous', previousDateFrom, previousDateTo],
-    queryFn: () => api.getArchiveStats({ dateFrom: previousDateFrom, dateTo: previousDateTo }),
-    enabled: canReadBusinessDashboard,
+    queryKey: ['business-dashboard', 'archive-stats-previous', previousRange?.dateFrom, previousRange?.dateTo],
+    queryFn: () => api.getArchiveStats({ dateFrom: previousRange?.dateFrom, dateTo: previousRange?.dateTo }),
+    enabled: canReadBusinessDashboard && Boolean(previousRange),
   });
   const archiveEventsQuery = useQuery<ArchiveSlim[]>({
     queryKey: ['business-dashboard', 'archive-events', dateFrom, dateTo],
@@ -1592,6 +1595,24 @@ export function BusinessDashboardPage() {
   const offers = useMemo(() => offersQuery.data ?? [], [offersQuery.data]);
   const orders = useMemo(() => ordersQuery.data ?? [], [ordersQuery.data]);
   const documents = useMemo(() => documentsQuery.data ?? [], [documentsQuery.data]);
+  const rangeStart = useMemo(() => {
+    if (comparableStart) return comparableStart;
+    let first = rangeEnd;
+    const include = (value: string | null | undefined) => {
+      const date = parseBusinessDate(value);
+      if (date && date < first) first = date;
+    };
+    archiveEvents.forEach(event => include(event.started_at || event.created_at));
+    energyHistory.forEach(point => include(point.bucket_start));
+    orders.forEach(order => include(order.updated_at || order.created_at));
+    offers.forEach(offer => include(offer.accepted_at || offer.sent_at || offer.updated_at || offer.created_at));
+    documents.forEach(document => {
+      include(document.issue_date || document.created_at);
+      document.payments.forEach(payment => include(payment.paid_at));
+    });
+    return startOfDay(first);
+  }, [archiveEvents, comparableStart, documents, energyHistory, offers, orders, rangeEnd]);
+  const rangeDays = calendarDays(rangeStart, rangeEnd);
   const procurementResources = useMemo(() => {
     const bySignature = new Map<string, DashboardProcurementResource>();
     spools.forEach((spool) => {
@@ -1723,25 +1744,25 @@ export function BusinessDashboardPage() {
           <EntityLink to={`/orders/${order.id}`}>{order.number}</EntityLink>,
           reservation.material_code ?? reservation.resource_kind,
           `${reservation.requested_quantity} ${reservation.unit_code}`,
-          value > 0 ? formatMoney(value, locale, currencyCode) : <span className="text-bambu-gray">{dashboardText('cannotBeValued')}</span>,
-          reservation.status === 'fulfilled' || reservation.status === 'allocated' ? 'OK' : <span className="text-amber-300">{dashboardText('check')}</span>,
+          value > 0 ? formatMoney(value, locale, currencyCode) : <span className="text-table-secondary">{dashboardText('cannotBeValued')}</span>,
+          reservation.status === 'fulfilled' || reservation.status === 'allocated' ? 'OK' : <span className={toneClasses.amber.text}>{dashboardText('check')}</span>,
         ] as Array<ReactNode>;
       }))
       .slice(0, 6);
 
     const costSlices: CostSlice[] = [
-      { label: dashboardText('material'), value: acceptedCost > 0 ? 0 : stats?.total_cost ?? 0, color: '#00a14a' },
-      { label: dashboardText('orderCalculation'), value: acceptedCost, color: '#38a8d5' },
+      { label: dashboardText('material'), value: acceptedCost > 0 ? 0 : stats?.total_cost ?? 0, color: '#00ae42' },
+      { label: dashboardText('orderCalculation'), value: acceptedCost, color: '#3b82f6' },
       { label: dashboardText('energy'), value: acceptedCost > 0 ? 0 : energyCost, color: '#21b7cf' },
       { label: dashboardText('reservation'), value: reservedValue, color: '#8d73d9' },
     ];
 
     const pipelineStages: PipelineStage[] = [
-      { label: dashboardText('draft'), value: draftRevenue, color: '#00a14a' },
-      { label: dashboardText('sent'), value: sentRevenue, color: '#38a8d5' },
-      { label: dashboardText('accepted'), value: acceptedOfferRevenue, color: '#d89a18' },
+      { label: dashboardText('draft'), value: draftRevenue, color: '#00ae42' },
+      { label: dashboardText('sent'), value: sentRevenue, color: '#3b82f6' },
+      { label: dashboardText('accepted'), value: acceptedOfferRevenue, color: '#f59e0b' },
       { label: dashboardText('active'), value: activeOrderRevenue, color: '#8d73d9' },
-      { label: dashboardText('completed'), value: completedRevenue, color: '#dc5b64' },
+      { label: dashboardText('completed'), value: completedRevenue, color: '#ef4444' },
     ];
 
     return {
@@ -1821,16 +1842,18 @@ export function BusinessDashboardPage() {
     ? (derived.completedRevenue / derived.acceptedRevenue) * 100
     : 0;
   const energyMode = energyTrackingMode === 'total' ? dashboardText('totalUsage') : dashboardText('printUsage');
+  const compareMetric = (...args: Parameters<typeof createMetricTrend>) =>
+    previousRange ? createMetricTrend(...args) : undefined;
   const trendLabels = {
-    paymentEffectiveRevenue: createMetricTrend(derived.paymentEffectiveRevenue, previousDerived.paymentEffectiveRevenue, (value) => formatMoney(value, locale, currencyCode)),
-    acceptedRevenue: createMetricTrend(derived.acceptedRevenue, previousDerived.acceptedRevenue, (value) => formatMoney(value, locale, currencyCode)),
-    contribution: createMetricTrend(Math.max(derived.acceptedRevenue - derived.productionCost, 0), Math.max(previousDerived.acceptedRevenue - previousDerived.productionCost, 0), (value) => formatMoney(value, locale, currencyCode)),
-    margin: createMetricTrend(derived.margin, previousDerived.margin, (value) => `${new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(value)} pp`),
-    energyKwh: createMetricTrend(stats?.total_energy_kwh ?? 0, previousDerived.energyKwh, (value) => formatKwh(value, locale), false),
-    energyCost: createMetricTrend(stats?.total_energy_cost ?? 0, previousDerived.energyCost, (value) => formatMoney(value, locale, currencyCode), false),
-    productionCost: createMetricTrend(derived.productionCost, previousDerived.productionCost, (value) => formatMoney(value, locale, currencyCode), false),
-    completionRate: createMetricTrend(completionRate, previousDerived.completionRate, (value) => `${new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(value)} pp`),
-    pipelineRevenue: createMetricTrend(derived.pipelineRevenue, previousDerived.pipelineRevenue, (value) => formatMoney(value, locale, currencyCode)),
+    paymentEffectiveRevenue: compareMetric(derived.paymentEffectiveRevenue, previousDerived.paymentEffectiveRevenue, (value) => formatMoney(value, locale, currencyCode)),
+    acceptedRevenue: compareMetric(derived.acceptedRevenue, previousDerived.acceptedRevenue, (value) => formatMoney(value, locale, currencyCode)),
+    contribution: compareMetric(Math.max(derived.acceptedRevenue - derived.productionCost, 0), Math.max(previousDerived.acceptedRevenue - previousDerived.productionCost, 0), (value) => formatMoney(value, locale, currencyCode)),
+    margin: compareMetric(derived.margin, previousDerived.margin, (value) => `${new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(value)} pp`),
+    energyKwh: compareMetric(stats?.total_energy_kwh ?? 0, previousDerived.energyKwh, (value) => formatKwh(value, locale), false),
+    energyCost: compareMetric(stats?.total_energy_cost ?? 0, previousDerived.energyCost, (value) => formatMoney(value, locale, currencyCode), false),
+    productionCost: compareMetric(derived.productionCost, previousDerived.productionCost, (value) => formatMoney(value, locale, currencyCode), false),
+    completionRate: compareMetric(completionRate, previousDerived.completionRate, (value) => `${new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(value)} pp`),
+    pipelineRevenue: compareMetric(derived.pipelineRevenue, previousDerived.pipelineRevenue, (value) => formatMoney(value, locale, currencyCode)),
   };
   const lowStockSpools = [...spools]
     .filter((spool) => {
@@ -1904,15 +1927,15 @@ export function BusinessDashboardPage() {
       formatMoney(row.value, locale, currencyCode),
       row.idleDays === null ? dashboardText('unknown2') : dashboardText('daysValue2', { value1: row.idleDays }),
       row.spool.storage_location ?? dashboardText('noLocation'),
-      row.value > 25 ? <span className="text-amber-300">{dashboardText('checkStock')}</span> : dashboardText('monitor'),
+      row.value > 25 ? <span className={toneClasses.amber.text}>{dashboardText('checkStock')}</span> : dashboardText('monitor'),
     ] as Array<ReactNode>);
   const inventoryWithoutCostCount = spoolsWithoutCostCount + activeSmallPartsWithoutCostCount;
   const procurementReadinessRows = [
-    [dashboardText('costBasis'), dashboardText('itemsValue', { value1: inventoryItemCount - inventoryWithoutCostCount, value2: inventoryItemCount || 0 }), inventoryWithoutCostCount > 0 ? <span className="text-amber-300">{dashboardText('marginIncomplete')}</span> : 'OK', inventoryWithoutCostCount > 0 ? <EntityLink to={inventoryFocusUrl('missing-cost')}>{dashboardText('maintainCosts')}</EntityLink> : dashboardText('noAction')],
-    [dashboardText('skuSupplier'), dashboardText('spoolsValue', { value1: directSupplierAssignedSpoolCount, value2: spools.length || 0 }), directSupplierAssignedSpoolCount < spools.length ? <span className="text-amber-300">{dashboardText('assignmentMissing')}</span> : 'OK', <EntityLink to={supplierListUrl()}>{dashboardText('checkSuppliers')}</EntityLink>],
-    [dashboardText('overallSupplierCoverage'), dashboardText('spoolsValue', { value1: supplierAssignedSpoolCount, value2: spools.length || 0 }), supplierAssignedSpoolCount < spools.length ? <span className="text-amber-300">{dashboardText('offersMissing')}</span> : 'OK', <EntityLink to={supplierListUrl()}>{dashboardText('checkOffers')}</EntityLink>],
-    [dashboardText('storageLocation'), dashboardText('itemsValue', { value1: inventoryWithLocationCount, value2: inventoryItemCount || 0 }), inventoryWithLocationCount < inventoryItemCount ? <span className="text-amber-300">{dashboardText('harderToLocate')}</span> : 'OK', <EntityLink to={inventoryFocusUrl('missing-location')}>{dashboardText('maintainLocations')}</EntityLink>],
-    [dashboardText('shortageRate'), dashboardText('itemsValue', { value1: derived.lowStockCount, value2: inventoryItemCount || 0 }), derived.lowStockCount > 0 ? <span className="text-red-300">{dashboardText('reorder')}</span> : 'OK', derived.lowStockCount > 0 ? <EntityLink to={inventoryFocusUrl('low-stock')}>{dashboardText('reorderSuggestions')}</EntityLink> : dashboardText('noAction')],
+    [dashboardText('costBasis'), dashboardText('itemsValue', { value1: inventoryItemCount - inventoryWithoutCostCount, value2: inventoryItemCount || 0 }), inventoryWithoutCostCount > 0 ? <span className={toneClasses.amber.text}>{dashboardText('marginIncomplete')}</span> : 'OK', inventoryWithoutCostCount > 0 ? <EntityLink to={inventoryFocusUrl('missing-cost')}>{dashboardText('maintainCosts')}</EntityLink> : dashboardText('noAction')],
+    [dashboardText('skuSupplier'), dashboardText('spoolsValue', { value1: directSupplierAssignedSpoolCount, value2: spools.length || 0 }), directSupplierAssignedSpoolCount < spools.length ? <span className={toneClasses.amber.text}>{dashboardText('assignmentMissing')}</span> : 'OK', <EntityLink to={supplierListUrl()}>{dashboardText('checkSuppliers')}</EntityLink>],
+    [dashboardText('overallSupplierCoverage'), dashboardText('spoolsValue', { value1: supplierAssignedSpoolCount, value2: spools.length || 0 }), supplierAssignedSpoolCount < spools.length ? <span className={toneClasses.amber.text}>{dashboardText('offersMissing')}</span> : 'OK', <EntityLink to={supplierListUrl()}>{dashboardText('checkOffers')}</EntityLink>],
+    [dashboardText('storageLocation'), dashboardText('itemsValue', { value1: inventoryWithLocationCount, value2: inventoryItemCount || 0 }), inventoryWithLocationCount < inventoryItemCount ? <span className={toneClasses.amber.text}>{dashboardText('harderToLocate')}</span> : 'OK', <EntityLink to={inventoryFocusUrl('missing-location')}>{dashboardText('maintainLocations')}</EntityLink>],
+    [dashboardText('shortageRate'), dashboardText('itemsValue', { value1: derived.lowStockCount, value2: inventoryItemCount || 0 }), derived.lowStockCount > 0 ? <span className={toneClasses.red.text}>{dashboardText('reorder')}</span> : 'OK', derived.lowStockCount > 0 ? <EntityLink to={inventoryFocusUrl('low-stock')}>{dashboardText('reorderSuggestions')}</EntityLink> : dashboardText('noAction')],
     [dashboardText('reservationPressure'), dashboardText('linesValue', { value1: derived.reservedLines }), formatMoney(derived.reservedValue, locale, currencyCode), derived.reservedLines > 0 ? <EntityLink to="/orders">{dashboardText('checkOrders')}</EntityLink> : 'OK'],
   ] as Array<Array<ReactNode>>;
   const inventoryRiskRows = [
@@ -1924,14 +1947,14 @@ export function BusinessDashboardPage() {
         <EntityLink to={spoolDetailUrl(spool)}>{label || dashboardText('spoolValue', { value1: spool.id })}</EntityLink>,
         `${Math.round(remaining)} g`,
         spool.storage_location ?? dashboardText('inventory'),
-        pct < 8 ? <span className="text-red-300">{dashboardText('critical')}</span> : <span className="text-amber-300">{dashboardText('low')}</span>,
+        pct < 8 ? <span className={toneClasses.red.text}>{dashboardText('critical')}</span> : <span className={toneClasses.amber.text}>{dashboardText('low')}</span>,
       ] as Array<ReactNode>;
     }),
     ...lowStockSmallParts.slice(0, 4).map((part) => [
       <EntityLink to={`/warehouse/parts?part=${part.id}`}>{part.name}</EntityLink>,
       `${formatQuantity(asNumber(part.balance.available), locale)} ${part.unit.label || part.unit_code}`,
       part.location_id ? dashboardText('storageLocationValue', { value1: part.location_id }) : dashboardText('materialStorage'),
-      asNumber(part.balance.available) <= 0 ? <span className="text-red-300">{dashboardText('critical')}</span> : <span className="text-amber-300">{dashboardText('low')}</span>,
+      asNumber(part.balance.available) <= 0 ? <span className={toneClasses.red.text}>{dashboardText('critical')}</span> : <span className={toneClasses.amber.text}>{dashboardText('low')}</span>,
     ] as Array<ReactNode>),
   ];
   const riskRows = inventoryRiskRows;
@@ -1974,7 +1997,7 @@ export function BusinessDashboardPage() {
         dashboardText('daysValue2', { value1: shortestLeadTime }),
         group.supplier.email || group.supplier.phone || group.supplier.website || dashboardText('noContact'),
         group.skuCount > 0
-          ? <span className="text-[#35c46f]">{group.skuCount} {dashboardText('directSkuAssignment')}</span>
+          ? <span className={toneClasses.green.text}>{group.skuCount} {dashboardText('directSkuAssignment')}</span>
           : dashboardText('offerFallbacksValue', { value1: group.fallbackCount }),
       ] as Array<ReactNode>;
     });
@@ -1990,7 +2013,7 @@ export function BusinessDashboardPage() {
       dashboardText('label1Spool'),
       supplier ? <EntityLink to={supplierListUrl(supplier.name)}>{supplier.name}</EntityLink> : <EntityLink to={supplierListUrl(spool.brand ?? '')}>{spool.brand || dashboardText('assignSupplier')}</EntityLink>,
       assignment.leadTimeDays > 0 ? dashboardText('daysValue2', { value1: assignment.leadTimeDays }) : dashboardText('remainingValue', { value1: new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(pct) }),
-      pct < 8 ? <span className="text-red-300">{dashboardText('checkToday')}</span> : <span className="text-amber-300">{dashboardText('plan')}</span>,
+      pct < 8 ? <span className={toneClasses.red.text}>{dashboardText('checkToday')}</span> : <span className={toneClasses.amber.text}>{dashboardText('plan')}</span>,
     ] as Array<ReactNode>;
   });
   const materialPlanningRows = derived.materialUsage
@@ -2024,9 +2047,9 @@ export function BusinessDashboardPage() {
       item.supplier ? dashboardText('daysValue2', { value1: item.leadTimeDays }) : '-',
       item.reorderGrams > 0 ? dashboardText('replenishValue', { value1: formatWeightKg(item.reorderGrams, locale) }) : dashboardText('stockSufficient'),
       item.days <= Math.max(item.leadTimeDays + 7, 14)
-        ? <span className="text-red-300">{dashboardText('critical')}</span>
+        ? <span className={toneClasses.red.text}>{dashboardText('critical')}</span>
         : item.reorderGrams > 0
-          ? <span className="text-amber-300">{dashboardText('plan')}</span>
+          ? <span className={toneClasses.amber.text}>{dashboardText('plan')}</span>
         : 'OK',
     ] as Array<ReactNode>);
   const openReceivableDocuments = [...derived.paymentDocuments]
@@ -2067,21 +2090,21 @@ export function BusinessDashboardPage() {
     return [
       <EntityLink to={invoicePaymentUrl(document.id)}>{document.number ?? dashboardText('documentValue', { value1: document.id })}</EntityLink>,
       displayCustomer(document.customer_id),
-      dueDate ? dueDate.toLocaleDateString(locale) : <span className="text-bambu-gray">{dashboardText('noDueDate')}</span>,
+      dueDate ? dueDate.toLocaleDateString(locale) : <span className="text-table-secondary">{dashboardText('noDueDate')}</span>,
       formatMoney(asNumber(document.open_amount), locale, document.currency || currencyCode),
       daysUntilDue === null
-        ? <span className="text-amber-300">{dashboardText('maintainDueDate')}</span>
+        ? <span className={toneClasses.amber.text}>{dashboardText('maintainDueDate')}</span>
         : daysUntilDue < 0
-          ? <span className="text-red-300">{Math.abs(daysUntilDue)} {dashboardText('daysOverdue')}</span>
+          ? <span className={toneClasses.red.text}>{Math.abs(daysUntilDue)} {dashboardText('daysOverdue')}</span>
           : daysUntilDue <= 7
-            ? <span className="text-amber-300">{dashboardText('dueIn')} {daysUntilDue} {dashboardText('days')}</span>
+            ? <span className={toneClasses.amber.text}>{dashboardText('dueIn')} {daysUntilDue} {dashboardText('days')}</span>
             : 'OK',
       <EntityLink to={invoicePaymentUrl(document.id)}>{dashboardText('recordPayment')}</EntityLink>,
     ] as Array<ReactNode>;
   });
   const nextPaymentDocument = overdueDocuments[0] ?? dueSoonDocuments[0] ?? openReceivableDocuments[0] ?? null;
   const paymentStatusRows = [
-    [dashboardText('receivedPayments'), formatMoney(derived.paymentEffectiveRevenue, locale, currencyCode), dashboardText('transactionsValue', { value1: paymentRows.length }), derived.paymentEffectiveRevenue > 0 ? 'OK' : <span className="text-bambu-gray">{dashboardText('noTransactions')}</span>],
+    [dashboardText('receivedPayments'), formatMoney(derived.paymentEffectiveRevenue, locale, currencyCode), dashboardText('transactionsValue', { value1: paymentRows.length }), derived.paymentEffectiveRevenue > 0 ? 'OK' : <span className="text-table-secondary">{dashboardText('noTransactions')}</span>],
     [dashboardText('openReceivables'), formatMoney(derived.openRevenue, locale, currencyCode), dashboardText('documentsValue', { value1: openReceivableDocuments.length }), nextPaymentDocument ? <EntityLink to={invoicePaymentUrl(nextPaymentDocument.id)}>{dashboardText('recordPayment')}</EntityLink> : <EntityLink to={invoiceListUrl('open')}>{dashboardText('check')}</EntityLink>],
     [dashboardText('overdue'), formatMoney(derived.overdueRevenue, locale, currencyCode), dashboardText('documentsValue', { value1: overdueDocuments.length }), overdueDocuments.length > 0 ? <EntityLink to={invoiceListUrl('overdue')}>{dashboardText('dunningRun')}</EntityLink> : 'OK'],
     [dashboardText('dueSoon'), formatMoney(dueSoonDocuments.reduce((sum, document) => sum + asNumber(document.open_amount), 0), locale, currencyCode), dashboardText('documentsValue', { value1: dueSoonDocuments.length }), dueSoonDocuments.length > 0 ? <EntityLink to={invoiceListUrl('open')}>{dashboardText('sendReminder')}</EntityLink> : 'OK'],
@@ -2147,13 +2170,13 @@ export function BusinessDashboardPage() {
       formatKwh(row.kwh, locale),
       formatMoney(row.cost, locale, currencyCode),
       dashboardText('printsValue', { value1: row.runs }),
-      row.kwh > 0 && row.kwh >= (stats?.total_energy_kwh ?? 0) * 0.2 ? <span className="text-amber-300">{dashboardText('checkPeak')}</span> : 'OK',
+      row.kwh > 0 && row.kwh >= (stats?.total_energy_kwh ?? 0) * 0.2 ? <span className={toneClasses.amber.text}>{dashboardText('checkPeak')}</span> : 'OK',
     ] as Array<ReactNode>);
   const energyActionRows = [
-    [dashboardText('periodTotal'), formatKwh(stats?.total_energy_kwh ?? 0, locale), selectedDateRange.label, <EntityLink to={archiveEnergyUrl('measured')}>{dashboardEnergySource(stats?.energy_source, dashboardText('archive'))}</EntityLink>],
-    [dashboardText('energyCosts'), formatMoney(stats?.total_energy_cost ?? 0, locale, currencyCode), selectedDateRange.label, (stats?.total_energy_cost ?? 0) > 0 ? <EntityLink to={archiveEnergyUrl('measured')}>{dashboardText('checkCosts')}</EntityLink> : <span className="text-bambu-gray">{dashboardText('noCosts')}</span>],
+    [dashboardText('periodTotal'), formatKwh(stats?.total_energy_kwh ?? 0, locale), selectedDateLabel, <EntityLink to={archiveEnergyUrl('measured')}>{dashboardEnergySource(stats?.energy_source, dashboardText('archive'))}</EntityLink>],
+    [dashboardText('energyCosts'), formatMoney(stats?.total_energy_cost ?? 0, locale, currencyCode), selectedDateLabel, (stats?.total_energy_cost ?? 0) > 0 ? <EntityLink to={archiveEnergyUrl('measured')}>{dashboardText('checkCosts')}</EntityLink> : <span className="text-table-secondary">{dashboardText('noCosts')}</span>],
     [dashboardText('costsKwh'), formatMoney(settingsQuery.data?.energy_cost_per_kwh ?? 0, locale, currencyCode), dashboardText('setting'), <EntityLink to={energyCostSettingsUrl}>{dashboardText('open3')}</EntityLink>],
-    [dashboardText('printIntensity'), `${energyPerHour.toFixed(2)} kWh/h`, dashboardText('filamentValue', { value1: formatWeightKg((stats?.total_filament_grams ?? 0), locale) }), energyPerHour > 0 ? 'OK' : <span className="text-amber-300">{dashboardText('noHours')}</span>],
+    [dashboardText('printIntensity'), `${energyPerHour.toFixed(2)} kWh/h`, dashboardText('filamentValue', { value1: formatWeightKg((stats?.total_filament_grams ?? 0), locale) }), energyPerHour > 0 ? 'OK' : <span className={toneClasses.amber.text}>{dashboardText('noHours')}</span>],
     [dashboardText('measurementCoverage'), formatPercent(energyDataCoverage, locale), dashboardText('eventsValue', { value1: measuredEnergyEvents.length, value2: archiveEvents.length || 0 }), energyDataCoverage >= 80 ? <EntityLink to={archiveEnergyUrl('measured')}>{dashboardText('measurements')}</EntityLink> : <EntityLink to={archiveEnergyUrl('missing')}>{dashboardText('dataGap')}</EntityLink>],
   ];
   const printerRows = Object.entries(stats?.prints_by_printer ?? {})
@@ -2172,13 +2195,13 @@ export function BusinessDashboardPage() {
       eventDate(event)?.toLocaleDateString(locale) ?? '-',
       <EntityLink to={archiveEnergyUrl(undefined, 'log', event.print_name || '')}>{event.print_name || dashboardText('unnamedPrint')}</EntityLink>,
       event.printer_id ? <EntityLink to="/printers">{dashboardText('printerValue', { value1: event.printer_id })}</EntityLink> : dashboardText('unknown2'),
-      asNumber(event.energy_kwh) > 0 ? formatKwh(asNumber(event.energy_kwh), locale) : <span className="text-bambu-gray">{dashboardText('fromPeriod')}</span>,
-      asNumber(event.energy_cost) > 0 ? formatMoney(asNumber(event.energy_cost), locale, currencyCode) : <span className="text-bambu-gray">{dashboardText('proportional')}</span>,
+      asNumber(event.energy_kwh) > 0 ? formatKwh(asNumber(event.energy_kwh), locale) : <span className="text-table-secondary">{dashboardText('fromPeriod')}</span>,
+      asNumber(event.energy_cost) > 0 ? formatMoney(asNumber(event.energy_cost), locale, currencyCode) : <span className="text-table-secondary">{dashboardText('proportional')}</span>,
     ] as Array<ReactNode>);
   const energyQualityRows = [
     [dashboardText('printLogMeasurements'), `${measuredEnergyEvents.length}/${archiveEvents.length || 0}`, formatPercent(energyDataCoverage, locale), energyDataCoverage >= 80 ? <EntityLink to={archiveEnergyUrl('measured')}>{dashboardText('stable')}</EntityLink> : <EntityLink to={archiveEnergyUrl('missing')}>{dashboardText('addMeasurements')}</EntityLink>],
     [dashboardText('timeBasedEstimate'), archiveEvents.length > measuredEnergyEvents.length ? dashboardText('printsValue', { value1: archiveEvents.length - measuredEnergyEvents.length }) : dashboardText('label0Prints'), dashboardEnergySource(stats?.energy_source, dashboardText('archive')), archiveEvents.length > measuredEnergyEvents.length ? <EntityLink to={archiveEnergyUrl('missing')}>{dashboardText('markEstimateClearly')}</EntityLink> : 'OK'],
-    [dashboardText('smartPlugHistory2'), stats?.energy_data_warming_up ? dashboardText('warmingUp') : dashboardText('ready'), selectedDateRange.label, stats?.energy_data_warming_up ? <span className="text-amber-300">{dashboardText('collectHistory')}</span> : 'OK'],
+    [dashboardText('smartPlugHistory2'), stats?.energy_data_warming_up ? dashboardText('warmingUp') : dashboardText('ready'), selectedDateLabel, stats?.energy_data_warming_up ? <span className={toneClasses.amber.text}>{dashboardText('collectHistory')}</span> : 'OK'],
     [dashboardText('costBasis'), formatMoney(settingsQuery.data?.energy_cost_per_kwh ?? 0, locale, currencyCode), dashboardText('settings'), (settingsQuery.data?.energy_cost_per_kwh ?? 0) > 0 ? 'OK' : <EntityLink to={energyCostSettingsUrl}>{dashboardText('maintain')}</EntityLink>],
   ];
   const energyRecommendationRows = [
@@ -2209,7 +2232,7 @@ export function BusinessDashboardPage() {
       row.title || formatMoney(row.revenue, locale, currencyCode),
       formatMoney(row.cost, locale, currencyCode),
       formatPercent(row.margin, locale),
-      row.margin < 20 ? <span className="text-red-300">{dashboardText('marginRisk')}</span> : row.margin < 35 ? <span className="text-amber-300">{dashboardText('check2')}</span> : 'OK',
+      row.margin < 20 ? <span className={toneClasses.red.text}>{dashboardText('marginRisk')}</span> : row.margin < 35 ? <span className={toneClasses.amber.text}>{dashboardText('check2')}</span> : 'OK',
     ] as Array<ReactNode>);
   const marginSourceRows = derived.activeOrders
     .map((order) => {
@@ -2222,8 +2245,8 @@ export function BusinessDashboardPage() {
   const lowMarginOrders = marginSourceRows.filter((row) => row.revenue > 0 && row.margin < 25);
   const contributionRows = [
     [dashboardText('orderValue'), formatMoney(derived.acceptedRevenue, locale, currencyCode), dashboardText('ordersValue', { value1: derived.activeOrders.length }), dashboardText('basis')],
-    [dashboardText('productionCosts'), formatMoney(derived.productionCost, locale, currencyCode), dashboardText('materialProductionEnergy'), derived.productionCost > derived.acceptedRevenue && derived.acceptedRevenue > 0 ? <span className="text-red-300">{dashboardText('tooHigh')}</span> : 'OK'],
-    [dashboardText('contributionMargin'), formatMoney(Math.max(derived.acceptedRevenue - derived.productionCost, 0), locale, currencyCode), formatPercent(derived.margin, locale), derived.margin < 25 && derived.acceptedRevenue > 0 ? <span className="text-amber-300">{dashboardText('check')}</span> : 'OK'],
+    [dashboardText('productionCosts'), formatMoney(derived.productionCost, locale, currencyCode), dashboardText('materialProductionEnergy'), derived.productionCost > derived.acceptedRevenue && derived.acceptedRevenue > 0 ? <span className={toneClasses.red.text}>{dashboardText('tooHigh')}</span> : 'OK'],
+    [dashboardText('contributionMargin'), formatMoney(Math.max(derived.acceptedRevenue - derived.productionCost, 0), locale, currencyCode), formatPercent(derived.margin, locale), derived.margin < 25 && derived.acceptedRevenue > 0 ? <span className={toneClasses.amber.text}>{dashboardText('check')}</span> : 'OK'],
     [dashboardText('reservedInventoryValue'), formatMoney(derived.reservedValue, locale, currencyCode), dashboardText('reservationsValue', { value1: derived.reservedLines }), derived.reservedValue > 0 ? dashboardText('committed') : dashboardText('available')],
   ] as Array<Array<ReactNode>>;
   const costControlRows = [
@@ -2233,39 +2256,39 @@ export function BusinessDashboardPage() {
     [dashboardText('inventoryCommitment'), formatMoney(derived.reservedValue, locale, currencyCode), dashboardText('linesValue', { value1: derived.reservedLines }), derived.reservedLines > 0 ? <EntityLink to={dashboardTabUrl('inventory')}>{dashboardText('checkReservations')}</EntityLink> : 'OK'],
   ] as Array<Array<ReactNode>>;
   const marginActionRows = [
-    [dashboardText('marginBelow25'), dashboardText('ordersValue', { value1: lowMarginOrders.length }), lowMarginOrders.length > 0 ? formatMoney(lowMarginOrders.reduce((sum, row) => sum + row.revenue, 0), locale, currencyCode) : '-', lowMarginOrders.length > 0 ? <span className="text-amber-300">{dashboardText('recalculate')}</span> : 'OK'],
-    [dashboardText('costsWithoutRevenue'), derived.acceptedRevenue <= 0 && derived.productionCost > 0 ? formatMoney(derived.productionCost, locale, currencyCode) : '0,00 €', dashboardText('period2'), derived.acceptedRevenue <= 0 && derived.productionCost > 0 ? <span className="text-red-300">{dashboardText('check')}</span> : 'OK'],
-    [dashboardText('energyInCalculation'), formatMoney(stats?.total_energy_cost ?? 0, locale, currencyCode), settingsQuery.data?.energy_tracking_mode ?? dashboardText('archive'), (stats?.total_energy_cost ?? 0) > 0 ? dashboardText('included') : <span className="text-amber-300">{dashboardText('noData')}</span>],
-    [dashboardText('maintainMaterialCosts'), dashboardText('itemsValue2', { value1: inventoryWithoutCostCount }), <EntityLink to={inventoryFocusUrl('missing-cost')}>{dashboardText('openInventory')}</EntityLink>, inventoryWithoutCostCount > 0 ? <span className="text-amber-300">{dashboardText('complete')}</span> : 'OK'],
+    [dashboardText('marginBelow25'), dashboardText('ordersValue', { value1: lowMarginOrders.length }), lowMarginOrders.length > 0 ? formatMoney(lowMarginOrders.reduce((sum, row) => sum + row.revenue, 0), locale, currencyCode) : '-', lowMarginOrders.length > 0 ? <span className={toneClasses.amber.text}>{dashboardText('recalculate')}</span> : 'OK'],
+    [dashboardText('costsWithoutRevenue'), derived.acceptedRevenue <= 0 && derived.productionCost > 0 ? formatMoney(derived.productionCost, locale, currencyCode) : '0,00 €', dashboardText('period2'), derived.acceptedRevenue <= 0 && derived.productionCost > 0 ? <span className={toneClasses.red.text}>{dashboardText('check')}</span> : 'OK'],
+    [dashboardText('energyInCalculation'), formatMoney(stats?.total_energy_cost ?? 0, locale, currencyCode), settingsQuery.data?.energy_tracking_mode ?? dashboardText('archive'), (stats?.total_energy_cost ?? 0) > 0 ? dashboardText('included') : <span className={toneClasses.amber.text}>{dashboardText('noData')}</span>],
+    [dashboardText('maintainMaterialCosts'), dashboardText('itemsValue2', { value1: inventoryWithoutCostCount }), <EntityLink to={inventoryFocusUrl('missing-cost')}>{dashboardText('openInventory')}</EntityLink>, inventoryWithoutCostCount > 0 ? <span className={toneClasses.amber.text}>{dashboardText('complete')}</span> : 'OK'],
   ] as Array<Array<ReactNode>>;
   const overviewPriorityRows = [
     [
       dashboardText('revenue'),
-      overdueDocuments.length > 0 ? <span className="text-red-300">{dashboardText('overdue2')}</span> : openReceivableDocuments.length > 0 ? <span className="text-amber-300">{dashboardText('open4')}</span> : 'OK',
+      overdueDocuments.length > 0 ? <span className={toneClasses.red.text}>{dashboardText('overdue2')}</span> : openReceivableDocuments.length > 0 ? <span className={toneClasses.amber.text}>{dashboardText('open4')}</span> : 'OK',
       overdueDocuments.length > 0 ? formatMoney(derived.overdueRevenue, locale, currencyCode) : formatMoney(derived.openRevenue, locale, currencyCode),
       openReceivableDocuments.length > 0 ? <EntityLink to={dashboardTabUrl('revenue')}>{dashboardText('checkReceivables')}</EntityLink> : dashboardText('noAction'),
     ],
     [
       dashboardText('margin'),
-      lowMarginOrders.length > 0 ? <span className="text-amber-300">{dashboardText('risk')}</span> : 'OK',
+      lowMarginOrders.length > 0 ? <span className={toneClasses.amber.text}>{dashboardText('risk')}</span> : 'OK',
       dashboardText('ordersValue', { value1: lowMarginOrders.length }),
       lowMarginOrders.length > 0 ? <EntityLink to={dashboardTabUrl('margin')}>{dashboardText('checkCalculation')}</EntityLink> : dashboardText('noAction'),
     ],
     [
       dashboardText('inventory'),
-      derived.lowStockCount > 0 ? <span className="text-red-300">{dashboardText('replenishment')}</span> : 'OK',
+      derived.lowStockCount > 0 ? <span className={toneClasses.red.text}>{dashboardText('replenishment')}</span> : 'OK',
       dashboardText('itemsValue2', { value1: derived.lowStockCount }),
       derived.lowStockCount > 0 ? <EntityLink to={dashboardTabUrl('inventory')}>{dashboardText('reorderSuggestions')}</EntityLink> : dashboardText('stockStable'),
     ],
     [
       dashboardText('energy'),
-      energyDataCoverage < 80 ? <span className="text-amber-300">{dashboardText('dataGap')}</span> : 'OK',
+      energyDataCoverage < 80 ? <span className={toneClasses.amber.text}>{dashboardText('dataGap')}</span> : 'OK',
       formatPercent(energyDataCoverage, locale),
       energyDataCoverage < 80 ? <EntityLink to={dashboardTabUrl('energy')}>{dashboardText('checkMeasurementBasis')}</EntityLink> : dashboardText('measurementBasisStable'),
     ],
     [
       dashboardText('pipeline'),
-      derived.pipelineRevenue > derived.paymentEffectiveRevenue && derived.paymentEffectiveRevenue <= 0 ? <span className="text-amber-300">{dashboardText('notAReceivedPayment')}</span> : 'OK',
+      derived.pipelineRevenue > derived.paymentEffectiveRevenue && derived.paymentEffectiveRevenue <= 0 ? <span className={toneClasses.amber.text}>{dashboardText('notAReceivedPayment')}</span> : 'OK',
       formatMoney(derived.pipelineRevenue, locale, currencyCode),
       <EntityLink to="/orders/offers">{dashboardText('openOffers')}</EntityLink>,
     ],
@@ -2274,35 +2297,35 @@ export function BusinessDashboardPage() {
     [
       dashboardText('payments'),
       paymentRows.length > 0 ? dashboardText('transactionsValue', { value1: paymentRows.length }) : dashboardText('noTransactions'),
-      derived.missingPaymentSource ? <span className="text-amber-300">{dashboardText('manualConfirmationMissing')}</span> : dashboardText('receivablesCanBeEvaluated'),
+      derived.missingPaymentSource ? <span className={toneClasses.amber.text}>{dashboardText('manualConfirmationMissing')}</span> : dashboardText('receivablesCanBeEvaluated'),
       <EntityLink to={invoiceListUrl(derived.openRevenue > 0 ? 'open' : undefined)}>{dashboardText('invoices')}</EntityLink>,
     ],
     [
       dashboardText('materialCosts'),
       dashboardText('itemsValue', { value1: inventoryItemCount - inventoryWithoutCostCount, value2: inventoryItemCount || 0 }),
-      inventoryWithoutCostCount > 0 ? <span className="text-amber-300">{dashboardText('marginIncomplete')}</span> : dashboardText('costBasisOk'),
+      inventoryWithoutCostCount > 0 ? <span className={toneClasses.amber.text}>{dashboardText('marginIncomplete')}</span> : dashboardText('costBasisOk'),
       inventoryWithoutCostCount > 0 ? <EntityLink to={inventoryFocusUrl('missing-cost')}>{dashboardText('maintainCosts')}</EntityLink> : dashboardText('noAction'),
     ],
     [
       dashboardText('suppliers'),
       dashboardText('directTotalValue', { value1: directSupplierAssignedSpoolCount, value2: spools.length || 0, value3: supplierAssignedSpoolCount }),
-      directSupplierAssignedSpoolCount < spools.length ? <span className="text-amber-300">{dashboardText('skuAssignmentMissing')}</span> : dashboardText('replenishmentCanBeDetermined'),
+      directSupplierAssignedSpoolCount < spools.length ? <span className={toneClasses.amber.text}>{dashboardText('skuAssignmentMissing')}</span> : dashboardText('replenishmentCanBeDetermined'),
       <EntityLink to={supplierListUrl()}>{dashboardText('suppliers')}</EntityLink>,
     ],
     [
       dashboardText('energy'),
       formatPercent(energyDataCoverage, locale),
-      energyDataCoverage < 80 ? <span className="text-amber-300">{dashboardText('partlyEstimated')}</span> : dashboardText('measurementsReliable'),
+      energyDataCoverage < 80 ? <span className={toneClasses.amber.text}>{dashboardText('partlyEstimated')}</span> : dashboardText('measurementsReliable'),
       <EntityLink to="/settings?tab=operations">{dashboardText('settings')}</EntityLink>,
     ],
     [
       dashboardText('calculation'),
       dashboardText('ordersValue2', { value1: marginSourceRows.length, value2: derived.activeOrders.length || 0 }),
-      marginSourceRows.length < derived.activeOrders.length ? <span className="text-amber-300">{dashboardText('notAllOrdersValued')}</span> : dashboardText('marginsCanBeDetermined'),
+      marginSourceRows.length < derived.activeOrders.length ? <span className={toneClasses.amber.text}>{dashboardText('notAllOrdersValued')}</span> : dashboardText('marginsCanBeDetermined'),
       <EntityLink to="/orders/calculation">{dashboardText('calculation')}</EntityLink>,
     ],
   ] as Array<Array<ReactNode>>;
-  const forecastScale30 = 30 / Math.max(selectedDateRange.days, 1);
+  const forecastScale30 = 30 / Math.max(rangeDays, 1);
   const forecastPaymentRevenue = derived.paymentEffectiveRevenue * forecastScale30;
   const forecastProductionCost = derived.productionCost * forecastScale30;
   const forecastEnergyKwh = (stats?.total_energy_kwh ?? 0) * forecastScale30;
@@ -2323,7 +2346,7 @@ export function BusinessDashboardPage() {
       dashboardText('costRunRate'),
       formatMoney(forecastProductionCost, locale, currencyCode),
       dashboardText('productionIncludingEnergy'),
-      forecastProductionCost > derived.acceptedRevenue && derived.acceptedRevenue > 0 ? <span className="text-amber-300">{dashboardText('checkCostCoverage')}</span> : <EntityLink to={dashboardTabUrl('margin')}>{dashboardText('viewCosts')}</EntityLink>,
+      forecastProductionCost > derived.acceptedRevenue && derived.acceptedRevenue > 0 ? <span className={toneClasses.amber.text}>{dashboardText('checkCostCoverage')}</span> : <EntityLink to={dashboardTabUrl('margin')}>{dashboardText('viewCosts')}</EntityLink>,
     ],
     [
       dashboardText('energyDemand'),
@@ -2466,7 +2489,7 @@ export function BusinessDashboardPage() {
     },
     {
       label: dashboardText('costImpact'),
-      detail: `${formatKwh(stats?.total_energy_kwh ?? 0, locale)} · ${selectedDateRange.label}`,
+      detail: `${formatKwh(stats?.total_energy_kwh ?? 0, locale)} · ${selectedDateLabel}`,
       to: dashboardTabUrl('margin'),
       icon: CircleDollarSign,
       tone: 'amber',
@@ -2523,7 +2546,7 @@ export function BusinessDashboardPage() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `printops-business-${activeTab}-${dateFrom}-${dateTo}.csv`;
+    link.download = `printops-business-${activeTab}-${dateFrom ?? "start"}-${dateTo ?? "end"}.csv`;
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -2532,7 +2555,7 @@ export function BusinessDashboardPage() {
 
   const revenueTab = (
     <div className="mt-5 space-y-5">
-      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
         <MetricCard icon={Receipt} label={dashboardText('receivedPayments')} value={formatMoney(derived.paymentEffectiveRevenue, locale, currencyCode)} detail={derived.paymentDocuments.length > 0 ? dashboardText('invoicesValue', { value1: derived.paymentDocuments.length }) : derived.missingPaymentSource ? dashboardText('paymentSourceMissing') : dashboardText('noTransactions')} tone={derived.paymentEffectiveRevenue > 0 ? 'green' : 'neutral'} to={invoiceListUrl(derived.paymentEffectiveRevenue > 0 ? 'paid' : undefined)} trend={trendLabels.paymentEffectiveRevenue} />
         <MetricCard icon={AlertTriangle} label={dashboardText('openOverdue')} value={formatMoney(derived.openRevenue, locale, currencyCode)} detail={dashboardText('overdueValue', { value1: formatMoney(derived.overdueRevenue, locale, currencyCode) })} tone={derived.overdueRevenue > 0 ? 'red' : 'amber'} to={invoiceListUrl(overdueDocuments.length > 0 ? 'overdue' : 'open')} />
         <MetricCard icon={Clock} label={dashboardText('activeOrders')} value={formatMoney(derived.activeOrderRevenue, locale, currencyCode)} detail={dashboardText('runningValue', { value1: derived.runningOrders.length })} tone="amber" to="/orders" />
@@ -2540,22 +2563,22 @@ export function BusinessDashboardPage() {
       </div>
       <ActionStrip actions={revenueShortcuts} />
 
-      <div className="grid gap-5 xl:grid-cols-[1.15fr_0.85fr]">
-        <Panel icon={Receipt} title={dashboardText('ordersOffersAndPaymentSource')} subtitle={dashboardText('receivedRevenueStaysAt0UntilInvoicePaymentsOrBankReconciliationAreConnected')}>
+      <BusinessPanels tab="revenue" revision={layoutRevision}>
+        <BusinessWidget id="ordersOffersAndPaymentSource" size={2} title={dashboardText('ordersOffersAndPaymentSource')} subtitle={dashboardText('receivedRevenueStaysAt0UntilInvoicePaymentsOrBankReconciliationAreConnected')}>
           {derived.revenueRows.length > 0 ? (
             <CompactTable
               columns={[dashboardText('document'), dashboardText('customer'), dashboardText('status'), dashboardText('amount')]}
               rows={derived.revenueRows.map((row) => [<EntityLink to={row.to}>{row.number}</EntityLink>, row.customer, <RevenueStatus status={row.status} />, formatMoney(row.amount, locale, currencyCode)])}
             />
           ) : <EmptyState label={dashboardText('noOffersOrOrdersYet')} />}
-        </Panel>
-        <Panel icon={CircleDollarSign} title={dashboardText('completionRateAndOpenValues')}>
-          <div className="flex items-end gap-4">
-            <strong className="text-6xl font-semibold text-white">{formatPercent(completionRate, locale)}</strong>
-            <span className="pb-2 text-sm text-bambu-gray">{dashboardText('fromOrderStatus')}</span>
+        </BusinessWidget>
+        <BusinessWidget id="completionRateAndOpenValues" size={2} title={dashboardText('completionRateAndOpenValues')}>
+          <div className="flex flex-wrap items-baseline gap-2">
+            <strong className="text-2xl font-bold text-white">{formatPercent(completionRate, locale)}</strong>
+            <span className="text-sm text-table-secondary">{dashboardText('fromOrderStatus')}</span>
           </div>
           <div className="mt-5 h-3 rounded bg-bambu-dark-tertiary">
-            <div className="h-3 rounded bg-[#00a14a]" style={{ width: `${clamp(completionRate, 0, 100)}%` }} />
+            <div className="h-3 rounded bg-[#00ae42]" style={{ width: `${clamp(completionRate, 0, 100)}%` }} />
           </div>
           <div className="mt-5 space-y-4">
             <ProgressRow label={dashboardText('completed')} value={derived.completedRevenue} max={Math.max(derived.acceptedRevenue, derived.pipelineRevenue, 1)} suffix={formatMoney(derived.completedRevenue, locale, currencyCode)} tone="green" />
@@ -2563,45 +2586,39 @@ export function BusinessDashboardPage() {
             <ProgressRow label={dashboardText('overdue')} value={derived.overdueRevenue} max={Math.max(derived.openRevenue, 1)} suffix={formatMoney(derived.overdueRevenue, locale, currencyCode)} tone="red" />
             <ProgressRow label={dashboardText('offers')} value={derived.pipelineRevenue} max={Math.max(derived.acceptedRevenue, derived.pipelineRevenue, 1)} suffix={formatMoney(derived.pipelineRevenue, locale, currencyCode)} tone="blue" />
           </div>
-        </Panel>
-      </div>
+        </BusinessWidget>
 
-      <div className="grid gap-5 xl:grid-cols-[0.9fr_1.1fr]">
-        <Panel icon={TrendingUp} title={dashboardText('pipelineRepresentsExpectations')} subtitle={dashboardText('keepSeparateFromReceivedPayments')}>
+        <BusinessWidget id="pipelineRepresentsExpectations" size={2} title={dashboardText('pipelineRepresentsExpectations')} subtitle={dashboardText('keepSeparateFromReceivedPayments')}>
           <PipelineChart stages={derived.pipelineStages} currency={currencyCode} locale={locale} />
-        </Panel>
-        <Panel icon={BarChart3} title={dashboardText('revenueCostsAndMarginOverTime')}>
+        </BusinessWidget>
+        <BusinessWidget id="revenueCostsAndMarginOverTime" size={2} title={dashboardText('revenueCostsAndMarginOverTime')}>
           <FinanceTrendChart data={trend} currency={currencyCode} locale={locale} />
-        </Panel>
-      </div>
+        </BusinessWidget>
 
-      <div className="grid gap-5 xl:grid-cols-[1.15fr_0.85fr]">
-        <Panel icon={AlertTriangle} title={dashboardText('openReceivables')} subtitle={dashboardText('dueDateOutstandingAmountAndNextManualStep')}>
+        <BusinessWidget id="openReceivables" size={2} title={dashboardText('openReceivables')} subtitle={dashboardText('dueDateOutstandingAmountAndNextManualStep')}>
           {receivableRows.length > 0 ? (
             <CompactTable columns={[dashboardText('document'), dashboardText('customer'), dashboardText('due'), dashboardText('open'), dashboardText('signal'), dashboardText('action')]} rows={receivableRows} />
           ) : <EmptyState label={dashboardText('noOpenReceivablesInTheSelectedPeriod')} />}
-        </Panel>
-        <Panel icon={Receipt} title={dashboardText('paymentStatus')} subtitle={dashboardText('fromRecordedPaymentsAndOpenInvoices')}>
+        </BusinessWidget>
+        <BusinessWidget id="paymentStatus" size={2} title={dashboardText('paymentStatus')} subtitle={dashboardText('fromRecordedPaymentsAndOpenInvoices')}>
           <CompactTable columns={[dashboardText('status'), dashboardText('value'), dashboardText('scope'), dashboardText('action')]} rows={paymentStatusRows} />
-        </Panel>
-      </div>
+        </BusinessWidget>
 
-      <div className="grid gap-5 xl:grid-cols-[1fr_1fr]">
-        <Panel icon={CircleDollarSign} title={dashboardText('paymentReceipts')} subtitle={dashboardText('manuallyConfirmedPaymentsInThePeriod')}>
+        <BusinessWidget id="paymentReceipts" size={2} title={dashboardText('paymentReceipts')} subtitle={dashboardText('manuallyConfirmedPaymentsInThePeriod')}>
           {paymentRows.length > 0 ? (
             <CompactTable columns={[dashboardText('date'), dashboardText('document'), dashboardText('customer'), dashboardText('amount'), dashboardText('method')]} rows={paymentRows} />
           ) : <EmptyState label={dashboardText('noPaymentReceiptsRecordedInTheSelectedPeriodYet')} />}
-        </Panel>
-        <Panel icon={Lightbulb} title={dashboardText('revenueActions')} subtitle={dashboardText('whatToCheckManuallyNext')}>
+        </BusinessWidget>
+        <BusinessWidget id="revenueActions" size={2} title={dashboardText('revenueActions')} subtitle={dashboardText('whatToCheckManuallyNext')}>
           <CompactTable columns={[dashboardText('topic'), dashboardText('scope'), dashboardText('target'), dashboardText('action')]} rows={revenueActionRows} />
-        </Panel>
-      </div>
+        </BusinessWidget>
+      </BusinessPanels>
     </div>
   );
 
   const marginTab = (
     <div className="mt-5 space-y-5">
-      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
         <MetricCard icon={Factory} label={dashboardText('productionCosts')} value={formatMoney(derived.productionCost, locale, currencyCode)} detail={dashboardText('materialProductionEnergy')} tone="violet" to="/orders/calculation" trend={trendLabels.productionCost} />
         <MetricCard icon={Zap} label={dashboardText('energyShare')} value={formatMoney(stats?.total_energy_cost ?? 0, locale, currencyCode)} detail={dashboardText('canBeEvaluatedSeparately')} tone="cyan" to={dashboardTabUrl('energy')} trend={trendLabels.energyCost} />
         <MetricCard icon={CircleDollarSign} label={dashboardText('contributionMargin')} value={formatMoney(Math.max(derived.acceptedRevenue - derived.productionCost, 0), locale, currencyCode)} detail={dashboardText('beforeOverheads')} tone="green" to="/orders" trend={trendLabels.contribution} />
@@ -2609,52 +2626,48 @@ export function BusinessDashboardPage() {
       </div>
       <ActionStrip actions={marginShortcuts} />
 
-      <div className="grid gap-5 xl:grid-cols-[0.78fr_1.22fr]">
-        <Panel icon={CircleDollarSign} title={dashboardText('detailedCostStructure')} subtitle={dashboardText('archiveCostsOrderCalculationEnergyAndReservations')}>
-          <Donut slices={derived.costSlices} center={formatMoney(derived.productionCost, locale, currencyCode)} valueFormatter={(value) => formatMoney(value, locale, currencyCode)} />
-        </Panel>
-        <Panel icon={ClipboardList} title={dashboardText('ordersByMargin')}>
+      <BusinessPanels tab="margin" revision={layoutRevision}>
+        <BusinessWidget id="detailedCostStructure" size={2} title={dashboardText('detailedCostStructure')} subtitle={dashboardText('archiveCostsOrderCalculationEnergyAndReservations')}>
+          <Donut centerLabel={dashboardText('costs')} slices={derived.costSlices} center={formatMoney(derived.productionCost, locale, currencyCode)} valueFormatter={(value) => formatMoney(value, locale, currencyCode)} />
+        </BusinessWidget>
+        <BusinessWidget id="ordersByMargin" size={2} title={dashboardText('ordersByMargin')}>
           {orderMarginRows.length > 0 ? (
             <CompactTable
               columns={[dashboardText('order'), dashboardText('revenueTitle'), dashboardText('costs'), dashboardText('margin'), dashboardText('signal')]}
               rows={orderMarginRows}
             />
           ) : <EmptyState label={dashboardText('noCalculatedOrdersYet')} />}
-        </Panel>
-      </div>
+        </BusinessWidget>
 
-      <div className="grid gap-5 xl:grid-cols-[1fr_1fr]">
-        <Panel icon={BarChart3} title={dashboardText('costTrend')}>
+        <BusinessWidget id="costTrend" size={2} title={dashboardText('costTrend')}>
           <FinanceTrendChart data={trend} currency={currencyCode} locale={locale} />
-        </Panel>
-        <Panel icon={Factory} title={dashboardText('costDrivers')}>
+        </BusinessWidget>
+        <BusinessWidget id="costDrivers" size={2} title={dashboardText('costDrivers')}>
           <div className="space-y-4">
             <ProgressRow label={dashboardText('archiveCosts')} value={stats?.total_cost ?? 0} max={Math.max(derived.productionCost, 1)} suffix={formatMoney(stats?.total_cost ?? 0, locale, currencyCode)} tone="green" />
             <ProgressRow label={dashboardText('orderCalculation')} value={derived.acceptedCost} max={Math.max(derived.productionCost, 1)} suffix={formatMoney(derived.acceptedCost, locale, currencyCode)} tone="blue" />
             <ProgressRow label={dashboardText('energy')} value={stats?.total_energy_cost ?? 0} max={Math.max(derived.productionCost, 1)} suffix={formatMoney(stats?.total_energy_cost ?? 0, locale, currencyCode)} tone="cyan" />
             <ProgressRow label={dashboardText('reservedInventoryValue')} value={derived.reservedValue} max={Math.max(derived.stockValue, derived.productionCost, 1)} suffix={formatMoney(derived.reservedValue, locale, currencyCode)} tone="amber" />
           </div>
-        </Panel>
-      </div>
+        </BusinessWidget>
 
-      <div className="grid gap-5 xl:grid-cols-[0.9fr_1.1fr]">
-        <Panel icon={CircleDollarSign} title={dashboardText('contributionMarginSummary')} subtitle={dashboardText('orderValueComparedWithCostsAndCommittedStock')}>
+        <BusinessWidget id="contributionMarginSummary" size={2} title={dashboardText('contributionMarginSummary')} subtitle={dashboardText('orderValueComparedWithCostsAndCommittedStock')}>
           <CompactTable columns={[dashboardText('metric'), dashboardText('value'), dashboardText('basis'), dashboardText('signal')]} rows={contributionRows} />
-        </Panel>
-        <Panel icon={ClipboardList} title={dashboardText('costControl')} subtitle={dashboardText('whereCostsComeFromAndWhereToGoNext')}>
+        </BusinessWidget>
+        <BusinessWidget id="costControl" size={2} title={dashboardText('costControl')} subtitle={dashboardText('whereCostsComeFromAndWhereToGoNext')}>
           <CompactTable columns={[dashboardText('driver'), dashboardText('value'), dashboardText('source'), dashboardText('action')]} rows={costControlRows} />
-        </Panel>
-      </div>
+        </BusinessWidget>
 
-      <Panel icon={Lightbulb} title={dashboardText('marginActions')} subtitle={dashboardText('specificChecksForCalculationEnergyAndMaterialData')}>
-        <CompactTable columns={[dashboardText('topic'), dashboardText('scope'), dashboardText('valueTarget'), dashboardText('action')]} rows={marginActionRows} />
-      </Panel>
+        <BusinessWidget id="marginActions" size={4} title={dashboardText('marginActions')} subtitle={dashboardText('specificChecksForCalculationEnergyAndMaterialData')}>
+          <CompactTable columns={[dashboardText('topic'), dashboardText('scope'), dashboardText('valueTarget'), dashboardText('action')]} rows={marginActionRows} />
+        </BusinessWidget>
+      </BusinessPanels>
     </div>
   );
 
   const inventoryTab = (
     <div className="mt-5 space-y-5">
-      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
         <MetricCard icon={Warehouse} label={dashboardText('inventoryValue')} value={formatMoney(derived.stockValue, locale, currencyCode)} detail={dashboardText('reservedValue', { value1: formatMoney(derived.reservedValue, locale, currencyCode) })} tone="green" to={inventoryFocusUrl()} />
         <MetricCard icon={AlertTriangle} label={dashboardText('reorder')} value={dashboardText('itemsValue2', { value1: derived.lowStockCount })} detail={dashboardText('belowThreshold')} tone={derived.lowStockCount > 0 ? 'red' : 'neutral'} to={inventoryFocusUrl('low-stock')} />
         <MetricCard icon={ClipboardList} label={dashboardText('reservations')} value={`${derived.reservedLines}`} detail={dashboardText('fromOpenOrders')} tone="blue" to="/orders" />
@@ -2662,8 +2675,8 @@ export function BusinessDashboardPage() {
       </div>
       <ActionStrip actions={inventoryShortcuts} />
 
-      <div className="grid gap-5 xl:grid-cols-2">
-        <Panel icon={Warehouse} title={dashboardText('stockCoverageAndUsage')} subtitle={dashboardText('inventoryManagementRemainsASeparateFocus')}>
+      <BusinessPanels tab="inventory" revision={layoutRevision}>
+        <BusinessWidget id="stockCoverageAndUsage" size={2} title={dashboardText('stockCoverageAndUsage')} subtitle={dashboardText('inventoryManagementRemainsASeparateFocus')}>
           {derived.materialUsage.length > 0 ? (
             <div className="space-y-4">
               {derived.materialUsage.map((item, index) => (
@@ -2678,14 +2691,14 @@ export function BusinessDashboardPage() {
               ))}
             </div>
           ) : <EmptyState label={dashboardText('noActiveInventoryItemsFound')} />}
-        </Panel>
-        <Panel icon={AlertTriangle} title={dashboardText('reorderingAndReservations')}>
+        </BusinessWidget>
+        <BusinessWidget id="reorderingAndReservations" size={2} title={dashboardText('reorderingAndReservations')}>
           {riskRows.length > 0 ? (
             <CompactTable columns={[dashboardText('resource'), dashboardText('stock'), dashboardText('locationSource'), dashboardText('signal')]} rows={riskRows} />
           ) : <EmptyState label={dashboardText('noCriticalInventorySignalsInTheCurrentPeriod')} />}
-        </Panel>
+        </BusinessWidget>
 
-        <Panel icon={Package} title={dashboardText('inventoryValueByMaterial')}>
+        <BusinessWidget id="inventoryValueByMaterial" size={2} title={dashboardText('inventoryValueByMaterial')}>
           {derived.materialUsage.length > 0 ? (
             <div className="space-y-4">
               {derived.materialUsage.map((item, index) => (
@@ -2700,45 +2713,41 @@ export function BusinessDashboardPage() {
               ))}
             </div>
           ) : <EmptyState label={dashboardText('noMaterialValuesCanBeCalculated')} />}
-        </Panel>
-        <Panel icon={ClipboardList} title={dashboardText('reservationPressure')}>
+        </BusinessWidget>
+        <BusinessWidget id="reservationPressure" size={2} title={dashboardText('reservationPressure')}>
           {derived.reservationRows.length > 0 ? (
             <CompactTable
               columns={[dashboardText('order'), dashboardText('material'), dashboardText('reserved2'), dashboardText('value'), dashboardText('status')]}
               rows={derived.reservationRows}
             />
           ) : <EmptyState label={dashboardText('noOpenReservationsFound')} />}
-        </Panel>
-      </div>
+        </BusinessWidget>
 
-      <div className="grid gap-5 xl:grid-cols-[1fr_1fr_1fr]">
-        <Panel icon={Truck} title={dashboardText('supplierDashboard')} subtitle={dashboardText('supplySourceMaterialCoverageAndReliability')}>
+        <BusinessWidget id="supplierDashboard" size={3} title={dashboardText('supplierDashboard')} subtitle={dashboardText('supplySourceMaterialCoverageAndReliability')}>
           {supplierRows.length > 0 ? (
             <CompactTable columns={[dashboardText('supplier'), dashboardText('materialSourcing'), dashboardText('leadTime'), dashboardText('contact'), dashboardText('status')]} rows={supplierRows} />
           ) : <EmptyState label={dashboardText('noActiveSuppliersConfiguredYet')} />}
-        </Panel>
-        <Panel icon={ClipboardList} title={dashboardText('reorderSuggestions')} subtitle={dashboardText('replenishmentBasedOnStockCoverageAndReservations')}>
+        </BusinessWidget>
+        <BusinessWidget id="reorderSuggestions" size={3} title={dashboardText('reorderSuggestions')} subtitle={dashboardText('replenishmentBasedOnStockCoverageAndReservations')}>
           {reorderRows.length > 0 ? (
             <CompactTable columns={[dashboardText('item'), dashboardText('stock'), dashboardText('suggestion'), dashboardText('supplier'), dashboardText('leadTime'), dashboardText('action')]} rows={reorderRows} />
           ) : <EmptyState label={dashboardText('noCurrentReorderSuggestionsFromLowStockLevels')} />}
-        </Panel>
-        <Panel icon={Gauge} title={dashboardText('materialFlow')} subtitle={dashboardText('whatIsBlockedAndWhatTiesUpCapital')}>
+        </BusinessWidget>
+        <BusinessWidget id="materialFlow" size={3} title={dashboardText('materialFlow')} subtitle={dashboardText('whatIsBlockedAndWhatTiesUpCapital')}>
           <div className="space-y-4">
             <ProgressRow label={dashboardText('available2')} value={Math.max(derived.stockValue - derived.reservedValue, 0)} max={Math.max(derived.stockValue, 1)} suffix={formatMoney(Math.max(derived.stockValue - derived.reservedValue, 0), locale, currencyCode)} tone="green" />
             <ProgressRow label={dashboardText('reserved2')} value={derived.reservedValue} max={Math.max(derived.stockValue, 1)} suffix={formatMoney(derived.reservedValue, locale, currencyCode)} tone="blue" />
             <ProgressRow label={dashboardText('criticallyCommitted')} value={lowStockInventoryValue} max={Math.max(derived.stockValue, 1)} suffix={dashboardText('linesValue2', { value1: derived.lowStockCount, value2: formatMoney(lowStockInventoryValue, locale, currencyCode) })} tone={derived.lowStockCount > 0 ? 'red' : 'neutral'} />
             <ProgressRow label={dashboardText('usageDynamics')} value={derived.consumedGrams} max={Math.max(derived.consumedGrams * 1.35, 1)} suffix={formatWeightKg(derived.consumedGrams, locale)} tone="amber" />
           </div>
-        </Panel>
-      </div>
+        </BusinessWidget>
 
-      <div className="grid gap-5 xl:grid-cols-[1.2fr_0.8fr]">
-        <Panel icon={Lightbulb} title={dashboardText('materialSupplierPlanning')} subtitle={dashboardText('stockCoverageComparedWithLeadTimeAndUsage')}>
+        <BusinessWidget id="materialSupplierPlanning" size={2} title={dashboardText('materialSupplierPlanning')} subtitle={dashboardText('stockCoverageComparedWithLeadTimeAndUsage')}>
           {materialPlanningRows.length > 0 ? (
             <CompactTable columns={[dashboardText('material'), dashboardText('stockCoverage'), dashboardText('supplier'), dashboardText('leadTime'), dashboardText('suggestion'), dashboardText('signal')]} rows={materialPlanningRows} />
           ) : <EmptyState label={dashboardText('noMaterialPlanningCanBeCalculated')} />}
-        </Panel>
-        <Panel icon={Gauge} title={dashboardText('inventoryQuality')} subtitle={dashboardText('valueShortagesAndDataMaintenanceAtAGlance')}>
+        </BusinessWidget>
+        <BusinessWidget id="inventoryQuality" size={2} title={dashboardText('inventoryQuality')} subtitle={dashboardText('valueShortagesAndDataMaintenanceAtAGlance')}>
           <div className="space-y-4">
             <ProgressRow label={dashboardText('skuSuppliers')} value={directSupplierAssignedSpoolCount} max={Math.max(spools.length, 1)} suffix={dashboardText('ofValue', { value1: directSupplierAssignedSpoolCount, value2: spools.length })} tone={directSupplierAssignedSpoolCount < spools.length ? 'amber' : 'green'} />
             <ProgressRow label={dashboardText('offerCoverage')} value={supplierAssignedSpoolCount} max={Math.max(spools.length, 1)} suffix={dashboardText('ofValue', { value1: supplierAssignedSpoolCount, value2: spools.length })} tone="green" />
@@ -2746,45 +2755,43 @@ export function BusinessDashboardPage() {
             <ProgressRow label={dashboardText('criticalStock')} value={derived.lowStockCount} max={Math.max(inventoryItemCount, 1)} suffix={dashboardText('itemsValue2', { value1: derived.lowStockCount })} tone={derived.lowStockCount > 0 ? 'red' : 'green'} />
             <ProgressRow label={dashboardText('withStorageLocation')} value={inventoryWithLocationCount} max={Math.max(inventoryItemCount, 1)} suffix={dashboardText('itemsValue2', { value1: inventoryWithLocationCount })} tone="blue" />
           </div>
-        </Panel>
-      </div>
+        </BusinessWidget>
 
-      <div className="grid gap-5 xl:grid-cols-[0.9fr_1.1fr]">
-        <Panel icon={Gauge} title={dashboardText('procurementReadiness')} subtitle={dashboardText('howFullyReorderingAndCalculationsCanBeDetermined')}>
+        <BusinessWidget id="procurementReadiness" size={2} title={dashboardText('procurementReadiness')} subtitle={dashboardText('howFullyReorderingAndCalculationsCanBeDetermined')}>
           <CompactTable columns={[dashboardText('checkPoint'), dashboardText('coverage'), dashboardText('signal'), dashboardText('action')]} rows={procurementReadinessRows} />
-        </Panel>
-        <Panel icon={Package} title={dashboardText('slowMovingStockTiedUpCapital')} subtitle={dashboardText('stockWithLongIdleTimesAndRemainingValue')}>
+        </BusinessWidget>
+        <BusinessWidget id="slowMovingStockTiedUpCapital" size={2} title={dashboardText('slowMovingStockTiedUpCapital')} subtitle={dashboardText('stockWithLongIdleTimesAndRemainingValue')}>
           {staleSpoolRows.length > 0 ? (
             <CompactTable columns={[dashboardText('spool'), dashboardText('value'), dashboardText('idleTime'), dashboardText('location'), dashboardText('action')]} rows={staleSpoolRows} />
           ) : <EmptyState label={dashboardText('noSlowMovingStockWithRemainingValueFound')} />}
-        </Panel>
-      </div>
+        </BusinessWidget>
+      </BusinessPanels>
     </div>
   );
 
   const energyTab = (
     <div className="mt-5 space-y-5">
-      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-        <MetricCard icon={Zap} label={dashboardText('usage')} value={formatKwh(stats?.total_energy_kwh ?? 0, locale)} detail={`${selectedDateRange.label} · ${energyMode}`} tone="cyan" to="/dashboard" trend={trendLabels.energyKwh} />
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+        <MetricCard icon={Zap} label={dashboardText('usage')} value={formatKwh(stats?.total_energy_kwh ?? 0, locale)} detail={`${selectedDateLabel} · ${energyMode}`} tone="cyan" to="/dashboard" trend={trendLabels.energyKwh} />
         <MetricCard icon={CircleDollarSign} label={dashboardText('energyCosts')} value={formatMoney(stats?.total_energy_cost ?? 0, locale, currencyCode)} detail={dashboardText('inThePeriod')} tone="amber" to={energyCostSettingsUrl} trend={trendLabels.energyCost} />
         <MetricCard icon={BatteryCharging} label={dashboardText('costsKwh')} value={formatMoney(settingsQuery.data?.energy_cost_per_kwh ?? 0, locale, currencyCode)} detail={dashboardText('fromSettings')} tone="neutral" to={energyCostSettingsUrl} />
         <MetricCard icon={Gauge} label={dashboardText('intensity')} value={`${energyPerHour.toFixed(2)} kWh/h`} detail={dashboardText('perPrintHour')} tone="green" to={archiveEnergyUrl(undefined, 'log')} />
       </div>
       <ActionStrip actions={energyShortcuts} />
 
-      <div className="grid gap-5 xl:grid-cols-[0.85fr_1.15fr]">
-        <Panel icon={Zap} title={dashboardText('energyMetrics')} subtitle={`${selectedDateRange.label} · ${energyMode}`}>
-          <div className="grid gap-3 sm:grid-cols-2">
+      <BusinessPanels tab="energy" revision={layoutRevision}>
+        <BusinessWidget id="energyMetrics" size={2} title={dashboardText('energyMetrics')} subtitle={`${selectedDateLabel} · ${energyMode}`}>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <MiniMetric icon={Zap} label={dashboardText('usage')} value={formatKwh(stats?.total_energy_kwh ?? 0, locale)} tone="cyan" />
             <MiniMetric icon={CircleDollarSign} label={dashboardText('energyCosts')} value={formatMoney(stats?.total_energy_cost ?? 0, locale, currencyCode)} tone="amber" />
             <MiniMetric icon={BatteryCharging} label={dashboardText('costsKwh')} value={formatMoney(settingsQuery.data?.energy_cost_per_kwh ?? 0, locale, currencyCode)} tone="neutral" />
             <MiniMetric icon={Factory} label={dashboardText('kwhPrintHour')} value={energyPerHour.toFixed(2)} tone="green" />
           </div>
-          <div className={`${surface.panelQuiet} mt-5 text-sm text-bambu-gray`}>
+          <div className={`${surface.panelQuiet} mt-5 text-sm text-table-secondary`}>
             {dashboardText('source2')} <span className="font-medium text-white">{dashboardEnergySource(stats?.energy_source, dashboardText('archiveStatistics'))}</span>
           </div>
-        </Panel>
-        <Panel icon={BatteryCharging} title={dashboardText('hourlyProfile')} subtitle={dashboardText('printLogEnergyOtherwiseThePeriodTotalDistributedByActualPrintDuration')}>
+        </BusinessWidget>
+        <BusinessWidget id="hourlyProfile" size={2} title={dashboardText('hourlyProfile')} subtitle={dashboardText('printLogEnergyOtherwiseThePeriodTotalDistributedByActualPrintDuration')}>
           {(stats?.total_energy_kwh ?? 0) > 0 || archiveEvents.length > 0
             ? (
               <EnergyHeatmap
@@ -2797,97 +2804,84 @@ export function BusinessDashboardPage() {
               />
             )
             : <EmptyState label={dashboardText('noEnergyDataInThePeriod')} />}
-        </Panel>
-      </div>
+        </BusinessWidget>
 
-      <div className="grid gap-5 xl:grid-cols-[1fr_1fr]">
-        <Panel icon={BarChart3} title={dashboardText('energyPerPrint')} subtitle={dashboardText('latestEventsFromTheSelectedPeriod')}>
+        <BusinessWidget id="energyPerPrint" size={2} title={dashboardText('energyPerPrint')} subtitle={dashboardText('latestEventsFromTheSelectedPeriod')}>
           {energyEventRows.length > 0 ? (
             <CompactTable columns={[dashboardText('date'), dashboardText('print'), dashboardText('printer'), 'kWh', dashboardText('costs')]} rows={energyEventRows} />
           ) : <EmptyState label={dashboardText('noPrintEventsInThePeriodYet')} />}
-        </Panel>
-        <Panel icon={AlertTriangle} title={dashboardText('energySignals')}>
+        </BusinessWidget>
+        <BusinessWidget id="energySignals" size={2} title={dashboardText('energySignals')}>
           <CompactTable
             columns={[dashboardText('signal'), dashboardText('value'), dashboardText('timeWindow'), dashboardText('action')]}
             rows={energyActionRows}
           />
-        </Panel>
-      </div>
+        </BusinessWidget>
 
-      <div className="grid gap-5 xl:grid-cols-[1fr_1fr]">
-        <Panel icon={Clock} title={dashboardText('peakWindows')} subtitle={dashboardText('hoursWithTheHighestEnergyDemandInThePeriod')}>
+        <BusinessWidget id="peakWindows" size={2} title={dashboardText('peakWindows')} subtitle={dashboardText('hoursWithTheHighestEnergyDemandInThePeriod')}>
           {peakHourRows.length > 0 ? (
             <CompactTable columns={[dashboardText('timeWindow'), 'kWh', dashboardText('costs'), dashboardText('prints'), dashboardText('signal')]} rows={peakHourRows} />
           ) : <EmptyState label={dashboardText('noTimeWindowsCanBeCalculatedFromPrintEventsYet')} />}
-        </Panel>
-        <Panel icon={Gauge} title={dashboardText('dataQualityCostBasis')} subtitle={dashboardText('whatIsMeasuredAndWhatNeedsEstimating')}>
+        </BusinessWidget>
+        <BusinessWidget id="dataQualityCostBasis" size={2} title={dashboardText('dataQualityCostBasis')} subtitle={dashboardText('whatIsMeasuredAndWhatNeedsEstimating')}>
           <CompactTable columns={[dashboardText('checkPoint'), dashboardText('value'), dashboardText('source'), dashboardText('action')]} rows={energyQualityRows} />
-        </Panel>
-      </div>
+        </BusinessWidget>
 
-      <div className="grid gap-5 xl:grid-cols-[1fr_1fr_1fr]">
-        <Panel icon={Lightbulb} title={dashboardText('energyOptimization')} subtitle={dashboardText('specificImprovementsBasedOnAvailableMetrics')}>
+        <BusinessWidget id="energyOptimization" size={3} title={dashboardText('energyOptimization')} subtitle={dashboardText('specificImprovementsBasedOnAvailableMetrics')}>
           <CompactTable columns={[dashboardText('improvementLever'), dashboardText('value'), dashboardText('basis'), dashboardText('nextStep')]} rows={energyRecommendationRows} />
-        </Panel>
-        <Panel icon={Clock} title={dashboardText('archiveMetrics')} subtitle={dashboardText('actualTotalsFromTheSelectedPeriod')}>
+        </BusinessWidget>
+        <BusinessWidget id="archiveMetrics" size={3} title={dashboardText('archiveMetrics')} subtitle={dashboardText('actualTotalsFromTheSelectedPeriod')}>
           <CompactTable
             columns={[dashboardText('metric'), dashboardText('value'), dashboardText('source'), dashboardText('signal')]}
             rows={[
               [dashboardText('printHours'), `${new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(stats?.total_print_time_hours ?? 0)} h`, dashboardText('archive'), 'OK'],
               [dashboardText('filament'), formatWeightKg(stats?.total_filament_grams ?? 0, locale), dashboardText('archive'), 'OK'],
-              [dashboardText('energySource'), dashboardEnergySource(stats?.energy_source, dashboardText('none')), energyMode, (stats?.total_energy_kwh ?? 0) > 0 ? 'OK' : <span className="text-amber-300">{dashboardText('missing')}</span>],
-              [dashboardText('warmUpPhase'), stats?.energy_data_warming_up ? dashboardText('active2') : dashboardText('no'), dashboardText('archive'), stats?.energy_data_warming_up ? <span className="text-amber-300">{dashboardText('wait')}</span> : 'OK'],
+              [dashboardText('energySource'), dashboardEnergySource(stats?.energy_source, dashboardText('none')), energyMode, (stats?.total_energy_kwh ?? 0) > 0 ? 'OK' : <span className={toneClasses.amber.text}>{dashboardText('missing')}</span>],
+              [dashboardText('warmUpPhase'), stats?.energy_data_warming_up ? dashboardText('active2') : dashboardText('no'), dashboardText('archive'), stats?.energy_data_warming_up ? <span className={toneClasses.amber.text}>{dashboardText('wait')}</span> : 'OK'],
             ]}
           />
-        </Panel>
-        <Panel icon={Factory} title={dashboardText('printerAndSourceMix')} subtitle={dashboardText('printSharesFromArchiveStatistics')}>
+        </BusinessWidget>
+        <BusinessWidget id="printerAndSourceMix" size={3} title={dashboardText('printerAndSourceMix')} subtitle={dashboardText('printSharesFromArchiveStatistics')}>
           {printerRows.length > 0 ? (
             <CompactTable columns={[dashboardText('printer'), dashboardText('prints'), dashboardText('proportionalKwh'), dashboardText('share')]} rows={printerRows} />
           ) : <EmptyState label={dashboardText('noPrinterSharesInThePeriod')} />}
-          <p className="mt-5 text-xs text-bambu-gray">{dashboardText('source2')} {dashboardEnergySource(stats?.energy_source, dashboardText('archiveStatistics'))} {dashboardText('mode')} {energyMode}</p>
-        </Panel>
-      </div>
+          <p className="mt-5 text-xs text-table-secondary">{dashboardText('source2')} {dashboardEnergySource(stats?.energy_source, dashboardText('archiveStatistics'))} {dashboardText('mode')} {energyMode}</p>
+        </BusinessWidget>
+      </BusinessPanels>
     </div>
   );
 
   return (
-    <div className="w-full p-4 sm:p-6">
-      <div className="w-full">
+    <div className={dashboardStyles.page}>
+      <div className="min-w-0">
         <header className="space-y-4">
           <div>
-            <h1 className="text-[1.75rem] font-semibold leading-tight text-white sm:text-[2rem]">{dashboardText('businessDashboard')}</h1>
-            <p className="mt-1 text-sm leading-5 text-bambu-gray">
+            <h1 className={dashboardStyles.title}>
+              <BarChart3 className={dashboardStyles.titleIcon} />
+              {dashboardText('businessDashboard')}
+            </h1>
+            <p className={`${dashboardStyles.subtitle} text-table-secondary`}>
               {dashboardText('aDedicatedBusinessOverviewOfCostsRevenueInventoryAndEnergyUsage')}
             </p>
           </div>
           <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
             <BusinessTabs value={activeTab} onChange={handleTabChange} />
             <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={handleCsvExport}
-                className="flex min-h-10 items-center gap-2 rounded border border-bambu-dark-tertiary bg-bambu-dark-secondary px-3 text-sm font-medium text-bambu-gray transition-colors hover:border-bambu-green/60 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-bambu-green"
-              >
-                <Download className="h-4 w-4 text-bambu-green" />
+              {canReadBusinessDashboard && (
+                <Button type="button" variant="secondary" className={touchControl} onClick={resetLayout}>
+                  <RotateCcw aria-hidden="true" className="h-4 w-4" />
+                  {t('stats.resetLayout')}
+                </Button>
+              )}
+              <Button type="button" variant="secondary" className={touchControl} onClick={handleCsvExport}>
+                <Download className="h-4 w-4" />
                 {dashboardText('csvExport')}
-              </button>
-              <Select
-                ariaLabel={dashboardText('period2')}
-                value={dateRangeValue}
-                onValueChange={(value) => handleDateRangeChange(value as DateRangeValue)}
-                options={dateRangeOptions.map((option) => ({
-                  value: option.value,
-                  label: option.label,
-                }))}
-                className="min-w-56"
-                controlClassName="min-h-10 bg-bambu-dark-secondary text-sm"
-                renderValue={(option) => (
-                  <span className="flex items-center gap-2">
-                    <CalendarDays className="h-4 w-4 text-bambu-green" />
-                    <span className="text-bambu-gray">{dashboardText('period')}</span>
-                    <span className="font-medium text-white">{option?.label}</span>
-                  </span>
-                )}
+              </Button>
+              <DashboardTimeframePicker
+                value={timeframe}
+                onChange={handleDateRangeChange}
+                label={selectedDateLabel}
+                today={today}
               />
             </div>
           </div>
@@ -2902,7 +2896,7 @@ export function BusinessDashboardPage() {
         ) : null}
 
         {canReadBusinessDashboard && activeTab === 'overview' ? (
-          <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-8">
+          <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-8">
             <MetricCard icon={Receipt} label={dashboardText('receivedPayments')} value={formatMoney(derived.paymentEffectiveRevenue, locale, currencyCode)} detail={derived.paymentDocuments.length > 0 ? dashboardText('invoicesValue', { value1: derived.paymentDocuments.length }) : derived.missingPaymentSource ? dashboardText('paymentSourceMissing') : dashboardText('noTransactions')} tone={derived.paymentEffectiveRevenue > 0 ? 'green' : 'neutral'} to={dashboardTabUrl('revenue')} trend={trendLabels.paymentEffectiveRevenue} />
             <MetricCard icon={TrendingUp} label={dashboardText('orderValue')} value={formatMoney(derived.acceptedRevenue, locale, currencyCode)} detail={dashboardText('ordersValue', { value1: derived.activeOrders.length })} tone="green" to={dashboardTabUrl('revenue')} trend={trendLabels.acceptedRevenue} />
             <MetricCard icon={CircleDollarSign} label={dashboardText('contributionMargin')} value={formatMoney(Math.max(derived.acceptedRevenue - derived.productionCost, 0), locale, currencyCode)} detail={dashboardText('effectiveMarginValue', { value1: formatPercent(derived.margin, locale) })} tone="green" to={dashboardTabUrl('margin')} trend={trendLabels.contribution} />
@@ -2916,6 +2910,7 @@ export function BusinessDashboardPage() {
 
         {canReadBusinessDashboard && activeTab === 'overview' ? (
           <Overview
+            layoutRevision={layoutRevision}
             trend={trend}
             costSlices={derived.costSlices}
             pipelineStages={derived.pipelineStages}

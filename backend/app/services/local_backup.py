@@ -20,10 +20,12 @@ from sqlalchemy import select
 
 from backend.app.core.config import settings as app_settings
 from backend.app.core.database import async_session
+from backend.app.core.db_dialect import upsert_setting
 from backend.app.models.settings import Settings
 from backend.app.utils.safe_path import safe_join_under
 
 logger = logging.getLogger(__name__)
+_WEEKLY_NEXT_RUN_KEY = "local_backup_weekly_next_run"
 
 
 def _ruleset_manifest() -> dict:
@@ -414,6 +416,7 @@ class LocalBackupService:
         self._last_status: str | None = None
         self._last_message: str | None = None
         self._next_run: datetime | None = None
+        self._schedule_signature: tuple[str, str, str] | None = None
 
     async def start_scheduler(self):
         """Start the background scheduler loop."""
@@ -446,12 +449,7 @@ class LocalBackupService:
     async def _seed_next_run(self):
         """Load settings and calculate initial next_run."""
         try:
-            settings = await self._load_settings()
-            if settings.get("enabled"):
-                self._next_run = self._calculate_next_run(
-                    settings.get("schedule", "daily"),
-                    settings.get("time", "03:00"),
-                )
+            await self._synchronize_schedule(await self._load_settings())
         except Exception as e:
             logger.debug("Could not seed local backup next_run: %s", e)
 
@@ -464,6 +462,7 @@ class LocalBackupService:
                 "local_backup_time",
                 "local_backup_retention",
                 "local_backup_path",
+                _WEEKLY_NEXT_RUN_KEY,
             ]
             result = await db.execute(select(Settings).where(Settings.key.in_(keys)))
             rows = {r.key: r.value for r in result.scalars().all()}
@@ -473,34 +472,68 @@ class LocalBackupService:
             "time": rows.get("local_backup_time", "03:00"),
             "retention": int(rows.get("local_backup_retention", "5")),
             "path": rows.get("local_backup_path", ""),
+            "weekly_next_run": rows.get(_WEEKLY_NEXT_RUN_KEY, ""),
         }
+
+    async def _synchronize_schedule(self, settings: dict) -> None:
+        if settings["enabled"]:
+            signature = (settings["schedule"], settings["time"], str(_local_zone()))
+            if self._next_run is None or self._schedule_signature != signature:
+                stored = settings.get("weekly_next_run", "")
+                self._next_run = self._read_weekly_next_run(stored, signature)
+                if self._next_run is None:
+                    self._next_run = self._calculate_next_run(*signature[:2])
+                self._schedule_signature = signature
+        else:
+            self._next_run = None
+            self._schedule_signature = None
+
+        await self._persist_weekly_next_run(settings)
+
+    @staticmethod
+    def _read_weekly_next_run(value: str, signature: tuple[str, str, str]) -> datetime | None:
+        if signature[0] != "weekly" or not value:
+            return None
+        try:
+            scheduled_time, zone, deadline = json.loads(value)
+            if (scheduled_time, zone) == signature[1:]:
+                parsed = datetime.fromisoformat(deadline)
+                if parsed.tzinfo is not None:
+                    return parsed.astimezone(timezone.utc)
+        except (TypeError, ValueError, OverflowError):
+            logger.warning("Ignoring invalid saved weekly backup schedule")
+        return None
+
+    async def _persist_weekly_next_run(self, settings: dict) -> None:
+        signature = self._schedule_signature
+        value = ""
+        if signature is not None and signature[0] == "weekly" and self._next_run is not None:
+            value = json.dumps([*signature[1:], self._next_run.isoformat()])
+        if value == settings.get("weekly_next_run", ""):
+            return
+        async with async_session() as db:
+            await upsert_setting(db, Settings, _WEEKLY_NEXT_RUN_KEY, value)
+            await db.commit()
+        settings["weekly_next_run"] = value
 
     async def _check_scheduled_backup(self):
         """Check if a scheduled backup is due and run it."""
         settings = await self._load_settings()
-        if not settings["enabled"]:
-            self._next_run = None
-            return
-
-        now = datetime.now(timezone.utc)
-
-        # If no next_run set, schedule one
-        if self._next_run is None:
-            self._next_run = self._calculate_next_run(settings["schedule"], settings["time"])
-            return
-
-        if self._next_run <= now:
+        await self._synchronize_schedule(settings)
+        due = self._next_run
+        if due is not None and due <= datetime.now(timezone.utc):
             logger.info("Running scheduled local backup")
             await self.run_backup(settings)
-            self._next_run = self._calculate_next_run(settings["schedule"], settings["time"])
+            self._next_run = self._calculate_next_run(settings["schedule"], settings["time"], previous_run=due)
+            await self._persist_weekly_next_run(settings)
 
-    def _calculate_next_run(self, schedule_type: str, time_str: str = "03:00") -> datetime:
-        """Calculate the next scheduled run time.
+    def _calculate_next_run(
+        self, schedule_type: str, time_str: str = "03:00", *, previous_run: datetime | None = None
+    ) -> datetime:
+        """Calculate the next scheduled run as a UTC-aware instant.
 
-        For hourly: next full hour (timezone-agnostic).
-        For daily/weekly: next occurrence of the configured HH:MM, interpreted
-        in the container's local timezone (TZ env var, UTC fallback). Returns
-        a UTC-aware datetime for storage / comparison against ``now``.
+        Daily and weekly backup times use the configured local timezone.
+        Weekly backups keep the weekday of their previous planned deadline.
         """
         now_utc = datetime.now(timezone.utc)
 
@@ -519,17 +552,20 @@ class LocalBackupService:
 
         local_tz = _local_zone()
         now_local = now_utc.astimezone(local_tz)
-        # Next occurrence of HH:MM local time, today or tomorrow.
-        # ``fold=0`` resolves the ambiguous wall-clock window at DST fall-back
-        # to the earlier instance (consistent with cron's behaviour). On the
-        # spring-forward gap the synthesized local time will normalise to the
-        # next valid instant when converted to UTC.
-        next_local = now_local.replace(hour=hour, minute=minute, second=0, microsecond=0, fold=0)
-        if next_local <= now_local:
-            next_local += timedelta(days=1)
+        # The earlier fold is used when the local time occurs twice. A spring
+        # time gap normalizes to a valid instant when converted to UTC.
+        anchor = now_local
+        if schedule_type == "weekly" and previous_run is not None:
+            anchor = previous_run.astimezone(local_tz)
+        next_local = anchor.replace(hour=hour, minute=minute, second=0, microsecond=0, fold=0)
 
         if schedule_type == "weekly":
-            next_local += timedelta(weeks=1)
+            weeks = max(1, (now_local.date() - anchor.date()).days // 7)
+            next_local += timedelta(weeks=weeks)
+            if next_local.astimezone(timezone.utc) <= now_utc:
+                next_local += timedelta(weeks=1)
+        elif next_local <= now_local:
+            next_local += timedelta(days=1)
 
         return next_local.astimezone(timezone.utc)
 

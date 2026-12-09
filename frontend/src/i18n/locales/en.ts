@@ -207,6 +207,7 @@ export default {
     logout: 'Logout',
     installApp: 'Install app',
     installAppSuccess: 'PrintOps was installed',
+    installAppIosHint: 'To install PrintOps on your iPhone or iPad: tap the Share button in Safari, then choose “Add to Home Screen”.',
   },
 
   printops: {
@@ -220,10 +221,28 @@ export default {
       calculation: 'Calculation',
       customers: 'Customers',
       invoice: 'Invoice',
+      "reorder": "Reorder",
     },
   },
 
   orders: {
+    documentDetails: {
+      invoicePositions: "Invoice lines",
+      positions: "Document lines",
+      orderPositions: "Order lines",
+      offerPositions: "Offer lines",
+      noPositions: "No document lines available.",
+      unitPriceNet: "Net unit price",
+      lineTotalNet: "Net line total",
+    },
+    rowActions: {
+      openOrder: "Open order",
+      openOffer: "Open offer",
+      openDocument: "Open document",
+      cancelOrder: "Cancel order",
+      showOffers: "Show offers",
+      showInvoices: "Show invoices",
+    },
     default: 'Default',
     businessProfile: {
       title: 'Business Profile',
@@ -590,7 +609,12 @@ export default {
       "blockerSellableLine": "Add a sellable line or project plate.",
       "blockerProductionOperation": "Add a production operation or project plate.",
       "blockerInvalidProvenance": "The source data for a production operation is invalid.",
-      "shippingCost": "Shipping"
+      "shippingCost": "Shipping",
+      "acceptOfferConfirmTitle": "Accept offer?",
+      "searchOffers": "Search offers",
+      "searchOffersPlaceholder": "Number, calculation, or customer …",
+      "clearSearch": "Clear search",
+      "noOffersMatchSearch": "No offers match your search."
     },
 
     // Runtime commerce text. Older locales inherit the previously shipped English UI.
@@ -728,10 +752,6 @@ export default {
         "subtitle": "Inventory overview for filament, materials, and stock position.",
         "openFilament": "Open filament",
         "open": "Open",
-        "planned": "Planned",
-        "dataModelNext": "Data model follows in the next step",
-        "empty": "No records yet",
-        "foundation": "Foundation",
         "metrics": {
           "activeSpools": "Active spools",
           "lowStock": "Low stock",
@@ -744,42 +764,23 @@ export default {
           },
           "parts": {
             "title": "Material",
-            "body": "Reserved for purchased parts, packaging, hardware, and consumables."
+            "body": "Purchased parts, hardware, packaging and consumables — with live stock, reservations and reorder points."
           },
           "stock": {
             "title": "Stock position",
-            "body": "Reserved for stock movement, reorder needs, and dispatchable items."
+            "body": "Finished and trade goods with stock movements, reservations and reorder needs."
           }
         },
-        "page": {
-          "overview": {
-            "title": "Warehouse overview",
-            "subtitle": "Live filament status plus the next warehouse areas.",
-            "columns": [
-              "Area",
-              "Status",
-              "Next step"
-            ]
-          },
-          "parts": {
-            "title": "Material",
-            "subtitle": "Hardware, packaging, magnets, inserts, and consumables.",
-            "columns": [
-              "Item",
-              "Location",
-              "Status"
-            ]
-          },
-          "stock": {
-            "title": "Stock position",
-            "subtitle": "Inbound, reserved, available, and reorder-relevant stock.",
-            "columns": [
-              "Article",
-              "Available",
-              "Reorder point"
-            ]
-          }
-        }
+        "stats": {
+          "activeItems": "Active items",
+          "reserved": "Reserved",
+          "stockValue": "Stock value"
+        },
+        "reorder": {
+          "title": "Reorder needs",
+          "items": "items below reorder point",
+          "open": "Open reorder list"
+        },
       },
       "orderPage": {
         "empty": "No records yet",
@@ -824,6 +825,17 @@ export default {
         }
       },
       "warehouseGoods": {
+        "forecastPeriod": "Based on stock consumption recorded over the last {{days}} days.",
+        "forecastDailyUsage": "Avg. daily usage",
+        "forecastProjectedStock": "Stock in {{days}} days",
+        "forecastDaysToMinimum": "Days until minimum stock",
+        "forecastMinimumReached": "Minimum stock reached",
+        "forecastNoConsumption": "No usage in this period",
+        "forecastEmpty": "No active articles with stock tracking.",
+        "quickBookingSaved": "Stock movement saved.",
+        "articleCount": "{{count}} articles",
+        "articleCount_one": "{{count}} article",
+        "articleCount_other": "{{count}} articles",
         "title": "Warehouse goods",
         "subtitle": "Sales articles, physical stock and reservations managed in PrintOps.",
         "search": "Search articles",
@@ -1633,6 +1645,45 @@ export default {
         "loadSuppliersFailed": "Suppliers could not be loaded. The spool can still be saved without changing procurement sources.",
         "offersNotReady": "Procurement sources are not fully loaded yet.",
         "saveOffersFailed": "Procurement sources could not be saved."
+      },
+      "warehouseReorder": {
+        "preparePurchaseOrder": "Create purchase order draft",
+        "purchaseOrders": "Purchase orders",
+        "purchaseOrdersDescription": "Post partial receipts and view delivery records for each purchase order.",
+        "openOrders": "Open purchase orders",
+        "completedOrders": "Completed purchase orders",
+        "noOpenOrders": "No open purchase orders.",
+        "noCompletedOrders": "No completed purchase orders.",
+        "receiptHistory": "Goods receipts",
+        "fullyReceived": "Fully received",
+        "orderNumber": "Purchase order number",
+        "orderedQuantity": "Ordered",
+        "noReceipts": "No goods receipts have been posted for this purchase order.",
+        "receivedQuantity": "Received",
+        "openQuantity": "Open",
+        "reproduce": "Produce more",
+        "prepareProduction": "Prepare production order",
+        "productionProjectName": "Replenishment · {{name}}",
+        "productionProjectDescription": "Article {{sku}}\nSuggested production quantity {{quantity}}",
+        "colProduce": "Quantity to produce",
+        "purchasingTitle": "Purchasing demand",
+        "productionTitle": "Production demand",
+        "shoppingList": "Shopping list",
+        "shoppingListEmpty": "The shopping list is empty.",
+        "addToShoppingList": "Add {{name}} to the shopping list",
+        "onShoppingList": "{{name}} is on the shopping list",
+        "addedToShoppingList": "{{name}} was added to the shopping list.",
+        "removeFromShoppingList": "Remove {{name}} from the shopping list",
+        "shoppingListLoadError": "Could not load the shopping list.",
+        "shoppingListSaveError": "Could not update the shopping list.",
+        "title": "Reorder needs",
+        "subtitle": "Replenish finished goods through production and purchase materials.",
+        "empty": "No reorder needs.",
+        "open": "Open",
+        "summaryWarehouse": "Finished goods to produce",
+        "summaryMaterial": "Materials to purchase",
+        "summaryTotal": "Total",
+        "colSuggested": "Suggested purchase quantity"
       }
     },
 
@@ -2375,6 +2426,12 @@ export default {
 
   // Common
   common: {
+    stockChecked: "Checked",
+    confirmStockCheck: "Confirm stocktake",
+    stockCheckDescription: "Confirm that the selected stock was counted or weighed.",
+    stockCheckFailed: "The stocktake could not be confirmed. Check that the selection is still active.",
+    unitShortPiece: "pc",
+    scrollTableHorizontally: 'Scroll {{table}} table horizontally',
     secretKept: 'The saved value will be kept.',
     secretReenter: 'Re-enter the credential for the changed destination.',
     plusNMore: '+{{count}} more',
@@ -2527,6 +2584,8 @@ export default {
       "title": "Status",
     },
     temperatures: {
+      actual: 'Actual',
+      target: 'Target',
       nozzle: 'Nozzle',
       // The H3C's nozzle on the toolhead, by its rack position (#3442).
       mounted: 'Nozzle {{n}}',
@@ -2746,7 +2805,7 @@ export default {
       printerUpdated: 'Printer updated',
       failedToDelete: 'Failed to delete printer',
       failedToAdd: 'Failed to add printer',
-      connectionFailedNotAdded: 'Could not connect to the printer. Verify the IP, serial number, and access code, and confirm LAN-only mode is on. The printer was not added.',
+      connectionFailedNotAdded: 'Could not connect to the printer. Verify the IP, serial number, and access code. The printer was not added.',
       failedToUpdate: 'Failed to update printer',
       commandSent: 'Command sent',
       failedToSendCommand: 'Failed to send command',
@@ -4825,6 +4884,7 @@ export default {
     messageTemplatesDescription: 'Customize notification messages for each event.',
     // API Keys section
     apiKeys: 'API Keys',
+    apiMetricsNoAccess: "Your account does not have access to these integration settings.",
     apiKeysDescription: 'Create API keys for external integrations and webhooks.',
     createKey: 'Create Key',
     apiKeyCreated: 'API Key Created Successfully',
@@ -4925,6 +4985,8 @@ export default {
     tempFanPresetsChamber: 'Chamber temperature',
     tempFanPresetsFan: 'Fan speed',
     tempFanPresetsReset: 'Reset to defaults',
+    tempFanPresetsResetRow: 'Reset {{row}} presets',
+    tempFanPresetsResetDone: '{{row}} presets reset',
     staggeredStart: 'Staggered Start',
     staggeredStartDescription: 'Default group size and interval when staggering multi-printer batch starts. Can be overridden per batch in the print modal.',
     preheatTitle: 'Preheat & Heat Soak',
@@ -5369,6 +5431,10 @@ export default {
     mqttPublishing: 'MQTT Publishing',
     mqttDescription: 'Publish PrintOps events to an external MQTT broker for integration with Node-RED, Home Assistant, and other automation systems.',
     mqttEnableDescription: 'Publish events to external MQTT broker',
+    haDiscovery: 'Home Assistant Discovery',
+    haDiscoveryDescription: 'Announce every printer as a Home Assistant device — sensors and events appear automatically, no YAML needed.',
+    discoveryPrefix: 'Discovery prefix',
+    discoveryPrefixHint: 'Home Assistant listens on this prefix (default: homeassistant). Must differ from the topic prefix.',
     brokerHostname: 'Broker hostname',
     port: 'Port',
     usernameOptional: 'Username (optional)',
@@ -5379,7 +5445,7 @@ export default {
     prometheusMetrics: 'Prometheus Metrics',
     prometheusEndpointDescription: 'Expose printer metrics at <code>/api/v1/metrics</code> for Prometheus/Grafana monitoring.',
     bearerTokenOptional: 'Bearer Token (optional)',
-    bearerTokenHint: 'If set, requests must include <code>Authorization: Bearer <token></code>',
+    bearerTokenHint: 'If set, requests must include <code>Authorization: Bearer &lt;token&gt;</code>',
     metricsConnectionStatus: 'Connection status',
     metricsPrinterState: 'Printer state (idle/printing/etc)',
     metricsPrintProgress: 'Print progress 0-100%',
@@ -8112,7 +8178,7 @@ export default {
       confirmMessageOverwrite: 'The selected categories will be restored from this commit, overwriting entries that already exist locally. This cannot be undone.',
       kprofilesOverwriteCaveat: 'K-profiles are the exception: writing a slot always replaces the calibration on the printer.',
       tally: '{{restored}} restored, {{skipped}} skipped, {{failed}} failed',
-      reloadHint: 'Reload Bambuddy so the restored data appears everywhere.',
+      reloadHint: 'Reload PrintOps so the restored data appears everywhere.',
       partialHint: 'The categories listed above finished and are on disk. Any that are missing did not run.',
       failed: 'Restore failed.',
       loadFailed: 'Could not read the backup repository.',
@@ -8155,7 +8221,7 @@ export default {
         settingsUnknownSkipped: '{{count}} unknown settings skipped',
         settingsAddressKept: 'Kept the current values for {{keys}}. Edit these destinations in Settings.',
         settingsCompanionSkipped: '{{keys}} left switched off - the credential each one needs cannot be restored from a backup and this instance has none stored, so switching them on would leave the integration unauthenticated',
-        settingsMqttRelayFailed: 'MQTT settings restored, but the relay could not be reconnected - restart Bambuddy',
+        settingsMqttRelayFailed: 'MQTT settings restored, but the relay could not be reconnected - restart PrintOps',
         kprofilesAlwaysOverwrite: 'K-profiles always overwrite the matching slot on the printer',
         kprofilesAckUnreliable: 'A printer that does not answer still counts as restored - verify the profiles on the printer',
         kprofilesPrinterMissing: 'No printer with serial {{serial}} - skipped',
@@ -8932,6 +8998,7 @@ export default {
     onValue: 'ON Value',
     mqttPowerHint: 'JSON path extracts value from JSON payload (e.g., "power_l1"). Leave empty if topic publishes raw numeric values.\nUse multiplier 0.001 for mW→W, 1000 for kW→W.',
     mqttEnergyHint: 'JSON path extracts value from JSON payload. Leave empty for raw values.\nUse multiplier 0.001 for Wh→kWh, 1000 for MWh→kWh.',
+    mqttEnergyTotalHint: "For energy tracking across midnight, use a cumulative counter from the MQTT message.",
     mqttStateHint: 'JSON path extracts value from JSON payload. Leave empty for raw values.\nON value: the exact string that means "ON". Leave empty for auto-detect (ON, true, 1).',
     // REST smart plug
     restControl: 'Control',
@@ -9215,6 +9282,7 @@ export default {
       print_progress: 'Progress',
       printer_offline: 'Printer Offline',
       printer_error: 'Printer Error',
+      print_pause_scripted: 'Slicer Pause Reached',
       filament_low: 'Low Filament',
       maintenance_due: 'Maintenance Due',
       test: 'Test',
@@ -9656,7 +9724,7 @@ export default {
       nfcHint: 'NFC tag will be read automatically',
       device: 'Device',
       syncWeight: 'Sync Weight',
-      weightSynced: 'Synced!',
+      weightSynced: 'Synced',
       unknownTag: 'Unknown Tag',
       newTag: 'New Tag Detected',
       onScale: 'on scale',
@@ -9684,7 +9752,7 @@ export default {
       spoolDetected: 'Spool Detected',
       assignToAms: 'Assign to AMS',
       syncWeight: 'Sync Weight',
-      weightSynced: 'Synced!',
+      weightSynced: 'Synced',
       syncing: 'Syncing...',
       newTagDetected: 'New Tag Detected',
       addToInventory: 'Add to Inventory',
@@ -10568,6 +10636,11 @@ export default {
     fields: { name: 'Company', customerNumber: 'Customer number', active: 'Active supplier', contactName: 'Contact name', email: 'Email', phone: 'Phone', website: 'Website', addressLine1: 'Address line 1', addressLine2: 'Address line 2', postalCode: 'Postal code', city: 'City', countryCode: 'Country code', paymentTerms: 'Payment terms', defaultLeadTime: 'Default lead time', internalNotes: 'Internal notes' },
     filters: { active: 'Active', inactive: 'Inactive', all: 'All suppliers' }, actions: { create: 'Add supplier', save: 'Save supplier', edit: 'Edit {{name}}', delete: 'Delete supplier' }, validation: { nameRequired: 'Company is required.' },
     errors: { load: 'Suppliers could not be loaded.', save: 'Supplier could not be saved.', delete: 'Supplier could not be deleted.', noReadPermission: 'You do not have permission to view suppliers.' },
+    "pagination": "{{start}}–{{end}} of {{total}}",
+    "previous": "Previous",
+    "next": "Next",
+    "emptyFiltered": "No suppliers match the current filters.",
+    "clearSearch": "Clear search",
   },
   storageSensors: {
     environment: "Environment",

@@ -19,6 +19,7 @@ from xml.etree.ElementTree import Element as XmlElement
 import defusedxml.ElementTree as ET
 
 from backend.app.utils.archive_budget import (
+    DEFAULT_ARCHIVE_BUDGET,
     MAX_ARCHIVE_REFERENCES,
     MAX_FILAMENT_SLOTS,
     MAX_UPLOAD_BYTES,
@@ -54,6 +55,7 @@ MIN_TEMP_FREE_RESERVE_BYTES = 64 * 1024 * 1024
 _BED_TEMPERATURE_KEYS: dict[str, tuple[str, str]] = {
     "cool plate": ("cool_plate_temp_initial_layer", "cool_plate_temp"),
     "engineering plate": ("eng_plate_temp_initial_layer", "eng_plate_temp"),
+    "3d effect plate": ("effect_plate_temp_initial_layer", "effect_plate_temp"),
     "high temp plate": ("hot_plate_temp_initial_layer", "hot_plate_temp"),
     "smooth pei plate": ("hot_plate_temp_initial_layer", "hot_plate_temp"),
     "textured pei": ("textured_plate_temp_initial_layer", "textured_plate_temp"),
@@ -834,6 +836,26 @@ def extract_print_time_from_3mf(file_path: Path, plate_id: int | None = None) ->
     return None
 
 
+def _model_settings_bed_type(zf: zipfile.ZipFile, plate_id: int) -> str | None:
+    member = "Metadata/model_settings.config"
+    if member not in zf.namelist():
+        return None
+    try:
+        root = read_xml_member(zf, member)
+    except (ET.ParseError, OSError):
+        return None
+    for plate in root.findall(".//plate"):
+        index = plate.find("metadata[@key='plater_id']")
+        try:
+            if index is None or int(index.get("value", "")) != plate_id:
+                continue
+        except ValueError:
+            continue
+        bed_type = plate.find("metadata[@key='bed_type']")
+        return _concrete_bed_type(bed_type.get("value")) if bed_type is not None else None
+    return None
+
+
 def extract_bed_type_from_3mf(file_path: Path, plate_id: int | None = None) -> str | None:
     """Extract the build plate type (`curr_bed_type`) for a specific plate (#1281).
 
@@ -846,8 +868,7 @@ def extract_bed_type_from_3mf(file_path: Path, plate_id: int | None = None) -> s
 
     Args:
         file_path: Path to the 3MF file
-        plate_id: Plate index to filter for; if None, returns the first plate's
-            ``curr_bed_type`` (matches the archive-level capture).
+        plate_id: Plate index to filter for. Without an index, use the first plate.
 
     Returns:
         Bed type string (e.g. "Textured PEI Plate"), or None if not found.
@@ -857,27 +878,19 @@ def extract_bed_type_from_3mf(file_path: Path, plate_id: int | None = None) -> s
             validate_zip_archive(zf)
             if "Metadata/slice_info.config" not in zf.namelist():
                 return None
+            if plate_id is None:
+                root = read_xml_member(zf, "Metadata/slice_info.config")
+                plate = root.find(".//plate")
+                meta = plate.find("metadata[@key='curr_bed_type']") if plate is not None else None
+                return _concrete_bed_type(meta.get("value")) if meta is not None else None
 
-            root = read_xml_member(zf, "Metadata/slice_info.config")
-
-            for plate_elem in root.findall(".//plate"):
-                plate_index = None
-                bed_value: str | None = None
-                for meta in plate_elem.findall("metadata"):
-                    key = meta.get("key")
-                    if key == "index":
-                        try:
-                            plate_index = int(meta.get("value", "0"))
-                        except ValueError:
-                            pass  # Skip plate with unparseable index
-                    elif key == "curr_bed_type" and meta.get("value"):
-                        bed_value = (meta.get("value") or "").strip()
-
-                if plate_id is None:
-                    # First plate wins when no plate_id is requested.
-                    return bed_value
-                if plate_index == plate_id:
-                    return bed_value
+            bed_type, _, ambiguous = _bed_context_for_plate(zf, plate_id)
+            if ambiguous:
+                return None
+            if bed_type is not None or "Metadata/project_settings.config" not in zf.namelist():
+                return bed_type
+            data = read_json_member(zf, "Metadata/project_settings.config")
+            return _concrete_bed_type(data.get("curr_bed_type"))
     except Exception:
         pass  # Return None on any failure rather than raising — caller decides
 
@@ -905,6 +918,12 @@ def _positive_temperature(value: object, filament_ids: set[int] | None = None) -
 
 def _normalized_bed_type(value: object) -> str:
     return re.sub(r"[^a-z0-9]+", " ", str(value).strip().lower()).strip()
+
+
+def _concrete_bed_type(value: object) -> str | None:
+    if not isinstance(value, str) or _normalized_bed_type(value) in {"", "default plate"}:
+        return None
+    return value.strip()
 
 
 def bed_temperature_from_config(
@@ -935,35 +954,49 @@ def _bed_context_for_plate(zf: zipfile.ZipFile, plate_id: int | None) -> tuple[s
     plates = root.findall(".//plate")
     if plate_id is None and len(plates) != 1:
         return None, None, True
+
+    matches: list[tuple[XmlElement, int | None]] = []
     for plate in plates:
-        index: int | None = None
-        bed_type: str | None = None
-        for meta in plate.findall("metadata"):
-            if meta.get("key") == "index":
-                try:
-                    index = int(meta.get("value", ""))
-                except ValueError:
-                    pass
-            elif meta.get("key") == "curr_bed_type":
-                bed_type = (meta.get("value") or "").strip() or None
-        if plate_id is None or index == plate_id:
-            if plate_id is not None and bed_type is None:
+        index_metadata = plate.findall("metadata[@key='index']")
+        indices = []
+        for meta in index_metadata:
+            try:
+                indices.append(int(meta.get("value", "")))
+            except ValueError:
+                continue
+
+        if plate_id is None:
+            index = indices[0] if len(index_metadata) == len(indices) == 1 else None
+            matches.append((plate, index))
+            break
+        if plate_id in indices:
+            if len(index_metadata) != 1:
                 return None, None, True
-            used_filament_ids: set[int] = set()
-            for filament in plate.findall("filament"):
-                try:
-                    if float(filament.get("used_g", "0")) <= 0:
-                        continue
-                    filament_id = int(filament.get("id", "0"))
-                except (TypeError, ValueError):
-                    continue
-                if filament_id > 0:
-                    used_filament_ids.add(filament_id)
-            # Known used slots always scope the array. In a multi-plate project,
-            # an empty set intentionally refuses unscoped arrays.
-            filament_scope = used_filament_ids if used_filament_ids or len(plates) > 1 else None
-            return bed_type, filament_scope, False
-    return None, None, True
+            matches.append((plate, plate_id))
+
+    if len(matches) != 1:
+        return None, None, True
+    plate, index = matches[0]
+    bed_type = _model_settings_bed_type(zf, index) if index is not None else None
+    if bed_type is None:
+        bed_meta = plate.find("metadata[@key='curr_bed_type']")
+        if bed_meta is not None:
+            bed_type = _concrete_bed_type(bed_meta.get("value"))
+
+    used_filament_ids: set[int] = set()
+    for filament in plate.findall("filament"):
+        try:
+            if float(filament.get("used_g", "0")) <= 0:
+                continue
+            filament_id = int(filament.get("id", "0"))
+        except (TypeError, ValueError):
+            continue
+        if filament_id > 0:
+            used_filament_ids.add(filament_id)
+    # Known used slots always scope the array. In a multi-plate project,
+    # an empty set intentionally refuses unscoped arrays.
+    filament_scope = used_filament_ids if used_filament_ids or len(plates) > 1 else None
+    return bed_type, filament_scope, False
 
 
 def extract_bed_temperature_from_3mf(file_path: Path, plate_id: int | None = None) -> int | None:
@@ -977,6 +1010,9 @@ def extract_bed_temperature_from_3mf(file_path: Path, plate_id: int | None = Non
             if ambiguous:
                 return None
             data = read_json_member(zf, "Metadata/project_settings.config")
+            bed_type = bed_type or _concrete_bed_type(data.get("curr_bed_type"))
+            if plate_id is not None and bed_type is None:
+                return None
             return bed_temperature_from_config(data, bed_type, filament_ids)
     except Exception:
         return None
@@ -1372,144 +1408,120 @@ def _painted_states(paint: bytes) -> set[int]:
     return states
 
 
+def _plate_model_sources(zf: zipfile.ZipFile, object_ids: set[str]) -> tuple[set[str], set[int]]:
+    """Collect component paths and inline paint without building the mesh tree."""
+    paths: set[str] = set()
+    painted_slots: set[int] = set()
+    parents: list[XmlElement] = []
+    selected_objects: list[bool] = []
+    reference_count = 0
+    short_paints: set[bytes] = set()
+    paint_pattern = re.compile(r"[0-9A-Fa-f]+")
+    validate_zip_archive(zf)
+    with zf.open("3D/3dmodel.model") as model:
+        for event, element in ET.iterparse(model, events=("start", "end"), forbid_dtd=True):
+            tag = element.tag.rsplit("}", 1)[-1]
+            if event == "start":
+                if len(parents) >= DEFAULT_ARCHIVE_BUDGET.max_xml_depth:
+                    raise ArchiveBudgetError("3MF model XML exceeds maximum nesting depth")
+                parents.append(element)
+                if tag == "object":
+                    selected_objects.append(element.get("id", "") in object_ids)
+                continue
+
+            if selected_objects and selected_objects[-1]:
+                if tag == "component":
+                    for name, path in element.attrib.items():
+                        if name.rsplit("}", 1)[-1] == "path" and path:
+                            reference_count += 1
+                            if reference_count > MAX_ARCHIVE_REFERENCES:
+                                raise ArchiveBudgetError("3MF model has too many component references")
+                            paths.add(path.lstrip("/"))
+                elif tag == "triangle":
+                    for name, paint in element.attrib.items():
+                        if name.rsplit("}", 1)[-1] != "paint_color" or not paint_pattern.fullmatch(paint):
+                            continue
+                        encoded = paint.encode("ascii")
+                        if encoded not in short_paints:
+                            painted_slots.update(_painted_states(encoded))
+                            if len(encoded) <= 3:
+                                short_paints.add(encoded)
+            if tag == "object":
+                selected_objects.pop()
+            parents.pop()
+            if parents:
+                parents[-1].remove(element)
+            element.clear()
+    return paths, painted_slots
+
+
 def extract_plate_extruder_set_from_3mf(zf: zipfile.ZipFile, plate_id: int) -> set[int]:
-    """Extruder/AMS slot indices (1-indexed) used by objects on ``plate_id``.
+    """Return 1-indexed filament slots used by the selected plate.
 
-    Three sources are unioned because Bambu Studio splits per-object extruder
-    info across THREE places depending on how the user assigned colours:
-
-    1. ``model_settings.config`` — top-level ``<metadata key="extruder">``
-       on each ``<object>`` (the "default extruder" for the whole object).
-    2. ``model_settings.config`` — per-``<part>`` ``<metadata key="extruder">``
-       overrides (used when the user split an object into multiple parts
-       with distinct filaments).
-    3. ``3D/Objects/object_*.model`` — ``paint_color`` attributes on
-       individual ``<triangle>`` elements (used when the user "painted" a
-       face with a different filament). TriangleSelector trees keep
-       every painted filament, including small regions of a triangle.
-
-    Without (3) the painted-face data is invisible: model_settings says
-    every object on a multi-color plate uses extruder 1 by default but the
-    actual print uses 3, 4, 12 etc. via face paint, so the SliceModal would
-    render only one filament dropdown for what's clearly a multi-colour
-    print (#1150 follow-up).
+    Include object and part assignments from model_settings.config, inline
+    TriangleSelector paint, and paint from referenced component model files.
     """
-    if "Metadata/model_settings.config" not in zf.namelist():
+    members = set(zf.namelist())
+    if "Metadata/model_settings.config" not in members:
         return set()
     try:
         root = read_xml_member(zf, "Metadata/model_settings.config")
     except (ET.ParseError, OSError):
         return set()
 
-    # Pass 1: object → set of extruders from XML metadata (sources 1 + 2)
-    # plus the per-object .model file path so we can later scan source 3.
-    object_extruders: dict[str, set[int]] = {}
-    object_model_paths: dict[str, list[str]] = {}
-    for obj_elem in root.findall(".//object"):
-        obj_id = obj_elem.get("id")
-        if not obj_id:
+    object_ids: set[str] = set()
+    for plate in root.findall(".//plate"):
+        marker = plate.find("metadata[@key='plater_id']")
+        try:
+            if marker is None or int(marker.get("value", "")) != plate_id:
+                continue
+        except ValueError:
             continue
-        extruders: set[int] = set()
-        top = obj_elem.find("metadata[@key='extruder']")
-        if top is not None:
-            try:
-                v = int(top.get("value", "0"))
-                if v > 0:
-                    extruders.add(v)
-            except (ValueError, TypeError):
-                pass
-        for part_elem in obj_elem.findall(".//part"):
-            part_ext = part_elem.find("metadata[@key='extruder']")
-            if part_ext is None:
+        object_ids = {
+            value
+            for instance in plate.findall("model_instance")[:MAX_ARCHIVE_REFERENCES]
+            for entry in instance.findall("metadata[@key='object_id']")
+            if (value := entry.get("value"))
+        }
+        break
+    if not object_ids:
+        return set()
+
+    used: set[int] = set()
+    for obj in root.findall(".//object"):
+        if obj.get("id", "") not in object_ids:
+            continue
+        for part in [obj, *obj.findall(".//part")]:
+            metadata = part.find("metadata[@key='extruder']")
+            if metadata is None:
                 continue
             try:
-                v = int(part_ext.get("value", "0"))
-                if v > 0:
-                    extruders.add(v)
-            except (ValueError, TypeError):
-                pass
-        object_extruders[obj_id] = extruders
+                slot = int(metadata.get("value", "0"))
+            except ValueError:
+                continue
+            if slot > 0:
+                used.add(slot)
 
-    # Pass 2: 3dmodel.model maps each <object id="N"> to its component
-    # .model file path(s). Bambu wraps object IDs that match
-    # model_settings.config IDs around <components><component
-    # path="/3D/Objects/object_K.model" objectid="..." /></components>.
-    # Strip xmlns prefixes on attributes so ElementTree can find them
-    # without namespace gymnastics — `p:path` becomes `path` etc.
-    if "3D/3dmodel.model" in zf.namelist():
-        try:
-            raw = read_text_member(zf, "3D/3dmodel.model")
-            stripped = re.sub(r'xmlns:?\w*="[^"]*"', "", raw)
-            stripped = re.sub(r"<(/?)\w+:", r"<\1", stripped)
-            stripped = re.sub(r" \w+:(\w+=)", r" \1", stripped)
-            model_root = ET.fromstring(stripped)
-            for obj_elem in model_root.findall(".//object"):
-                oid = obj_elem.get("id")
-                if not oid:
-                    continue
-                comps = obj_elem.find("components")
-                if comps is None:
-                    continue
-                paths = []
-                for c in comps.findall("component"):
-                    p = c.get("path")
-                    if p:
-                        paths.append(p.lstrip("/"))
-                if paths:
-                    object_model_paths[oid] = paths
-        except (ET.ParseError, OSError):
-            pass  # No 3dmodel — paint scan just won't apply
+    if "3D/3dmodel.model" not in members:
+        return used
+    try:
+        component_paths, inline_paints = _plate_model_sources(zf, object_ids)
+    except (ET.ParseError, OSError):
+        return used
+    used.update(inline_paints)
 
-    # Pass 3: scan paint_color attrs in each per-object .model file. Cache
-    # by file path because two objects often share the same component tree.
-    paint_cache: dict[str, set[int]] = {}
-
-    def _scan_paint(path: str) -> set[int]:
-        if path in paint_cache:
-            return paint_cache[path]
-        out: set[int] = set()
-        if path not in zf.namelist():
-            paint_cache[path] = out
-            return out
+    # Cache short paint codes shared by triangles and read each component once.
+    short_paints: set[bytes] = set()
+    for path in component_paths & members:
         try:
             data = read_zip_member(zf, path)
         except OSError:
-            paint_cache[path] = out
-            return out
-        # Cache whole-triangle paints and compact trees, whose codes often repeat.
-        short_paints: set[bytes] = set()
+            continue
         for match in _PAINT_COLOR_ATTR_RE.finditer(data):
             paint = match[1]
             if paint in short_paints:
                 continue
             if len(paint) <= 3:
                 short_paints.add(paint)
-            out.update(_painted_states(paint))
-        paint_cache[path] = out
-        return out
-
-    # Walk plates — collect extruders for objects on the requested plate.
-    used: set[int] = set()
-    for plate_elem in root.findall(".//plate"):
-        plater_id = None
-        for meta in plate_elem.findall("metadata"):
-            if meta.get("key") == "plater_id":
-                try:
-                    plater_id = int(meta.get("value", ""))
-                except (ValueError, TypeError):
-                    pass
-                break
-        if plater_id != plate_id:
-            continue
-        for inst in plate_elem.findall("model_instance")[:MAX_ARCHIVE_REFERENCES]:
-            for inst_meta in inst.findall("metadata"):
-                if inst_meta.get("key") != "object_id":
-                    continue
-                obj_id = inst_meta.get("value")
-                if not obj_id:
-                    continue
-                used.update(object_extruders.get(obj_id, set()))
-                for path in object_model_paths.get(obj_id, []):
-                    used.update(_scan_paint(path))
-        break
+            used.update(_painted_states(paint))
     return used
