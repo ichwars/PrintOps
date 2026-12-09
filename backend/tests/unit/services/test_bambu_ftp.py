@@ -437,10 +437,13 @@ class TestUpload:
         assert result is False
         client.disconnect()
 
-    @pytest.mark.parametrize(("reported_size", "level"), [(1024, "INFO"), (100, "ERROR"), (None, "WARNING")])
+    @pytest.mark.parametrize(
+        ("reported_size", "level", "expected_success"),
+        [(1024, "INFO", True), (100, "ERROR", False), (2048, "ERROR", False), (None, "WARNING", True)],
+    )
     @pytest.mark.parametrize("use_bytes", [False, True])
     def test_upload_without_confirmation_checks_size(
-        self, ftp_client_factory, tmp_path, monkeypatch, caplog, reported_size, level, use_bytes
+        self, ftp_client_factory, tmp_path, monkeypatch, caplog, reported_size, level, expected_success, use_bytes
     ):
         remote = "/cache/fixture.bin"
         contents = b"abcd" * 256
@@ -462,9 +465,13 @@ class TestUpload:
         monkeypatch.setattr(bambu_ftp, "_size_on_new_connection", read_size)
         with caplog.at_level("INFO", logger=bambu_ftp.__name__):
             try:
-                assert client.upload_bytes(contents, remote) if use_bytes else client.upload_file(local, remote)
+                uploaded = client.upload_bytes(contents, remote) if use_bytes else client.upload_file(local, remote)
             finally:
                 client.disconnect()
+        assert uploaded is expected_success
+        if not expected_success and not use_bytes:
+            assert client.last_failure is not None
+            assert client.last_failure.kind is bambu_ftp.FtpFailureKind.NETWORK
         assert checks == [(client, remote)]
         assert any(
             record.levelname == level and "unconfirmed ftp upload" in record.getMessage().lower()
