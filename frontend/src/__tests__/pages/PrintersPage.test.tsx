@@ -72,6 +72,24 @@ const selectToolbarDropdownOption = async (triggerName: RegExp, optionName: RegE
 };
 
 describe('PrintersPage', () => {
+
+  it('restores a camera pause reason from printer status when the page remounts', async () => {
+    server.use(
+      http.get('/api/v1/printers/', () => HttpResponse.json([mockPrinters[0]])),
+      http.get('/api/v1/printers/:id/status', () => HttpResponse.json({
+        ...mockPrinterStatus,
+        state: 'PAUSE',
+        current_print: 'Test print',
+        plate_detection_paused: true,
+      })),
+    );
+    const firstView = render(<PrintersPage />);
+    expect(await screen.findByText('Objects detected on build plate')).toBeInTheDocument();
+    firstView.unmount();
+    render(<PrintersPage />);
+    expect(await screen.findByText('Objects detected on build plate')).toBeInTheDocument();
+  });
+
   it.each([
     [4, 'Pause in 4m at layer 42'],
     [null, 'Pause at layer 42'],

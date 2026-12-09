@@ -2998,6 +2998,7 @@ export default {
     firmwareUpToDate: '펌웨어 {{version}} — 최신 상태',
     firmwareUpdateButton: '업데이트',
     plateDetection: {
+      pauseReason: '빌드 플레이트에서 물체 감지됨',
       noPermission: '프린터를 업데이트할 권한이 없습니다',
       enabledClick: '플레이트 확인 활성화됨 - 클릭하여 비활성화',
       disabledClick: '플레이트 확인 비활성화됨 - 클릭하여 활성화',

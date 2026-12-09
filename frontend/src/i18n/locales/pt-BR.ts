@@ -3040,6 +3040,7 @@ export default {
     firmwareUpdateButton: 'Atualizar',
     // Plate detection
     plateDetection: {
+      pauseReason: 'Objetos detectados na mesa de impressão',
       noPermission: 'Você não tem permissão para atualizar impressoras',
       enabledClick: 'Verificação da placa ativada - Clique para desativar',
       disabledClick: 'Verificação da placa desativada - Clique para ativar',

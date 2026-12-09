@@ -81,9 +81,11 @@ async def check_print_start_plate(
                     failure = "not_calibrated"
                 objects_detected = not failure and not plate_result.is_empty
                 if objects_detected:
-                    if client:
-                        client.pause_print()
-                        logger.info("[PLATE CHECK] Print paused for printer %s", printer_id)
+                    if not client or not client.pause_print(plate_detection=True):
+                        logger.warning("[PLATE CHECK] Could not request pause for printer %s", printer_id)
+                        await _announce_failed_plate_check(ws_manager, logger, printer_id, printer.name, "error")
+                        return
+                    logger.info("[PLATE CHECK] Pause requested for printer %s", printer_id)
                     plate_image_data = await _capture_snapshot_for_notification(printer_id, printer, logger)
             if objects_detected:
                 # Objects detected - pause the print!

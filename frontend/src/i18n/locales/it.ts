@@ -3040,6 +3040,7 @@ export default {
     firmwareUpdateButton: 'Aggiorna',
     // Plate detection
     plateDetection: {
+      pauseReason: 'Oggetti rilevati sul piatto di stampa',
       noPermission: 'Non hai il permesso di aggiornare le stampanti',
       enabledClick: 'Controllo piatto abilitato - Clicca per disabilitare',
       disabledClick: 'Controllo piatto disabilitato - Clicca per abilitare',
