@@ -1733,10 +1733,10 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
         ams_hash_data = []
         for ams_unit in merged_ams:
             for tray in ams_unit.get("tray", []):
-                # Include fields that matter for filament tracking
+                # Some AMS reports identify the spool only by its UUID.
                 ams_hash_data.append(
                     f"{ams_unit.get('id')}:{tray.get('id')}:"
-                    f"{tray.get('tray_type')}:{tray.get('tag_uid')}:{tray.get('remain')}"
+                    f"{tray.get('tray_type')}:{tray.get('tag_uid')}:{tray.get('tray_uuid')}:{tray.get('remain')}"
                 )
         ams_hash = hashlib.md5(":".join(ams_hash_data).encode(), usedforsecurity=False).hexdigest()
 
