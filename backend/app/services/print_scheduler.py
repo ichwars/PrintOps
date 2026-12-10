@@ -4,7 +4,6 @@ import asyncio
 import json
 import logging
 import time
-import zipfile
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
 from pathlib import Path
@@ -93,6 +92,7 @@ from backend.app.services.queue_model_candidates import (
     known_nozzle_mismatch,
 )
 from backend.app.services.queue_print_attribution import QueuePrintAttribution
+from backend.app.services.queue_source_metadata import effective_dispatch_plate_id
 from backend.app.services.queue_upload_refusal import asks_nothing_new, hold_reason, requeue_refused_upload
 from backend.app.services.scheduled_drying import scheduled_drying
 from backend.app.services.smart_plug_manager import smart_plug_manager
@@ -105,7 +105,6 @@ from backend.app.services.spoolman_sku_reconciliation import SpoolmanSkuReconcil
 from backend.app.services.stock_alert_monitor import StockAlertMonitor
 from backend.app.utils.filename import InvalidFilenameError, derive_remote_filename, validate_print_filename
 from backend.app.utils.printer_models import is_gcode_compatible, normalize_printer_model, normalize_printer_model_id
-from backend.app.utils.threemf_tools import default_plate_number
 
 logger = logging.getLogger(__name__)
 
@@ -137,26 +136,6 @@ UPLOAD_FAILURE_BACKOFF_MAX_SECONDS = 3600
 def _upload_backoff_seconds(refusals: int) -> int:
     # Clamp the exponent before computing it, even during very long outages.
     return min(UPLOAD_FAILURE_BACKOFF_SECONDS * 2 ** min(max(refusals - 1, 0), 4), UPLOAD_FAILURE_BACKOFF_MAX_SECONDS)
-
-
-def _effective_plate_id(explicit_plate_id: int | None, file_path: Path) -> int:
-    """Resolve one plate for injection, usage registration and dispatch.
-
-    A positive explicit selection wins even if absent from the archive;
-    redirecting it would print an unrequested model. Unset/non-positive IDs
-    use the archive's default G-code number because a lone exported plate can
-    retain e.g. ``plate_2.gcode``. Unreadable or unnumbered files retain the
-    existing plate-1 fallback.
-    """
-    if explicit_plate_id is not None and explicit_plate_id > 0:
-        return explicit_plate_id
-    try:
-        with zipfile.ZipFile(file_path) as zf:
-            resolved = default_plate_number(zf.namelist())
-    except (OSError, zipfile.BadZipFile) as exc:
-        logger.warning("Dispatch plate: cannot read %s (%s); falling back to plate 1", file_path, exc)
-        return 1
-    return resolved if resolved is not None else 1
 
 
 def _wear_order(printer: Printer) -> tuple[float, int]:
@@ -2868,7 +2847,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
 
         # Resolve against the original file before injection/upload replaces or
         # removes the temporary path. All dispatch consumers share this ID.
-        effective_plate_id = _effective_plate_id(item.plate_id, file_path)
+        effective_plate_id = effective_dispatch_plate_id(item.plate_id, file_path)
         source_path = file_path
         file_path, injected_path = await self._inject_dispatch_gcode(db, item, printer, file_path, effective_plate_id)
         uploaded = await self._upload_print_file(db, item, printer, file_path, filename, injected_path)
@@ -2915,8 +2894,13 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
             item, source_path, effective_plate_id, ams_mapping, pre_status
         )
 
-        nozzle_error = item.use_ams and h3c_mapping_nozzle_error(
-            printer.model, pre_status, getattr(archive, "nozzle_diameter", None), ams_mapping
+        nozzle_error = item.use_ams and await h3c_mapping_nozzle_error(
+            printer.model,
+            pre_status,
+            getattr(archive, "nozzle_diameter", None),
+            ams_mapping,
+            source_path,
+            effective_plate_id,
         )
         now_utc = None if nozzle_error else await mark_printing_for_dispatch(db, item, color_substitutions)
         if now_utc is None:

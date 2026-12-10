@@ -8,7 +8,7 @@ from backend.app.utils.printer_models import has_ams3h
 from backend.app.utils.tray_ids import TrayLayout, is_external_tray
 
 
-def _consumed_mapping_entries(mapping: list | None, required: list[dict] | None) -> list | None:
+def consumed_mapping_entries(mapping: list | None, required: list[dict] | None) -> list | None:
     """The ``mapping`` entries for the slots this plate actually prints.
 
     ``required`` comes from ``extract_filament_requirements``, which drops any
@@ -58,7 +58,7 @@ def plate_uses_external_feed(printer_model, status, mapping, file_path: Path | N
     if _might_be_dual_nozzle(printer_model, status):
         return False
     required = extract_filament_requirements(file_path, plate_id=plate_id)
-    consumed = _consumed_mapping_entries(mapping, required)
+    consumed = consumed_mapping_entries(mapping, required)
     return bool(consumed) and all(_is_external_tray(tray, rack) for tray in consumed)
 
 

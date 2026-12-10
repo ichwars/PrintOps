@@ -14,6 +14,9 @@ from backend.app.models.archive import PrintArchive
 from backend.app.models.library import LibraryFile
 from backend.app.models.print_queue import PrintQueueItem, PrintQueueVariant
 from backend.app.models.printer import Printer
+from backend.app.services.filament_requirements import extract_filament_requirements
+from backend.app.services.queue_external_feed import consumed_mapping_entries
+from backend.app.services.queue_source_metadata import effective_dispatch_plate_id
 from backend.app.utils.calibration_values import diameter
 from backend.app.utils.printer_models import has_ams3h, is_dual_nozzle_model, normalize_printer_model
 from backend.app.utils.safe_path import PathTraversalError, assert_under
@@ -119,26 +122,36 @@ async def h3c_preflight_nozzle_error(db, item: PrintQueueItem, printer_manager) 
     library_file = None
     if not item.archive_id and item.library_file_id:
         library_file = await db.scalar(LibraryFile.active().where(LibraryFile.id == item.library_file_id))
+    source = archive if archive is not None else library_file
+    if source is None or not source.file_path:
+        return None
+
+    path = settings.base_dir / source.file_path
+    try:
+        if library_file is None or not (library_file.is_external and Path(library_file.file_path).is_absolute()):
+            path = assert_under(settings.base_dir, path, http=False)
+    except PathTraversalError:
+        return None
+    plate_id = await asyncio.to_thread(effective_dispatch_plate_id, item.plate_id, path)
     required = _sliced_nozzle(archive, library_file)
-    if required is None and library_file is not None:
+    if library_file is not None and (library_file.is_external or required is None):
         from backend.app.services.archive import ThreeMFParser
 
-        try:
-            raw_path = Path(library_file.file_path)
-            path = raw_path if raw_path.is_absolute() else settings.base_dir / raw_path
-            if not (library_file.is_external and raw_path.is_absolute()):
-                path = assert_under(settings.base_dir, path, http=False)
-        except PathTraversalError:
-            return None
-        metadata = await asyncio.to_thread(ThreeMFParser(path, plate_number=item.plate_id).parse)
+        metadata = await asyncio.to_thread(ThreeMFParser(path, plate_number=plate_id).parse)
         required = _diameter(metadata.get("nozzle_diameter"))
-    return h3c_mapping_nozzle_error(model, status, required, dispatch_mapping(item))
+    return await h3c_mapping_nozzle_error(model, status, required, dispatch_mapping(item), path, plate_id)
 
 
-def h3c_mapping_nozzle_error(model: str | None, status, required_diameter: object, mapping: object) -> str | None:
+async def h3c_mapping_nozzle_error(
+    model: str | None, status, required_diameter: object, mapping: object, file_path: Path, plate_id: int
+) -> str | None:
     """A mapped H3C feed uses its own PrintTool, regardless of other nozzle sizes."""
     required = _diameter(required_diameter)
     if not has_ams3h(model) or status is None or required is None or not isinstance(mapping, list):
+        return None
+    filaments = await asyncio.to_thread(extract_filament_requirements, file_path, plate_id)
+    consumed = consumed_mapping_entries(mapping, filaments)
+    if consumed is None:
         return None
 
     sizes: dict[int, set[float]] = {}
@@ -151,7 +164,7 @@ def h3c_mapping_nozzle_error(model: str | None, status, required_diameter: objec
             sizes.setdefault(address, set()).add(installed)
 
     layout = TrayLayout.from_state(status, ams3h_model=True)
-    for tray in mapping:
+    for tray in consumed:
         if type(tray) is not int or tray < 0:
             continue
         if tray in RACK_EXTERNAL_IDS:
