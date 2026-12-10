@@ -42,7 +42,6 @@ RUN apt-get update \
     libpango-1.0-0 \
     libpangoft2-1.0-0 \
     libstdc++6 \
-    openssh-client \
     ca-certificates \
     tzdata \
     && rm -rf /var/lib/apt/lists/*
