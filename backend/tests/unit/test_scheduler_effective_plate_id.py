@@ -73,8 +73,24 @@ async def dispatch_case(db_session, tmp_path, monkeypatch):
     monkeypatch.setattr(mqtt_relay, "on_queue_job_started", notify)
 
     async def dispatch(
-        names, *, plate_id=None, inject=False, malformed=False, model="H2C", nozzle_diameter=None, ams_mapping="[4, 5]"
+        names,
+        *,
+        plate_id=None,
+        inject=False,
+        malformed=False,
+        model="H2C",
+        nozzle_diameter=None,
+        ams_mapping="[4, 5]",
+        after_upload=None,
     ):
+        if after_upload:
+
+            async def upload_then_update(*args, **kwargs):
+                result = await upload_remote(*args, **kwargs)
+                after_upload()
+                return result
+
+            monkeypatch.setattr(scheduler_module, "upload_file_async", upload_then_update)
         source = tmp_path / "export.gcode.3mf"
         if malformed:
             source.write_bytes(b"not a ZIP archive")
@@ -232,3 +248,30 @@ async def test_h3c_dispatch_checks_the_mapped_printtool_before_ftp(
     else:
         assert item.status == "printing"
         assert len(uploads) == len(commands) == 1
+
+
+async def test_h3c_dispatch_rechecks_mapped_nozzle_after_upload(dispatch_case, monkeypatch):
+    printer_status = PrinterState(state="IDLE")
+    monkeypatch.setattr(scheduler_module.printer_manager, "get_status", lambda _printer_id: printer_status)
+    deleted = []
+
+    async def delete_remote(_ip, _access_code, path, **_kwargs):
+        deleted.append(path)
+        return True
+
+    def report_mismatched_nozzle():
+        printer_status.nozzle_rack = [{"id": 0, "addr_id": 0, "diameter": 0.2}]
+
+    monkeypatch.setattr(scheduler_module, "delete_file_async", delete_remote)
+    _, _, item, commands, uploads = await dispatch_case(
+        ["Metadata/plate_1.gcode"],
+        model="H3C",
+        nozzle_diameter=0.4,
+        ams_mapping="[28]",
+        after_upload=report_mismatched_nozzle,
+    )
+    assert item.status == "failed"
+    assert "PrintTool 1" in item.error_message
+    assert len(uploads) == 1
+    assert deleted == ["/export.3mf", "/export.3mf"]  # Before upload and after refusal.
+    assert commands == []

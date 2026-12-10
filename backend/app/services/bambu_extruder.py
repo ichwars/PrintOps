@@ -3,7 +3,8 @@
 import logging
 
 from backend.app.services.mqtt_print_provenance import unexpired_tray_target
-from backend.app.utils.tray_ids import EXTERNAL_MAIN_ID, RACK_EXTERNAL_IDS, decode_wire_slot
+from backend.app.utils.printer_models import has_ams3h
+from backend.app.utils.tray_ids import RACK_EXTERNAL_IDS, TrayLayout, decode_wire_slot
 
 logger = logging.getLogger("backend.app.services.bambu_mqtt")
 
@@ -21,7 +22,14 @@ def parse_extruder_position(self, data: dict) -> bool:
     if data.get("command") not in (None, "push_status"):
         return False
     device = data.get("device")
-    extruder = device.get("extruder") if isinstance(device, dict) else None
+    if not isinstance(device, dict):
+        return False
+    nozzle = device.get("nozzle")
+    if isinstance(nozzle, dict) and has_ams3h(self.model):
+        source, target = nozzle.get("src_id"), nozzle.get("tar_id")
+        if source is not None and target is not None:
+            self._h3c_swap_in_progress = str(source) != str(target)
+    extruder = device.get("extruder")
     if not isinstance(extruder, dict):
         return False
     try:
@@ -96,25 +104,32 @@ def parse_extruder_position(self, data: dict) -> bool:
     return self.state.active_extruder in snow_read
 
 
-def resolve_h3c_zero_slot(client, rack_tray: int, nozzle: object) -> int:
+def resolve_rack_tray(client, raw_tray: int, layout: TrayLayout) -> int:
+    """Translate a bare rack slot while retaining unloaded and external IDs."""
+    rack_tray = layout.raw_slot_to_global(raw_tray)
+    if has_ams3h(client.model):
+        if raw_tray == 0 and rack_tray is not None:
+            return _resolve_h3c_zero_slot(client, rack_tray)
+        client._h3c_zero_external_tray = None
+    return raw_tray if rack_tray is None else rack_tray
+
+
+def _resolve_h3c_zero_slot(client, rack_tray: int) -> int:
     """Distinguish AMS 3H slot one from an external feed on the H3C.
 
     Both report raw tray zero. The same frame's extruder slot identifies the
     feed when the rack is stable. During a swap it can name the next tool
     early, so keep a previously confirmed external feed while raw zero holds.
     """
-    source = nozzle.get("src_id") if isinstance(nozzle, dict) else None
-    target = nozzle.get("tar_id") if isinstance(nozzle, dict) else None
-    swapping = source is not None and target is not None and str(source) != str(target)
-    if client._snow_in_frame and not swapping:
+    if client._snow_in_frame and not client._h3c_swap_in_progress:
         snow = client.state.h2d_extruder_snow.get(0)
-        if snow == rack_tray or snow in RACK_EXTERNAL_IDS:
-            return snow
+        if snow == rack_tray:
+            client._h3c_zero_external_tray = None
+        elif snow in RACK_EXTERNAL_IDS:
+            client._h3c_zero_external_tray = snow
 
-    current = client.state.tray_now
-    if current != EXTERNAL_MAIN_ID and current in RACK_EXTERNAL_IDS:
-        return current
-    return rack_tray
+    confirmed = client._h3c_zero_external_tray
+    return rack_tray if confirmed is None else confirmed
 
 
 def resolve_dual_nozzle_tray(client, slot: int) -> int:

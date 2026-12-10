@@ -336,6 +336,10 @@ class TestIngest:
         nozzle["src_id"] = 23
         client._process_message({"print": copy.deepcopy(frame)})
         assert client.state.tray_now == 28
+        partial = copy.deepcopy(frame)
+        del partial["device"]["nozzle"]
+        client._process_message({"print": partial})
+        assert client.state.tray_now == 28
         nozzle["tar_id"] = 23
         client._process_message({"print": copy.deepcopy(frame)})
         assert client.state.tray_now == 248
@@ -347,6 +351,33 @@ class TestIngest:
         nozzle["tar_id"] = 16
         client._process_message({"print": copy.deepcopy(frame)})
         assert client.state.tray_now == 28
+
+    def test_external_source_does_not_survive_an_unloaded_report_or_reconnection(self):
+        frame = _frame()
+        frame["ams"]["tray_now"] = "0"
+        frame["device"]["extruder"]["info"][0]["snow"] = 0xF800
+        client = _wired(_ingested(frame=copy.deepcopy(frame)))
+        assert client.state.tray_now == 248
+        client._process_message({"print": {"ams": {"tray_now": "255"}}})
+        client._process_message({"print": {"ams": {"tray_now": "0"}}})
+        assert client.state.tray_now == 28
+
+        client._process_message({"print": frame})
+        assert client.state.tray_now == 248
+        client._client.subscribe.return_value = (0, 1)
+        client._on_connect(client._client, None, {}, 0)
+        client._process_message({"print": {"ams": {"tray_now": "0"}}})
+        assert client.state.tray_now == 28
+
+    def test_first_external_input_does_not_fall_back_to_ams_on_an_incomplete_repeat(self):
+        frame = _frame()
+        frame["ams"]["tray_now"] = "0"
+        frame["device"]["extruder"]["info"][0]["snow"] = 0xFF00
+        client = _ingested(frame=frame)
+        # 255 is shared with the empty toolhead; no AMS tray should be highlighted.
+        assert client.state.tray_now == 255
+        client._process_message({"print": {"ams": {"tray_now": "0"}}})
+        assert client.state.tray_now == 255
 
     def test_external_snow_does_not_override_another_ams_slot_or_no_tray(self):
         frame = _frame()

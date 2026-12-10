@@ -18,6 +18,7 @@ from backend.app.models.library import LibraryFile
 from backend.app.models.print_queue import PrintQueueItem
 from backend.app.models.printer import Printer
 from backend.app.services.archive_plate_metadata import refresh_archive_plate_metadata
+from backend.app.services.bambu_state import PrinterState
 from backend.app.services.print_scheduler import PrintScheduler
 
 
@@ -228,6 +229,35 @@ async def _queue_snapshot(ctx):
         library_file = await db.get(LibraryFile, ctx.library_file_id)
         archive = await db.get(PrintArchive, item.archive_id) if item.archive_id else None
         return item, library_file, archive
+
+
+async def test_h3c_mapped_nozzle_mismatch_keeps_transient_file_and_drying(queue_factory):
+    ctx = await queue_factory(thumbnail_path="relative", sibling_statuses=("pending",))
+    with zipfile.ZipFile(ctx.source_path, "w") as source:
+        source.writestr("Metadata/project_settings.config", json.dumps({"nozzle_diameter": ["0.4"]}))
+    async with ctx.session_maker() as db:
+        printer = await db.get(Printer, ctx.printer_id)
+        printer.model = "H3C"
+        item = await db.get(PrintQueueItem, ctx.queue_item_id)
+        item.ams_mapping = "[28]"
+        await db.commit()
+    ctx.status = PrinterState(state="IDLE", nozzle_rack=[{"id": 0, "addr_id": 0, "diameter": 0.2}])
+
+    with patch.object(scheduler_module, "stop_drying_before_print", AsyncMock()) as stop_drying:
+        await _dispatch_library_item(ctx)
+
+    item, library_file, archive = await _queue_snapshot(ctx)
+    assert item.status == "failed"
+    assert "PrintTool 1" in item.error_message
+    assert library_file is not None
+    assert archive is None
+    assert ctx.source_path.exists() and ctx.thumbnail_path.exists()
+    stop_drying.assert_not_called()
+    ctx.upload.assert_not_called()
+    ctx.start_print.assert_not_called()
+    async with ctx.session_maker() as db:
+        sibling = await db.get(PrintQueueItem, ctx.sibling_ids[0])
+        assert sibling.library_file_id == ctx.library_file_id
 
 
 async def _sibling_snapshot(ctx):

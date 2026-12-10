@@ -46,7 +46,7 @@ from backend.app.services.drying_ownership import claim_queue_item, reserved_pri
 from backend.app.services.filament_deficit import compute_deficit_for_queue_item, describe_filament_shortage
 from backend.app.services.filament_low_monitor import FilamentLowMonitor
 from backend.app.services.ha_sensor_manager import ha_sensor_manager
-from backend.app.services.library_dispatch_archive import archive_library_dispatch
+from backend.app.services.library_dispatch_archive import archive_library_dispatch, cleanup_consumed_library_files
 from backend.app.services.library_queue_references import (
     consume_transient_library_source,
     fail_missing_library_source,
@@ -87,7 +87,9 @@ from backend.app.services.queue_model_candidates import (
     _candidates_for as _candidates_for,
     _ModelCandidate as _ModelCandidate,
     _sliced_for_model as _sliced_for_model,
+    dispatch_mapping,
     h3c_mapping_nozzle_error,
+    h3c_preflight_nozzle_error,
     known_nozzle_mismatch,
 )
 from backend.app.services.queue_print_attribution import QueuePrintAttribution
@@ -102,12 +104,7 @@ from backend.app.services.smart_plug_selection import (
 from backend.app.services.spoolman_sku_reconciliation import SpoolmanSkuReconciler
 from backend.app.services.stock_alert_monitor import StockAlertMonitor
 from backend.app.utils.filename import InvalidFilenameError, derive_remote_filename, validate_print_filename
-from backend.app.utils.printer_models import (
-    has_ams3h,
-    is_gcode_compatible,
-    normalize_printer_model,
-    normalize_printer_model_id,
-)
+from backend.app.utils.printer_models import is_gcode_compatible, normalize_printer_model, normalize_printer_model_id
 from backend.app.utils.threemf_tools import default_plate_number
 
 logger = logging.getLogger(__name__)
@@ -2636,17 +2633,8 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
         if archive and archive.plate_id is None and item.plate_id is not None:
             refresh_archive_plate_metadata(archive, file_path, item.plate_id)
             await db.commit()
-        ams_mapping = self._parse_dispatch_mapping(item)
-        if item.use_ams and ams_mapping and has_ams3h(printer.model):
-            nozzle_error = h3c_mapping_nozzle_error(
-                printer_manager.get_status(item.printer_id),
-                getattr(archive, "nozzle_diameter", None),
-                ams_mapping,
-            )
-            if nozzle_error:
-                await self._fail_dispatch(db, item, nozzle_error)
-                return
-        return printer, archive, library_file, file_path, filename, cleanup_disk_paths, ams_mapping
+
+        return printer, archive, library_file, file_path, filename, cleanup_disk_paths
 
     async def _requeue_after_upload_refused(self, db, item, printer, error_msg, toast_uid, kind):
         await requeue_refused_upload(self, db, item, printer, error_msg, toast_uid, kind, _upload_backoff_seconds)
@@ -2829,6 +2817,10 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
         if preheat_ownership.blocks_power_off(item.printer_id) and not preheat_ownership.can_adopt(item):
             logger.info("Queue item %s deferred: printer has unresolved preheat ownership", item.id)
             return
+        if nozzle_error := await h3c_preflight_nozzle_error(db, item, printer_manager):
+            if not await edited_since_loaded(db, item):
+                await self._fail_dispatch(db, item, nozzle_error)
+            return
         await stop_drying_before_print(self, db, printer_manager, item.printer_id)
         try:
             async with preheat_ownership.dispatch(item, printer_manager, db):
@@ -2836,18 +2828,6 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
         finally:
             self._rollback_unconfirmed_expected_print(queue_item_id)
             self._rollback_unconfirmed_print_user(queue_item_id)
-
-    @staticmethod
-    def _parse_dispatch_mapping(item):
-        # Parse AMS mapping if stored
-        ams_mapping = None
-        if item.ams_mapping:
-            try:
-                ams_mapping = json.loads(item.ams_mapping)
-            except json.JSONDecodeError:
-                logger.warning("Queue item %s: Invalid AMS mapping JSON, ignoring", item.id)
-
-        return ams_mapping
 
     def _dispatch_color_substitutions(self, item, source_path, plate_id, mapping, status) -> str | None:
         if item.use_ams is False or not isinstance(mapping, list) or not mapping or status is None:
@@ -2878,7 +2858,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
         prepared = await self._prepare_print_source(db, item)
         if prepared is None:
             return
-        printer, archive, library_file, file_path, filename, cleanup_disk_paths, ams_mapping = prepared
+        printer, archive, library_file, file_path, filename, cleanup_disk_paths = prepared
 
         # Preheat / heat-soak (#1468) before upload. Best-effort: any failure logs and
         # falls through to the normal upload+start path rather than turning a
@@ -2895,6 +2875,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
         if uploaded is None:
             return
         remote_filename, remote_path, ftp_timeout, toast_uid = uploaded
+        ams_mapping = dispatch_mapping(item)
 
         if archive:
             from backend.app.main import register_expected_print
@@ -2934,13 +2915,16 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
             item, source_path, effective_plate_id, ams_mapping, pre_status
         )
 
-        now_utc = await mark_printing_for_dispatch(db, item, color_substitutions)
+        nozzle_error = item.use_ams and h3c_mapping_nozzle_error(
+            printer.model, pre_status, getattr(archive, "nozzle_diameter", None), ams_mapping
+        )
+        now_utc = None if nozzle_error else await mark_printing_for_dispatch(db, item, color_substitutions)
         if now_utc is None:
-            logger.info(
-                "Queue item %s no longer pending at print-command time "
-                "(cancelled, held, or removed mid-dispatch) — aborting before MQTT send (#1853)",
-                item.id,
-            )
+            reason = nozzle_error or "cancelled_mid_dispatch"
+            logger.info("Queue item %s aborted before MQTT: %s", item.id, reason)
+            if nozzle_error:
+                await self._fail_dispatch(db, item, nozzle_error)
+                cleanup_consumed_library_files(item.id, cleanup_disk_paths)
             try:
                 await delete_file_async(
                     printer.ip_address,
@@ -2960,7 +2944,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
                     user_id=toast_uid,
                     queue_item_id=item.id,
                     printer_id=item.printer_id,
-                    reason="cancelled_mid_dispatch",
+                    reason=reason,
                 )
             except Exception:
                 pass
@@ -2971,22 +2955,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
         item.started_at = now_utc
         item.color_substitutions = color_substitutions
 
-        for cleanup_path in cleanup_disk_paths:
-            try:
-                if cleanup_path.exists():
-                    cleanup_path.unlink()
-            except OSError as cleanup_err:
-                logger.warning(
-                    "TRANSIENT_LIBRARY_FILE_ORPHAN %s",
-                    json.dumps(
-                        {
-                            "queue_item_id": item.id,
-                            "path": str(cleanup_path),
-                            "error": str(cleanup_err),
-                        },
-                        sort_keys=True,
-                    ),
-                )
+        cleanup_consumed_library_files(item.id, cleanup_disk_paths)
 
         logger.info("Queue item %s: Status set to 'printing', sending print command...", item.id)
 
