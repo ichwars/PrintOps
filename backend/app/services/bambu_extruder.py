@@ -3,7 +3,7 @@
 import logging
 
 from backend.app.services.mqtt_print_provenance import unexpired_tray_target
-from backend.app.utils.tray_ids import decode_wire_slot
+from backend.app.utils.tray_ids import EXTERNAL_MAIN_ID, RACK_EXTERNAL_IDS, decode_wire_slot
 
 logger = logging.getLogger("backend.app.services.bambu_mqtt")
 
@@ -94,6 +94,27 @@ def parse_extruder_position(self, data: dict) -> bool:
                 continue
             snow_read.add(ext_id)
     return self.state.active_extruder in snow_read
+
+
+def resolve_h3c_zero_slot(client, rack_tray: int, nozzle: object) -> int:
+    """Distinguish AMS 3H slot one from an external feed on the H3C.
+
+    Both report raw tray zero. The same frame's extruder slot identifies the
+    feed when the rack is stable. During a swap it can name the next tool
+    early, so keep a previously confirmed external feed while raw zero holds.
+    """
+    source = nozzle.get("src_id") if isinstance(nozzle, dict) else None
+    target = nozzle.get("tar_id") if isinstance(nozzle, dict) else None
+    swapping = source is not None and target is not None and str(source) != str(target)
+    if client._snow_in_frame and not swapping:
+        snow = client.state.h2d_extruder_snow.get(0)
+        if snow == rack_tray or snow in RACK_EXTERNAL_IDS:
+            return snow
+
+    current = client.state.tray_now
+    if current != EXTERNAL_MAIN_ID and current in RACK_EXTERNAL_IDS:
+        return current
+    return rack_tray
 
 
 def resolve_dual_nozzle_tray(client, slot: int) -> int:

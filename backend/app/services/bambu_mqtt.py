@@ -41,7 +41,7 @@ from backend.app.services.bambu_ams_telemetry import (
     resolve_external_spools_in_mapping as resolve_external_spools_in_mapping,
     wire_tray_color as wire_tray_color,
 )
-from backend.app.services.bambu_extruder import parse_extruder_position, resolve_dual_nozzle_tray
+from backend.app.services.bambu_extruder import parse_extruder_position, resolve_dual_nozzle_tray, resolve_h3c_zero_slot
 from backend.app.services.bambu_kprofiles import (
     CALI_ACK_UNCONFIRMED as CALI_ACK_UNCONFIRMED,
     KPROFILE_COMMAND_ANSWERS,
@@ -94,6 +94,7 @@ from backend.app.services.skip_object_verification import (
     publish_skip_objects,
 )
 from backend.app.utils.paho_teardown import drop_previous_connection_commands, retire_paho_client
+from backend.app.utils.printer_models import has_ams3h
 from backend.app.utils.tray_ids import (
     RACK_SLOT_COUNT,
     AmsType,
@@ -864,7 +865,9 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
             # Handle AMS data that comes inside print key
             if "ams" in print_data:
                 try:
-                    self._handle_ams_data(print_data["ams"])
+                    device = print_data.get("device")
+                    nozzle = device.get("nozzle") if isinstance(device, dict) else None
+                    self._handle_ams_data(print_data["ams"], nozzle)
                 except Exception as e:
                     logger.error("[%s] Error handling AMS data from print: %s", self.serial_number, e)
 
@@ -1284,8 +1287,6 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
             self.model,
         )
         if key != self._tray_layout_key:
-            from backend.app.utils.printer_models import has_ams3h
-
             self._tray_layout = TrayLayout.from_state(self.state, has_ams3h(self.model))
             self._tray_layout_key = key
         return self._tray_layout
@@ -1363,7 +1364,7 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
                         parsed_value,
                     )
 
-    def _handle_ams_data(self, ams_data):
+    def _handle_ams_data(self, ams_data, nozzle: object = None):
         """Handle AMS data changes for Spoolman integration.
 
         This is called when we receive top-level AMS data in MQTT messages.
@@ -1409,6 +1410,8 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
                 self._note_rack_ams(rack_layout)
                 if rack_layout.rack_units and not self._is_dual_nozzle:
                     rack_tray = rack_layout.raw_slot_to_global(parsed_tray_now)
+                    if rack_tray is not None and parsed_tray_now == 0 and has_ams3h(self.model):
+                        rack_tray = resolve_h3c_zero_slot(self, rack_tray, nozzle)
                     # 255 (nothing on the toolhead, also mid-swap) and any
                     # external input id are kept as reported.
                     self.state.tray_now = rack_tray if rack_tray is not None else parsed_tray_now
