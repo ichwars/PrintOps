@@ -6,6 +6,7 @@ All notable changes to PrintOps will be documented in this file.
 
 ### Security and reliability
 
+- Update unzipper to 0.12.5 in the locally built OrcaSlicer sidecar for profile and 3MF archive handling. [#404](https://github.com/ichwars/PrintOps/issues/404)
 - The Linux image includes FFmpeg 9.1 from the signed source release. The build applies Debian compiler and linker hardening and maintenance checks upstream advisories directly. The image drops the unused OpenSSH client. SpoolBuddy connects through AsyncSSH. [#399](https://github.com/ichwars/PrintOps/pull/399) · [#401](https://github.com/ichwars/PrintOps/pull/401)
 - User administration and administrator assignments stay consistent. Spreadsheet exports write values as data even when they resemble formulas. [#331](https://github.com/ichwars/PrintOps/pull/331) · [#332](https://github.com/ichwars/PrintOps/pull/332)
 - Frontend, slicer and development dependencies receive security updates including DOMPurify 3.5.1, filelock 4.3.3, minimatch 11.0.10 and ws 8.23.1. CI extends CodeQL, dependency checks and build coverage. [#325](https://github.com/ichwars/PrintOps/pull/325) · [#328](https://github.com/ichwars/PrintOps/pull/328) · [#357](https://github.com/ichwars/PrintOps/pull/357) · [#360](https://github.com/ichwars/PrintOps/pull/360) · [#381](https://github.com/ichwars/PrintOps/pull/381) · [#383](https://github.com/ichwars/PrintOps/pull/383)
