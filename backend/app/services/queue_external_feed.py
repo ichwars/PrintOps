@@ -8,7 +8,9 @@ from backend.app.utils.printer_models import has_ams3h
 from backend.app.utils.tray_ids import TrayLayout, is_external_tray
 
 
-def consumed_mapping_entries(mapping: list | None, required: list[dict] | None) -> list | None:
+def consumed_mapping_entries(
+    mapping: list | None, required: list[dict] | None, *, require_complete: bool = True
+) -> list | None:
     """The ``mapping`` entries for the slots this plate actually prints.
 
     ``required`` comes from ``extract_filament_requirements``, which drops any
@@ -22,9 +24,9 @@ def consumed_mapping_entries(mapping: list | None, required: list[dict] | None) 
     mapping of nothing but -1 and stalled at preheat until the firmware gave up
     with 07FF_8012 (#3087).
 
-    Returns None whenever the two cannot be lined up — no mapping, no parsed
-    requirements, or a requirement the mapping is too short to cover — so every
-    caller falls back to existing behaviour rather than acting on a guess.
+    By default every used slot must be covered to decide whether the plate uses
+    only external feed. Checks for a conflict on one known mapping can opt in
+    to partial results. A missing mapping or plate never supplies evidence.
     """
     if not isinstance(mapping, list) or not mapping or not required:
         return None
@@ -32,9 +34,9 @@ def consumed_mapping_entries(mapping: list | None, required: list[dict] | None) 
     for filament in required:
         slot_id = filament.get("slot_id")
         if not isinstance(slot_id, int) or not 1 <= slot_id <= len(mapping):
-            # The mapping and the requirements disagree about how many filaments
-            # the file has. They came from different reads, so judge nothing.
-            return None
+            if require_complete:
+                return None
+            continue
         entries.append(mapping[slot_id - 1])
     return entries or None
 

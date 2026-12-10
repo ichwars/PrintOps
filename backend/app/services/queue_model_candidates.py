@@ -150,7 +150,7 @@ async def h3c_mapping_nozzle_error(
     if not has_ams3h(model) or status is None or required is None or not isinstance(mapping, list):
         return None
     filaments = await asyncio.to_thread(extract_filament_requirements, file_path, plate_id)
-    consumed = consumed_mapping_entries(mapping, filaments)
+    consumed = consumed_mapping_entries(mapping, filaments, require_complete=False)
     if consumed is None:
         return None
 
