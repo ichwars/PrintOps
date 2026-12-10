@@ -250,6 +250,43 @@ async def test_h3c_dispatch_checks_the_mapped_printtool_before_ftp(
         assert len(uploads) == len(commands) == 1
 
 
+@pytest.mark.parametrize(
+    ("plate_id", "report_after_upload", "blocked"),
+    [(1, False, False), (1, True, False), (2, False, True), (2, True, True), (3, False, False)],
+)
+async def test_h3c_dispatch_checks_only_filament_used_on_the_plate(
+    dispatch_case, monkeypatch, plate_id, report_after_upload, blocked
+):
+    printer_status = PrinterState(state="IDLE")
+    monkeypatch.setattr(scheduler_module.printer_manager, "get_status", lambda _printer_id: printer_status)
+
+    def report_nozzles():
+        printer_status.nozzle_rack = [
+            {"id": 0, "addr_id": 0, "diameter": 0.4},
+            {"id": 17, "addr_id": 1, "diameter": 0.2},
+        ]
+
+    if not report_after_upload:
+        report_nozzles()
+    _, _, item, commands, uploads = await dispatch_case(
+        ["Metadata/plate_1.gcode", "Metadata/plate_2.gcode", "Metadata/plate_3.gcode"],
+        plate_id=plate_id,
+        model="H3C",
+        nozzle_diameter=0.4,
+        ams_mapping="[28, 29]",
+        after_upload=report_nozzles if report_after_upload else None,
+    )
+
+    if blocked:
+        assert item.status == "failed"
+        assert "PrintTool 2" in item.error_message
+        assert len(uploads) == int(report_after_upload)
+        assert commands == []
+    else:
+        assert item.status == "printing"
+        assert len(uploads) == len(commands) == 1
+
+
 async def test_h3c_dispatch_rechecks_mapped_nozzle_after_upload(dispatch_case, monkeypatch):
     printer_status = PrinterState(state="IDLE")
     monkeypatch.setattr(scheduler_module.printer_manager, "get_status", lambda _printer_id: printer_status)

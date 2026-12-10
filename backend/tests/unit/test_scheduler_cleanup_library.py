@@ -231,10 +231,19 @@ async def _queue_snapshot(ctx):
         return item, library_file, archive
 
 
+def _write_sliced_source(path, settings):
+    with zipfile.ZipFile(path, "w") as source:
+        source.writestr("Metadata/project_settings.config", json.dumps(settings))
+        source.writestr("Metadata/plate_1.gcode", "G28\n")
+        source.writestr(
+            "Metadata/slice_info.config",
+            '<config><plate><metadata key="index" value="1"/><filament id="1" type="PLA" used_g="2"/></plate></config>',
+        )
+
+
 async def test_h3c_mapped_nozzle_mismatch_keeps_transient_file_and_drying(queue_factory):
     ctx = await queue_factory(thumbnail_path="relative", sibling_statuses=("pending",))
-    with zipfile.ZipFile(ctx.source_path, "w") as source:
-        source.writestr("Metadata/project_settings.config", json.dumps({"nozzle_diameter": ["0.4"]}))
+    _write_sliced_source(ctx.source_path, {"nozzle_diameter": ["0.4"]})
     async with ctx.session_maker() as db:
         printer = await db.get(Printer, ctx.printer_id)
         printer.model = "H3C"
@@ -258,6 +267,37 @@ async def test_h3c_mapped_nozzle_mismatch_keeps_transient_file_and_drying(queue_
     async with ctx.session_maker() as db:
         sibling = await db.get(PrintQueueItem, ctx.sibling_ids[0])
         assert sibling.library_file_id == ctx.library_file_id
+
+
+@pytest.mark.parametrize(
+    ("cached_size", "actual_size", "expected_status"),
+    [("0.2", "0.4", "printing"), ("0.2", None, "printing"), ("0.4", "0.2", "failed")],
+)
+async def test_h3c_external_source_uses_current_nozzle_size(queue_factory, cached_size, actual_size, expected_status):
+    ctx = await queue_factory(is_external=True, cleanup=False)
+    settings = {"nozzle_diameter": [actual_size]} if actual_size else {}
+    _write_sliced_source(ctx.source_path, settings)
+    async with ctx.session_maker() as db:
+        printer = await db.get(Printer, ctx.printer_id)
+        printer.model = "H3C"
+        item = await db.get(PrintQueueItem, ctx.queue_item_id)
+        item.ams_mapping = "[28]"
+        library_file = await db.get(LibraryFile, ctx.library_file_id)
+        library_file.file_metadata = {"nozzle_diameter": cached_size}
+        await db.commit()
+    ctx.status = PrinterState(state="IDLE", nozzle_rack=[{"id": 0, "addr_id": 0, "diameter": 0.4}])
+
+    await _dispatch_library_item(ctx)
+
+    item, _, _ = await _queue_snapshot(ctx)
+    assert item.status == expected_status
+    if expected_status == "printing":
+        ctx.upload.assert_awaited_once()
+        ctx.start_print.assert_called_once()
+    else:
+        assert "PrintTool 1" in item.error_message
+        ctx.upload.assert_not_called()
+        ctx.start_print.assert_not_called()
 
 
 async def _sibling_snapshot(ctx):
