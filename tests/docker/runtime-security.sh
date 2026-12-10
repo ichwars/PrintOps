@@ -55,9 +55,11 @@ assert_startup_error "no .crt files" -e USE_SYSTEM_TRUST_STORE=1
 run_hardened -i "$IMAGE" python - <<'PY'
 from pathlib import Path
 import os
+import shutil
 import socket
 
 assert (os.getuid(), os.getgid()) == (1000, 1000)
+assert shutil.which("ssh") is None  # SpoolBuddy uses in-process AsyncSSH.
 status = Path("/proc/self/status").read_text(encoding="utf-8")
 cap_eff = next(line.split()[1] for line in status.splitlines() if line.startswith("CapEff:"))
 assert int(cap_eff, 16) == 1 << 10, cap_eff  # CAP_NET_BIND_SERVICE
