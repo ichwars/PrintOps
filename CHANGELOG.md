@@ -4,9 +4,32 @@ All notable changes to PrintOps will be documented in this file.
 
 ## Unreleased
 
-- Update DOMPurify to 3.5.1 for frontend HTML sanitization and filelock to 4.3.3 for development tooling.
+### Security and reliability
 
-- Enable Home Assistant MQTT discovery under Settings → Integrations → Smart Home → MQTT Publishing. Home Assistant finds printers and AMS units with sensors and print events on the configured broker. See the [MQTT discovery guide](docs/home-assistant-discovery.md).
+- The Linux image includes FFmpeg 9.1 from the signed source release. The build applies Debian compiler and linker hardening and maintenance checks upstream advisories directly. The image drops the unused OpenSSH client. SpoolBuddy connects through AsyncSSH. [#399](https://github.com/ichwars/PrintOps/pull/399) · [#401](https://github.com/ichwars/PrintOps/pull/401)
+- User administration and administrator assignments stay consistent. Spreadsheet exports write values as data even when they resemble formulas. [#331](https://github.com/ichwars/PrintOps/pull/331) · [#332](https://github.com/ichwars/PrintOps/pull/332)
+- Frontend, slicer and development dependencies receive security updates including DOMPurify 3.5.1, filelock 4.3.3, minimatch 11.0.10 and ws 8.23.1. CI extends CodeQL, dependency checks and build coverage. [#325](https://github.com/ichwars/PrintOps/pull/325) · [#328](https://github.com/ichwars/PrintOps/pull/328) · [#357](https://github.com/ichwars/PrintOps/pull/357) · [#360](https://github.com/ichwars/PrintOps/pull/360) · [#381](https://github.com/ichwars/PrintOps/pull/381) · [#383](https://github.com/ichwars/PrintOps/pull/383)
+- Git backups can start with an empty target. Full backup execution and scheduling were revised. [#342](https://github.com/ichwars/PrintOps/pull/342) · [#344](https://github.com/ichwars/PrintOps/pull/344) · [#349](https://github.com/ichwars/PrintOps/pull/349)
+
+### Printers, cameras and jobs
+
+- H2 and H3C label Fan 3 as Exhaust. H3C distinguishes confirmed external feeds from AMS 3H slot 1. The queue prevents a print start when the assigned PrintTool has a confirmed nozzle mismatch. [#299](https://github.com/ichwars/PrintOps/issues/299) · [#312](https://github.com/ichwars/PrintOps/issues/312) · [#293](https://github.com/ichwars/PrintOps/issues/293)
+- Device management saves a selected model immediately. Connection failures keep entered values and show inline guidance. Printer diagnostics retry more reliably. MQTT supports monitor-only operation and persistent usage tracking. [#346](https://github.com/ichwars/PrintOps/pull/346) · [#348](https://github.com/ichwars/PrintOps/pull/348) · [#351](https://github.com/ichwars/PrintOps/pull/351) · [#375](https://github.com/ichwars/PrintOps/pull/375)
+- The camera sidebar, camera integration and model loading were extended. Bed and chamber show actual and target temperatures. A plate-check pause keeps its reason visible until resume, even after dismissing the notice or reloading. [#271](https://github.com/ichwars/PrintOps/pull/271) · [#333](https://github.com/ichwars/PrintOps/pull/333) · [#334](https://github.com/ichwars/PrintOps/pull/334) · [#385](https://github.com/ichwars/PrintOps/pull/385) · [#396](https://github.com/ichwars/PrintOps/pull/396)
+- Queue and print preparation account for schedules, material waits, scripted pauses, batch cancellation and drying reservations. Printer selection checks available nozzle data. A denied preview request clears the old preview. Slicer retries and individually exported plates stay associated with the correct file or plate. [#326](https://github.com/ichwars/PrintOps/pull/326) · [#335](https://github.com/ichwars/PrintOps/pull/335) · [#339](https://github.com/ichwars/PrintOps/pull/339) · [#340](https://github.com/ichwars/PrintOps/pull/340) · [#341](https://github.com/ichwars/PrintOps/pull/341) · [#352](https://github.com/ichwars/PrintOps/pull/352) · [#361](https://github.com/ichwars/PrintOps/pull/361) · [#389](https://github.com/ichwars/PrintOps/pull/389) · [#391](https://github.com/ichwars/PrintOps/pull/391)
+- Statistics date ranges, project due dates and the project timeline were extended. [#336](https://github.com/ichwars/PrintOps/pull/336) · [#337](https://github.com/ichwars/PrintOps/pull/337) · [#338](https://github.com/ichwars/PrintOps/pull/338)
+
+### Filament, slicers and integrations
+
+- Empty cloud preset types no longer break profile selection. Spool presets can be cleared when editing or copying. Material choices follow Bambu Studio or OrcaSlicer and retain a custom type. Known Bambu support profiles prefill Bambu as the brand and Support as the subtype. [#384](https://github.com/ichwars/PrintOps/pull/384) · [#387](https://github.com/ichwars/PrintOps/pull/387) · [#388](https://github.com/ichwars/PrintOps/pull/388) · [#398](https://github.com/ichwars/PrintOps/pull/398)
+- Spoolman respects the unknown-RFID auto-add setting. Spool changes can be detected through their UUIDs. Spool assignments survive reconnections. CSV import and remaining filament from RFID were revised. [#347](https://github.com/ichwars/PrintOps/pull/347) · [#350](https://github.com/ichwars/PrintOps/pull/350) · [#353](https://github.com/ichwars/PrintOps/pull/353) · [#397](https://github.com/ichwars/PrintOps/pull/397)
+- Home Assistant can discover printers and AMS units through MQTT. The Telegram weekly report supports scope selection and resumes delivery without repeating previously delivered entries. [#268](https://github.com/ichwars/PrintOps/pull/268) · [#392](https://github.com/ichwars/PrintOps/pull/392)
+
+### Interface and installation
+
+- PWA workflow improvements, screen-reader fixes and matching light and dark wordmarks improve usability. Windows Setup uses consistent PrintOps branding and waits for service readiness before opening the dashboard. [#269](https://github.com/ichwars/PrintOps/pull/269) · [#275](https://github.com/ichwars/PrintOps/pull/275) · [#363](https://github.com/ichwars/PrintOps/pull/363) · [#386](https://github.com/ichwars/PrintOps/pull/386) · [#390](https://github.com/ichwars/PrintOps/pull/390) · [#393](https://github.com/ichwars/PrintOps/pull/393) · [#394](https://github.com/ichwars/PrintOps/pull/394)
+
+See the [German and English release notes](docs/releases/1.2.8.6.md) and [artifact verification guide](docs/release-security.md).
 
 ## [1.2.8.5] - 2026-11-28
 
