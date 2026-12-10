@@ -42,6 +42,7 @@ Screenshots gehören nicht in das Repository.
 | Entwicklung | [README Editorial Guide](readme-editorial-guide.md) | Zielgruppen, Positionierung und Regeln für die zentrale Projekt-README |
 | Entwicklung | [Python-Abhängigkeiten](dependency-locking.md) | Hashgesicherte Runtime-/Entwicklungs-Locks, Python-Mindestversion und gezielte Sicherheitsupdates |
 | Entwicklung | [Dateien und Auslieferungsbuild](repository-layout.md) | Repository-Hygiene, lokale Artefakte und das benötigte native Frontend-Bundle |
+| Release | [Version 1.2.8.6](releases/1.2.8.6.md) | Sicherheitsupdates, Drucker, Slicer und Bedienung (DE/EN) |
 | Release | [Version 1.2.8.5](releases/1.2.8.5.md) | i18next-Sicherheitsupdate, Warenlager, Aufträge und Bedienoberfläche (DE/EN) |
 | Release | [Version 1.2.8.4](releases/1.2.8.4.md) | Warteschlange, SpoolBuddy, H3C/AMS 3H, Kamera und Wiederherstellung (DE/EN) |
 | Release | [Version 1.2.8.3](releases/1.2.8.3.md) | Bambuddy-Abgleich, Sicherheitskorrekturen und Docker-Upgrade |
