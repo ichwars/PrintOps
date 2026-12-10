@@ -1,8 +1,10 @@
 import type { TFunction } from 'i18next';
 import type { PrinterStatus } from '../../api/client';
+import { mapModelCode } from './printer-status';
 
 export function usesExhaustFanLabel(model?: string | null): boolean {
-  return ['P2S', 'X2D', 'N6', 'N7'].includes((model || '').toUpperCase().replace(/[ -]/g, ''));
+  const name = mapModelCode(model?.trim().toUpperCase() ?? null);
+  return ['P2S', 'X2D', 'H2D', 'H2DPRO', 'H2C', 'H2S', 'H3C'].includes(name.toUpperCase().replace(/[ -]/g, ''));
 }
 
 export function auxiliaryFanItems(model: string | null | undefined, status: Pick<PrinterStatus, 'big_fan1_speed' | 'left_aux_fan_speed'>, t: TFunction) {
