@@ -286,8 +286,10 @@ bisherigen Oberflächensprachen werden weiterhin unterstützt.
 PrintOps übernimmt den passenden Stützmaterial-Typ aus bekannten
 Bambu-Profilkennungen. Ein erkennbares eigenes Stützprofil behält seine
 Kalibrierungskennung. Ohne Cloud-Verbindung zeigt die Spulenauswahl
-die passenden eingebauten Profilkennungen. Ein alter Eintrag mit dem
-Namen **Bambu PLA-CF** bleibt beim Bearbeiten oder Kopieren eine PLA-CF-Spule.
+die passenden eingebauten Profilkennungen. Bei der Auswahl eines Profils wie
+**Bambu Support For PLA** setzt das Spulenformular die Marke auf **Bambu**
+und den Subtyp auf **Support**. Ein alter Eintrag mit dem Namen
+**Bambu PLA-CF** bleibt beim Bearbeiten oder Kopieren eine PLA-CF-Spule.
 
 ## Vollbackup und Wiederherstellung
 

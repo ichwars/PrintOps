@@ -88,6 +88,10 @@ export function parsePresetName(name: string): { brand: string; material: string
     }
   }
 
+  if (material && /^Bambu(?: Lab)? Support For (?:PLA(?:\/PETG)?|PA(?:\/PET)?|ABS)$/i.test(cleanName)) {
+    return { brand: 'Bambu', material, variant: 'Support' };
+  }
+
   // Brand is everything before the material
   let brand = '';
   if (materialIdx > 0) {
