@@ -17,6 +17,7 @@ from backend.app.models.archive import PrintArchive
 from backend.app.models.print_queue import PrintQueueItem
 from backend.app.models.printer import Printer
 from backend.app.models.settings import Settings
+from backend.app.services.bambu_state import PrinterState
 from backend.app.services.print_scheduler import PrintScheduler
 from backend.app.utils.threemf_tools import extract_filament_usage_from_3mf
 
@@ -71,7 +72,9 @@ async def dispatch_case(db_session, tmp_path, monkeypatch):
 
     monkeypatch.setattr(mqtt_relay, "on_queue_job_started", notify)
 
-    async def dispatch(names, *, plate_id=None, inject=False, malformed=False):
+    async def dispatch(
+        names, *, plate_id=None, inject=False, malformed=False, model="H2C", nozzle_diameter=None, ams_mapping="[4, 5]"
+    ):
         source = tmp_path / "export.gcode.3mf"
         if malformed:
             source.write_bytes(b"not a ZIP archive")
@@ -92,7 +95,7 @@ async def dispatch_case(db_session, tmp_path, monkeypatch):
             serial_number="PLATE-SELECTION",
             ip_address="127.0.0.1",
             access_code="test-code",
-            model="H2C",
+            model=model,
         )
         db_session.add(printer)
         await db_session.flush()
@@ -102,6 +105,7 @@ async def dispatch_case(db_session, tmp_path, monkeypatch):
             file_path=source.name,
             file_size=source.stat().st_size,
             status="completed",
+            nozzle_diameter=nozzle_diameter,
         )
         db_session.add(archive)
         await db_session.flush()
@@ -112,7 +116,8 @@ async def dispatch_case(db_session, tmp_path, monkeypatch):
             plate_id=plate_id,
             gcode_injection=inject,
             preheat_override="off",
-            ams_mapping="[4, 5]",
+            ams_mapping=ams_mapping,
+            use_ams=True,
             nozzle_mapping='[{"ams_id":0,"slot_id":2}]',
         )
         db_session.add(item)
@@ -191,3 +196,39 @@ async def test_unreadable_archive_preserves_dispatch_fallback_and_explicit_selec
 
     assert commands[0]["plate_id"] == expected
     assert main._get_start_plate_id(item.printer_id, archive.id) == expected
+
+
+@pytest.mark.parametrize(
+    ("model", "tray", "first_diameter", "blocked"),
+    [
+        ("H3C", 28, 0.2, True),
+        ("N10", 255, 0.2, True),
+        ("H3C", 29, 0.2, False),
+        ("H3C", 28, 0.4, False),
+        ("H3C", 28, None, False),
+        ("H2C", 28, 0.2, False),
+    ],
+)
+async def test_h3c_dispatch_checks_the_mapped_printtool_before_ftp(
+    dispatch_case, monkeypatch, model, tray, first_diameter, blocked
+):
+    printer_status = PrinterState(
+        state="IDLE",
+        nozzle_rack=[
+            {"id": 0, "addr_id": 0, "diameter": first_diameter},
+            {"id": 17, "addr_id": 1, "diameter": 0.4},
+        ],
+    )
+    monkeypatch.setattr(scheduler_module.printer_manager, "get_status", lambda _printer_id: printer_status)
+    _, _, item, commands, uploads = await dispatch_case(
+        ["Metadata/plate_1.gcode"], model=model, nozzle_diameter=0.4, ams_mapping=json.dumps([tray])
+    )
+    if blocked:
+        assert item.status == "failed"
+        assert "PrintTool 1" in item.error_message
+        assert "0.2" in item.error_message
+        assert "0.4" in item.error_message
+        assert uploads == commands == []
+    else:
+        assert item.status == "printing"
+        assert len(uploads) == len(commands) == 1

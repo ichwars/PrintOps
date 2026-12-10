@@ -13,6 +13,21 @@ logger = logging.getLogger(__name__)
 MODEL_GATE_WAIT_REASON = "The last print failed on every free matching printer"
 
 
+async def mark_printing_for_dispatch(
+    db: AsyncSession, item: PrintQueueItem, color_substitutions: str | None
+) -> datetime | None:
+    """Persist before MQTT and let a concurrent cancellation win."""
+    started_at = datetime.now(timezone.utc)
+    result = await db.execute(
+        update(PrintQueueItem)
+        .where(PrintQueueItem.id == item.id)
+        .where(PrintQueueItem.status == "pending", PrintQueueItem.manual_start == item.manual_start)
+        .values(status="printing", started_at=started_at, color_substitutions=color_substitutions)
+    )
+    await db.commit()
+    return started_at if result.rowcount else None
+
+
 async def fail_dispatch(db: AsyncSession, item: PrintQueueItem, message: str) -> bool:
     """Fail only an item still awaiting or executing this dispatch."""
     result = await db.execute(

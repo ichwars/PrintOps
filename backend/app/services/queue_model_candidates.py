@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from backend.app.models.print_queue import PrintQueueItem, PrintQueueVariant
 from backend.app.utils.calibration_values import diameter
 from backend.app.utils.printer_models import is_dual_nozzle_model, normalize_printer_model
+from backend.app.utils.tray_ids import AMS3H_UNIT_ID, RACK_EXTERNAL_IDS, RACK_SLOT_COUNT, TrayLayout, external_hotend
 
 
 @dataclass(slots=True)
@@ -80,6 +81,39 @@ def known_nozzle_mismatch(required: float | None, status, model: str | None) -> 
     diameters = mounted + [_diameter(entry.get("diameter")) for entry in rack]
     reported = {value for value in diameters if value is not None}
     return bool(reported) and not any(math.isclose(value, required, abs_tol=0.0001) for value in reported)
+
+
+def h3c_mapping_nozzle_error(status, required_diameter: object, mapping: object) -> str | None:
+    """A mapped H3C feed uses its own PrintTool, regardless of other nozzle sizes."""
+    required = _diameter(required_diameter)
+    if status is None or required is None or not isinstance(mapping, list):
+        return None
+
+    sizes: dict[int, set[float]] = {}
+    for entry in getattr(status, "nozzle_rack", None) or []:
+        if not isinstance(entry, dict):
+            continue
+        address = entry.get("addr_id")
+        installed = _diameter(entry.get("diameter"))
+        if type(address) is int and 0 <= address < RACK_SLOT_COUNT and installed is not None:
+            sizes.setdefault(address, set()).add(installed)
+
+    layout = TrayLayout.from_state(status, ams3h_model=True)
+    for tray in mapping:
+        if type(tray) is not int or tray < 0:
+            continue
+        if tray in RACK_EXTERNAL_IDS:
+            tool = external_hotend(tray)
+        else:
+            unit, tool = layout.slot_key(tray)
+            if unit != AMS3H_UNIT_ID:
+                continue
+        reported = sizes.get(tool)
+        if reported and len(reported) == 1:
+            (installed,) = reported
+            if not math.isclose(installed, required, abs_tol=0.0001):
+                return f"H3C PrintTool {tool + 1} has a {installed:g} mm nozzle; this job requires {required:g} mm."
+    return None
 
 
 def _candidates_for(item: PrintQueueItem) -> list[_ModelCandidate]:
