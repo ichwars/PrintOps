@@ -487,4 +487,13 @@ def aux_fan_sides(model: str | None) -> tuple[str, str]:
 
 
 def uses_exhaust_fan_label(model: str | None) -> bool:
-    return (model or "").strip().upper().replace(" ", "").replace("-", "") in {"P2S", "X2D", "N6", "N7"}
+    name = normalize_printer_model_id(model) or ""
+    return name.strip().upper().replace(" ", "").replace("-", "") in {
+        "P2S",
+        "X2D",
+        "H2D",
+        "H2DPRO",
+        "H2C",
+        "H2S",
+        "H3C",
+    }

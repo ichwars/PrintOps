@@ -102,7 +102,7 @@ async def test_dispatch_stops_only_owned_drying_unless_concurrent_mode_is_enable
         patch("backend.app.services.print_scheduler.preheat_ownership.dispatch", dispatch),
         patch("backend.app.services.queue_drying.supports_drying_while_printing", return_value=supported),
     ):
-        await scheduler._start_print(AsyncMock(), SimpleNamespace(id=7, printer_id=1))
+        await scheduler._start_print(AsyncMock(), PrintQueueItem(id=7, printer_id=1, use_ams=False))
     assert order == (["admission", "print"] if enabled and supported else ["stop", "admission", "print"])
 
 

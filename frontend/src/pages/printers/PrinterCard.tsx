@@ -789,12 +789,10 @@ return (
               const statusControlClass = `relative text-center px-2 py-1.5 bg-bambu-dark rounded-lg flex-1 flex flex-col justify-center items-center transition-colors ${
                 canUseTemperatureControls ? 'cursor-pointer hover:bg-bambu-dark-tertiary' : 'cursor-default opacity-80'
               }`;
-              // Chamber fan only exists on enclosed Bambu models. Open-frame
-              // printers (A1, A1 Mini, A2L, P1P) have no chamber fan — showing
-              // the widget there is at best dead UI and at worst suggests a
-              // control that does nothing. Mirrors the enclosure-door badge
-              // gate above.
-              const hasChamberFan = MODELS_WITH_CHAMBER_FAN.has(printer.model ?? '');
+              const isExhaustFan = usesExhaustFanLabel(printer.model);
+              const showsFan3 = isExhaustFan
+                ? status.exhaust_fan_present !== false
+                : MODELS_WITH_CHAMBER_FAN.has(printer.model ?? '');
               const fanItems = [
                 {
                   key: 'part',
@@ -804,11 +802,11 @@ return (
                   activeClass: 'text-cyan-600 dark:text-cyan-400',
                 },
                 ...auxiliaryFanItems(printer.model, status, t).map(item => ({ ...item, Icon: Wind })),
-                ...(hasChamberFan && (!usesExhaustFanLabel(printer.model) || status.exhaust_fan_present !== false)
+                ...(showsFan3
                   ? [
                       {
                         key: 'chamber',
-                        label: t(usesExhaustFanLabel(printer.model) ? 'printers.fans.exhaust' : 'printers.fans.chamber'),
+                        label: t(isExhaustFan ? 'printers.fans.exhaust' : 'printers.fans.chamber'),
                         value: status.big_fan2_speed ?? 0,
                         Icon: AirVent,
                         activeClass: 'text-green-600 dark:text-green-400',

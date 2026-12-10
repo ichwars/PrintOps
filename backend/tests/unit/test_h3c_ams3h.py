@@ -18,6 +18,8 @@ import copy
 import json
 from unittest.mock import MagicMock
 
+import pytest
+
 from backend.app.services.bambu_mqtt import (
     BambuMQTTClient,
     ams3h_drying_cooling_temp,
@@ -307,6 +309,84 @@ class TestIngest:
 
     def test_nothing_on_the_toolhead_stays_255(self):
         frame = _frame()
+        frame["ams"]["tray_now"] = "255"
+        assert _ingested(frame=frame).state.tray_now == 255
+
+    @pytest.mark.parametrize("model", ["H3C", "N10"])
+    def test_external_input_is_distinguished_from_ams_3h_slot_one(self, model):
+        frame = _frame()
+        frame["ams"]["tray_now"] = "0"
+        frame["device"]["extruder"]["info"][0]["snow"] = 0xF800
+        client = _ingested(model=model, frame=frame)
+        assert client.state.tray_now == 248
+        client._process_message({"print": {"ams": {"tray_now": "0"}}})
+        assert client.state.tray_now == 248
+
+    def test_external_input_is_reported_only_after_the_tool_swap_settles(self):
+        frame = _frame()
+        frame["ams"]["tray_now"] = "0"
+        extruder = frame["device"]["extruder"]["info"][0]
+        nozzle = frame["device"]["nozzle"]
+        extruder["snow"] = 0x2000
+        nozzle.update(src_id=16, tar_id=16)
+        client = _ingested(frame=copy.deepcopy(frame))
+        assert client.state.tray_now == 28
+
+        extruder["snow"] = 0xF800
+        nozzle["src_id"] = 23
+        partial = copy.deepcopy(frame)
+        del partial["device"]["nozzle"]["tar_id"]
+        client._process_message({"print": partial})
+        assert client.state.tray_now == 28
+        partial = copy.deepcopy(frame)
+        del partial["device"]["nozzle"]
+        client._process_message({"print": partial})
+        assert client.state.tray_now == 28
+        nozzle["tar_id"] = 23
+        partial = copy.deepcopy(frame)
+        del partial["device"]["nozzle"]["src_id"]
+        client._process_message({"print": partial})
+        assert client.state.tray_now == 248
+
+        extruder["snow"] = 0x2000
+        nozzle["src_id"] = 16
+        client._process_message({"print": copy.deepcopy(frame)})
+        assert client.state.tray_now == 248
+        nozzle["tar_id"] = 16
+        client._process_message({"print": copy.deepcopy(frame)})
+        assert client.state.tray_now == 28
+
+    def test_external_source_does_not_survive_an_unloaded_report_or_reconnection(self):
+        frame = _frame()
+        frame["ams"]["tray_now"] = "0"
+        frame["device"]["extruder"]["info"][0]["snow"] = 0xF800
+        client = _wired(_ingested(frame=copy.deepcopy(frame)))
+        assert client.state.tray_now == 248
+        client._process_message({"print": {"ams": {"tray_now": "255"}}})
+        client._process_message({"print": {"ams": {"tray_now": "0"}}})
+        assert client.state.tray_now == 28
+
+        client._process_message({"print": frame})
+        assert client.state.tray_now == 248
+        client._client.subscribe.return_value = (0, 1)
+        client._on_connect(client._client, None, {}, 0)
+        client._process_message({"print": {"ams": {"tray_now": "0"}}})
+        assert client.state.tray_now == 28
+
+    def test_first_external_input_does_not_fall_back_to_ams_on_an_incomplete_repeat(self):
+        frame = _frame()
+        frame["ams"]["tray_now"] = "0"
+        frame["device"]["extruder"]["info"][0]["snow"] = 0xFF00
+        client = _ingested(frame=frame)
+        # 255 is shared with the empty toolhead; no AMS tray should be highlighted.
+        assert client.state.tray_now == 255
+        client._process_message({"print": {"ams": {"tray_now": "0"}}})
+        assert client.state.tray_now == 255
+
+    def test_external_snow_does_not_override_another_ams_slot_or_no_tray(self):
+        frame = _frame()
+        frame["device"]["extruder"]["info"][0]["snow"] = 0xF800
+        assert _ingested(frame=copy.deepcopy(frame)).state.tray_now == 34
         frame["ams"]["tray_now"] = "255"
         assert _ingested(frame=frame).state.tray_now == 255
 
