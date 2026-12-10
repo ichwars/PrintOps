@@ -83,6 +83,7 @@ async def dispatch_case(db_session, tmp_path, monkeypatch):
         ams_mapping="[4, 5]",
         after_upload=None,
         plate_one_slots=(1,),
+        use_ams=True,
     ):
         if after_upload:
 
@@ -137,7 +138,7 @@ async def dispatch_case(db_session, tmp_path, monkeypatch):
             gcode_injection=inject,
             preheat_override="off",
             ams_mapping=ams_mapping,
-            use_ams=True,
+            use_ams=use_ams,
             nozzle_mapping='[{"ams_id":0,"slot_id":2}]',
         )
         db_session.add(item)
@@ -303,7 +304,8 @@ async def test_h3c_dispatch_checks_known_feed_when_other_plate_slots_are_unmappe
     assert uploads == commands == []
 
 
-async def test_h3c_dispatch_rechecks_mapped_nozzle_after_upload(dispatch_case, monkeypatch):
+@pytest.mark.parametrize("use_ams", [True, False])
+async def test_h3c_dispatch_rechecks_mapped_nozzle_after_upload(dispatch_case, monkeypatch, use_ams):
     printer_status = PrinterState(state="IDLE")
     monkeypatch.setattr(scheduler_module.printer_manager, "get_status", lambda _printer_id: printer_status)
     deleted = []
@@ -322,9 +324,33 @@ async def test_h3c_dispatch_rechecks_mapped_nozzle_after_upload(dispatch_case, m
         nozzle_diameter=0.4,
         ams_mapping="[28]",
         after_upload=report_mismatched_nozzle,
+        use_ams=use_ams,
     )
     assert item.status == "failed"
     assert "PrintTool 1" in item.error_message
     assert len(uploads) == 1
     assert deleted == ["/export.3mf", "/export.3mf"]  # Before upload and after refusal.
     assert commands == []
+
+
+@pytest.mark.parametrize("no_ams_connected", [False, True])
+async def test_h3c_dispatch_follows_resolved_route_when_stored_ams_is_disabled(
+    dispatch_case, monkeypatch, no_ams_connected
+):
+    printer_status = PrinterState(
+        state="IDLE",
+        raw_data={"ams": []} if no_ams_connected else {},
+        nozzle_rack=[{"id": 0, "addr_id": 0, "diameter": 0.2}],
+    )
+    monkeypatch.setattr(scheduler_module.printer_manager, "get_status", lambda _printer_id: printer_status)
+    _, _, item, commands, uploads = await dispatch_case(
+        ["Metadata/plate_1.gcode"], model="H3C", nozzle_diameter=0.4, ams_mapping="[28]", use_ams=False
+    )
+
+    if no_ams_connected:
+        assert item.status == "printing"
+        assert len(uploads) == len(commands) == 1
+    else:
+        assert item.status == "failed"
+        assert "PrintTool 1" in item.error_message
+        assert uploads == commands == []

@@ -2894,7 +2894,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
             item, source_path, effective_plate_id, ams_mapping, pre_status
         )
 
-        nozzle_error = item.use_ams and await h3c_mapping_nozzle_error(
+        nozzle_error = await h3c_mapping_nozzle_error(
             printer.model,
             pre_status,
             getattr(archive, "nozzle_diameter", None),

@@ -109,7 +109,7 @@ def dispatch_mapping(item: PrintQueueItem):
 
 
 async def h3c_preflight_nozzle_error(db, item: PrintQueueItem, printer_manager) -> str | None:
-    if not item.use_ams or not item.ams_mapping or item.printer_id is None:
+    if not item.ams_mapping or item.printer_id is None:
         return None
     status = printer_manager.get_status(item.printer_id)
     if not getattr(status, "nozzle_rack", None):
@@ -168,12 +168,17 @@ async def h3c_mapping_nozzle_error(
             sizes.setdefault(address, set()).add(installed)
 
     layout = TrayLayout.from_state(status, ams3h_model=True)
+    ams_absent = getattr(status, "raw_data", {}).get("ams") == []
     for tray in consumed:
         if type(tray) is not int or tray < 0:
             continue
         if tray in RACK_EXTERNAL_IDS:
             tool = external_hotend(tray)
         else:
+            # MQTT uses resolved trays even with a stored use_ams=False, but
+            # switches to external feed when the printer explicitly reports no AMS.
+            if ams_absent:
+                continue
             unit, tool = layout.slot_key(tray)
             if unit != AMS3H_UNIT_ID:
                 continue
