@@ -334,14 +334,18 @@ class TestIngest:
 
         extruder["snow"] = 0xF800
         nozzle["src_id"] = 23
-        client._process_message({"print": copy.deepcopy(frame)})
+        partial = copy.deepcopy(frame)
+        del partial["device"]["nozzle"]["tar_id"]
+        client._process_message({"print": partial})
         assert client.state.tray_now == 28
         partial = copy.deepcopy(frame)
         del partial["device"]["nozzle"]
         client._process_message({"print": partial})
         assert client.state.tray_now == 28
         nozzle["tar_id"] = 23
-        client._process_message({"print": copy.deepcopy(frame)})
+        partial = copy.deepcopy(frame)
+        del partial["device"]["nozzle"]["src_id"]
+        client._process_message({"print": partial})
         assert client.state.tray_now == 248
 
         extruder["snow"] = 0x2000

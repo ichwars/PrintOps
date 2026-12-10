@@ -26,9 +26,11 @@ def parse_extruder_position(self, data: dict) -> bool:
         return False
     nozzle = device.get("nozzle")
     if isinstance(nozzle, dict) and has_ams3h(self.model):
-        source, target = nozzle.get("src_id"), nozzle.get("tar_id")
-        if source is not None and target is not None:
-            self._h3c_swap_in_progress = str(source) != str(target)
+        source, target = self._h3c_tool_positions
+        self._h3c_tool_positions = (
+            _reported_tool_position(nozzle.get("src_id"), source),
+            _reported_tool_position(nozzle.get("tar_id"), target),
+        )
     extruder = device.get("extruder")
     if not isinstance(extruder, dict):
         return False
@@ -114,6 +116,12 @@ def resolve_rack_tray(client, raw_tray: int, layout: TrayLayout) -> int:
     return raw_tray if rack_tray is None else rack_tray
 
 
+def _reported_tool_position(value: object, previous: int | None) -> int | None:
+    if type(value) is int or (isinstance(value, str) and value.isascii() and value.isdecimal() and len(value) <= 3):
+        return int(value)
+    return previous
+
+
 def _resolve_h3c_zero_slot(client, rack_tray: int) -> int:
     """Distinguish AMS 3H slot one from an external feed on the H3C.
 
@@ -121,7 +129,9 @@ def _resolve_h3c_zero_slot(client, rack_tray: int) -> int:
     feed when the rack is stable. During a swap it can name the next tool
     early, so keep a previously confirmed external feed while raw zero holds.
     """
-    if client._snow_in_frame and not client._h3c_swap_in_progress:
+    source, target = client._h3c_tool_positions
+    swapping = source is not None and target is not None and source != target
+    if client._snow_in_frame and not swapping:
         snow = client.state.h2d_extruder_snow.get(0)
         if snow == rack_tray:
             client._h3c_zero_external_tray = None

@@ -223,7 +223,7 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
         self.last_dispatch_subtask_id: str | None = None
         self.last_start_refusal: tuple[str, str | None] | None = None
         self._snow_in_frame = False
-        self._h3c_swap_in_progress = False
+        self._h3c_tool_positions: tuple[int | None, int | None] = (None, None)
         self._h3c_zero_external_tray: int | None = None
         self._rack_ams_logged: set[int] = set()
         self._tray_layout_key: tuple | None = None
@@ -498,7 +498,7 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
             self.state.kprofile_diameters.clear()
             self.state.nozzles = [NozzleInfo() for _ in self.state.nozzles]
             self.state.nozzle_rack = []
-            self._h3c_swap_in_progress = False
+            self._h3c_tool_positions = (None, None)
             self._h3c_zero_external_tray = None
             self.state.drying_telemetry = DryingTelemetry()
             self.state.connection_generation += 1
