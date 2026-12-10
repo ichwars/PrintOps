@@ -23,7 +23,7 @@ FROM python:3.13-slim-trixie AS ffmpeg-builder
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-    ca-certificates curl gcc gnupg libc6-dev libgnutls28-dev libx264-dev make nasm pkg-config xz-utils zlib1g-dev \
+    ca-certificates curl dpkg-dev gcc gnupg libc6-dev libgnutls28-dev libx264-dev make nasm pkg-config xz-utils zlib1g-dev \
  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /ffmpeg-build
@@ -44,7 +44,10 @@ RUN set -eu; \
     grep -F '[GNUPG:] VALIDSIG FCF986EA15E6E293A5644F10B4322F04D67658D8 ' verification.status; \
     tar -xf "$archive"; \
     cd "ffmpeg-${FFMPEG_VERSION}"; \
+    export DEB_BUILD_MAINT_OPTIONS=hardening=+all; \
     ./configure --disable-autodetect --disable-debug --disable-doc --disable-ffplay \
+        --extra-cflags="$(dpkg-buildflags --get CFLAGS) $(dpkg-buildflags --get CPPFLAGS)" \
+        --extra-ldflags="$(dpkg-buildflags --get LDFLAGS)" \
         --enable-gpl --enable-gnutls --enable-libx264 --enable-zlib; \
     make -s -j "$(nproc)" ffmpeg ffprobe; \
     install -Dm755 ffmpeg /ffmpeg-runtime/bin/ffmpeg; \
