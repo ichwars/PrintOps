@@ -19,6 +19,11 @@ Use main as the PR target. Never reset or clean another checkout.
    permissions/authentication to make a scan pass. Access/API errors are failures,
    never proof of an empty alert list.
 2. Reconcile alerts with the exact affected revision, dependency and source path.
+   Check the source-built container FFmpeg version in the Dockerfile against
+   https://ffmpeg.org/security.html and
+   https://security-tracker.debian.org/tracker/source-package/ffmpeg. Record
+   applicable advisories separately because Trivy's Debian package scan does
+   not inventory this build. Repeat that check before a security release.
    Reuse existing issues/PRs; resume an unfinished authorized maintenance PR when
    appropriate instead of creating duplicates. Ignore unrelated feature PRs.
    Do not dismiss genuine findings or close issues merely because a PR exists.
