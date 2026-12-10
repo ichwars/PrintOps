@@ -19,7 +19,7 @@ from backend.app.services.queue_external_feed import consumed_mapping_entries
 from backend.app.services.queue_source_metadata import effective_dispatch_plate_id
 from backend.app.utils.calibration_values import diameter
 from backend.app.utils.printer_models import has_ams3h, is_dual_nozzle_model, normalize_printer_model
-from backend.app.utils.safe_path import PathTraversalError, assert_under
+from backend.app.utils.safe_path import PathTraversalError, assert_under, safe_join_under
 from backend.app.utils.tray_ids import AMS3H_UNIT_ID, RACK_EXTERNAL_IDS, RACK_SLOT_COUNT, TrayLayout, external_hotend
 
 logger = logging.getLogger(__name__)
@@ -126,10 +126,14 @@ async def h3c_preflight_nozzle_error(db, item: PrintQueueItem, printer_manager) 
     if source is None or not source.file_path:
         return None
 
-    path = settings.base_dir / source.file_path
+    raw_path = Path(source.file_path)
     try:
-        if library_file is None or not (library_file.is_external and Path(library_file.file_path).is_absolute()):
-            path = assert_under(settings.base_dir, path, http=False)
+        if not raw_path.is_absolute():
+            path = safe_join_under(settings.base_dir, source.file_path, http=False)
+        elif library_file is not None and library_file.is_external:
+            path = raw_path
+        else:
+            path = assert_under(settings.base_dir, raw_path, http=False)
     except PathTraversalError:
         return None
     plate_id = await asyncio.to_thread(effective_dispatch_plate_id, item.plate_id, path)
