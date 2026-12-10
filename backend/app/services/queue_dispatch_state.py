@@ -2,8 +2,10 @@
 
 import logging
 from datetime import datetime, timezone
+from typing import cast
 
 from sqlalchemy import select, update
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.models.print_queue import PrintQueueItem
@@ -25,7 +27,7 @@ async def mark_printing_for_dispatch(
         .values(status="printing", started_at=started_at, color_substitutions=color_substitutions)
     )
     await db.commit()
-    return started_at if result.rowcount else None
+    return started_at if cast(CursorResult, result).rowcount else None
 
 
 async def fail_dispatch(db: AsyncSession, item: PrintQueueItem, message: str) -> bool:
