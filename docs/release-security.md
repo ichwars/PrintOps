@@ -57,9 +57,10 @@ from the same GitHub release.
 
 ## Container images
 
-The container workflow validates the release tag format, builds multi-platform
-images for `linux/amd64` and `linux/arm64`, publishes BuildKit provenance and
-SBOM metadata, then attests the pushed registry digest.
+The container workflow validates the release tag and builds and tests
+`linux/amd64` and `linux/arm64` on separate native runners. It publishes each
+platform by digest with BuildKit provenance and SBOM metadata, then assembles
+and attests the combined image index.
 
 The container builds FFmpeg and ffprobe from the official FFmpeg 9.1 source
 release. The Dockerfile checks the pinned SHA-256 and verifies the signature

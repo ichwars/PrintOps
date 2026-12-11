@@ -2,11 +2,11 @@
 
 All notable changes to PrintOps will be documented in this file.
 
-## [1.2.8.6] - 2026-12-11
+## [1.2.8.7] - 2026-12-12
 
 ### Security and reliability
 
-- With authentication enabled, the affected printer operations enforce each account’s assigned printers. Update to PrintOps 1.2.8.6 if you use printer-specific access restrictions.
+- With authentication enabled, the affected printer operations enforce each account’s assigned printers. Update to PrintOps 1.2.8.7 if you use printer-specific access restrictions.
 - Update unzipper to 0.12.5 in the locally built OrcaSlicer sidecar for profile and 3MF archive handling. [#404](https://github.com/ichwars/PrintOps/issues/404)
 - The Linux image includes FFmpeg 9.1 from the signed source release. The build applies Debian compiler and linker hardening and maintenance checks upstream advisories directly. The image drops the unused OpenSSH client. SpoolBuddy connects through AsyncSSH. [#399](https://github.com/ichwars/PrintOps/pull/399) · [#401](https://github.com/ichwars/PrintOps/pull/401)
 - User administration and administrator assignments stay consistent. Spreadsheet exports write values as data even when they resemble formulas. [#331](https://github.com/ichwars/PrintOps/pull/331) · [#332](https://github.com/ichwars/PrintOps/pull/332)
@@ -34,8 +34,9 @@ All notable changes to PrintOps will be documented in this file.
 ### Interface and installation
 
 - PWA workflow improvements, screen-reader fixes and matching light and dark wordmarks improve usability. Windows Setup uses consistent PrintOps branding and waits for service readiness before opening the dashboard. [#269](https://github.com/ichwars/PrintOps/pull/269) · [#275](https://github.com/ichwars/PrintOps/pull/275) · [#363](https://github.com/ichwars/PrintOps/pull/363) · [#386](https://github.com/ichwars/PrintOps/pull/386) · [#390](https://github.com/ichwars/PrintOps/pull/390) · [#393](https://github.com/ichwars/PrintOps/pull/393) · [#394](https://github.com/ichwars/PrintOps/pull/394)
+- The Linux container release builds and checks AMD64 and ARM64 on separate native runners. Both verified images are assembled into one attested index.
 
-See the [German and English release notes](docs/releases/1.2.8.6.md) and [artifact verification guide](docs/release-security.md).
+See the [German and English release notes](docs/releases/1.2.8.7.md) and [artifact verification guide](docs/release-security.md).
 
 ## [1.2.8.5] - 2026-11-28
 

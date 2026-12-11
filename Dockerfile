@@ -1,6 +1,5 @@
 # Build frontend. The Vite output is static and architecture-independent, so
-# keep this stage on the native build platform during multi-arch container
-# releases instead of rebuilding it under QEMU for every target platform.
+# keep this stage on the native build platform for cross-platform builds.
 FROM --platform=$BUILDPLATFORM node:22-bookworm-slim AS frontend-builder
 
 WORKDIR /app/frontend
@@ -182,7 +181,7 @@ RUN chmod -R a+rX /app/backend /app/gcode_viewer /app/static /app/.git \
 COPY --chmod=0755 deploy/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 
 # Environment variables
-ARG APP_VERSION=1.2.8.6
+ARG APP_VERSION=1.2.8.7
 ENV PYTHONUNBUFFERED=1
 ENV APP_VERSION=${APP_VERSION}
 ENV DATA_DIR=/app/data
