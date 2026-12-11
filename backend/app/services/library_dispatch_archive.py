@@ -1,6 +1,8 @@
 """Choose an existing archive for the exact file selected by a queue dispatch."""
 
 import asyncio
+import json
+import logging
 from pathlib import Path
 from weakref import WeakValueDictionary
 
@@ -12,6 +14,21 @@ from backend.app.services.archive import ArchiveService
 from backend.app.utils.safe_path import PathTraversalError, safe_join_under
 
 _locks: WeakValueDictionary[tuple, asyncio.Lock] = WeakValueDictionary()
+logger = logging.getLogger(__name__)
+
+
+def cleanup_consumed_library_files(queue_item_id: int, paths: list[Path]) -> None:
+    for path in paths:
+        try:
+            if path.exists():
+                path.unlink()
+        except OSError as cleanup_err:
+            logger.warning(
+                "TRANSIENT_LIBRARY_FILE_ORPHAN %s",
+                json.dumps(
+                    {"queue_item_id": queue_item_id, "path": str(path), "error": str(cleanup_err)}, sort_keys=True
+                ),
+            )
 
 
 def _matches_archived_bytes(file_path: str, content_hash: str) -> bool:

@@ -17,6 +17,7 @@ from backend.app.models.archive import PrintArchive
 from backend.app.models.print_queue import PrintQueueItem
 from backend.app.models.printer import Printer
 from backend.app.models.settings import Settings
+from backend.app.services.bambu_state import PrinterState
 from backend.app.services.print_scheduler import PrintScheduler
 from backend.app.utils.threemf_tools import extract_filament_usage_from_3mf
 
@@ -71,7 +72,27 @@ async def dispatch_case(db_session, tmp_path, monkeypatch):
 
     monkeypatch.setattr(mqtt_relay, "on_queue_job_started", notify)
 
-    async def dispatch(names, *, plate_id=None, inject=False, malformed=False):
+    async def dispatch(
+        names,
+        *,
+        plate_id=None,
+        inject=False,
+        malformed=False,
+        model="H2C",
+        nozzle_diameter=None,
+        ams_mapping="[4, 5]",
+        after_upload=None,
+        plate_one_slots=(1,),
+        use_ams=True,
+    ):
+        if after_upload:
+
+            async def upload_then_update(*args, **kwargs):
+                result = await upload_remote(*args, **kwargs)
+                after_upload()
+                return result
+
+            monkeypatch.setattr(scheduler_module, "upload_file_async", upload_then_update)
         source = tmp_path / "export.gcode.3mf"
         if malformed:
             source.write_bytes(b"not a ZIP archive")
@@ -79,10 +100,13 @@ async def dispatch_case(db_session, tmp_path, monkeypatch):
             with zipfile.ZipFile(source, "w") as zf:
                 for name in names:
                     zf.writestr(name, b"G28\nM400\n")
+                plate_one_filament = "".join(
+                    f'<filament id="{slot}" used_g="80" type="PLA" color="#FF0000"/>' for slot in plate_one_slots
+                )
                 zf.writestr(
                     "Metadata/slice_info.config",
                     '<config><plate><metadata key="index" value="1"/>'
-                    '<filament id="1" used_g="80" type="PLA" color="#FF0000"/></plate>'
+                    f"{plate_one_filament}</plate>"
                     '<plate><metadata key="index" value="2"/>'
                     '<filament id="2" used_g="20" type="PLA" color="#00FF00"/></plate></config>',
                 )
@@ -92,7 +116,7 @@ async def dispatch_case(db_session, tmp_path, monkeypatch):
             serial_number="PLATE-SELECTION",
             ip_address="127.0.0.1",
             access_code="test-code",
-            model="H2C",
+            model=model,
         )
         db_session.add(printer)
         await db_session.flush()
@@ -102,6 +126,7 @@ async def dispatch_case(db_session, tmp_path, monkeypatch):
             file_path=source.name,
             file_size=source.stat().st_size,
             status="completed",
+            nozzle_diameter=nozzle_diameter,
         )
         db_session.add(archive)
         await db_session.flush()
@@ -112,7 +137,8 @@ async def dispatch_case(db_session, tmp_path, monkeypatch):
             plate_id=plate_id,
             gcode_injection=inject,
             preheat_override="off",
-            ams_mapping="[4, 5]",
+            ams_mapping=ams_mapping,
+            use_ams=use_ams,
             nozzle_mapping='[{"ams_id":0,"slot_id":2}]',
         )
         db_session.add(item)
@@ -191,3 +217,140 @@ async def test_unreadable_archive_preserves_dispatch_fallback_and_explicit_selec
 
     assert commands[0]["plate_id"] == expected
     assert main._get_start_plate_id(item.printer_id, archive.id) == expected
+
+
+@pytest.mark.parametrize(
+    ("model", "tray", "first_diameter", "blocked"),
+    [
+        ("H3C", 28, 0.2, True),
+        ("N10", 255, 0.2, True),
+        ("H3C", 29, 0.2, False),
+        ("H3C", 28, 0.4, False),
+        ("H3C", 28, None, False),
+        ("H2C", 28, 0.2, False),
+    ],
+)
+async def test_h3c_dispatch_checks_the_mapped_printtool_before_ftp(
+    dispatch_case, monkeypatch, model, tray, first_diameter, blocked
+):
+    printer_status = PrinterState(
+        state="IDLE",
+        nozzle_rack=[
+            {"id": 0, "addr_id": 0, "diameter": first_diameter},
+            {"id": 17, "addr_id": 1, "diameter": 0.4},
+        ],
+    )
+    monkeypatch.setattr(scheduler_module.printer_manager, "get_status", lambda _printer_id: printer_status)
+    _, _, item, commands, uploads = await dispatch_case(
+        ["Metadata/plate_1.gcode"], model=model, nozzle_diameter=0.4, ams_mapping=json.dumps([tray])
+    )
+    if blocked:
+        assert item.status == "failed"
+        assert "PrintTool 1" in item.error_message
+        assert "0.2" in item.error_message
+        assert "0.4" in item.error_message
+        assert uploads == commands == []
+    else:
+        assert item.status == "printing"
+        assert len(uploads) == len(commands) == 1
+
+
+@pytest.mark.parametrize(
+    ("plate_id", "report_after_upload", "blocked"),
+    [(1, False, False), (1, True, False), (2, False, True), (2, True, True), (3, False, False)],
+)
+async def test_h3c_dispatch_checks_only_filament_used_on_the_plate(
+    dispatch_case, monkeypatch, plate_id, report_after_upload, blocked
+):
+    printer_status = PrinterState(state="IDLE")
+    monkeypatch.setattr(scheduler_module.printer_manager, "get_status", lambda _printer_id: printer_status)
+
+    def report_nozzles():
+        printer_status.nozzle_rack = [
+            {"id": 0, "addr_id": 0, "diameter": 0.4},
+            {"id": 17, "addr_id": 1, "diameter": 0.2},
+        ]
+
+    if not report_after_upload:
+        report_nozzles()
+    _, _, item, commands, uploads = await dispatch_case(
+        ["Metadata/plate_1.gcode", "Metadata/plate_2.gcode", "Metadata/plate_3.gcode"],
+        plate_id=plate_id,
+        model="H3C",
+        nozzle_diameter=0.4,
+        ams_mapping="[28, 29]",
+        after_upload=report_nozzles if report_after_upload else None,
+    )
+
+    if blocked:
+        assert item.status == "failed"
+        assert "PrintTool 2" in item.error_message
+        assert len(uploads) == int(report_after_upload)
+        assert commands == []
+    else:
+        assert item.status == "printing"
+        assert len(uploads) == len(commands) == 1
+
+
+async def test_h3c_dispatch_checks_known_feed_when_other_plate_slots_are_unmapped(dispatch_case, monkeypatch):
+    printer_status = PrinterState(state="IDLE", nozzle_rack=[{"id": 0, "addr_id": 0, "diameter": 0.2}])
+    monkeypatch.setattr(scheduler_module.printer_manager, "get_status", lambda _printer_id: printer_status)
+    _, _, item, commands, uploads = await dispatch_case(
+        ["Metadata/plate_1.gcode"], model="H3C", nozzle_diameter=0.4, ams_mapping="[28]", plate_one_slots=(1, 3)
+    )
+
+    assert item.status == "failed"
+    assert "PrintTool 1" in item.error_message
+    assert uploads == commands == []
+
+
+@pytest.mark.parametrize("use_ams", [True, False])
+async def test_h3c_dispatch_rechecks_mapped_nozzle_after_upload(dispatch_case, monkeypatch, use_ams):
+    printer_status = PrinterState(state="IDLE")
+    monkeypatch.setattr(scheduler_module.printer_manager, "get_status", lambda _printer_id: printer_status)
+    deleted = []
+
+    async def delete_remote(_ip, _access_code, path, **_kwargs):
+        deleted.append(path)
+        return True
+
+    def report_mismatched_nozzle():
+        printer_status.nozzle_rack = [{"id": 0, "addr_id": 0, "diameter": 0.2}]
+
+    monkeypatch.setattr(scheduler_module, "delete_file_async", delete_remote)
+    _, _, item, commands, uploads = await dispatch_case(
+        ["Metadata/plate_1.gcode"],
+        model="H3C",
+        nozzle_diameter=0.4,
+        ams_mapping="[28]",
+        after_upload=report_mismatched_nozzle,
+        use_ams=use_ams,
+    )
+    assert item.status == "failed"
+    assert "PrintTool 1" in item.error_message
+    assert len(uploads) == 1
+    assert deleted == ["/export.3mf", "/export.3mf"]  # Before upload and after refusal.
+    assert commands == []
+
+
+@pytest.mark.parametrize("no_ams_connected", [False, True])
+async def test_h3c_dispatch_follows_resolved_route_when_stored_ams_is_disabled(
+    dispatch_case, monkeypatch, no_ams_connected
+):
+    printer_status = PrinterState(
+        state="IDLE",
+        raw_data={"ams": []} if no_ams_connected else {},
+        nozzle_rack=[{"id": 0, "addr_id": 0, "diameter": 0.2}],
+    )
+    monkeypatch.setattr(scheduler_module.printer_manager, "get_status", lambda _printer_id: printer_status)
+    _, _, item, commands, uploads = await dispatch_case(
+        ["Metadata/plate_1.gcode"], model="H3C", nozzle_diameter=0.4, ams_mapping="[28]", use_ams=False
+    )
+
+    if no_ams_connected:
+        assert item.status == "printing"
+        assert len(uploads) == len(commands) == 1
+    else:
+        assert item.status == "failed"
+        assert "PrintTool 1" in item.error_message
+        assert uploads == commands == []

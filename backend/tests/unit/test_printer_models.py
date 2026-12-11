@@ -23,7 +23,21 @@ from backend.app.utils.printer_models import (
     normalize_printer_model,
     normalize_printer_model_id,
     supports_nozzle_flow_type,
+    uses_exhaust_fan_label,
 )
+
+
+@pytest.mark.parametrize(
+    "model",
+    ["P2S", "N7", "X2D", "N6", "H2D", "O1D", "H2D Pro", "O1E", "O2D", "H2C", "O1C", "O1C2", "H2S", "O1S", "H3C", "N10"],
+)
+def test_fan_3_is_exhaust_on_supported_models(model):
+    assert uses_exhaust_fan_label(model)
+
+
+@pytest.mark.parametrize("model", ["X1C", "P1S", "A1", None])
+def test_other_models_do_not_use_the_exhaust_label(model):
+    assert not uses_exhaust_fan_label(model)
 
 
 class TestGetRodType:

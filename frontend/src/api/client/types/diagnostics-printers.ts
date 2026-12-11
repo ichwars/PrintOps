@@ -466,6 +466,7 @@ export interface PrinterStatus {
   // Queue: printer is awaiting user ack that the build plate was cleared after a
   // finished/failed print. Persisted across restarts (#961).
   awaiting_plate_clear: boolean;
+  plate_detection_paused?: boolean;
   // AMS drying support
   supports_drying: boolean;
   drying_screen_only?: boolean;

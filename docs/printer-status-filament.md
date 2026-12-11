@@ -2,6 +2,12 @@
 
 REST-Abfragen und laufende WebSocket-Updates verwenden dieselbe AMS-Darstellung.
 
+Pausiert die kamerabasierte Plattenprüfung den Druck, zeigt die Druckerkarte
+**Objekte auf der Druckplatte erkannt**. Nach Schließen des Hinweises oder
+Neuladen der Seite bleibt der Grund sichtbar, solange der Druck pausiert.
+Sobald der Druck fortgesetzt oder beendet wird, verschwindet er.
+[Vorher](images/printer-plate-pause-before.png) und [nachher](images/printer-plate-pause-after.png) mit simuliertem X1C.
+
 In der erweiterten Druckerkarte stehen beim **Druckbett** und bei der
 **Kammer** vorliegende Temperaturen mit den Beschriftungen **Ist** und **Soll**.
 Ein gemeldeter Sollwert von 0 °C bleibt sichtbar. Bei fehlendem Sollwert oder
@@ -50,6 +56,10 @@ Abwesenheitssignal des Druckers. Eine unvollständige Meldung entfernt keine
 anderen Einheiten. Meldet ein Drucker mit einer Düse ausdrücklich kein AMS,
 verwendet der Druckstart den externen Halter. Bei zwei Düsen bleibt die
 Düsenzuordnung maßgeblich.
+
+Wenn das AMS nur eine neue Spulen-UUID meldet, wird eine bereits erfasste
+Spule sofort zugeordnet. Das gilt im internen Lager und in Spoolman auch
+bei gleicher Farbe und gleichem gemeldetem Füllstand.
 
 H2D-Slots werden mit den Düsendaten derselben Meldung ausgewertet. Alte,
 abweichende Düsendaten überstimmen keinen neu gemeldeten Slot. Bleibt die
