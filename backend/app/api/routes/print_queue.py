@@ -9,7 +9,7 @@ from pathlib import Path
 import defusedxml.ElementTree as ET
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import TypeAdapter, ValidationError
-from sqlalchemy import and_, func, inspect, or_, select, update
+from sqlalchemy import and_, func, inspect, or_, select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -19,6 +19,7 @@ from backend.app.api.queue_validation import (
     require_model_target_scope,
 )
 from backend.app.api.routes.library_variants import normalize_model_name, resolve_variant_model
+from backend.app.api.routes.print_queue_batches import ensure_batch_in_scope, router as batch_router
 from backend.app.core.auth import (
     OwnershipAccess,
     RequirePermissionIfAuthEnabled,
@@ -42,7 +43,7 @@ from backend.app.core.row_visibility import (
 from backend.app.models.api_key import APIKey
 from backend.app.models.archive import PrintArchive
 from backend.app.models.library import LibraryFile
-from backend.app.models.print_batch import PrintBatch, PrintBatchPlate
+from backend.app.models.print_batch import PrintBatch
 from backend.app.models.print_queue import PrintQueueItem, PrintQueueVariant
 from backend.app.models.printer import Printer
 from backend.app.models.project import Project
@@ -50,13 +51,6 @@ from backend.app.models.settings import Settings
 from backend.app.models.user import User
 from backend.app.schemas.print_queue import (
     ColorSubstitution,
-    PrintBatchCreate,
-    PrintBatchDispatchRequest,
-    PrintBatchPlateProgress,
-    PrintBatchPlateTarget,
-    PrintBatchResponse,
-    PrintBatchUngroupResponse,
-    PrintBatchUpdate,
     PrintQueueBulkUpdate,
     PrintQueueBulkUpdateResponse,
     PrintQueueItemCreate,
@@ -67,16 +61,11 @@ from backend.app.schemas.print_queue import (
     QueueVariantSummary,
 )
 from backend.app.services.archive_plate_estimates import queue_source_estimate
+from backend.app.services.batch_sequence import WAITING_PREFIX, next_batch_position
 from backend.app.services.filament_deficit import compute_deficit_for_queue_item
 from backend.app.services.filament_requirements import overrides_for_plate
 from backend.app.services.print_batch import (
-    BatchDispatchError,
-    batch_dispatch_lock,
-    batch_jobs_outside_printer_scope,
     delete_or_retain_queue_item,
-    dispatch_remaining,
-    load_progress,
-    refresh_batch_status,
     refresh_batches_after,
     reopen_batch_for_add,
 )
@@ -103,6 +92,7 @@ from backend.app.utils.threemf_tools import (
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/queue", tags=["queue"])
+router.include_router(batch_router)
 
 
 def _ensure_queue_printer_access(user: User | None, item: PrintQueueItem) -> None:
@@ -194,30 +184,6 @@ def _extract_filament_types_from_3mf(file_path: Path, plate_id: int | None = Non
 # in utils/threemf_tools.py so the notification path (main.py) can reuse it
 # without importing from a routes module (#1785).
 _extract_print_time_from_3mf = extract_print_time_from_3mf
-
-
-async def _assert_can_dispatch_batch_sources(db: AsyncSession, batch_id: int, visibility: RowVisibility) -> None:
-    """Check every source a dispatch can clone, including cross-model variants."""
-    members = PrintQueueItem.batch_id == batch_id
-    archive_ids = await db.scalars(
-        select(PrintQueueItem.archive_id).where(members, PrintQueueItem.archive_id.is_not(None)).distinct()
-    )
-    library_ids = set(
-        await db.scalars(
-            select(PrintQueueItem.library_file_id).where(members, PrintQueueItem.library_file_id.is_not(None))
-        )
-    )
-    variant_ids = set(await db.scalars(select(PrintQueueVariant.library_file_id).join(PrintQueueItem).where(members)))
-    if not visibility.can_use_model_target and (
-        variant_ids
-        or await db.scalar(select(PrintQueueItem.id).where(members, PrintQueueItem.target_model.is_not(None)).limit(1))
-    ):
-        require_model_target_scope(visibility)
-    library_ids.update(variant_ids)
-    for archive_id in archive_ids:
-        await require_archive_source(db, archive_id, visibility)
-    for file_id in library_ids:
-        await require_library_source(db, file_id, visibility)
 
 
 async def _resolve_source_path(db: AsyncSession, item: PrintQueueItem) -> Path | None:
@@ -338,6 +304,7 @@ def _enrich_response(item: PrintQueueItem, shortest_first: bool | None = None) -
         "created_by_username": item.created_by.username if item.created_by else None,
         # Batch grouping
         "batch_id": item.batch_id,
+        "batch_position": item.batch_position if item.batch and item.batch.run_in_order else None,
         "batch_name": item.batch.name if item.batch else None,
         # SJF scheduling
         "been_jumped": item.been_jumped,
@@ -436,10 +403,41 @@ def queue_read_query(visibility: RowVisibility):
     )
 
 
-async def enrich_queue_items(db: AsyncSession, items) -> list[PrintQueueItemResponse]:
+async def enrich_queue_items(
+    db: AsyncSession, items, visibility: RowVisibility | None = None
+) -> list[PrintQueueItemResponse]:
     # Queue readers need only the effective ordering bit.
     sjf = await db.scalar(select(Settings.value).where(Settings.key == "queue_shortest_first"))
-    return [_enrich_response(item, str(sjf).lower() == "true") for item in items]
+    responses = [_enrich_response(item, str(sjf).lower() == "true") for item in items]
+    if visibility is None:
+        return responses
+
+    waiting: dict[tuple[int, int], list[PrintQueueItemResponse]] = {}
+    for item in responses:
+        if item.batch_id is not None and item.waiting_reason and item.waiting_reason.startswith(WAITING_PREFIX):
+            ordinal = item.waiting_reason.removeprefix(WAITING_PREFIX)
+            if ordinal.isascii() and ordinal.isdecimal():
+                waiting.setdefault((item.batch_id, int(ordinal)), []).append(item)
+    if waiting:
+        predecessors = await db.scalars(
+            queue_read_query(visibility).where(
+                tuple_(PrintQueueItem.batch_id, PrintQueueItem.batch_position).in_(waiting)
+            )
+        )
+        for predecessor in predecessors:
+            batch_id, position = predecessor.batch_id, predecessor.batch_position
+            if batch_id is None or position is None:
+                continue
+            name = None
+            if predecessor.archive and predecessor.archive.deleted_at is None:
+                name = predecessor.archive.print_name or predecessor.archive.filename
+            elif predecessor.library_file:
+                name = (predecessor.library_file.file_metadata or {}).get(
+                    "print_name"
+                ) or predecessor.library_file.filename
+            for response in waiting[(batch_id, position)]:
+                response.batch_predecessor_name = name
+    return responses
 
 
 @router.get("/", response_model=list[PrintQueueItemResponse])
@@ -491,7 +489,7 @@ async def list_queue(
     if status:
         query = query.where(PrintQueueItem.status.in_([value.strip() for value in status.split(",") if value.strip()]))
 
-    return await enrich_queue_items(db, (await db.scalars(query)).all())
+    return await enrich_queue_items(db, (await db.scalars(query)).all(), visibility)
 
 
 def _print_source_path(stored_path: str) -> Path:
@@ -761,21 +759,27 @@ async def create_queue_items(
     batch_id = None
     if data.batch_id is not None:
         result = await db.execute(select(PrintBatch).where(PrintBatch.id == data.batch_id))
-        existing_batch = result.scalar_one_or_none()
-        if not existing_batch:
+        batch = result.scalar_one_or_none()
+        if batch is None:
             raise HTTPException(404, "Batch not found")
         if (
             current_user is not None
-            and existing_batch.created_by_id is not None
-            and existing_batch.created_by_id != current_user.id
+            and batch.created_by_id is not None
+            and batch.created_by_id != current_user.id
             and not current_user.has_permission(Permission.QUEUE_UPDATE_ALL.value)
         ):
             raise HTTPException(404, "Batch not found")
-        await _ensure_batch_in_scope(db, existing_batch.id, visibility.printer_ids)
-        if not await reopen_batch_for_add(db, existing_batch):
+        await ensure_batch_in_scope(db, batch.id, visibility.printer_ids)
+
+    # Serialize both position sequences with batch dispatch before reserving an existing batch.
+    await lock_queue_positions(db)
+    if batch is not None:
+        accepts_items = await reopen_batch_for_add(db, batch)
+        await ensure_batch_in_scope(db, batch.id, visibility.printer_ids)
+        if not accepts_items:
             raise HTTPException(400, "Cannot add items to a non-active batch")
-        batch = existing_batch
-        batch_id = existing_batch.id
+        await db.refresh(batch, attribute_names=["run_in_order"])
+        batch_id = batch.id
 
     # Create batch if quantity > 1 and no batch_id provided
     if batch_id is None and quantity > 1:
@@ -804,7 +808,6 @@ async def create_queue_items(
 
     # The UI reorders one list, so every producer shares its sequence.
     queue_scope = (PrintQueueItem.status == "pending",)
-    await lock_queue_positions(db)
 
     insert_position = max(1, data.insert_position or 1)
     if data.insert_at_top or data.insert_position is not None:
@@ -836,6 +839,7 @@ async def create_queue_items(
     if ams_mapping_json is None and not wants_live_color_match:
         ams_mapping_json = saved_slicer_ams_mapping(archive, data.printer_id, plate_id)
     print_options = await default_print_options(db, data.model_dump(exclude_unset=True))
+    batch_position = await next_batch_position(db, batch_id) if batch and batch.run_in_order else None
     items = []
     for i in range(quantity):
         item = PrintQueueItem(
@@ -866,6 +870,7 @@ async def create_queue_items(
             status="pending",
             created_by_id=current_user.id if current_user else None,
             batch_id=batch_id,
+            batch_position=batch_position + i if batch_position is not None else None,
             print_time_seconds=cached_print_time,
         )
         db.add(item)
@@ -957,488 +962,6 @@ async def bulk_update_queue_items(
         skipped_count=skipped_count,
         message=f"Updated {updated_count} items"
         + (f", skipped {skipped_count} non-pending/not-owned" if skipped_count else ""),
-    )
-
-
-# --- Batch endpoints ---
-
-
-def _validate_plate_targets(
-    plates: list[PrintBatchPlateTarget] | None,
-) -> list[PrintBatchPlateTarget] | None:
-    """Reject duplicate plates, including NULL, and orders with no target."""
-    if plates is None:
-        return None
-    if not plates:
-        raise HTTPException(400, "plates must contain at least one plate")
-
-    seen: set[int | None] = set()
-    for target in plates:
-        if target.plate_id in seen:
-            label = target.plate_id if target.plate_id is not None else "whole file"
-            raise HTTPException(400, f"Duplicate plate in order: {label}")
-        seen.add(target.plate_id)
-
-    if all(target.quantity_target == 0 for target in plates):
-        raise HTTPException(400, "Order must request at least one print")
-    return plates
-
-
-async def _validate_batch_project(db: AsyncSession, project_id: int | None, current_user: User | None) -> None:
-    """404 on a bogus project id rather than letting the FK blow up as a 500."""
-    if project_id is None:
-        return
-    result = await db.execute(select(Project).where(Project.id == project_id))
-    if not result.scalar_one_or_none():
-        raise HTTPException(404, "Project not found")
-
-
-async def _ensure_batch_in_scope(db: AsyncSession, batch_id: int, printer_scope: set[int] | None) -> None:
-    if printer_scope is not None and await db.scalar(select(batch_jobs_outside_printer_scope(batch_id, printer_scope))):
-        raise HTTPException(404, "Batch not found")
-
-
-async def _load_batch_for_write(
-    db: AsyncSession, batch_id: int, current_user: User | None, printer_scope: set[int] | None, permission: Permission
-) -> PrintBatch:
-    """Fetch a writable batch or return the same 404 as a missing batch."""
-    result = await db.execute(
-        select(PrintBatch).options(selectinload(PrintBatch.plates)).where(PrintBatch.id == batch_id)
-    )
-    batch = result.scalar_one_or_none()
-    if not batch:
-        raise HTTPException(404, "Batch not found")
-    if (
-        current_user is not None
-        and batch.created_by_id is not None
-        and batch.created_by_id != current_user.id
-        and not current_user.has_permission(permission.value)
-    ):
-        raise HTTPException(404, "Batch not found")
-    await _ensure_batch_in_scope(db, batch_id, printer_scope)
-    return batch
-
-
-@router.post("/batches", response_model=PrintBatchResponse)
-async def create_batch(
-    data: PrintBatchCreate,
-    db: AsyncSession = DB_SESSION,
-    access: OwnershipAccess = Depends(require_permission_with_key(Permission.QUEUE_CREATE)),
-):
-    """Group existing pending jobs or create a new order with per-plate targets."""
-    if not data.name or not data.name.strip():
-        raise HTTPException(400, "Batch name is required")
-
-    visibility = await require_queue_creation(db, access.user, access.api_key)
-    current_user = visibility.user
-    plate_targets = _validate_plate_targets(data.plates)
-    await _validate_batch_project(db, data.project_id, current_user)
-
-    archive_id, library_file_id = data.archive_id or None, data.library_file_id or None
-    if archive_id is not None:
-        await require_archive_source(db, archive_id, visibility)
-    if library_file_id is not None:
-        await require_library_source(db, library_file_id, visibility)
-
-    batch = PrintBatch(
-        name=data.name.strip()[:255],
-        archive_id=archive_id,
-        library_file_id=library_file_id,
-        quantity=len(data.item_ids) if data.item_ids else 1,
-        status="active",
-        created_by_id=current_user.id if current_user else None,
-        project_id=data.project_id,
-        due_date=data.due_date,
-        notes=data.notes,
-    )
-    db.add(batch)
-    await db.flush()  # Need batch.id before assigning to items
-
-    if plate_targets is not None:
-        for target in plate_targets:
-            db.add(
-                PrintBatchPlate(
-                    batch_id=batch.id,
-                    plate_id=target.plate_id,
-                    plate_name=target.plate_name,
-                    quantity_target=target.quantity_target,
-                    sort_order=target.sort_order,
-                )
-            )
-        # The legacy `quantity` column is display-only; keep it meaningful for
-        # anything still reading it by making it the order's total.
-        batch.quantity = max(1, sum(t.quantity_target for t in plate_targets))
-
-    assigned = 0
-    if data.item_ids:
-        result = await db.execute(select(PrintQueueItem).where(PrintQueueItem.id.in_(data.item_ids)).with_for_update())
-        items = result.scalars().all()
-        for item in items:
-            if item.status != "pending":
-                continue
-            if item.printer_id is not None and not visibility.allows_printer(item.printer_id):
-                continue
-            if item.batch_id is not None:
-                continue
-            if (
-                current_user is not None
-                and item.created_by_id != current_user.id
-                and not current_user.has_permission(Permission.QUEUE_UPDATE_ALL.value)
-            ):
-                continue
-            item.batch_id = batch.id
-            assigned += 1
-        batch.quantity = max(assigned, 1)
-
-    await db.commit()
-    await db.refresh(batch)
-
-    logger.info("Created batch %s '%s' with %s assigned items", batch.id, batch.name, assigned)
-    return await _build_batch_response(db, batch)
-
-
-@router.patch("/batches/{batch_id}", response_model=PrintBatchResponse)
-async def update_batch(
-    batch_id: int,
-    data: PrintBatchUpdate,
-    db: AsyncSession = DB_SESSION,
-    access: OwnershipAccess = Depends(require_permission_with_key(Permission.QUEUE_UPDATE_OWN)),
-):
-    """Edit an order's header and targets, retaining previously dispatched jobs."""
-    visibility = await resolve_row_visibility(db, access.user, access.api_key)
-    current_user = visibility.user
-    async with batch_dispatch_lock(db, batch_id):
-        batch = await _load_batch_for_write(
-            db, batch_id, current_user, visibility.printer_ids, Permission.QUEUE_UPDATE_ALL
-        )
-        if "legacy_status" in data.model_fields_set:
-            raise HTTPException(400, "Batch status is managed by the queue. Use DELETE to cancel the batch.")
-
-        plate_targets = _validate_plate_targets(data.plates)
-        if data.project_id is not None:
-            await _validate_batch_project(db, data.project_id, current_user)
-
-        if data.name is not None:
-            if not data.name.strip():
-                raise HTTPException(400, "Batch name is required")
-            batch.name = data.name.strip()[:255]
-        if data.project_id is not None:
-            batch.project_id = data.project_id
-        if data.due_date is not None:
-            batch.due_date = data.due_date
-        if data.notes is not None:
-            batch.notes = data.notes
-
-        if plate_targets is not None:
-            existing = {row.plate_id: row for row in batch.plates}
-            for target in plate_targets:
-                row = existing.pop(target.plate_id, None)
-                if row is None:
-                    db.add(
-                        PrintBatchPlate(
-                            batch_id=batch.id,
-                            plate_id=target.plate_id,
-                            plate_name=target.plate_name,
-                            quantity_target=target.quantity_target,
-                            sort_order=target.sort_order,
-                        )
-                    )
-                else:
-                    row.quantity_target = target.quantity_target
-                    row.sort_order = target.sort_order
-                    if target.plate_name is not None:
-                        row.plate_name = target.plate_name
-            # Plates absent from the payload are dropped — the list is the order.
-            for orphan in existing.values():
-                await db.delete(orphan)
-            batch.quantity = max(1, sum(t.quantity_target for t in plate_targets))
-
-        await db.flush()
-        await db.refresh(batch)
-        await refresh_batch_status(db, batch)
-        await db.commit()
-        await db.refresh(batch)
-
-    logger.info("Updated batch %s", batch.id)
-    return await _build_batch_response(db, batch)
-
-
-@router.post("/batches/{batch_id}/dispatch", response_model=PrintBatchResponse)
-async def dispatch_batch(
-    batch_id: int,
-    data: PrintBatchDispatchRequest,
-    db: AsyncSession = DB_SESSION,
-    access: OwnershipAccess = Depends(require_permission_with_key(Permission.QUEUE_CREATE)),
-):
-    """Queue the runs this order still owes (#342).
-
-    Each new item is cloned from the most recent item for the same plate in
-    this batch, so it inherits the printer/model target, AMS mapping, filament
-    overrides and print options the user already chose — and the validation
-    those went through at creation time.
-    """
-    visibility = await require_queue_creation(db, access.user, access.api_key)
-    current_user = visibility.user
-    async with batch_dispatch_lock(db, batch_id):
-        batch = await _load_batch_for_write(
-            db, batch_id, current_user, visibility.printer_ids, Permission.QUEUE_UPDATE_ALL
-        )
-        if batch.status == "cancelled":
-            raise HTTPException(400, "Cannot dispatch a cancelled batch")
-        await _assert_can_dispatch_batch_sources(db, batch.id, visibility)
-        try:
-            created = await dispatch_remaining(
-                db,
-                batch,
-                plate_id=data.plate_id,
-                only_plate=data.only_plate,
-                limit=data.limit,
-                created_by_id=current_user.id if current_user else None,
-            )
-        except BatchDispatchError as exc:
-            raise HTTPException(400, str(exc)) from exc
-
-        await db.commit()
-        await db.refresh(batch)
-
-    logger.info("Batch %s dispatched %d item(s)", batch.id, len(created))
-    await announce_queue_jobs_added([item.id for item in created])
-    return await _build_batch_response(db, batch)
-
-
-@router.post("/batches/{batch_id}/ungroup", response_model=PrintBatchUngroupResponse)
-async def ungroup_batch(
-    batch_id: int,
-    db: AsyncSession = DB_SESSION,
-    access: OwnershipAccess = Depends(require_permission_with_key(Permission.QUEUE_UPDATE_OWN)),
-):
-    """Disband a batch: clear batch_id from all members and delete the batch row.
-
-    Items stay in the queue. Only ungroups items the caller owns (unless they
-    hold QUEUE_UPDATE_ALL). A batch with all members ungrouped is deleted.
-    """
-    result = await db.execute(select(PrintBatch).where(PrintBatch.id == batch_id))
-    batch = result.scalar_one_or_none()
-    if not batch:
-        raise HTTPException(404, "Batch not found")
-
-    visibility = await resolve_row_visibility(db, access.user, access.api_key)
-    current_user = visibility.user
-    can_modify_all = current_user is None or current_user.has_permission(Permission.QUEUE_UPDATE_ALL.value)
-    if not can_modify_all and batch.created_by_id != (current_user.id if current_user else None):
-        raise HTTPException(404, "Batch not found")
-
-    await _ensure_batch_in_scope(db, batch_id, visibility.printer_ids)
-    result = await db.execute(select(PrintQueueItem).where(PrintQueueItem.batch_id == batch_id))
-    items = result.scalars().all()
-    ungrouped = 0
-    remaining = 0
-    for item in items:
-        if not can_modify_all and item.created_by_id != (current_user.id if current_user else None):
-            remaining += 1
-            continue
-        item.batch_id = None
-        ungrouped += 1
-
-    # Delete the batch row only when all members were ungrouped — otherwise it
-    # still owns the items the caller couldn't touch.
-    if remaining == 0:
-        await db.delete(batch)
-
-    await db.commit()
-
-    logger.info("Ungrouped batch %s (%s items)", batch_id, ungrouped)
-    return PrintBatchUngroupResponse(
-        ungrouped_count=ungrouped,
-        message=f"Ungrouped {ungrouped} item(s)",
-    )
-
-
-@router.get("/batches", response_model=list[PrintBatchResponse])
-async def list_batches(
-    status: str | None = Query(None, description="Filter by status (active, completed, cancelled)"),
-    db: AsyncSession = DB_SESSION,
-    access: OwnershipAccess = Depends(
-        require_ownership_permission(
-            Permission.QUEUE_READ_ALL,
-            Permission.QUEUE_READ_OWN,
-            include_api_key=True,
-        )
-    ),
-):
-    """List print batches with progress stats.
-
-    Batches with neither queue items nor per-plate targets are omitted. Those
-    are empty shells — a grouping whose items were deleted with their source
-    archive, or a create that never got as far as adding any — and they carry
-    nothing to show, track or dispatch. A brand-new order is still listed
-    before its first dispatch, because its targets say what it owes.
-    """
-    current_user, can_read_all, _ = access
-    query = (
-        select(PrintBatch)
-        .where(
-            select(PrintQueueItem.id).where(PrintQueueItem.batch_id == PrintBatch.id).exists()
-            | select(PrintBatchPlate.id).where(PrintBatchPlate.batch_id == PrintBatch.id).exists()
-        )
-        .order_by(PrintBatch.created_at.desc())
-    )
-    if status:
-        query = query.where(PrintBatch.status == status)
-    if current_user is not None and not can_read_all:
-        query = query.where(PrintBatch.created_by_id == current_user.id)
-    if (scope := access.printer_ids) is not None:
-        query = query.where(~batch_jobs_outside_printer_scope(PrintBatch.id, scope))
-    result = await db.execute(query)
-    batches = result.scalars().all()
-
-    # Resolve creator names in one query rather than one per batch.
-    creator_ids = {b.created_by_id for b in batches if b.created_by_id is not None}
-    usernames: dict[int, str] = {}
-    if creator_ids:
-        rows = await db.execute(select(User.id, User.username).where(User.id.in_(creator_ids)))
-        usernames = {row[0]: row[1] for row in rows.all()}
-
-    return [await _build_batch_response(db, batch, usernames=usernames) for batch in batches]
-
-
-@router.get("/batches/{batch_id}", response_model=PrintBatchResponse)
-async def get_batch(
-    batch_id: int,
-    db: AsyncSession = DB_SESSION,
-    access: OwnershipAccess = Depends(
-        require_ownership_permission(
-            Permission.QUEUE_READ_ALL,
-            Permission.QUEUE_READ_OWN,
-            include_api_key=True,
-        )
-    ),
-):
-    """Get a print batch with progress stats."""
-    current_user, can_read_all, _ = access
-    result = await db.execute(select(PrintBatch).where(PrintBatch.id == batch_id))
-    batch = result.scalar_one_or_none()
-    if not batch:
-        raise HTTPException(404, "Batch not found")
-    if (
-        current_user is not None
-        and not can_read_all
-        and (batch.created_by_id is None or batch.created_by_id != current_user.id)
-    ):
-        raise HTTPException(404, "Batch not found")
-    await _ensure_batch_in_scope(db, batch_id, access.printer_ids)
-    return await _build_batch_response(db, batch)
-
-
-@router.delete("/batches/{batch_id}")
-async def cancel_batch(
-    batch_id: int,
-    db: AsyncSession = DB_SESSION,
-    access: OwnershipAccess = Depends(require_permission_with_key(Permission.QUEUE_DELETE_ALL)),
-):
-    """Cancel all pending items in a batch and mark batch as cancelled."""
-    async with batch_dispatch_lock(db, batch_id):
-        batch = await db.scalar(select(PrintBatch).where(PrintBatch.id == batch_id).with_for_update())
-        if batch is None:
-            raise HTTPException(404, "Batch not found")
-        await _ensure_batch_in_scope(db, batch_id, access.printer_ids)
-        cancelled_ids = (
-            await db.scalars(
-                update(PrintQueueItem)
-                .where(PrintQueueItem.batch_id == batch_id, PrintQueueItem.status == "pending")
-                .values(status="cancelled", completed_at=datetime.now(timezone.utc))
-                .returning(PrintQueueItem.id)
-            )
-        ).all()
-        batch.status = "cancelled"
-        await db.commit()
-
-    from backend.app.services.print_scheduler import scheduler
-
-    for item_id in cancelled_ids:
-        scheduler.notify_dispatch_cancelled(item_id)
-    return {"message": f"Batch cancelled, {len(cancelled_ids)} pending items cancelled"}
-
-
-async def _build_batch_response(
-    db: AsyncSession, batch: PrintBatch, *, usernames: dict[int, str] | None = None
-) -> PrintBatchResponse:
-    """Build a batch response with per-plate progress derived from queue items.
-
-    ``usernames`` lets the list endpoint resolve every creator in one query
-    instead of one per batch.
-    """
-    progress = await load_progress(db, batch)
-
-    created_by_username = None
-    if batch.created_by_id:
-        if usernames is not None:
-            created_by_username = usernames.get(batch.created_by_id)
-        else:
-            result = await db.execute(select(User).where(User.id == batch.created_by_id))
-            user = result.scalar_one_or_none()
-            if user:
-                created_by_username = user.username
-
-    return PrintBatchResponse(
-        id=batch.id,
-        name=batch.name,
-        archive_id=batch.archive_id,
-        library_file_id=batch.library_file_id,
-        quantity=batch.quantity,
-        status=batch.status,
-        created_at=batch.created_at,
-        completed_at=batch.completed_at,
-        created_by_id=batch.created_by_id,
-        created_by_username=created_by_username,
-        project_id=batch.project_id,
-        due_date=batch.due_date,
-        notes=batch.notes,
-        pending_count=progress.pending,
-        printing_count=progress.printing,
-        completed_count=progress.completed,
-        accepted_count=progress.accepted,
-        unconfirmed_count=progress.unconfirmed,
-        rejected_count=progress.rejected,
-        good_quantity=progress.good_quantity,
-        reject_quantity=progress.reject_quantity,
-        failed_count=progress.failed,
-        cancelled_count=progress.cancelled,
-        skipped_count=progress.skipped,
-        has_targets=progress.has_targets,
-        target_count=progress.target,
-        remaining_count=progress.remaining,
-        dispatchable_count=progress.dispatchable_remaining,
-        actual_cost=progress.actual_cost,
-        estimated_remaining_cost=progress.estimated_remaining_cost,
-        filament_used_grams=progress.filament_used_grams,
-        print_time_seconds=progress.print_time_seconds,
-        plates=[
-            PrintBatchPlateProgress(
-                plate_id=plate.plate_id,
-                plate_name=plate.plate_name,
-                quantity_target=plate.quantity_target,
-                dispatched=plate.dispatched,
-                remaining=plate.remaining,
-                pending_count=plate.pending,
-                printing_count=plate.printing,
-                completed_count=plate.completed,
-                accepted_count=plate.accepted,
-                unconfirmed_count=plate.unconfirmed,
-                rejected_count=plate.rejected,
-                good_quantity=plate.good_quantity,
-                reject_quantity=plate.reject_quantity,
-                failed_count=plate.failed,
-                cancelled_count=plate.cancelled,
-                skipped_count=plate.skipped,
-                actual_cost=plate.actual_cost,
-                estimated_remaining_cost=plate.estimated_remaining_cost,
-                filament_used_grams=plate.filament_used_grams,
-                print_time_seconds=plate.print_time_seconds,
-                can_dispatch=plate.can_dispatch,
-            )
-            for plate in progress.plates
-        ],
     )
 
 

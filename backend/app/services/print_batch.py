@@ -31,6 +31,7 @@ from sqlalchemy.orm import selectinload
 from backend.app.models.print_batch import PrintBatch, PrintBatchPlate
 from backend.app.models.print_log import PrintLogEntry
 from backend.app.models.print_queue import PrintQueueItem, PrintQueueVariant
+from backend.app.services.batch_sequence import next_batch_position, sequence_head
 from backend.app.services.queue_item_printer import drop_printer_resolved
 from backend.app.services.queue_position import next_queue_position
 
@@ -470,6 +471,9 @@ async def refresh_batch_status(db: AsyncSession, batch: PrintBatch) -> bool:
         logger.info("Batch %s fulfilled — marked completed", batch.id)
         return True
 
+    if batch.run_in_order and await sequence_head(db, batch.id) is not None:
+        return False
+
     # A grouping whose every item was cancelled one at a time is finished, but
     # nothing was produced, so "completed" would be a lie and `is_fulfilled`
     # rightly refuses it (its derived target is zero). Left alone it would sit
@@ -653,6 +657,19 @@ async def _open_batch_needing_last_source(db: AsyncSession, item: PrintQueueItem
 
 async def remove_queue_item_in_transaction(db: AsyncSession, item: PrintQueueItem) -> dict[str, object]:
     """Apply the local batch retention rule under the caller's transaction and locks."""
+    if item.batch_position is not None and not item.batch_step_skipped and item.status != "completed":
+        batch = await db.get(PrintBatch, item.batch_id)
+        if batch is not None and batch.run_in_order and batch.status != "cancelled":
+            if item.status == "pending":
+                item.status = "cancelled"
+                item.completed_at = datetime.now(timezone.utc)
+            return {
+                "message": "Queue item retained as an unfinished ordered batch step",
+                "deleted": False,
+                "batch_id": batch.id,
+                "batch_name": batch.name,
+                "retention_reason": "ordered_batch_step",
+            }
     protected_batch = await _open_batch_needing_last_source(db, item)
     if protected_batch is None:
         await db.delete(item)
@@ -766,6 +783,7 @@ async def dispatch_remaining(
         targets = [p for p in targets if p.plate_id == plate_id]
 
     created: list[PrintQueueItem] = []
+    batch_position = await next_batch_position(db, batch.id) if batch.run_in_order else None
     stranded: list[PlateProgress] = []
 
     for plate in targets:
@@ -795,6 +813,9 @@ async def dispatch_remaining(
 
         for _ in range(wanted):
             clone = _clone_queue_item(source, position=position, created_by_id=created_by_id)
+            if batch_position is not None:
+                clone.batch_position = batch_position
+                batch_position += 1
             position += 1
             db.add(clone)
             await db.flush()

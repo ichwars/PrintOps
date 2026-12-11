@@ -107,6 +107,27 @@ abgelehnter Start wird in beiden Wartephasen erkannt. Eine MQTT-Neuverbindung
 sendet keine Befehle der vorherigen Verbindung erneut. Diese Abläufe ersetzen
 keine Bestätigung des tatsächlichen Druckstarts durch den Drucker.
 
+## Stapel in fester Reihenfolge drucken
+
+Aktiviere **In Batch-Reihenfolge drucken** beim Gruppieren oder im Stapel-Tab.
+PrintOps übernimmt die Reihenfolge der wartenden Aufträge. Neue Schritte
+werden hinten angehängt. Die Stapelreihenfolge bleibt beim Umsortieren der
+allgemeinen Warteschlange erhalten.
+
+Nur der erste offene Schritt kann starten. Geplante Startzeit,
+Materialprüfung und Plattenfreigabe gelten auch für diesen Schritt. Solange
+er wartet, läuft oder fehlgeschlagen ist, zeigen die folgenden Aufträge seine
+Schrittnummer und bei vorhandener Leseberechtigung seinen Namen an. Andere
+Stapel und Einzelaufträge können weiterlaufen.
+
+Bei einem fehlgeschlagenen oder abgebrochenen ersten Schritt kannst du im
+Stapel-Tab **Erneut versuchen** oder **Schritt überspringen** wählen. Das
+Überspringen erfordert eine Bestätigung. Der Drucklauf bleibt im Verlauf
+erhalten. Ein übersprungener Schritt erfüllt keine offene Sollmenge und
+wird beim Fortsetzen am Drucker nicht erneut eingeplant. Beim Wiederholen
+eines Modellauftrags wählt PrintOps erneut einen passenden Drucker aus.
+Fest zugewiesene Drucker bleiben erhalten. Solange ein offener Schritt eine
+Archivdatei benötigt, ist diese vor manueller und automatischer Löschung geschützt.
 ## Geplante Drucke bearbeiten
 
 Der Druckdialog zeigt Datum und Uhrzeit in der lokalen Zeitzone des Browsers.
@@ -120,6 +141,11 @@ gespeicherte Zeitpunkt erhalten, wenn Datum und Uhrzeit gleich bleiben.
 Die Queue-API rechnet beim Bearbeiten eines Termins explizite UTC-Offsets in
 UTC um. Die Antwort verwendet einen ISO-Zeitstempel mit `Z`.
 
+- `POST /api/v1/queue/batches` und `PATCH /api/v1/queue/batches/{batch_id}`
+  unterstützen die optionale Einstellung `run_in_order`.
+- `POST /api/v1/queue/batches/{batch_id}/steps/{item_id}/retry` und
+  `POST /api/v1/queue/batches/{batch_id}/steps/{item_id}/skip` bearbeiten den
+  blockierten ersten Schritt mit den bestehenden Queue- und Druckerrechten.
 - `GET /api/v1/queue/?status=pending,printing` akzeptiert mehrere durch Komma
   getrennte Statuswerte.
 - `POST /api/v1/queue/7/start` kann bei fehlendem Filament `409` mit

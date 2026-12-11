@@ -41,6 +41,7 @@ from backend.app.services.bambu_ftp import (
     with_ftp_retry,
 )
 from backend.app.services.bambu_print_identity import print_start_rejection
+from backend.app.services.batch_sequence import batch_dispatch_candidates
 from backend.app.services.drying_ownership import claim_queue_item, reserved_printers
 from backend.app.services.filament_deficit import compute_deficit_for_queue_item, describe_filament_shortage
 from backend.app.services.filament_low_monitor import FilamentLowMonitor
@@ -609,8 +610,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
             library_rows = LibraryRowClaims()
 
             model_wake_attempted = False
-            for item in items:
-                # Check scheduled time first (scheduled_time is stored in UTC from ISO string)
+            for item in await batch_dispatch_candidates(db, items):
                 if item.scheduled_time:
                     sched = item.scheduled_time
                     if sched.tzinfo is None:
