@@ -2,7 +2,7 @@ import { TablePagination } from './ui/TablePagination';
 import { useTablePagination } from '../hooks/useTablePagination';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Film, Images, Loader2 } from 'lucide-react';
+import { Film, Images, Loader2, Video } from 'lucide-react';
 import { api, type PrintLogEntry } from '../api/client';
 import { useAuth } from '../contexts/AuthContext';
 import { ConfirmOutcomeDialog } from './ConfirmOutcomeDialog';
@@ -33,7 +33,7 @@ export function PrintLogTable({ archiveId }: PrintLogTableProps) {
   const { t } = useTranslation();
   const { canModify } = useAuth();
   const [inspectRunId, setInspectRunId] = useState<number | null>(null);
-  const [media, setMedia] = useState<{ run: PrintLogEntry; kind: 'photos' | 'timelapse' } | null>(null);
+  const [media, setMedia] = useState<{ run: PrintLogEntry; kind: 'photos' | 'timelapse' | 'layer' } | null>(null);
   const { data, isLoading } = useQuery({
     queryKey: ['archive-runs', archiveId],
     queryFn: () => api.getArchiveRuns(archiveId),
@@ -91,12 +91,17 @@ export function PrintLogTable({ archiveId }: PrintLogTableProps) {
                 </td>
                 <td className={`py-1.5 pr-2 font-medium ${statusClass}`}>
                   {t(`archives.runLog.status.${run.status}`, { defaultValue: run.status })}
-                  {(run.has_timelapse || Boolean(run.photos?.length)) && (
+                  {(run.has_timelapse || run.has_layer_timelapse || Boolean(run.photos?.length)) && (
                     <span className="flex gap-2 pt-1">
                       {run.has_timelapse && <button type="button" className="text-bambu-green"
                         title={t('archives.card.viewTimelapse')} aria-label={t('archives.card.viewTimelapse')}
                         onClick={() => setMedia({ run, kind: 'timelapse' })}>
                         <Film className="h-4 w-4" />
+                      </button>}
+                      {run.has_layer_timelapse && <button type="button" className="text-bambu-green"
+                        title={t('archives.card.viewLayerTimelapse')} aria-label={t('archives.card.viewLayerTimelapse')}
+                        onClick={() => setMedia({ run, kind: 'layer' })}>
+                        <Video className="h-4 w-4" />
                       </button>}
                       {Boolean(run.photos?.length) && <button type="button" className="text-bambu-green"
                         title={run.photos?.length === 1 ? t('archives.card.viewPhoto') : t('archives.card.viewPhotos', { count: run.photos?.length })}
@@ -150,10 +155,12 @@ export function PrintLogTable({ archiveId }: PrintLogTableProps) {
         getPhotoUrl={(filename) => api.getArchivePhotoUrl(archiveId, filename, media.run.id)}
         onClose={() => setMedia(null)}
       />}
-      {media?.kind === 'timelapse' && <TimelapseViewer
-        src={api.getArchiveTimelapse(archiveId, media.run.id)}
-        title={media.run.print_name ?? t('archives.card.viewTimelapse')}
-        downloadFilename={`timelapse-${media.run.id}.mp4`}
+      {media && media.kind !== 'photos' && <TimelapseViewer
+        src={media.kind === 'layer'
+          ? api.getArchiveTimelapse(archiveId, media.run.id, 'layer')
+          : api.getArchiveTimelapse(archiveId, media.run.id)}
+        title={media.kind === 'layer' ? t('archives.card.viewLayerTimelapse') : (media.run.print_name ?? t('archives.card.viewTimelapse'))}
+        downloadFilename={`${media.kind}-timelapse-${media.run.id}.mp4`}
         onClose={() => setMedia(null)}
       />}
       {inspectRunId !== null && <ConfirmOutcomeDialog archiveId={archiveId} runId={inspectRunId} onClose={() => setInspectRunId(null)} />}

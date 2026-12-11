@@ -99,21 +99,30 @@ and suggests a restart if the condition persists.
 A download or camera stitch that finishes after the archive starts another
 run cannot attach its old video to that new run. Deleting the archive or
 attaching another video during a pending file write also prevents the stale
-write from claiming the recording. A recording from the configured external
-camera can replace the printer recording of the same run. Replaced or deleted
-files remain on disk while another archive references them. Existing video
-files are not overwritten by a new attachment or conversion.
+write from claiming the recording. PrintOps stores the printer video and the
+external camera timelapse separately. Either recording can arrive first.
+Open the video viewer on the archive card to switch between both recordings,
+or open the print history to play either recording for a particular run.
+The archive editor works on the primary recording. The external camera
+recording is available for playback and download.
+
+The archive media endpoint accepts `source=primary` or `source=layer` together
+with the existing `run_id` parameter. Without a source selector it serves the
+primary recording when available and falls back to the external camera.
+Older single-recording archives retain their existing links.
+Replaced or deleted files remain on disk while another archive or run
+references them.
 
 Automatic matching excludes recordings already held by another archive on the
 same printer, including recordings whose AVI extension became MP4. Manual
 selection still offers them so an earlier wrong association can be corrected.
 Attachments, deletions and finished conversions refresh open Archives pages.
 
-Starting a new print clears the archive's active recording link so the next
-scan and finish photo use the current run. PrintOps removes the previous
-video only when it belongs to the same known plate and no archive references
-it. Videos of other plates and older videos with no recorded plate stay in
-the archive directory. The archive card shows the currently linked video.
+Starting a new print clears the archive card's active recording links so the
+next scan and finish photo use the current run. A pair of recordings remains
+available in the previous run's history. Existing cleanup for older primary
+recordings still applies to the same known plate when there is no paired
+external recording.
 
 Layer recordings get between five minutes and one hour to encode, based on
 their frame count. If encoding fails after it starts, the source frames and
@@ -206,14 +215,15 @@ time budget.
 ## Recordings in print history
 
 An archive can hold prints from several printers. Open its print history to see
-the photos and recording for each run you can access. The video count on the
-archive opens the run history when several recordings are available. Starting a
-new print of the same plate replaces that plate's recording. Videos for other
-plates and finish photos stay linked to their original runs.
+the photos and recordings for each run you can access. The video button opens
+the current recordings or the run history if there are recordings from earlier
+runs. If both sources recorded a run, both videos stay available in its history
+after a reprint. Videos for other plates and finish photos stay linked to their
+original runs.
 
 An API client can read `latest_run_id` on an archive and choose a specific run
 with `GET /api/v1/archives/{id}?run_id={run_id}`. The run history at
 `/api/v1/archives/{id}/runs` includes the plate, time and material estimates,
-photo names and whether the run has a timelapse. Pass `run_id` to the archive
-photo or timelapse endpoint to retrieve that run's media. The same archive
+photo names and records which timelapse sources are available. Pass `run_id` to
+the archive photo or timelapse endpoint to retrieve that run's media. Archive
 ownership and printer permissions apply to these requests.

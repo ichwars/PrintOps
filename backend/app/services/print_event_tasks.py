@@ -342,6 +342,8 @@ async def complete_layer_timelapse(
                         archive_id,
                         timelapse_data,
                         "layer_timelapse.mp4",
+                        layer=True,
+                        replace=False,
                         expected_started_at=run_started_at,
                         **({"plate_id": plate_id} if plate_id is not None else {}),
                         **({"run_id": run_id, "printer_id": printer_id} if run_id is not None else {}),

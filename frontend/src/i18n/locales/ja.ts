@@ -3395,6 +3395,7 @@ export default {
       openSource3mf: 'ソース3MFをBambu Studioで開く（右クリックでオプション表示）',
       downloadF3d: 'Fusion 360デザインファイルをダウンロード',
       viewTimelapse: 'タイムラプスを表示',
+      viewLayerTimelapse: "外部カメラのタイムラプスを表示",
       viewTimelapses: 'タイムラプス {{count}} 件を表示',
       viewPhoto: '写真を表示',
       viewPhotos: '{{count}}枚の写真を表示',
