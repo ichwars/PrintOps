@@ -3046,6 +3046,7 @@ export default {
     firmwareUpdateButton: 'Actualizar',
     // Plate detection
     plateDetection: {
+      pauseReason: 'Se detectaron objetos en la placa de impresión',
       noPermission: 'No tiene permiso para actualizar impresoras',
       enabledClick: 'Comprobación de cama activada - Haga clic para desactivar',
       disabledClick: 'Comprobación de cama desactivada - Haga clic para activar',

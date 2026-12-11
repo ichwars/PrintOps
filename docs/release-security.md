@@ -61,6 +61,24 @@ The container workflow validates the release tag format, builds multi-platform
 images for `linux/amd64` and `linux/arm64`, publishes BuildKit provenance and
 SBOM metadata, then attests the pushed registry digest.
 
+The container builds FFmpeg and ffprobe from the official FFmpeg 9.1 source
+release. The Dockerfile checks the pinned SHA-256 and verifies the signature
+against the published FFmpeg release key fingerprint before extracting the
+archive. The build applies Debian's compiler and linker hardening flags. The
+shipped image includes the signed corresponding source and license
+files in `/usr/local/share/doc/ffmpeg/`. Container CI checks the installed
+version and exercises representative camera and timelapse media operations.
+When updating FFmpeg, verify the release signature and update the Dockerfile
+digest and the container runtime test together. Native installations still use
+the system package manager, and the Windows installer has a separate FFmpeg
+bundle and verification step.
+
+The container package scan tracks Debian dependencies. Weekly security
+maintenance and release verification also check the source-built FFmpeg
+version and applicable advisories against the
+[FFmpeg security page](https://ffmpeg.org/security.html) and the
+[Debian tracker for FFmpeg](https://security-tracker.debian.org/tracker/source-package/ffmpeg).
+
 Image tags are assigned by release type:
 
 - stable tags first publish `<version>`; publication of the verified GitHub

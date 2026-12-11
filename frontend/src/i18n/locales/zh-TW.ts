@@ -3040,6 +3040,7 @@ export default {
     firmwareUpdateButton: '更新',
     // Plate detection
     plateDetection: {
+      pauseReason: '偵測到列印板上有物體',
       noPermission: '您沒有更新印表機的權限',
       enabledClick: '列印板檢查已啟用 - 點選停用',
       disabledClick: '列印板檢查已停用 - 點選啟用',

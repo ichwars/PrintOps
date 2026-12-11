@@ -55,9 +55,11 @@ assert_startup_error "no .crt files" -e USE_SYSTEM_TRUST_STORE=1
 run_hardened -i "$IMAGE" python - <<'PY'
 from pathlib import Path
 import os
+import shutil
 import socket
 
 assert (os.getuid(), os.getgid()) == (1000, 1000)
+assert shutil.which("ssh") is None  # SpoolBuddy uses in-process AsyncSSH.
 status = Path("/proc/self/status").read_text(encoding="utf-8")
 cap_eff = next(line.split()[1] for line in status.splitlines() if line.startswith("CapEff:"))
 assert int(cap_eff, 16) == 1 << 10, cap_eff  # CAP_NET_BIND_SERVICE
@@ -66,6 +68,34 @@ for port in (322, 990):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", port))
 PY
+
+# Exercise the same media tools as the camera and timelapse services in the
+# shipped image, without a network or a printer.
+run_hardened "$IMAGE" sh -ec '
+  test "$(command -v ffmpeg)" = /usr/local/bin/ffmpeg
+  test "$(command -v ffprobe)" = /usr/local/bin/ffprobe
+  ffmpeg -version | grep -E "^ffmpeg version 9\.1([[:space:]]|$)"
+  ffprobe -version | grep -E "^ffprobe version 9\.1([[:space:]]|$)"
+  test -s /usr/local/share/doc/ffmpeg/ffmpeg-9.1.tar.xz
+  test -s /usr/local/share/doc/ffmpeg/ffmpeg-9.1.tar.xz.asc
+  if dpkg-query -W -f="\${db:Status-Status}\n" ffmpeg libavformat61 2>/dev/null | grep -Fxq installed; then
+    echo "Debian FFmpeg or its old libavformat is still installed" >&2
+    exit 1
+  fi
+  ffmpeg -hide_banner -h demuxer=rtsp | grep -F -- "-rtsp_transport"
+  ffmpeg -hide_banner -protocols | grep -E "^[[:space:]]+tls$"
+
+  media="$(mktemp -d)"
+  trap '\''rm -rf -- "$media"'\'' EXIT
+  ffmpeg -v error -f lavfi -i testsrc2=size=128x72:rate=10 -f lavfi -i sine \
+    -t 0.5 -c:v libx264 -pix_fmt yuv420p -c:a aac "$media/test.mp4"
+  ffprobe -v error -select_streams v:0 -show_entries stream=codec_name \
+    -of default=nw=1:nk=1 "$media/test.mp4" | grep -Fx h264
+  ffprobe -v error -select_streams a:0 -show_entries stream=codec_name \
+    -of default=nw=1:nk=1 "$media/test.mp4" | grep -Fx aac
+  ffmpeg -v error -i "$media/test.mp4" -frames:v 1 -c:v mjpeg -f image2pipe "$media/frame.jpg"
+  test -s "$media/frame.jpg"
+'
 
 # The mount is read-only. A custom CA must be usable without modifying /etc
 # or losing the distribution's default trust anchors.

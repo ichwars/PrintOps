@@ -3077,6 +3077,7 @@ export default {
     firmwareUpdateButton: 'Aktualisieren',
     // Plate detection
     plateDetection: {
+      pauseReason: 'Objekte auf der Druckplatte erkannt',
       noPermission: 'Sie haben keine Berechtigung, Drucker zu aktualisieren',
       enabledClick: 'Plattenprüfung aktiviert - Klicken zum Deaktivieren',
       disabledClick: 'Plattenprüfung deaktiviert - Klicken zum Aktivieren',

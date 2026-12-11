@@ -498,6 +498,7 @@ class PrinterStatus(BaseModel):
     name: str
     connected: bool
     state: str | None = None
+    plate_detection_paused: bool = False
     current_print: str | None = None
     subtask_name: str | None = None
     gcode_file: str | None = None

@@ -3083,6 +3083,7 @@ export default {
     firmwareUpdateButton: "Bijwerken",
     // Plate detection
     plateDetection: {
+      pauseReason: 'Objecten gedetecteerd op de printplaat',
       noPermission: "Je hebt geen toestemming om printers bij te werken",
       enabledClick: "Plaatcontrole ingeschakeld - Klik om uit te schakelen",
       disabledClick: "Plaatcontrole uitgeschakeld - Klik om in te schakelen",

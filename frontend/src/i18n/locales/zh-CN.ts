@@ -3040,6 +3040,7 @@ export default {
     firmwareUpdateButton: '更新',
     // Plate detection
     plateDetection: {
+      pauseReason: '检测到打印板上有物体',
       noPermission: '您没有更新打印机的权限',
       enabledClick: '打印板检查已启用 - 点击禁用',
       disabledClick: '打印板检查已禁用 - 点击启用',

@@ -3081,6 +3081,7 @@ export default {
     firmwareUpdateButton: 'Update',
     // Plate detection
     plateDetection: {
+      pauseReason: 'Objects detected on build plate',
       noPermission: 'You do not have permission to update printers',
       enabledClick: 'Plate check enabled - Click to disable',
       disabledClick: 'Plate check disabled - Click to enable',

@@ -25,7 +25,7 @@ import { PRINTER_CONTROL_CAPABILITIES, isCloudControlCandidate, isCloudControlUn
 import { FilamentSlotCircle } from '../../components/FilamentSlotCircle';
 import { getColorName } from '../../utils/colors';
 import { MODELS_WITH_CHAMBER_FAN, getStatusDisplay } from './printer-status';
-import { CoverImage, DualNozzleHoverCard, HeaterTemperatureReadings, HeaterThermometer, HumidityIndicator, NozzleBadge, NozzleIcon, NozzleRackCard, NozzleSlotHoverCard, TemperatureIndicator } from './printer-card-visuals';
+import { CoverImage, DualNozzleHoverCard, HeaterTemperatureReadings, HeaterThermometer, HumidityIndicator, NozzleBadge, NozzleIcon, NozzleRackCard, NozzleSlotHoverCard, PrinterPauseDetails, TemperatureIndicator } from './printer-card-visuals';
 import { IndicatorControlPopover, NozzleTemperatureControlBox } from './printer-toolbar';
 import { AmsNameHoverCard } from './AmsNameHoverCard';
 import { DRYING_POPOVER_ESTIMATED_HEIGHT, DRYING_POPOVER_WIDTH } from './printer-card-constants';
@@ -748,17 +748,7 @@ return (
               </>
             )}
 
-            {status.state === 'RUNNING' && status.next_pause && (
-              <p className="mt-1 flex items-center gap-1 text-xs text-blue-700 dark:text-blue-400">
-                <Pause className="w-3 h-3 shrink-0" aria-hidden="true" />
-                {status.next_pause.minutes == null
-                  ? t('printers.pauseAtLayer', { layer: status.next_pause.layer })
-                  : t('printers.pauseIn', {
-                    layer: status.next_pause.layer,
-                    time: formatDuration(Math.max(status.next_pause.minutes, 1) * 60),
-                  })}
-              </p>
-            )}
+            <PrinterPauseDetails status={status} />
 
             {/* Temperatures */}
             {status.temperatures && viewMode === 'expanded' && (() => {
@@ -799,12 +789,10 @@ return (
               const statusControlClass = `relative text-center px-2 py-1.5 bg-bambu-dark rounded-lg flex-1 flex flex-col justify-center items-center transition-colors ${
                 canUseTemperatureControls ? 'cursor-pointer hover:bg-bambu-dark-tertiary' : 'cursor-default opacity-80'
               }`;
-              // Chamber fan only exists on enclosed Bambu models. Open-frame
-              // printers (A1, A1 Mini, A2L, P1P) have no chamber fan — showing
-              // the widget there is at best dead UI and at worst suggests a
-              // control that does nothing. Mirrors the enclosure-door badge
-              // gate above.
-              const hasChamberFan = MODELS_WITH_CHAMBER_FAN.has(printer.model ?? '');
+              const isExhaustFan = usesExhaustFanLabel(printer.model);
+              const showsFan3 = isExhaustFan
+                ? status.exhaust_fan_present !== false
+                : MODELS_WITH_CHAMBER_FAN.has(printer.model ?? '');
               const fanItems = [
                 {
                   key: 'part',
@@ -814,11 +802,11 @@ return (
                   activeClass: 'text-cyan-600 dark:text-cyan-400',
                 },
                 ...auxiliaryFanItems(printer.model, status, t).map(item => ({ ...item, Icon: Wind })),
-                ...(hasChamberFan && (!usesExhaustFanLabel(printer.model) || status.exhaust_fan_present !== false)
+                ...(showsFan3
                   ? [
                       {
                         key: 'chamber',
-                        label: t(usesExhaustFanLabel(printer.model) ? 'printers.fans.exhaust' : 'printers.fans.chamber'),
+                        label: t(isExhaustFan ? 'printers.fans.exhaust' : 'printers.fans.chamber'),
                         value: status.big_fan2_speed ?? 0,
                         Icon: AirVent,
                         activeClass: 'text-green-600 dark:text-green-400',

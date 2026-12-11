@@ -3040,6 +3040,7 @@ export default {
     firmwareUpdateButton: 'Mettre à jour',
     // Plate detection
     plateDetection: {
+      pauseReason: 'Objets détectés sur le plateau',
       noPermission: 'Pas d\'autorisation de modification',
       enabledClick: 'Vérification activée - Cliquez pour désactiver',
       disabledClick: 'Vérification désactivée - Cliquez pour activer',
