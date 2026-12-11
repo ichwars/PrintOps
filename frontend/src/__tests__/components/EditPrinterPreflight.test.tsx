@@ -159,8 +159,8 @@ describe('EditPrinterModal pre-flight', () => {
     }
   });
 
-  it('saves directly when all connection checks pass', async () => {
-    let updated = false;
+  it.each(['X1C', 'P3C', 'H3C'])('saves model %j directly when all connection checks pass', async (model) => {
+    const updated: Array<{ model?: string }> = [];
     server.use(
       http.post('/api/v1/printers/diagnostic', () =>
         HttpResponse.json({
@@ -170,16 +170,21 @@ describe('EditPrinterModal pre-flight', () => {
           checks: [{ id: 'developer_mode', status: 'pass', params: {} }],
         }),
       ),
-      http.patch('/api/v1/printers/:id', async () => {
-        updated = true;
+      http.patch('/api/v1/printers/:id', async ({ request }) => {
+        updated.push(await request.json() as { model?: string });
         return HttpResponse.json({ ...mockPrinter, name: 'X1 Carbon' });
       }),
     );
 
     await openEditModal();
+    if (model !== mockPrinter.model) {
+      await userEvent.click(screen.getByRole('combobox', { name: /model/i }));
+      await userEvent.click(await screen.findByRole('option', { name: model }));
+    }
     await userEvent.click(screen.getByRole('button', { name: /save changes/i }));
 
-    await waitFor(() => expect(updated).toBe(true));
+    await waitFor(() => expect(updated).toHaveLength(1));
+    expect(updated[0].model).toBe(model);
     expect(screen.queryByText(/Some connection checks failed/i)).not.toBeInTheDocument();
   });
 });

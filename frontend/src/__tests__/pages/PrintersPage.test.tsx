@@ -73,7 +73,7 @@ const selectToolbarDropdownOption = async (triggerName: RegExp, optionName: RegE
 
 describe('PrintersPage', () => {
 
-  it.each(['H2D', 'H2D Pro', 'H2C', 'H2S', 'H3C', 'N10', 'O1C2'])(
+  it.each(['H2D', 'H2D Pro', 'H2C', 'H2S', 'H3C', 'N10', 'O1C2', 'P3C', 'N11'])(
     'shows the reported Fan 3 speed as Exhaust on %s',
     async (model) => {
       server.use(

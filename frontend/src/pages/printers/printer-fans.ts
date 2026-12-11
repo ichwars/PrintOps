@@ -4,7 +4,7 @@ import { mapModelCode } from './printer-status';
 
 export function usesExhaustFanLabel(model?: string | null): boolean {
   const name = mapModelCode(model?.trim().toUpperCase() ?? null);
-  return ['P2S', 'X2D', 'H2D', 'H2DPRO', 'H2C', 'H2S', 'H3C'].includes(name.toUpperCase().replace(/[ -]/g, ''));
+  return ['P1P', 'P2S', 'P3C', 'X2D', 'H2D', 'H2DPRO', 'H2C', 'H2S', 'H3C'].includes(name.toUpperCase().replace(/[ -]/g, ''));
 }
 
 export function auxiliaryFanItems(model: string | null | undefined, status: Pick<PrinterStatus, 'big_fan1_speed' | 'left_aux_fan_speed'>, t: TFunction) {

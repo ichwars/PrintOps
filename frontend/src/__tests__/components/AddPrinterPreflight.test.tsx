@@ -133,9 +133,9 @@ describe('AddPrinterModal pre-flight', () => {
     }
   });
 
-  it('saves directly when all connection checks pass', async () => {
+  it.each(['', 'P3C', 'H3C'])('saves model %j directly when all connection checks pass', async (model) => {
     const user = userEvent.setup();
-    let created = false;
+    const created: Array<{ model?: string }> = [];
     server.use(
       http.post('/api/v1/printers/diagnostic', () =>
         HttpResponse.json({
@@ -145,8 +145,8 @@ describe('AddPrinterModal pre-flight', () => {
           checks: [{ id: 'developer_mode', status: 'pass', params: {} }],
         }),
       ),
-      http.post('/api/v1/printers/', async () => {
-        created = true;
+      http.post('/api/v1/printers/', async ({ request }) => {
+        created.push(await request.json() as { model?: string });
         return HttpResponse.json({ id: 9, name: 'Test Printer' });
       }),
     );
@@ -158,13 +158,18 @@ describe('AddPrinterModal pre-flight', () => {
     await user.type(screen.getByPlaceholderText('192.168.1.100 or printer.local'), '192.168.1.55');
     await user.type(screen.getByPlaceholderText('01P00A000000000'), '01P00A000000000');
     await user.type(screen.getByPlaceholderText('From printer settings'), '12345678');
+    if (model) {
+      await user.click(screen.getByRole('combobox', { name: /model/i }));
+      await user.click(await screen.findByRole('option', { name: model }));
+    }
 
     const submit = screen
       .getAllByRole('button', { name: /add printer/i })
       .find((b) => b.getAttribute('type') === 'submit')!;
     await user.click(submit);
 
-    await waitFor(() => expect(created).toBe(true));
+    await waitFor(() => expect(created).toHaveLength(1));
+    expect(created[0].model ?? '').toBe(model);
     expect(screen.queryByText(/Some connection checks failed/i)).not.toBeInTheDocument();
   });
 });

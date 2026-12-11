@@ -1507,6 +1507,13 @@ class TestIsBedSlinger:
         assert is_bed_slinger("x1c") is False
 
 
+@pytest.mark.parametrize(("firmware", "allowed"), [(None, False), ("01.01.99.99", False), ("01.02.00.00", True)])
+@pytest.mark.parametrize("model", ["H2S", "O1S"])
+def test_h2s_remote_drying_uses_the_same_firmware_gate_for_display_and_ssdp_names(model, firmware, allowed):
+    assert supports_drying(model, firmware) is allowed
+    assert supports_drying_while_printing(model, firmware) is allowed
+
+
 class TestSupportsDrying:
     """Tests for supports_drying helper function."""
 
@@ -1515,6 +1522,10 @@ class TestSupportsDrying:
         assert supports_drying("X1C", "01.09.00.00") is True
         assert supports_drying("H2D", "01.02.30.00") is True
         assert supports_drying("H2S", "01.02.00.00") is True
+        # O1S is the H2S's SSDP code — it sat in the unsupported list while
+        # the display name already allowed drying from 01.02.00.00 (the
+        # official Filament drying guide + H2S release notes).
+        assert supports_drying("O1S", "01.02.00.00") is True
         assert supports_drying("H2C", "01.02.00.00") is True
         assert supports_drying("O1C", "01.02.00.00") is True
         assert supports_drying("O1C2", "01.02.00.00") is True
@@ -1526,6 +1537,7 @@ class TestSupportsDrying:
         assert supports_drying("X1C", "01.08.00.00") is False
         assert supports_drying("P1S", "01.07.00.00") is False
         assert supports_drying("H2S", "01.01.00.00") is False
+        assert supports_drying("O1S", "01.01.00.00") is False
         assert supports_drying("H2C", "01.01.99.99") is False
         assert supports_drying("O1C", "01.01.99.99") is False
         assert supports_drying("O1C2", "01.01.99.99") is False
@@ -1631,6 +1643,8 @@ class TestSupportsDryingWhilePrinting:
             "X1E",
             "BL-P002",
             "C13",
+            "P3C",
+            "N11",
         ]:
             assert supports_drying_while_printing(model, "99.99.99.99") is False, f"Expected False for {model}"
 

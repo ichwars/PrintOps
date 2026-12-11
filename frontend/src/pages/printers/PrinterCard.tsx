@@ -24,7 +24,7 @@ import { isBedSlinger } from '../../utils/bedSlinger';
 import { PRINTER_CONTROL_CAPABILITIES, isCloudControlCandidate, isCloudControlUncertain, isPrintOpsCloudControlImplemented, type PrinterControlAction } from '../../utils/printerControlCapabilities';
 import { FilamentSlotCircle } from '../../components/FilamentSlotCircle';
 import { getColorName } from '../../utils/colors';
-import { MODELS_WITH_CHAMBER_FAN, getStatusDisplay } from './printer-status';
+import { MODELS_WITH_CHAMBER_FAN, getStatusDisplay, mapModelCode } from './printer-status';
 import { CoverImage, DualNozzleHoverCard, HeaterTemperatureReadings, HeaterThermometer, HumidityIndicator, NozzleBadge, NozzleIcon, NozzleRackCard, NozzleSlotHoverCard, PrinterPauseDetails, TemperatureIndicator } from './printer-card-visuals';
 import { IndicatorControlPopover, NozzleTemperatureControlBox } from './printer-toolbar';
 import { AmsNameHoverCard } from './AmsNameHoverCard';
@@ -82,6 +82,7 @@ export function PrinterCard(props: PrinterCardProps) {
     handleCardClick, footerActionButtonClass, footerIconButtonClass, trayLayout,
   } = model;
 
+const controlModel = mapModelCode(printer.model?.trim().toUpperCase() ?? null).toUpperCase().replace(/[ -]/g, '');
 const plateStatusPill = plateStatus ? (
     <span className={`inline-flex flex-shrink-0 items-center rounded-full px-2 py-0.5 text-[10px] font-medium ${plateStatus.className}`}>
       {plateStatus.label}
@@ -417,7 +418,7 @@ return (
 
               {/* Enclosure Door Badge — models with an actual door sensor.
                   P1S has an enclosure door but no sensor; P1P has no enclosure at all. */}
-              {status?.connected && ['X1C', 'X1', 'X1E', 'X2D', 'P2S', 'H2D', 'H2D Pro', 'H2C', 'H2S', 'H3C'].includes(printer.model ?? '') && (
+              {status?.connected && ['X1C', 'X1', 'X1E', 'X2D', 'P2S', 'H2D', 'H2DPRO', 'H2C', 'H2S', 'H3C', 'P3C'].includes(controlModel) && (
                 <span
                   className={`flex items-center px-2 py-1 rounded-md text-xs ${
                     status.door_open
@@ -1121,8 +1122,7 @@ return (
                         <ChamberLight on={status.chamber_light ?? false} className="w-4 h-4" />
                       </button>
 
-                      {/* Airduct Mode (P2S / X2D / H2*) */}
-                      {(['P2S', 'X2D', 'H2D Pro', 'H2C', 'H2S'].includes(printer.model ?? '')) && (() => {
+                      {(['P2S', 'X2D', 'H2D', 'H2DPRO', 'H2C', 'H2S', 'H3C'].includes(controlModel)) && (() => {
                         const isHeating = status.airduct_mode === 1;
                         const Icon = isHeating ? Flame : Snowflake;
                         const color = isHeating ? 'text-orange-600 dark:text-orange-400' : 'text-sky-600 dark:text-sky-400';
