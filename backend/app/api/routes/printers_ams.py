@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.app.core.auth import OwnershipAccess, RequirePermissionIfAuthEnabled, require_permission_with_key
+from backend.app.core.auth import OwnershipAccess, RequirePrinterPermissionIfAuthEnabled, require_permission_with_key
 from backend.app.core.database import DB_SESSION
 from backend.app.core.permissions import Permission
 from backend.app.core.row_visibility import resolve_printer_visibility
@@ -94,7 +94,7 @@ async def configure_ams_slot(
     k_value: float = Query(0.0),
     orca_profile_id: str = Query(""),
     db: AsyncSession = DB_SESSION,
-    current_user: User | None = RequirePermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
+    current_user: User | None = RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
     _drying_guard=Depends(printer_operation_guard, scope="function"),
 ):
     """Configure an AMS slot with a specific filament setting and K profile.
@@ -426,7 +426,7 @@ async def reset_ams_slot(
     ams_id: int,
     tray_id: int,
     db: AsyncSession = DB_SESSION,
-    _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
+    _=RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
     _drying_guard=Depends(printer_operation_guard, scope="function"),
 ):
     """Reset an AMS slot to empty/unconfigured state.
@@ -531,7 +531,7 @@ async def save_ams_label(
     printer_id: int,
     ams_id: int,
     body: AmsLabelBody,
-    _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_UPDATE),
+    _=RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_UPDATE),
     db: AsyncSession = DB_SESSION,
 ):
     """Create or update the friendly name for a specific AMS unit.
@@ -571,7 +571,7 @@ async def delete_ams_label(
     printer_id: int,
     ams_id: int,
     ams_serial: str = Query(default="", max_length=50),
-    _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_UPDATE),
+    _=RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_UPDATE),
     db: AsyncSession = DB_SESSION,
 ):
     """Delete the friendly name for a specific AMS unit, reverting to the auto label."""
@@ -588,7 +588,7 @@ async def refresh_ams_slot(
     printer_id: int,
     ams_id: int,
     slot_id: int,
-    _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_AMS_RFID),
+    _=RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_AMS_RFID),
     db: AsyncSession = DB_SESSION,
     _drying_guard=Depends(printer_operation_guard, scope="function"),
 ):
@@ -865,7 +865,7 @@ def _refuse_foreign_ams3h_tray(tray_id: int | None, layout: TrayLayout) -> None:
 async def ams_load(
     printer_id: int,
     tray_id: int = Query(..., description="Tray ID: 0-15 for AMS slots (ams_id*4+slot_id), 254 for external spool"),
-    _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
+    _=RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
     db: AsyncSession = DB_SESSION,
     _drying_guard=Depends(printer_operation_guard, scope="function"),
 ):
@@ -923,7 +923,7 @@ async def ams_load(
 async def ams_unload(
     printer_id: int,
     tray_id: int | None = None,
-    _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
+    _=RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
     db: AsyncSession = DB_SESSION,
     _drying_guard=Depends(printer_operation_guard, scope="function"),
 ):
