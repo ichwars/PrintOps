@@ -27,6 +27,19 @@ from backend.app.utils.printer_models import (
 )
 
 
+@pytest.mark.parametrize(
+    "model",
+    ["P2S", "N7", "X2D", "N6", "H2D", "O1D", "H2D Pro", "O1E", "O2D", "H2C", "O1C", "O1C2", "H2S", "O1S", "H3C", "N10"],
+)
+def test_fan_3_is_exhaust_on_supported_models(model):
+    assert uses_exhaust_fan_label(model)
+
+
+@pytest.mark.parametrize("model", ["X1C", "P1S", "A1", "Unknown", "", None])
+def test_other_models_do_not_use_the_exhaust_label(model):
+    assert not uses_exhaust_fan_label(model)
+
+
 class TestGetRodType:
     """Tests for get_rod_type() rod/rail classification."""
 
@@ -339,9 +352,7 @@ class TestHasExternalStorage:
         assert has_external_storage(model) is True
 
     def test_unknown_model_defaults_to_true(self):
-        # Default-true keeps the diagnostic active for new Bambu models;
-        # add them to NO_EXTERNAL_STORAGE_MODELS explicitly when they ship
-        # without a slot.
+        # Only known models without a MicroSD slot are excluded.
         assert has_external_storage("BrandNewModel2027") is True
 
     def test_none_and_empty_default_to_true(self):
@@ -421,7 +432,7 @@ class TestEthernetClassification:
     (wifi_signal == -90) must therefore never fire for them.
     """
 
-    @pytest.mark.parametrize("model", ["X1E", "C13", "H2D Pro", "H2DPRO", "O1E", "O2D"])
+    @pytest.mark.parametrize("model", ["X1E", "C13", "BL-P003", "H2D Pro", "H2DPRO", "O1E", "O2D"])
     def test_ethernet_models(self, model: str):
         assert has_ethernet(model) is True
 
@@ -508,9 +519,7 @@ class TestH3CRodType:
 
 
 class TestExhaustFanLabel:
-    """BambuStudio machine profiles label fan 3 "Chamber" only on the
-    X1/X1C/X1E and P1S; every other model (P1P, P2S, X2D, H2 series, H3C,
-    P3C) uses the default "Exhaust" label."""
+    """Known chamber and exhaust fan mappings, including discovery codes."""
 
     @pytest.mark.parametrize("model", ["X1", "X1C", "X1E", "P1S", "BL-P001", "BL-P002", "BL-P003", "C12", "C13"])
     def test_chamber_label_models(self, model: str):

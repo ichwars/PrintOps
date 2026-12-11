@@ -3039,6 +3039,7 @@ export default {
     firmwareUpdateButton: 'Güncelle',
     // Plaka algılama
     plateDetection: {
+      pauseReason: 'Baskı plakasında nesneler algılandı',
       noPermission: 'Yazıcıları güncellemek için izniniz yok',
       enabledClick: 'Plaka kontrolü etkin - Devre dışı bırakmak için tıklayın',
       disabledClick: 'Plaka kontrolü devre dışı - Etkinleştirmek için tıklayın',
@@ -3394,6 +3395,7 @@ export default {
       openSource3mf: "Kaynak 3MF'yi Bambu Studio'da aç (daha fazla seçenek için sağ tıklayın)",
       downloadF3d: 'Fusion 360 tasarım dosyasını indir',
       viewTimelapse: 'Zaman atlamalı videoyu görüntüle',
+      viewLayerTimelapse: "Harici kamera zaman atlamasını izle",
       viewTimelapses: '{{count}} hızlandırılmış videoyu görüntüle',
       viewPhoto: '1 fotoğrafı görüntüle',
       viewPhotos: '{{count}} fotoğrafı görüntüle',

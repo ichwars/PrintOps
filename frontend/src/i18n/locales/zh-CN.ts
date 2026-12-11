@@ -3040,6 +3040,7 @@ export default {
     firmwareUpdateButton: '更新',
     // Plate detection
     plateDetection: {
+      pauseReason: '检测到打印板上有物体',
       noPermission: '您没有更新打印机的权限',
       enabledClick: '打印板检查已启用 - 点击禁用',
       disabledClick: '打印板检查已禁用 - 点击启用',
@@ -3395,6 +3396,7 @@ export default {
       openSource3mf: '在 Bambu Studio 中打开源 3MF（右键查看更多选项）',
       downloadF3d: '下载 Fusion 360 设计文件',
       viewTimelapse: '查看延时摄影',
+      viewLayerTimelapse: "查看外部摄像头延时摄影",
       viewTimelapses: '查看 {{count}} 个延时视频',
       viewPhoto: '查看 1 张照片',
       viewPhotos: '查看 {{count}} 张照片',

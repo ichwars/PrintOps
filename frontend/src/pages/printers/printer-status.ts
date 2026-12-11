@@ -61,21 +61,13 @@ export function getStatusDisplay(state: string | null | undefined, stg_cur_name:
   }
 }
 
-// Bambu models that ship with an enclosure chamber fan (firmware field
-// `big_fan2_speed`). Open-frame models (A1 / A1 Mini / A2L / P1P) have no
-// chamber fan — `big_fan2_speed` is meaningless / always 0 there, so the
-// widget is hidden in fanItems instead of rendered greyed-out.
+// Enclosed models that label fan 3 as the chamber fan. The exhaust models
+// use the same firmware speed field and are handled separately.
 export const MODELS_WITH_CHAMBER_FAN: ReadonlySet<string> = new Set([
   'X1C',
   'X1',
   'X1E',
-  'X2D',
   'P1S',
-  'P2S',
-  'H2D',
-  'H2D Pro',
-  'H2C',
-  'H2S',
 ]);
 
 // Map SSDP model codes to display names

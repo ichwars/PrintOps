@@ -3040,6 +3040,7 @@ export default {
     firmwareUpdateButton: 'Atualizar',
     // Plate detection
     plateDetection: {
+      pauseReason: 'Objetos detectados na mesa de impressão',
       noPermission: 'Você não tem permissão para atualizar impressoras',
       enabledClick: 'Verificação da placa ativada - Clique para desativar',
       disabledClick: 'Verificação da placa desativada - Clique para ativar',
@@ -3395,6 +3396,7 @@ export default {
       openSource3mf: 'Abrir source 3MF no Bambu Studio (clique com o botão direito para mais opções)',
       downloadF3d: 'Baixar arquivo de design do Fusion 360',
       viewTimelapse: 'Ver timelapse',
+      viewLayerTimelapse: "Ver timelapse da câmera externa",
       viewTimelapses: 'Ver {{count}} vídeos em lapso de tempo',
       viewPhoto: 'Ver 1 foto',
       viewPhotos: 'Ver {{count}} fotos',

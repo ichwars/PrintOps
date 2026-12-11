@@ -18,16 +18,48 @@ logger = logging.getLogger(__name__)
 _scan_locks: dict[int, asyncio.Lock] = {}
 
 
+class BaselineNames(set[str]):
+    """Files observed for a run, with lengths where the printer reported one."""
+
+    def __init__(self, names=()):
+        super().__init__(names)
+        self.trusted = False
+        self.sizes: dict[str, int] = {}
+
+    def record(self, rows):
+        for row in rows:
+            name = row.get("name")
+            if not isinstance(name, str) or not name:
+                continue
+            self.add(name)
+            size = row.get("size")
+            if type(size) is int and size >= 0:
+                self.sizes[name] = size
+
+    def is_new_or_growing(self, row) -> bool:
+        name = row.get("name")
+        size = row.get("size")
+        previous_size = self.sizes.get(name)
+        return name not in self or (previous_size is not None and type(size) is int and size > previous_size)
+
+
 def baseline_state(names: set[str], *, trusted: bool) -> dict:
     """Build the JSON-safe persisted baseline representation."""
-    return {"names": sorted(name for name in names if name), "trusted": trusted}
+    state = {"names": sorted(name for name in names if name), "trusted": trusted}
+    if isinstance(names, BaselineNames) and names.sizes:
+        state["sizes"] = names.sizes.copy()
+    return state
 
 
-def read_baseline_state(value: object) -> tuple[set[str], bool] | None:
+def read_baseline_state(value: object) -> tuple[BaselineNames, bool] | None:
     if not isinstance(value, dict) or not isinstance(value.get("names"), list):
         return None
-    names = {name for name in value["names"] if isinstance(name, str) and name}
-    return names, value.get("trusted") is True
+    names = BaselineNames(name for name in value["names"] if isinstance(name, str) and name)
+    sizes = value.get("sizes")
+    if isinstance(sizes, dict):
+        names.sizes = {name: size for name, size in sizes.items() if name in names and type(size) is int and size >= 0}
+    names.trusted = value.get("trusted") is True
+    return names, names.trusted
 
 
 async def _claimed_names(db, printer_id: int, archive_id: int, run_id: int | None = None) -> set[str]:
@@ -115,18 +147,20 @@ async def scan_for_timelapse_with_retries(
             if persisted is not None and (baseline_names is None or persisted[1]):
                 baseline, trusted = persisted
             elif baseline_names is not None:
-                baseline = set(baseline_names)
+                baseline = (
+                    baseline_names if isinstance(baseline_names, BaselineNames) else BaselineNames(baseline_names)
+                )
                 trusted = getattr(baseline_names, "trusted", True)
             elif run_id is not None:
-                baseline, trusted = set(), False
+                baseline, trusted = BaselineNames(), False
             else:
                 try:
                     files, _ = await list_videos(printer)
-                    baseline = {row.get("name", "") for row in files if row.get("name")}
+                    baseline = BaselineNames(row["name"] for row in files if row.get("name"))
                     trusted = True
                 except Exception as exc:
                     logger.warning("[TIMELAPSE] Completion baseline failed for archive %s: %s", archive_id, exc)
-                    baseline, trusted = set(), False
+                    baseline, trusted = BaselineNames(), False
 
             if not trusted:
                 logger.warning(
@@ -167,7 +201,7 @@ async def scan_for_timelapse_with_retries(
                     candidates = [
                         row
                         for row in videos
-                        if row.get("name") and row["name"] not in baseline and Path(row["name"]).stem not in claimed
+                        if row.get("name") and baseline.is_new_or_growing(row) and Path(row["name"]).stem not in claimed
                     ]
                     if len(candidates) != 1:
                         if len(candidates) > 1:

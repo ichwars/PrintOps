@@ -1,6 +1,7 @@
 """Resolve the source plate and printer-specific reprint metadata before queueing."""
 
 import json
+import logging
 import re
 import zipfile
 from pathlib import Path
@@ -9,6 +10,21 @@ from sqlalchemy import func, select
 
 from backend.app.models.printer import Printer
 from backend.app.utils.threemf_tools import default_plate_number
+
+logger = logging.getLogger(__name__)
+
+
+def effective_dispatch_plate_id(explicit_plate_id: int | None, file_path: Path) -> int:
+    """Use the selected plate or the archive's original default G-code number."""
+    if explicit_plate_id is not None and explicit_plate_id > 0:
+        return explicit_plate_id
+    try:
+        with zipfile.ZipFile(file_path) as zf:
+            resolved = default_plate_number(zf.namelist())
+    except (OSError, zipfile.BadZipFile) as exc:
+        logger.warning("Dispatch plate: cannot read %s (%s); falling back to plate 1", file_path, exc)
+        return 1
+    return resolved if resolved is not None else 1
 
 
 def store_slicer_ams_mapping(archive, printer_id: int, mapping: list[int], plate_ids: list[int]) -> None:

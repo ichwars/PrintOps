@@ -2998,6 +2998,7 @@ export default {
     firmwareUpToDate: '펌웨어 {{version}} — 최신 상태',
     firmwareUpdateButton: '업데이트',
     plateDetection: {
+      pauseReason: '빌드 플레이트에서 물체 감지됨',
       noPermission: '프린터를 업데이트할 권한이 없습니다',
       enabledClick: '플레이트 확인 활성화됨 - 클릭하여 비활성화',
       disabledClick: '플레이트 확인 비활성화됨 - 클릭하여 활성화',
@@ -3351,6 +3352,7 @@ export default {
       openSource3mf: 'Bambu Studio에서 소스 3MF 열기 (더 많은 옵션은 우클릭)',
       downloadF3d: 'Fusion 360 디자인 파일 다운로드',
       viewTimelapse: '타임랩스 보기',
+      viewLayerTimelapse: "외부 카메라 타임랩스 보기",
       viewTimelapses: '타임랩스 {{count}}개 보기',
       viewPhoto: '사진 1장 보기',
       viewPhotos: '사진 {{count}}장 보기',

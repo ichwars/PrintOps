@@ -41,7 +41,7 @@ from backend.app.services.bambu_ams_telemetry import (
     resolve_external_spools_in_mapping as resolve_external_spools_in_mapping,
     wire_tray_color as wire_tray_color,
 )
-from backend.app.services.bambu_extruder import parse_extruder_position, resolve_dual_nozzle_tray
+from backend.app.services.bambu_extruder import parse_extruder_position, resolve_dual_nozzle_tray, resolve_rack_tray
 from backend.app.services.bambu_kprofiles import (
     CALI_ACK_UNCONFIRMED as CALI_ACK_UNCONFIRMED,
     KPROFILE_COMMAND_ANSWERS,
@@ -53,6 +53,7 @@ from backend.app.services.bambu_kprofiles import (
     publish_cali_write,
 )
 from backend.app.services.bambu_print_identity import update_job_identity, update_print_layer
+from backend.app.services.bambu_print_pause import publish_print_pause
 from backend.app.services.bambu_state import (
     _HMS_USER_ACTION_CODES as _HMS_USER_ACTION_CODES,
     STAGE_NAMES as STAGE_NAMES,
@@ -93,6 +94,7 @@ from backend.app.services.skip_object_verification import (
     publish_skip_objects,
 )
 from backend.app.utils.paho_teardown import drop_previous_connection_commands, retire_paho_client
+from backend.app.utils.printer_models import has_ams3h
 from backend.app.utils.tray_ids import (
     RACK_SLOT_COUNT,
     AmsType,
@@ -221,6 +223,8 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
         self.last_dispatch_subtask_id: str | None = None
         self.last_start_refusal: tuple[str, str | None] | None = None
         self._snow_in_frame = False
+        self._h3c_tool_positions: tuple[int | None, int | None] = (None, None)
+        self._h3c_zero_external_tray: int | None = None
         self._rack_ams_logged: set[int] = set()
         self._tray_layout_key: tuple | None = None
         self._tray_layout = TrayLayout()
@@ -494,6 +498,8 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
             self.state.kprofile_diameters.clear()
             self.state.nozzles = [NozzleInfo() for _ in self.state.nozzles]
             self.state.nozzle_rack = []
+            self._h3c_tool_positions = (None, None)
+            self._h3c_zero_external_tray = None
             self.state.drying_telemetry = DryingTelemetry()
             self.state.connection_generation += 1
             self.state.connected = True
@@ -1283,8 +1289,6 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
             self.model,
         )
         if key != self._tray_layout_key:
-            from backend.app.utils.printer_models import has_ams3h
-
             self._tray_layout = TrayLayout.from_state(self.state, has_ams3h(self.model))
             self._tray_layout_key = key
         return self._tray_layout
@@ -1407,10 +1411,7 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
                 rack_layout = self._layout_with(ams_list)
                 self._note_rack_ams(rack_layout)
                 if rack_layout.rack_units and not self._is_dual_nozzle:
-                    rack_tray = rack_layout.raw_slot_to_global(parsed_tray_now)
-                    # 255 (nothing on the toolhead, also mid-swap) and any
-                    # external input id are kept as reported.
-                    self.state.tray_now = rack_tray if rack_tray is not None else parsed_tray_now
+                    self.state.tray_now = resolve_rack_tray(self, parsed_tray_now, rack_layout)
                 elif self._is_dual_nozzle and 0 <= parsed_tray_now <= 3:
                     self.state.tray_now = resolve_dual_nozzle_tray(self, parsed_tray_now)
                 elif not self._is_dual_nozzle and 0 <= parsed_tray_now <= 3:
@@ -1732,10 +1733,10 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
         ams_hash_data = []
         for ams_unit in merged_ams:
             for tray in ams_unit.get("tray", []):
-                # Include fields that matter for filament tracking
+                # Some AMS reports identify the spool only by its UUID.
                 ams_hash_data.append(
                     f"{ams_unit.get('id')}:{tray.get('id')}:"
-                    f"{tray.get('tray_type')}:{tray.get('tag_uid')}:{tray.get('remain')}"
+                    f"{tray.get('tray_type')}:{tray.get('tag_uid')}:{tray.get('tray_uuid')}:{tray.get('remain')}"
                 )
         ams_hash = hashlib.md5(":".join(ams_hash_data).encode(), usedforsecurity=False).hexdigest()
 
@@ -1798,7 +1799,7 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
         observe_printer_state(self.state, data)
         if "gcode_state" in data:
             self.state.state = data["gcode_state"]
-        update_job_identity(self, data)
+        update_job_identity(self, data, _previous_state)
         if "mc_percent" in data:
             # Save last non-zero progress for usage tracking (firmware resets to 0 on cancel)
             if self.state.progress > 0:
@@ -4065,16 +4066,8 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
 
     # Printer Control Commands
 
-    def pause_print(self) -> bool:
-        """Pause the current print job."""
-        if not self._client or not self.state.connected:
-            logger.warning("[%s] Cannot pause print: not connected", self.serial_number)
-            return False
-
-        command = {"print": {"command": "pause", "sequence_id": "0"}}
-        self._client.publish(self.topic_publish, json.dumps(command), qos=1)
-        logger.info("[%s] Sent pause print command", self.serial_number)
-        return True
+    def pause_print(self, *, plate_detection: bool = False) -> bool:
+        return publish_print_pause(self, plate_detection=plate_detection)
 
     def resume_print(self) -> bool:
         """Resume a paused print job."""

@@ -1507,6 +1507,13 @@ class TestIsBedSlinger:
         assert is_bed_slinger("x1c") is False
 
 
+@pytest.mark.parametrize(("firmware", "allowed"), [(None, False), ("01.01.99.99", False), ("01.02.00.00", True)])
+@pytest.mark.parametrize("model", ["H2S", "O1S"])
+def test_h2s_remote_drying_uses_the_same_firmware_gate_for_display_and_ssdp_names(model, firmware, allowed):
+    assert supports_drying(model, firmware) is allowed
+    assert supports_drying_while_printing(model, firmware) is allowed
+
+
 class TestSupportsDrying:
     """Tests for supports_drying helper function."""
 
@@ -1636,6 +1643,8 @@ class TestSupportsDryingWhilePrinting:
             "X1E",
             "BL-P002",
             "C13",
+            "P3C",
+            "N11",
         ]:
             assert supports_drying_while_printing(model, "99.99.99.99") is False, f"Expected False for {model}"
 

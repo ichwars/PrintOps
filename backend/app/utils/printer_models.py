@@ -139,10 +139,8 @@ LINEAR_RAIL_MODELS = frozenset(
 # Models without any external storage (MicroSD / SD card slot) — they ship
 # with built-in eMMC storage and a USB port instead (per the official spec
 # sheets: P2S 8 GB, H2D/H2C/H2S/X2D 8 GB, H2D Pro 32 GB, H3C 64 GB, P3C 64 GB).
-# The connection diagnostic's external_storage check (printer_diagnostic.py)
-# must skip on these models instead of reporting fail from a 0-valued
-# home_flag bit — these printers never surface a "store to external storage"
-# toggle because there is no external storage to store to.
+# MicroSD slot presence does not determine whether the printer offers the
+# remote-storage setting for an attached USB drive.
 # The A1 family and A2L DO have a MicroSD slot (their only storage) — they
 # are excluded from the toggle via has_remote_storage_toggle instead.
 NO_EXTERNAL_STORAGE_MODELS = frozenset(
@@ -332,14 +330,7 @@ def has_remote_storage_toggle(model: str | None) -> bool:
 
 
 def has_external_storage(model: str | None) -> bool:
-    """Return True if the printer model can have a MicroSD / external storage slot.
-
-    Defaults to True when the model is unknown — the diagnostic only flips
-    its check on for the explicit no-storage list. New models added to the
-    Bambu lineup without a slot must be added to ``NO_EXTERNAL_STORAGE_MODELS``
-    or the diagnostic will continue to evaluate ``store_to_sdcard`` against
-    a hardware feature the printer doesn't have.
-    """
+    """Return whether the model has a MicroSD slot, defaulting to True for unknown models."""
     if not model:
         return True
     normalized = (normalize_printer_model_id(model.strip().upper()) or model).upper().replace(" ", "").replace("-", "")
@@ -522,11 +513,16 @@ def aux_fan_sides(model: str | None) -> tuple[str, str]:
 
 
 def uses_exhaust_fan_label(model: str | None) -> bool:
-    """Whether fan 3 is labeled "Exhaust" rather than "Chamber".
-
-    BambuStudio's machine profiles rename fan 3 to "Chamber" only on the
-    X1, X1C, X1E and P1S; every other model (P1P, P2S, X2D, H2 series, H3C,
-    P3C) ships with the default "Exhaust" label.
-    """
-    normalized = (model or "").strip().upper().replace(" ", "").replace("-", "")
-    return normalized not in {"X1", "X1C", "X1E", "P1S", "BLP001", "BLP002", "BLP003", "C12", "C13"}
+    """Use the exhaust label only on models with that fan mapping."""
+    name = normalize_printer_model_id(model) or ""
+    return name.strip().upper().replace(" ", "").replace("-", "") in {
+        "P1P",
+        "P2S",
+        "P3C",
+        "X2D",
+        "H2D",
+        "H2DPRO",
+        "H2C",
+        "H2S",
+        "H3C",
+    }

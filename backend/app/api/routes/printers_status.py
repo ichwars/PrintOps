@@ -262,6 +262,7 @@ async def build_printer_status(db: AsyncSession, printer: Printer, cloud_configu
         progress=state.progress,
         remaining_time=state.remaining_time,
         next_pause=next_pause(state),
+        plate_detection_paused=state.state == "PAUSE" and state.plate_detection_paused,
         layer_num=state.layer_num,
         total_layers=state.total_layers,
         temperatures=temperatures,

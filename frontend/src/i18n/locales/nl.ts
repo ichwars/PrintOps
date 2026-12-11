@@ -3083,6 +3083,7 @@ export default {
     firmwareUpdateButton: "Bijwerken",
     // Plate detection
     plateDetection: {
+      pauseReason: 'Objecten gedetecteerd op de printplaat',
       noPermission: "Je hebt geen toestemming om printers bij te werken",
       enabledClick: "Plaatcontrole ingeschakeld - Klik om uit te schakelen",
       disabledClick: "Plaatcontrole uitgeschakeld - Klik om in te schakelen",
@@ -3438,6 +3439,7 @@ export default {
       openSource3mf: "Bron-3MF openen in Bambu Studio (klik met rechts voor meer opties)",
       downloadF3d: "Fusion 360-ontwerpbestand downloaden",
       viewTimelapse: "Timelapse bekijken",
+      viewLayerTimelapse: "Timelapse van externe camera bekijken",
       viewTimelapses: '{{count}} timelapses bekijken',
       viewPhoto: "1 foto bekijken",
       viewPhotos: "{{count}} foto's bekijken",

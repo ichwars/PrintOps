@@ -151,6 +151,8 @@ class PrinterState:
     connection_generation: int = 0
     connected: bool = False
     state: str = "unknown"
+    plate_detection_paused: bool = False
+    plate_detection_pause_deadline: float | None = None
     current_print: str | None = None
     subtask_name: str | None = None
     progress: float = 0.0

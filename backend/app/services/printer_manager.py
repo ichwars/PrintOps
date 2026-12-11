@@ -1074,6 +1074,7 @@ def resolve_plate_id(state) -> int | None:
 
 
 def _add_printer_display_fields(result, state, printer_id, model) -> None:
+    result["plate_detection_paused"] = state.state == "PAUSE" and state.plate_detection_paused
     # Add cover URL if there's an active print and printer_id is provided
     # Include PAUSE state so skip objects modal can show cover
     if printer_id and state.state in ("RUNNING", "PAUSE") and state.gcode_file:

@@ -333,8 +333,8 @@ export const archivesPrintLogMethods = {
 
   getArchivePlatePreview: (id: number) => withMediaToken(`${API_BASE}/archives/${id}/plate-preview`),
 
-  getArchiveTimelapse: (id: number, runId?: number) =>
-    withMediaToken(`${API_BASE}/archives/${id}/timelapse?v=${Date.now()}${runId == null ? '' : `&run_id=${runId}`}`),
+  getArchiveTimelapse: (id: number, runId?: number, source?: 'primary' | 'layer') =>
+    withMediaToken(`${API_BASE}/archives/${id}/timelapse?v=${Date.now()}${runId == null ? '' : `&run_id=${runId}`}${source ? `&source=${source}` : ''}`),
 
   scanArchiveTimelapse: (id: number) =>
     request<{

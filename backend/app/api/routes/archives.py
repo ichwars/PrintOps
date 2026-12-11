@@ -15,6 +15,7 @@ from sqlalchemy import and_, case as case, false, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
+from backend.app.api.archive_video import TimelapseSource, archive_video_response
 from backend.app.api.gcode_preview import gcode_preview_response
 from backend.app.api.routes import archive_merges
 from backend.app.api.routes.archives_runs import (
@@ -1631,6 +1632,7 @@ async def list_archive_runs(
         item = PrintLogEntrySchema.model_validate(run)
         item.estimate_seconds, item.estimate_grams = seconds, grams
         item.has_timelapse = bool(run.timelapse_path)
+        item.has_layer_timelapse = bool(run.layer_timelapse_path)
         items.append(item)
     return PrintLogResponse(items=items, total=len(items))
 
@@ -2162,6 +2164,7 @@ async def _visible_archive_run(db, archive_id, run_id, access):
 async def get_timelapse(
     archive_id: int,
     run_id: int | None = Query(None, gt=0),
+    source: TimelapseSource | None = Query(None),
     db: AsyncSession = DB_SESSION,
     auth_result: OwnershipAccess = Depends(
         require_media_token_ownership(Permission.ARCHIVES_READ_ALL, Permission.ARCHIVES_READ_OWN, include_api_key=True)
@@ -2175,34 +2178,10 @@ async def get_timelapse(
     archive = await _ensure_archive_history_visible(db, await service.get_archive(archive_id), auth_result)
     if run_id is None:
         await ensure_whole_archive_visible(db, archive, auth_result)
-        path = archive.timelapse_path
+        recording = archive
     else:
-        run = await _visible_archive_run(db, archive_id, run_id, auth_result)
-        path = run.timelapse_path
-    if not path:
-        raise HTTPException(404, "Timelapse not found")
-
-    timelapse_path = safe_join_under(settings.base_dir, path)
-    if not timelapse_path.exists():
-        raise HTTPException(404, "Timelapse file not found")
-
-    # Use file modification time as ETag to bust cache after processing
-    mtime = int(timelapse_path.stat().st_mtime)
-
-    # Detect media type from file extension (AVI from P1S before background conversion)
-    suffix = timelapse_path.suffix.lower()
-    media_type = {".mp4": "video/mp4", ".avi": "video/x-msvideo", ".mkv": "video/x-matroska"}.get(suffix, "video/mp4")
-    ext = suffix if suffix in (".mp4", ".avi", ".mkv") else ".mp4"
-
-    return FileResponse(
-        path=timelapse_path,
-        media_type=media_type,
-        filename=f"{archive.print_name or 'timelapse'}{ext}",
-        headers={
-            "Cache-Control": "no-cache, must-revalidate",
-            "ETag": f'"{mtime}"',
-        },
-    )
+        recording = await _visible_archive_run(db, archive_id, run_id, auth_result)
+    return archive_video_response(settings.base_dir, recording, source, archive.print_name)
 
 
 @router.delete("/{archive_id}/timelapse")

@@ -2,8 +2,10 @@
 
 import logging
 from datetime import datetime, timezone
+from typing import cast
 
 from sqlalchemy import select, update
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.models.print_queue import PrintQueueItem
@@ -11,6 +13,21 @@ from backend.app.services.notification_service import notification_service
 
 logger = logging.getLogger(__name__)
 MODEL_GATE_WAIT_REASON = "The last print failed on every free matching printer"
+
+
+async def mark_printing_for_dispatch(
+    db: AsyncSession, item: PrintQueueItem, color_substitutions: str | None
+) -> datetime | None:
+    """Persist before MQTT and let a concurrent cancellation win."""
+    started_at = datetime.now(timezone.utc)
+    result = await db.execute(
+        update(PrintQueueItem)
+        .where(PrintQueueItem.id == item.id)
+        .where(PrintQueueItem.status == "pending", PrintQueueItem.manual_start == item.manual_start)
+        .values(status="printing", started_at=started_at, color_substitutions=color_substitutions)
+    )
+    await db.commit()
+    return started_at if cast(CursorResult, result).rowcount else None
 
 
 async def fail_dispatch(db: AsyncSession, item: PrintQueueItem, message: str) -> bool:

@@ -1,11 +1,28 @@
 """Model-specific file choices and library file claims for queue dispatch."""
 
+import asyncio
+import json
+import logging
 import math
 from dataclasses import dataclass
+from pathlib import Path
 
+from sqlalchemy import select
+
+from backend.app.core.config import settings
+from backend.app.models.archive import PrintArchive
+from backend.app.models.library import LibraryFile
 from backend.app.models.print_queue import PrintQueueItem, PrintQueueVariant
+from backend.app.models.printer import Printer
+from backend.app.services.filament_requirements import extract_filament_requirements
+from backend.app.services.queue_external_feed import consumed_mapping_entries
+from backend.app.services.queue_source_metadata import effective_dispatch_plate_id
 from backend.app.utils.calibration_values import diameter
-from backend.app.utils.printer_models import is_dual_nozzle_model, normalize_printer_model
+from backend.app.utils.printer_models import has_ams3h, is_dual_nozzle_model, normalize_printer_model
+from backend.app.utils.safe_path import PathTraversalError, assert_under, safe_join_under
+from backend.app.utils.tray_ids import AMS3H_UNIT_ID, RACK_EXTERNAL_IDS, RACK_SLOT_COUNT, TrayLayout, external_hotend
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(slots=True)
@@ -80,6 +97,97 @@ def known_nozzle_mismatch(required: float | None, status, model: str | None) -> 
     diameters = mounted + [_diameter(entry.get("diameter")) for entry in rack]
     reported = {value for value in diameters if value is not None}
     return bool(reported) and not any(math.isclose(value, required, abs_tol=0.0001) for value in reported)
+
+
+def dispatch_mapping(item: PrintQueueItem):
+    if item.ams_mapping:
+        try:
+            return json.loads(item.ams_mapping)
+        except json.JSONDecodeError:
+            logger.warning("Queue item %s: Invalid AMS mapping JSON, ignoring", item.id)
+    return None
+
+
+async def h3c_preflight_nozzle_error(db, item: PrintQueueItem, printer_manager) -> str | None:
+    if not item.ams_mapping or item.printer_id is None:
+        return None
+    status = printer_manager.get_status(item.printer_id)
+    if not getattr(status, "nozzle_rack", None):
+        return None
+    model = await db.scalar(select(Printer.model).where(Printer.id == item.printer_id))
+    if not has_ams3h(model):
+        return None
+
+    archive = await db.get(PrintArchive, item.archive_id) if item.archive_id else None
+    library_file = None
+    if not item.archive_id and item.library_file_id:
+        library_file = await db.scalar(LibraryFile.active().where(LibraryFile.id == item.library_file_id))
+    source = archive if archive is not None else library_file
+    if source is None or not source.file_path:
+        return None
+
+    raw_path = Path(source.file_path)
+    try:
+        if not raw_path.is_absolute():
+            path = safe_join_under(settings.base_dir, source.file_path, http=False)
+        elif library_file is not None and library_file.is_external:
+            path = raw_path
+        else:
+            path = assert_under(settings.base_dir, raw_path, http=False)
+    except PathTraversalError:
+        return None
+    plate_id = await asyncio.to_thread(effective_dispatch_plate_id, item.plate_id, path)
+    required = _sliced_nozzle(archive, library_file)
+    if library_file is not None and (library_file.is_external or required is None):
+        from backend.app.services.archive import ThreeMFParser
+
+        metadata = await asyncio.to_thread(ThreeMFParser(path, plate_number=plate_id).parse)
+        required = _diameter(metadata.get("nozzle_diameter"))
+    return await h3c_mapping_nozzle_error(model, status, required, dispatch_mapping(item), path, plate_id)
+
+
+async def h3c_mapping_nozzle_error(
+    model: str | None, status, required_diameter: object, mapping: object, file_path: Path, plate_id: int
+) -> str | None:
+    """A mapped H3C feed uses its own PrintTool, regardless of other nozzle sizes."""
+    required = _diameter(required_diameter)
+    if not has_ams3h(model) or status is None or required is None or not isinstance(mapping, list):
+        return None
+    filaments = await asyncio.to_thread(extract_filament_requirements, file_path, plate_id)
+    consumed = consumed_mapping_entries(mapping, filaments, require_complete=False)
+    if consumed is None:
+        return None
+
+    sizes: dict[int, set[float]] = {}
+    for entry in getattr(status, "nozzle_rack", None) or []:
+        if not isinstance(entry, dict):
+            continue
+        address = entry.get("addr_id")
+        installed = _diameter(entry.get("diameter"))
+        if type(address) is int and 0 <= address < RACK_SLOT_COUNT and installed is not None:
+            sizes.setdefault(address, set()).add(installed)
+
+    layout = TrayLayout.from_state(status, ams3h_model=True)
+    ams_absent = getattr(status, "raw_data", {}).get("ams") == []
+    for tray in consumed:
+        if type(tray) is not int or tray < 0:
+            continue
+        if tray in RACK_EXTERNAL_IDS:
+            tool = external_hotend(tray)
+        else:
+            # MQTT uses resolved trays even with a stored use_ams=False, but
+            # switches to external feed when the printer explicitly reports no AMS.
+            if ams_absent:
+                continue
+            unit, tool = layout.slot_key(tray)
+            if unit != AMS3H_UNIT_ID:
+                continue
+        reported = sizes.get(tool)
+        if reported and len(reported) == 1:
+            (installed,) = reported
+            if not math.isclose(installed, required, abs_tol=0.0001):
+                return f"H3C PrintTool {tool + 1} has a {installed:g} mm nozzle; this job requires {required:g} mm."
+    return None
 
 
 def _candidates_for(item: PrintQueueItem) -> list[_ModelCandidate]:

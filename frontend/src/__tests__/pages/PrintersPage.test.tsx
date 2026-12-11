@@ -72,6 +72,67 @@ const selectToolbarDropdownOption = async (triggerName: RegExp, optionName: RegE
 };
 
 describe('PrintersPage', () => {
+
+  it.each(['H2D', 'H2D Pro', 'H2C', 'H2S', 'H3C', 'N10', 'O1C2', 'P3C', 'N11'])(
+    'shows the reported Fan 3 speed as Exhaust on %s',
+    async (model) => {
+      server.use(
+        http.get('/api/v1/printers/', () => HttpResponse.json([{ ...mockPrinters[0], model }])),
+        http.get('/api/v1/printers/:id/status', () => HttpResponse.json({
+          ...mockPrinterStatus,
+          big_fan2_speed: 47,
+          exhaust_fan_present: true,
+        })),
+      );
+      render(<PrintersPage />);
+      expect(await screen.findByTitle('Exhaust')).toHaveTextContent('47%');
+      expect(screen.queryByTitle('Chamber Fan')).not.toBeInTheDocument();
+    },
+  );
+
+  it('keeps the existing chamber fan label for X1C', async () => {
+    server.use(
+      http.get('/api/v1/printers/', () => HttpResponse.json([mockPrinters[0]])),
+      http.get('/api/v1/printers/:id/status', () => HttpResponse.json({
+        ...mockPrinterStatus,
+        big_fan2_speed: 40,
+      })),
+    );
+    render(<PrintersPage />);
+    expect(await screen.findByTitle('Chamber Fan')).toHaveTextContent('40%');
+  });
+
+  it('hides an explicitly absent exhaust fan on H3C', async () => {
+    server.use(
+      http.get('/api/v1/printers/', () => HttpResponse.json([{ ...mockPrinters[0], model: 'H3C' }])),
+      http.get('/api/v1/printers/:id/status', () => HttpResponse.json({
+        ...mockPrinterStatus,
+        exhaust_fan_present: false,
+      })),
+    );
+    render(<PrintersPage />);
+    expect(await screen.findByTitle('Part Cooling Fan')).toBeInTheDocument();
+    expect(screen.queryByTitle('Exhaust')).not.toBeInTheDocument();
+    expect(screen.queryByTitle('Chamber Fan')).not.toBeInTheDocument();
+  });
+
+  it('restores a camera pause reason from printer status when the page remounts', async () => {
+    server.use(
+      http.get('/api/v1/printers/', () => HttpResponse.json([mockPrinters[0]])),
+      http.get('/api/v1/printers/:id/status', () => HttpResponse.json({
+        ...mockPrinterStatus,
+        state: 'PAUSE',
+        current_print: 'Test print',
+        plate_detection_paused: true,
+      })),
+    );
+    const firstView = render(<PrintersPage />);
+    expect(await screen.findByText('Objects detected on build plate')).toBeInTheDocument();
+    firstView.unmount();
+    render(<PrintersPage />);
+    expect(await screen.findByText('Objects detected on build plate')).toBeInTheDocument();
+  });
+
   it.each([
     [4, 'Pause in 4m at layer 42'],
     [null, 'Pause at layer 42'],

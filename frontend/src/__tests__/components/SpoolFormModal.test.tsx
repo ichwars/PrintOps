@@ -531,6 +531,43 @@ describe('SpoolFormModal weightTouched', () => {
     expect(payload).toHaveProperty('cost_per_kg', null);
   });
 
+  it.each([
+    { spoolmanMode: false, code: 'GFS02', name: 'Bambu Support For PLA', material: 'PLA' },
+    { spoolmanMode: true, code: 'GFS03', name: 'Bambu Support For PA/PET', material: 'PA' },
+    { spoolmanMode: false, code: 'GFS05', name: 'Bambu Support For PLA/PETG', material: 'PETG' },
+  ])('saves the Bambu support variant for $name', async ({ spoolmanMode, code, name, material }) => {
+    vi.mocked(api.getBuiltinFilaments).mockResolvedValueOnce([{ filament_id: code, name }]);
+    render(
+      <SpoolFormModal
+        isOpen
+        onClose={vi.fn()}
+        spool={existingSpool}
+        mode="edit"
+        spoolmanMode={spoolmanMode}
+        currencySymbol="$"
+      />
+    );
+
+    const input = await screen.findByPlaceholderText('Search filament presets...');
+    fireEvent.focus(input);
+    fireEvent.click(await screen.findByRole('button', { name, exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save', exact: true }));
+
+    const saveSpool = spoolmanMode ? api.updateSpoolmanInventorySpool : api.updateSpool;
+    await waitFor(() => {
+      expect(saveSpool).toHaveBeenCalledWith(
+        existingSpool.id,
+        expect.objectContaining({
+          brand: 'Bambu',
+          material,
+          subtype: 'Support',
+          slicer_filament: code,
+          slicer_filament_name: name,
+        }),
+      );
+    });
+  });
+
   it('preserves the material when saving a legacy PLA-CF spool', async () => {
     vi.mocked(api.getBuiltinFilaments).mockResolvedValueOnce([
       { filament_id: 'GFS00', name: 'Bambu Support W' },

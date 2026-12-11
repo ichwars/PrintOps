@@ -24,8 +24,8 @@ import { isBedSlinger } from '../../utils/bedSlinger';
 import { PRINTER_CONTROL_CAPABILITIES, isCloudControlCandidate, isCloudControlUncertain, isPrintOpsCloudControlImplemented, type PrinterControlAction } from '../../utils/printerControlCapabilities';
 import { FilamentSlotCircle } from '../../components/FilamentSlotCircle';
 import { getColorName } from '../../utils/colors';
-import { MODELS_WITH_CHAMBER_FAN, getStatusDisplay } from './printer-status';
-import { CoverImage, DualNozzleHoverCard, HeaterTemperatureReadings, HeaterThermometer, HumidityIndicator, NozzleBadge, NozzleIcon, NozzleRackCard, NozzleSlotHoverCard, TemperatureIndicator } from './printer-card-visuals';
+import { MODELS_WITH_CHAMBER_FAN, getStatusDisplay, mapModelCode } from './printer-status';
+import { CoverImage, DualNozzleHoverCard, HeaterTemperatureReadings, HeaterThermometer, HumidityIndicator, NozzleBadge, NozzleIcon, NozzleRackCard, NozzleSlotHoverCard, PrinterPauseDetails, TemperatureIndicator } from './printer-card-visuals';
 import { IndicatorControlPopover, NozzleTemperatureControlBox } from './printer-toolbar';
 import { AmsNameHoverCard } from './AmsNameHoverCard';
 import { DRYING_POPOVER_ESTIMATED_HEIGHT, DRYING_POPOVER_WIDTH } from './printer-card-constants';
@@ -82,6 +82,7 @@ export function PrinterCard(props: PrinterCardProps) {
     handleCardClick, footerActionButtonClass, footerIconButtonClass, trayLayout,
   } = model;
 
+const controlModel = mapModelCode(printer.model?.trim().toUpperCase() ?? null).toUpperCase().replace(/[ -]/g, '');
 const plateStatusPill = plateStatus ? (
     <span className={`inline-flex flex-shrink-0 items-center rounded-full px-2 py-0.5 text-[10px] font-medium ${plateStatus.className}`}>
       {plateStatus.label}
@@ -417,7 +418,7 @@ return (
 
               {/* Enclosure Door Badge — models with an actual door sensor.
                   P1S has an enclosure door but no sensor; P1P has no enclosure at all. */}
-              {status?.connected && ['X1C', 'X1', 'X1E', 'X2D', 'P2S', 'H2D', 'H2D Pro', 'H2C', 'H2S', 'H3C', 'P3C'].includes(printer.model ?? '') && (
+              {status?.connected && ['X1C', 'X1', 'X1E', 'X2D', 'P2S', 'H2D', 'H2DPRO', 'H2C', 'H2S', 'H3C', 'P3C'].includes(controlModel) && (
                 <span
                   className={`flex items-center px-2 py-1 rounded-md text-xs ${
                     status.door_open
@@ -748,17 +749,7 @@ return (
               </>
             )}
 
-            {status.state === 'RUNNING' && status.next_pause && (
-              <p className="mt-1 flex items-center gap-1 text-xs text-blue-700 dark:text-blue-400">
-                <Pause className="w-3 h-3 shrink-0" aria-hidden="true" />
-                {status.next_pause.minutes == null
-                  ? t('printers.pauseAtLayer', { layer: status.next_pause.layer })
-                  : t('printers.pauseIn', {
-                    layer: status.next_pause.layer,
-                    time: formatDuration(Math.max(status.next_pause.minutes, 1) * 60),
-                  })}
-              </p>
-            )}
+            <PrinterPauseDetails status={status} />
 
             {/* Temperatures */}
             {status.temperatures && viewMode === 'expanded' && (() => {
@@ -799,12 +790,10 @@ return (
               const statusControlClass = `relative text-center px-2 py-1.5 bg-bambu-dark rounded-lg flex-1 flex flex-col justify-center items-center transition-colors ${
                 canUseTemperatureControls ? 'cursor-pointer hover:bg-bambu-dark-tertiary' : 'cursor-default opacity-80'
               }`;
-              // Chamber fan only exists on enclosed Bambu models. Open-frame
-              // printers (A1, A1 Mini, A2L, P1P) have no chamber fan — showing
-              // the widget there is at best dead UI and at worst suggests a
-              // control that does nothing. Mirrors the enclosure-door badge
-              // gate above.
-              const hasChamberFan = MODELS_WITH_CHAMBER_FAN.has(printer.model ?? '');
+              const isExhaustFan = usesExhaustFanLabel(printer.model);
+              const showsFan3 = isExhaustFan
+                ? status.exhaust_fan_present !== false
+                : MODELS_WITH_CHAMBER_FAN.has(printer.model ?? '');
               const fanItems = [
                 {
                   key: 'part',
@@ -814,11 +803,11 @@ return (
                   activeClass: 'text-cyan-600 dark:text-cyan-400',
                 },
                 ...auxiliaryFanItems(printer.model, status, t).map(item => ({ ...item, Icon: Wind })),
-                ...(hasChamberFan && (!usesExhaustFanLabel(printer.model) || status.exhaust_fan_present !== false)
+                ...(showsFan3
                   ? [
                       {
                         key: 'chamber',
-                        label: t(usesExhaustFanLabel(printer.model) ? 'printers.fans.exhaust' : 'printers.fans.chamber'),
+                        label: t(isExhaustFan ? 'printers.fans.exhaust' : 'printers.fans.chamber'),
                         value: status.big_fan2_speed ?? 0,
                         Icon: AirVent,
                         activeClass: 'text-green-600 dark:text-green-400',
@@ -1134,7 +1123,7 @@ return (
                       </button>
 
                       {/* Airduct Mode (P2S / X2D / H2* / H3C) */}
-                      {(['P2S', 'X2D', 'H2D', 'H2D Pro', 'H2C', 'H2S', 'H3C'].includes(printer.model ?? '')) && (() => {
+                      {(['P2S', 'X2D', 'H2D', 'H2DPRO', 'H2C', 'H2S', 'H3C'].includes(controlModel)) && (() => {
                         const isHeating = status.airduct_mode === 1;
                         const Icon = isHeating ? Flame : Snowflake;
                         const color = isHeating ? 'text-orange-600 dark:text-orange-400' : 'text-sky-600 dark:text-sky-400';

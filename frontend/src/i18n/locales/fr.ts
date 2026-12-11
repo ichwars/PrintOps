@@ -3040,6 +3040,7 @@ export default {
     firmwareUpdateButton: 'Mettre à jour',
     // Plate detection
     plateDetection: {
+      pauseReason: 'Objets détectés sur le plateau',
       noPermission: 'Pas d\'autorisation de modification',
       enabledClick: 'Vérification activée - Cliquez pour désactiver',
       disabledClick: 'Vérification désactivée - Cliquez pour activer',
@@ -3395,6 +3396,7 @@ export default {
       openSource3mf: 'Ouvrir 3MF dans Bambu Studio (clic droit pour plus)',
       downloadF3d: 'Télécharger fichier Fusion 360',
       viewTimelapse: 'Voir timelapse',
+      viewLayerTimelapse: "Voir le timelapse de la caméra externe",
       viewTimelapses: 'Voir {{count}} timelapses',
       viewPhoto: 'Voir 1 photo',
       viewPhotos: 'Voir {{count}} photos',
