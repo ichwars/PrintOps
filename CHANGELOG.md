@@ -2,10 +2,11 @@
 
 All notable changes to PrintOps will be documented in this file.
 
-## Unreleased
+## [1.2.8.6] - 2026-12-11
 
 ### Security and reliability
 
+- With authentication enabled, the affected printer operations enforce each account’s assigned printers. Update to PrintOps 1.2.8.6 if you use printer-specific access restrictions.
 - Update unzipper to 0.12.5 in the locally built OrcaSlicer sidecar for profile and 3MF archive handling. [#404](https://github.com/ichwars/PrintOps/issues/404)
 - The Linux image includes FFmpeg 9.1 from the signed source release. The build applies Debian compiler and linker hardening and maintenance checks upstream advisories directly. The image drops the unused OpenSSH client. SpoolBuddy connects through AsyncSSH. [#399](https://github.com/ichwars/PrintOps/pull/399) · [#401](https://github.com/ichwars/PrintOps/pull/401)
 - User administration and administrator assignments stay consistent. Spreadsheet exports write values as data even when they resemble formulas. [#331](https://github.com/ichwars/PrintOps/pull/331) · [#332](https://github.com/ichwars/PrintOps/pull/332)
