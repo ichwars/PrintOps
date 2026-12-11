@@ -1122,7 +1122,6 @@ return (
                         <ChamberLight on={status.chamber_light ?? false} className="w-4 h-4" />
                       </button>
 
-                      {/* Airduct Mode (P2S / X2D / H2* / H3C) */}
                       {(['P2S', 'X2D', 'H2D', 'H2DPRO', 'H2C', 'H2S', 'H3C'].includes(controlModel)) && (() => {
                         const isHeating = status.airduct_mode === 1;
                         const Icon = isHeating ? Flame : Snowflake;
