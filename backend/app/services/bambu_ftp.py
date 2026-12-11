@@ -1022,7 +1022,7 @@ class BambuFTPClient:
             logger.warning("FTP STOR returned %s for %s, but all %s bytes arrived", exc, remote_path, actual)
         except Exception as exc:
             # A timeout can leave a late 226 waiting on this control channel.
-            logger.warning("FTP STOR confirmation not received for %s (proceeding): %s", remote_path, exc)
+            logger.warning("FTP STOR confirmation not received for %s: %s", remote_path, exc)
             if not cancelled:
                 self._check_unconfirmed_upload(remote_path, expected_size)
 
@@ -1031,12 +1031,11 @@ class BambuFTPClient:
         if actual is None:
             logger.warning("Could not verify the unconfirmed FTP upload of %s", remote_path)
         elif actual != expected_size:
-            logger.error(
-                "Unconfirmed FTP upload of %s has %s bytes on the printer, expected %s",
-                remote_path,
-                actual,
-                expected_size,
+            detail = (
+                f"Unconfirmed FTP upload of {remote_path} has {actual} bytes on the printer, expected {expected_size}"
             )
+            logger.error("%s", detail)
+            raise OSError(detail)
         else:
             logger.info("Unconfirmed FTP upload of %s verified on a fresh connection (%s bytes)", remote_path, actual)
 
