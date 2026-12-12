@@ -882,7 +882,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
                             job_name = await self._get_job_name(db, item)
                             await notification_service.on_queue_job_waiting(
                                 job_name=job_name,
-                                target_model=_candidate_model_label(candidates) or item.target_model,
+                                target_model=_candidate_model_label(candidates) or item.target_model or "",
                                 waiting_reason=waiting_reason,
                                 db=db,
                             )
@@ -907,7 +907,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
                             job_name=job_name,
                             printer_id=printer_id,
                             printer_name=printer.name if printer else "Unknown",
-                            target_model=item.target_model,
+                            target_model=item.target_model or (printer.model if printer else "") or "",
                             db=db,
                         )
 
