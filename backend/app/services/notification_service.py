@@ -22,7 +22,6 @@ from backend.app.models.notification_template import DEFAULT_TEMPLATES, Notifica
 from backend.app.services.notification_delivery import NotificationDelivery
 from backend.app.services.notification_digests import NotificationDigests
 from backend.app.services.notification_discord import send_discord
-from backend.app.services.notification_drying import NotificationDryingEvents
 from backend.app.services.notification_plain_text import escape_markdown, send_parts, slack_app_payloads, split_text
 from backend.app.services.notification_provider_response import (
     _looks_like_cloudflare_challenge as _looks_like_cloudflare_challenge,
@@ -34,6 +33,7 @@ from backend.app.utils.tray_ids import EXTERNAL_AMS_ID, is_ams_ht_id, unit_label
 
 logger = logging.getLogger(__name__)
 
+# Identify PrintOps to outbound notification providers.
 _USER_AGENT = "PrintOps/1.0 (+https://github.com/ichwars/PrintOps)"
 
 
@@ -59,9 +59,7 @@ def _opaque_http_failure(response: httpx.Response, *, label: str) -> str:
     return f"HTTP {response.status_code} from the configured {label} (see server logs at debug level for details)"
 
 
-class NotificationService(
-    NotificationQueueEvents, NotificationQualityEvents, NotificationDryingEvents, NotificationDigests
-):
+class NotificationService(NotificationQueueEvents, NotificationQualityEvents, NotificationDigests):
     """Service for sending notifications through various providers."""
 
     def __init__(self):
@@ -104,8 +102,10 @@ class NotificationService(
 
             # Handle overnight quiet hours (e.g., 22:00 to 07:00)
             if start_minutes > end_minutes:
+                # Quiet hours span midnight
                 return current_time >= start_minutes or current_time < end_minutes
             else:
+                # Same day quiet hours
                 return start_minutes <= current_time < end_minutes
         except (ValueError, TypeError, AttributeError):
             logger.warning("Invalid quiet hours format for provider %s", provider.name)
