@@ -188,20 +188,29 @@ class TestSpoolAssignmentSignedIn:
     MATTE_X1 = {"name": "Bambu PLA Matte @BBL X1", "filament_id": "GFA01", "setting": {"filament_type": ["PLA"]}}
 
     async def _resolve(self, slicer_filament, detail, name=None):
+        from backend.app.core.permissions import Permission
+        from backend.app.models.user import User
         from backend.app.services.slicer_filament_resolver import resolve_slicer_filament
 
+        db = MagicMock()
+        user = MagicMock(spec=User)
+        user.has_permission.side_effect = lambda name: name == Permission.CLOUD_AUTH.value
         cloud = MagicMock()
         cloud.is_authenticated = True
         cloud.get_setting_detail = AsyncMock(return_value=detail)
         cloud.close = AsyncMock()
-        with patch("backend.app.api.routes.cloud.build_authenticated_cloud", AsyncMock(return_value=cloud)):
-            return await resolve_slicer_filament(
-                db=MagicMock(),
-                current_user=None,
+        build = AsyncMock(return_value=cloud)
+        with patch("backend.app.api.routes.cloud.build_authenticated_cloud", build):
+            result = await resolve_slicer_filament(
+                db=db,
+                current_user=user,
                 slicer_filament=slicer_filament,
                 slicer_filament_name=name,
                 material="PLA",
             )
+        build.assert_awaited_once_with(db, user)
+        cloud.get_setting_detail.assert_awaited_once()
+        return result
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("slicer_filament", ["GFSA05_07", "GFSA05"])

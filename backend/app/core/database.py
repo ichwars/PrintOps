@@ -708,6 +708,9 @@ async def _migrate_update_auto_link_constraint(conn) -> None:
 
 
 async def _migrate_spool_assignments(conn) -> None:
+    from backend.app.core.spool_assignment_cloud_migration import add_spool_assignment_cloud_references
+
+    await add_spool_assignment_cloud_references(conn, _safe_execute)
     await _migrate_widen_spoolman_slot_ams_id_range(conn)
     await release_slots_of_archived_spools(conn)
     await _migrate_h3c_queue_tray_ids(conn)
@@ -2632,11 +2635,7 @@ async def run_migrations(conn):
 
     await create_slot_assignments(conn, _safe_execute, is_sqlite)
 
-    # Migration: widen ck_ams_id_range on spoolman_slot_assignments to allow
-    # AMS-HT ids (128-191) and the H3C's AMS 3H (32, nine slots). Existing
-    # installs carry a stale formula which rejects such slot links.
     await _migrate_spool_assignments(conn)
-
     await migrate_spool_k_profile_contexts(conn)
 
     # Migration: Add provider column to github_backup_config for multi-provider support
