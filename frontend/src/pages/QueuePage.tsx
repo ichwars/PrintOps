@@ -599,7 +599,7 @@ function SortableQueueItem({
                 {item.created_by_username}
               </span>
             )}
-            {isPending && !item.manual_start && (
+            {isPending && (!item.manual_start || !!item.scheduled_time) && (
               <span className="flex items-center gap-1.5">
                 <Clock className="w-3.5 h-3.5" />
                 {item.scheduled_time
