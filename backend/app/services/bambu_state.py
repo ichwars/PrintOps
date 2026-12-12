@@ -190,6 +190,7 @@ class PrinterState:
     active_extruder: int = 0
     # Currently loaded tray (global ID): 254/255 = external spools, 255 = no filament on legacy printers
     tray_now: int = 255
+    reported_legacy_local_tray: bool = False
     # Raw firmware target/previous slot for paused AMS runout guidance.
     tray_tar: int = 255
     tray_pre: int = 255

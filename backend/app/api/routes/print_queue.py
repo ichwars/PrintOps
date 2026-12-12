@@ -98,6 +98,7 @@ from backend.app.utils.threemf_tools import (
     extract_bed_type_from_3mf,
     extract_print_time_from_3mf,
     inspect_3mf_gcode,
+    slice_filament_is_used,
 )
 
 logger = logging.getLogger(__name__)
@@ -169,11 +170,10 @@ def _extract_filament_types_from_3mf(file_path: Path, plate_id: int | None = Non
                                 used_grams = float(used_g)
                             except (ValueError, TypeError):
                                 used_grams = 0
-                            if used_grams > 0 and filament_type:
+                            if slice_filament_is_used(filament_elem, used_grams) and filament_type:
                                 types.add(filament_type)
                         break
             else:
-                # No plate_id specified - extract all filaments with used_g > 0
                 for filament_elem in root.findall(".//filament"):
                     filament_type = filament_elem.get("type", "")
                     used_g = filament_elem.get("used_g", "0")
@@ -181,7 +181,7 @@ def _extract_filament_types_from_3mf(file_path: Path, plate_id: int | None = Non
                         used_grams = float(used_g)
                     except (ValueError, TypeError):
                         used_grams = 0
-                    if used_grams > 0 and filament_type:
+                    if slice_filament_is_used(filament_elem, used_grams) and filament_type:
                         types.add(filament_type)
 
     except Exception as e:

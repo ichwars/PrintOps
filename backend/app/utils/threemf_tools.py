@@ -667,6 +667,26 @@ def extract_nozzle_mapping_from_3mf(zf: zipfile.ZipFile, plate_id: int | None = 
         return None
 
 
+def slice_filament_is_used(filament: XmlElement, amount: float) -> bool:
+    if amount > 0:
+        return True
+    return amount == 0 and any(
+        (filament.get(flag) or "").strip().lower() == "true"
+        for flag in ("directly_used", "used_for_object", "used_for_support")
+    )
+
+
+def fed_filament_slot_ids(usage: list[dict]) -> set[int]:
+    """Include marked zero-gram support beside a usable slicer weight."""
+    if not any((row.get("used_g") or 0) > 0 for row in usage):
+        return set()
+    return {
+        row["slot_id"]
+        for row in usage
+        if row.get("slot_id") and ((row.get("used_g") or 0) > 0 or row.get("slicer_used"))
+    }
+
+
 def extract_filament_usage_from_3mf(file_path: Path, plate_id: int | None = None) -> list[dict]:
     """Extract per-filament total usage from 3MF slice_info.config.
 
@@ -690,55 +710,33 @@ def extract_filament_usage_from_3mf(file_path: Path, plate_id: int | None = None
 
             root = read_xml_member(zf, "Metadata/slice_info.config")
 
+            filament_elements = root.findall(".//filament") if plate_id is None else []
             if plate_id is not None:
-                # Find the plate element with matching index
                 for plate_elem in root.findall(".//plate"):
-                    plate_index = None
-                    for meta in plate_elem.findall("metadata"):
-                        if meta.get("key") == "index":
-                            try:
-                                plate_index = int(meta.get("value", "0"))
-                            except ValueError:
-                                pass
-                            break
-
-                    if plate_index == plate_id:
-                        for f in plate_elem.findall("filament"):
-                            filament_id = f.get("id")
-                            used_g = f.get("used_g", "0")
-                            try:
-                                used_amount = float(used_g)
-                                if filament_id:
-                                    filament_usage.append(
-                                        {
-                                            "slot_id": int(filament_id),
-                                            "used_g": used_amount,
-                                            "type": f.get("type", ""),
-                                            "color": f.get("color", ""),
-                                        }
-                                    )
-                            except (ValueError, TypeError):
-                                pass
-                        break
-            else:
-                # No plate_id specified - extract all filaments
-                for f in root.findall(".//filament"):
-                    filament_id = f.get("id")
-                    used_g = f.get("used_g", "0")
+                    meta = plate_elem.find("metadata[@key='index']")
                     try:
-                        used_amount = float(used_g)
-                        if filament_id:
-                            filament_usage.append(
-                                {
-                                    "slot_id": int(filament_id),
-                                    "used_g": used_amount,
-                                    "type": f.get("type", ""),
-                                    "color": f.get("color", ""),
-                                }
-                            )
-                    except (ValueError, TypeError):
-                        pass  # Skip filament entries with unparseable usage values
+                        plate_index = int(meta.get("value", "0")) if meta is not None else None
+                    except ValueError:
+                        continue
+                    if plate_index == plate_id:
+                        filament_elements = plate_elem.findall("filament")
+                        break
 
+            for filament in filament_elements:
+                try:
+                    slot_id = int(filament.get("id", ""))
+                    used_amount = float(filament.get("used_g", "0"))
+                except (ValueError, TypeError):
+                    continue
+                row = {
+                    "slot_id": slot_id,
+                    "used_g": used_amount,
+                    "type": filament.get("type", ""),
+                    "color": filament.get("color", ""),
+                }
+                if used_amount == 0 and slice_filament_is_used(filament, used_amount):
+                    row["slicer_used"] = True
+                filament_usage.append(row)
     except Exception:
         pass  # Return whatever usage data was collected before the error
 

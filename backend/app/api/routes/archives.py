@@ -85,6 +85,7 @@ from backend.app.utils.threemf_tools import (
     extract_source_filament_slots,
     extract_support_filament_slots_from_3mf,
     names_carry_gcode,
+    slice_filament_is_used,
 )
 
 logger = logging.getLogger(__name__)
@@ -3633,7 +3634,7 @@ async def get_archive_plates(
                         except (ValueError, TypeError):
                             used_grams = 0
 
-                        if used_grams > 0 and filament_id:
+                        if slice_filament_is_used(filament_elem, used_grams) and filament_id:
                             plate_info["filaments"].append(
                                 {
                                     "slot_id": int(filament_id),
@@ -3893,7 +3894,7 @@ async def get_filament_requirements(
                                 except (ValueError, TypeError):
                                     used_grams = 0
 
-                                if used_grams > 0 and filament_id:
+                                if slice_filament_is_used(filament_elem, used_grams) and filament_id:
                                     filaments.append(
                                         {
                                             "slot_id": int(filament_id),
@@ -3907,8 +3908,7 @@ async def get_filament_requirements(
                                     )
                             break
                 else:
-                    # No plate_id specified - extract all filaments with used_g > 0
-                    # This is the legacy behavior for single-plate files
+                    # Single-plate files may not have a plate ID.
                     for filament_elem in root.findall(".//filament"):
                         filament_id = filament_elem.get("id")
                         filament_type = filament_elem.get("type", "")
@@ -3924,7 +3924,7 @@ async def get_filament_requirements(
                         except (ValueError, TypeError):
                             used_grams = 0
 
-                        if used_grams > 0 and filament_id:
+                        if slice_filament_is_used(filament_elem, used_grams) and filament_id:
                             filaments.append(
                                 {
                                     "slot_id": int(filament_id),

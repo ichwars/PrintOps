@@ -3,6 +3,7 @@
 import logging
 
 from backend.app.core.database import async_session
+from backend.app.services.mqtt_print_provenance import refresh_external_feed
 
 
 def printer_is_printing(state) -> bool:
@@ -89,6 +90,7 @@ async def restore_for_running_print(printer_id: int, state, db, logger) -> None:
         if not stale_session:
             if getattr(state, "print_ams_mapping", None) is None:
                 state.print_ams_mapping = await get_persisted_ams_mapping(db, printer_id)
+            refresh_external_feed(state)
             swaps = await get_persisted_spool_change_log(db, printer_id)
             if swaps:
                 current = getattr(state, "spool_change_log", None) or []

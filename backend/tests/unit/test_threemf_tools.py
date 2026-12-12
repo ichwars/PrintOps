@@ -340,6 +340,27 @@ class TestExtractFilamentUsageFrom3mf:
         assert result[0]["type"] == "PLA"
         assert result[0]["color"] == "#FF0000"
 
+    @pytest.mark.parametrize("plate_id", [None, 1])
+    def test_support_rounded_to_zero_remains_a_used_slot(self, tmp_path, plate_id):
+        from backend.app.services.filament_requirements import extract_filament_requirements
+
+        mock_3mf = create_mock_3mf('''
+        <config><plate>
+            <metadata key="index" value="1"/>
+            <filament id="1" used_g="50.0" type="PLA"/>
+            <filament id="2" used_g="0.00" type="PETG" used_for_support="true"/>
+            <filament id="3" used_g="0.00" type="ASA"/>
+        </plate></config>
+        ''')
+        file_path = tmp_path / "support.3mf"
+        file_path.write_bytes(mock_3mf.read())
+
+        rows = extract_filament_usage_from_3mf(file_path, plate_id=plate_id)
+        assert [row["slot_id"] for row in rows] == [1, 2, 3]
+        assert [row.get("slicer_used", False) for row in rows] == [False, True, False]
+        requirements = extract_filament_requirements(file_path, plate_id=plate_id)
+        assert [(row["slot_id"], row["used_grams"]) for row in requirements] == [(1, 50.0), (2, 0.0)]
+
     def test_extract_multiple_filaments(self, tmp_path):
         """Test extracting multiple filaments."""
         xml_content = """<?xml version="1.0" encoding="UTF-8"?>

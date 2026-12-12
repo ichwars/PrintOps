@@ -28,6 +28,17 @@ def request_topic_probe_rejected(serial_number: str, logger) -> bool:
     return False
 
 
+def refresh_external_feed(state) -> None:
+    """Apply an explicit external-only mapping after its tray report arrived."""
+    if getattr(state, "reported_legacy_local_tray", False) is not True:
+        return
+    mapping = getattr(state, "print_ams_mapping", None)
+    if isinstance(mapping, list) and any(slot in (254, 255) for slot in mapping):
+        if not all(slot in (-1, 254, 255) for slot in mapping):
+            return
+        state.tray_now = state.last_loaded_tray = 254
+
+
 def observe_loaded_tray(state, was_running: bool, completion_triggered: bool, callback, serial_number: str, logger):
     """Record and emit one physical tray transition during an active print."""
     tray = state.tray_now

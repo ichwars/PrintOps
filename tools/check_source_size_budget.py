@@ -79,13 +79,13 @@ COMMENT_CHECK_PREFIXES = (
 FILE_ALLOWLIST = {
     "backend/app/api/routes/archives.py": 4663,
     "backend/app/api/routes/inventory.py": 2528,
-    "backend/app/api/routes/library.py": 4782,
+    "backend/app/api/routes/library.py": 4780,
     "backend/app/api/routes/print_queue.py": 1979,
     "backend/app/api/routes/projects.py": 1981,
     "backend/app/api/routes/mfa.py": 2189,
     "backend/app/core/database.py": 3851,
     "backend/app/main.py": 6547,
-    "backend/app/services/bambu_mqtt.py": 5383,
+    "backend/app/services/bambu_mqtt.py": 5377,
     "backend/app/services/notification_service.py": 1925,
     "backend/app/services/print_scheduler.py": 3375,
     "backend/tests/integration/test_mfa_api.py": 5084,
@@ -128,11 +128,11 @@ FUNCTION_ALLOWLIST = {
     "backend/app/main.py::on_print_complete": 971,
     "backend/app/main.py::on_printer_status_change": 260,
     "backend/app/main.py::on_print_start": 798,
-    "backend/app/services/bambu_mqtt.py::_handle_ams_data": 382,
+    "backend/app/services/bambu_mqtt.py::_handle_ams_data": 375,
     "backend/app/services/bambu_mqtt.py::_update_state": 1078,
     "backend/app/services/printer_manager.py::printer_state_to_dict": 139,
     "backend/app/services/print_scheduler.py::check_queue": 445,
-    "backend/app/services/usage_tracker.py::_track_from_3mf": 490,
+    "backend/app/services/usage_tracker.py::_track_from_3mf": 486,
 }
 
 DECORATIVE_SEPARATOR_RE = re.compile(r"^\s*(?:#|//)\s*[=-]{6,}\s*$")

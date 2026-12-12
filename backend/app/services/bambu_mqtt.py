@@ -83,6 +83,7 @@ from backend.app.services.mqtt_print_provenance import (
     REQUEST_TOPIC_PROBE_LIMIT,
     clear_request_topic_probe_failure,
     observe_loaded_tray,
+    refresh_external_feed,
     request_topic_probe_rejected,
 )
 from backend.app.services.mqtt_state_fields import update_fan_fields, update_hardware_fields, update_stage_fields
@@ -1418,23 +1419,16 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
                 # slot). Its units may arrive in this same push, before the merge.
                 rack_layout = self._layout_with(ams_list)
                 self._note_rack_ams(rack_layout)
+                self.state.reported_legacy_local_tray = (
+                    not rack_layout.rack and not self._is_dual_nozzle and 0 <= parsed_tray_now <= 3
+                )
                 if rack_layout.rack_units and not self._is_dual_nozzle:
                     self.state.tray_now = resolve_rack_tray(self, parsed_tray_now, rack_layout)
                 elif self._is_dual_nozzle and 0 <= parsed_tray_now <= 3:
                     self.state.tray_now = resolve_dual_nozzle_tray(self, parsed_tray_now)
                 elif not self._is_dual_nozzle and 0 <= parsed_tray_now <= 3:
-                    # Single-nozzle printer with tray_now in 0-3 range.
-                    # #1822: H2S firmware reports tray_now as the AMS's idle
-                    # slot (typically 0) when the active feed is actually the
-                    # external spool. X1C / P1S / A1 correctly report 254 in
-                    # that case; H2S does not. When the slicer-captured
-                    # ams_mapping is all-external (every entry == -1), the
-                    # print can only be feeding from the external spool, so
-                    # promote tray_now to 254. Mixed (e.g. [5, -1]) and
-                    # AMS-only mappings are NOT overridden — there's no
-                    # evidence the firmware misreports in those cases. Prints
-                    # started without a captured mapping (printer-screen start,
-                    # or before PrintOps connected) fall through unchanged.
+                    # H2S can report the idle AMS slot while feeding its external spool.
+                    # Apply the captured mapping only when it names no AMS slots.
                     captured = self._captured_ams_mapping
                     if captured and all(s in (-1, 254, 255) for s in captured):
                         if self.state.tray_now != 254:
@@ -2697,10 +2691,10 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
             # Reset last valid progress/layer for usage tracking
             self._last_valid_progress = 0.0
             self._last_valid_layer_num = 0
-            # Clear and seed tray change log for mid-print usage splitting
+            # The usage tracker seeds assigned spools separately.
             self.state.tray_change_log.clear()
-            # Seeded with the assigned spools by usage_tracker.on_print_start.
             self.state.spool_change_log = []
+            refresh_external_feed(self.state)
             tn = self.state.tray_now
             if self.tray_layout.is_loaded_tray(tn):
                 self.state.tray_change_log.append((tn, 0))

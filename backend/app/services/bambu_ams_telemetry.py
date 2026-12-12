@@ -152,7 +152,7 @@ def resolve_external_spools_in_mapping(
         ):
             resolved[i] = layout.global_tray_id(ams_id, slot_id)
             continue
-        if flat != -1 or not is_external_tray(ams_id, layout.rack) or slot_id == 255:
+        if flat != -1 or not isinstance(ams_id, int) or not is_external_tray(ams_id, layout.rack) or slot_id == 255:
             continue
         resolved[i] = ams_id if is_dual_nozzle or layout.rack else 254
     return resolved

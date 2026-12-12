@@ -33,7 +33,9 @@ from backend.app.services.spoolman_usage_history import (
     record_spoolman_usage,
 )
 from backend.app.services.spoolman_weights import spoolman_net_weight
+from backend.app.utils.threemf_tools import fed_filament_slot_ids
 from backend.app.utils.tray_ids import EXTERNAL_AMS_ID, TrayLayout, external_slot_index
+from backend.app.utils.tray_split import mapped_tray_for_slot, tray_changes_by_slot
 
 logger = logging.getLogger(__name__)
 
@@ -764,7 +766,7 @@ async def _report_spool_usage_for_slots(
 async def _report_spool_usage_split_by_tray_changes(
     client,
     filament_usage: list[dict],
-    tray_changes: list[tuple[int, int]],
+    slot_changes: dict[int, list[tuple[int, int]]],
     ams_trays: dict[int, dict],
     layer_usage: dict[int, dict[int, float]] | None,
     filament_properties: dict | None,
@@ -777,7 +779,7 @@ async def _report_spool_usage_split_by_tray_changes(
     usage_costs_out: list[SpoolmanUsageCharge] | None = None,
     swaps: spool_swaps.Splitter | None = None,
 ) -> tuple[int, set[int]]:
-    """Split each slot's grams across ``tray_changes`` and charge per-segment.
+    """Split each affected slot's grams across its own physical tray changes.
 
     Mirrors ``usage_tracker`` Path 1's tray-switch branch so Spoolman and
     the internal Spool inventory attribute mid-print AMS-backup switches
@@ -799,7 +801,8 @@ async def _report_spool_usage_split_by_tray_changes(
     for usage in filament_usage:
         slot_id = usage.get("slot_id", 0)
         total_weight = usage.get("used_g", 0)
-        if total_weight <= 0 or slot_id <= 0:
+        tray_changes = slot_changes.get(slot_id)
+        if total_weight <= 0 or not tray_changes:
             continue
 
         props = (filament_properties or {}).get(str(slot_id)) or (filament_properties or {}).get(slot_id) or {}
@@ -815,15 +818,10 @@ async def _report_spool_usage_split_by_tray_changes(
         )
 
         for seg_idx, tray_global, segment_grams in segments:
+            # Slicer and tray history settle the estimate even when it is zero.
+            handled_global_tray_ids.add(tray_global)
             if segment_grams <= 0:
                 continue
-
-            # Mark this tray as handled BEFORE the resolution attempt so
-            # remain-delta doesn't double-charge it, even if we fail to
-            # find a spool below. Matches usage_tracker behaviour: the
-            # tray was physically fed from during this print, whether or
-            # not Spoolman happens to have a matching row.
-            handled_global_tray_ids.add(tray_global)
 
             tray_info = ams_trays.get(tray_global) or {}
             spool_id_to_use: int | None = None
@@ -1024,30 +1022,38 @@ async def _report_partial_usage(
     if spool_change_log is not None:
         swaps.log = list(spool_change_log)
 
-    async def charge(usage_items, method_label):
+    async def charge(usage_items, method_label, parsed_layers=None):
         usage_items = [(slot, grams) for slot, grams in usage_items if not _slot_is_unfed(slot, slot_to_tray)]
-        used = [(slot, grams) for slot, grams in usage_items if grams > 0]
-        if len(used) == 1 and len(tray_changes) > 1:
-            split_layers = max([current_layer] + [layer for _, layer in tray_changes])
+        used_slots = (
+            fed_filament_slot_ids(filament_usage) if filament_usage else {slot for slot, grams in usage_items if grams > 0}
+        )
+        slot_changes = tray_changes_by_slot(
+            tray_changes,
+            slot_to_tray,
+            {slot for slot in used_slots if not _slot_is_unfed(slot, slot_to_tray)},
+            getattr(state, "raw_data", None),
+            printer_tray_layout(printer_id),
+        )
+        updated = 0
+        if slot_changes:
             updated, _ = await _report_spool_usage_split_by_tray_changes(
                 client,
-                [{"slot_id": used[0][0], "used_g": used[0][1]}],
-                tray_changes,
+                [{"slot_id": slot, "used_g": grams} for slot, grams in usage_items],
+                slot_changes,
                 ams_trays,
-                None,
+                parsed_layers,
                 filament_properties,
-                split_layers,
-                split_layers,
+                current_layer,
+                current_layer,
                 f"{method_label} split",
                 printer_serial,
                 printer_id=printer_id,
                 usage_costs_out=usage_costs_out,
                 swaps=swaps,
             )
-            return updated
-        return await _report_spool_usage_for_slots(
+        return updated + await _report_spool_usage_for_slots(
             client,
-            usage_items,
+            [(slot, grams) for slot, grams in usage_items if slot not in slot_changes],
             ams_trays,
             slot_to_tray,
             method_label,
@@ -1104,7 +1110,7 @@ async def _report_partial_usage(
                 grams_used = round(mm_to_grams(mm_used, diameter, density), 2)
                 usage_items.append((slot_id, grams_used))
 
-            spools_updated = await charge(usage_items, "Partial (G-code)")
+            spools_updated = await charge(usage_items, "Partial (G-code)", layer_usage_int)
             if spools_updated > 0:
                 logger.info("[SPOOLMAN] Reported partial usage to %s spool(s) using G-code data", spools_updated)
             return
@@ -1190,13 +1196,6 @@ async def report_usage(printer_id: int, archive_id: int, spool_change_log: list[
         # charges the whole slot to the origin spool and pushes it past
         # ``initial_weight`` (#1793).
         #
-        # Split only for SINGLE-slot prints — same gate as
-        # ``usage_tracker.py:1002``. Multi-slot (multi-colour) prints
-        # naturally cycle trays for every colour change, so splitting each
-        # slot's grams across ALL tray_change_log entries would attribute
-        # slot 1's grams to the segments where slot 2's tray was loaded and
-        # vice versa. Multi-slot prints fall through to the existing
-        # single-tray path (which uses the stable ``slot_to_tray`` mapping).
         unmapped = _mapping_names_no_used_tray(slot_to_tray, filament_usage)
         if unmapped:
             slot_to_tray = None
@@ -1207,15 +1206,10 @@ async def report_usage(printer_id: int, archive_id: int, spool_change_log: list[
                 slot_to_tray and 0 < u.get("slot_id", 0) <= len(slot_to_tray) and slot_to_tray[u["slot_id"] - 1] == -1
             )
         ]
-        nonzero_slots = [u for u in filament_usage if u.get("used_g", 0) > 0]
-        tray_changes: list[tuple[int, int]] = []
-        _state = None
-        if len(nonzero_slots) == 1:
-            from backend.app.services.printer_manager import printer_manager as _pm
+        from backend.app.services.printer_manager import printer_manager
 
-            _state = _pm.get_status(printer_id)
-            if _state is not None:
-                tray_changes = list(getattr(_state, "tray_change_log", []) or [])
+        _state = printer_manager.get_status(printer_id)
+        tray_changes = list(getattr(_state, "tray_change_log", None) or [])
         _total_layers = int(getattr(_state, "total_layers", 0) or 0) if _state else 0
         _current_layer = int(getattr(_state, "layer_num", 0) or 0) if _state else 0
         # For the linear-fallback denominator when total_layers is 0 (P1S
@@ -1238,7 +1232,15 @@ async def report_usage(printer_id: int, archive_id: int, spool_change_log: list[
             mapping_source,
         )
         filament_usage = [u for u in filament_usage if not _slot_is_unfed(u.get("slot_id", 0), slot_to_tray)]
-        mapping_is_guess = bool(filament_usage) and mapping_source == "none" and len(tray_changes) <= 1
+        fed_slots = fed_filament_slot_ids(filament_usage)
+        slot_changes = tray_changes_by_slot(
+            tray_changes,
+            slot_to_tray,
+            fed_slots,
+            getattr(_state, "raw_data", None),
+            printer_tray_layout(printer_id),
+        )
+        mapping_is_guess = bool(filament_usage) and mapping_source == "none" and not slot_changes
         if mapping_is_guess:
             logger.warning(
                 "[SPOOLMAN] Archive %s: no slot-to-tray mapping from any source; "
@@ -1256,7 +1258,7 @@ async def report_usage(printer_id: int, archive_id: int, spool_change_log: list[
 
         # --- Path 1: 3MF per-slot estimates -----------------------------
         if filament_usage:
-            if len(tray_changes) > 1:
+            if slot_changes:
                 # Tray-split path — attribute per-segment to the tray that
                 # was loaded at that time.
                 logger.info(
@@ -1285,7 +1287,7 @@ async def report_usage(printer_id: int, archive_id: int, spool_change_log: list[
                 split_updated, split_handled = await _report_spool_usage_split_by_tray_changes(
                     client,
                     filament_usage,
-                    tray_changes,
+                    slot_changes,
                     ams_trays,
                     layer_usage,
                     filament_properties,
@@ -1300,10 +1302,11 @@ async def report_usage(printer_id: int, archive_id: int, spool_change_log: list[
                 )
                 spools_updated += split_updated
                 handled_global_tray_ids |= split_handled
-            else:
+            unchanged = [u for u in filament_usage if u.get("slot_id", 0) not in slot_changes]
+            if unchanged:
                 logger.info("[SPOOLMAN] Reporting per-filament usage for archive %s", archive_id)
-                usage_items = [(u.get("slot_id", 0), u.get("used_g", 0)) for u in filament_usage]
-                spools_updated = await _report_spool_usage_for_slots(
+                usage_items = [(u.get("slot_id", 0), u.get("used_g", 0)) for u in unchanged]
+                spools_updated += await _report_spool_usage_for_slots(
                     client,
                     usage_items,
                     ams_trays,
@@ -1317,19 +1320,20 @@ async def report_usage(printer_id: int, archive_id: int, spool_change_log: list[
                 )
                 # Track which physical slots the 3MF path already covered so
                 # Path 2 doesn't double-charge them.
-                for u in filament_usage:
-                    if u.get("used_g", 0) <= 0:
-                        continue
+                for u in unchanged:
                     slot_id = u.get("slot_id", 0)
-                    handled_global_tray_ids.add(_resolve_global_tray_id(slot_id, slot_to_tray, ams_trays))
+                    if u.get("used_g", 0) > 0:
+                        handled_global_tray_ids.add(_resolve_global_tray_id(slot_id, slot_to_tray, ams_trays))
+                    elif slot_id in fed_slots and u.get("slicer_used") and mapping_source == "stored":
+                        mapped_tray = mapped_tray_for_slot(slot_to_tray, slot_id)
+                        if mapped_tray is not None:
+                            handled_global_tray_ids.add(mapped_tray)
 
         # --- Path 2: AMS remain%-delta for slots 3MF didn't cover -------
         # Triggered for no-3MF "Untitled" prints (#1820) AND for partial
         # 3MF coverage (slots whose filament_id wasn't in slice_info).
         if tray_remain_start and not (slot_to_tray and all(tray == -1 for tray in slot_to_tray)):
-            from backend.app.services.printer_manager import printer_manager
-
-            current = printer_manager.get_status(printer_id)
+            current = _state
             current_lookup = _snapshot_tray_remain(current.raw_data) if current and current.raw_data else {}
             fallback_updates = await _report_remain_delta_for_slots(
                 client,

@@ -20,13 +20,17 @@ und tatsächliche Spulenkosten behalten Vorrang.
 Bei einem Abbruch bestimmt der Schichtfortschritt den Anteil der geslicten
 Menge. Verfügbare G-Code-Daten liefern den Anteil des vorgeschobenen Filaments,
 einschließlich Rückzügen. PrintOps berücksichtigt absolute und relative
-Extrusionswerte sowie das Zurücksetzen der Extrusionsposition. Der Teilverbrauch überschreitet die Gesamtmenge
-dieses Filaments nicht. Ohne Schichtdaten wird der Anteil aus dem verfügbaren
-Fortschritt geschätzt.
+Extrusionswerte sowie das Zurücksetzen der Extrusionsposition. Der Teilverbrauch
+bleibt auf die geslicte Gesamtmenge dieses Filaments begrenzt. Ohne Schichtdaten
+wird der Anteil aus dem verfügbaren Fortschritt geschätzt.
 
-AMS-Ersatzspulen teilen sich den Verbrauch nach den aufgezeichneten
-Traywechseln. Mehrere Filamentslots auf demselben Tray sowie die Rückkehr zu
-einem früheren Tray werden berücksichtigt.
+Bei einem Ersatzspulenwechsel teilen sich die betroffenen Spulen die geslicte
+oder bei Abbruch erreichte Menge. Farbwechsel zwischen regulär zugeordneten
+Slots behalten ihre eigene Buchung. Meldet der Drucker beim Umschalten
+vorübergehend einen leeren externen Halter, bleibt die Menge bei der zuvor
+verwendeten Spule. Ein als verwendet markierter Stützfilament-Slot mit
+0,00 g behält seine Zuordnung. Sein Verbrauch bleibt in beiden Inventarmodi bei
+0,00 g, sofern die 3MF für den Druck auch gewogene Filamente enthält.
 
 Auch ein manueller Spulenwechsel auf demselben Slot kann aufgeteilt werden:
 Die neue Spule muss während des Drucks zugewiesen werden. PrintOps speichert
