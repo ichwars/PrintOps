@@ -6780,6 +6780,8 @@ export default {
     }
   },
   projectDetail: {
+    label: '프로젝트 라벨',
+    downloadLabelPdf: 'PDF 다운로드',
     notFound: '프로젝트를 찾을 수 없음',
     backToProjects: '프로젝트로 돌아가기',
     export: '내보내기',

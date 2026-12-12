@@ -6968,6 +6968,8 @@ export default {
 
   // Project detail page
   projectDetail: {
+    label: '專案標籤',
+    downloadLabelPdf: '下載 PDF',
     notFound: '未找到專案',
     backToProjects: '返回專案',
     export: '匯出',

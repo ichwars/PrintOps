@@ -6969,6 +6969,8 @@ export default {
 
   // Proje detay sayfası
   projectDetail: {
+    label: 'Proje etiketi',
+    downloadLabelPdf: 'PDF indir',
     notFound: 'Proje bulunamadı',
     backToProjects: 'Projelere Dön',
     export: 'Dışa Aktar',

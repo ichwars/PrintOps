@@ -17,9 +17,9 @@ import io
 import logging
 import zipfile
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Path as ApiPath, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
@@ -32,6 +32,7 @@ from backend.app.api.routes.settings import get_setting
 from backend.app.core.auth import RequirePermissionIfAuthEnabled
 from backend.app.core.database import DB_SESSION
 from backend.app.core.permissions import Permission
+from backend.app.models.project import Project
 from backend.app.models.small_part import SmallPart
 from backend.app.models.spool import Spool
 from backend.app.models.user import User
@@ -49,6 +50,7 @@ from backend.app.services.label_renderer import (
     render_labels,
     validate_start_position,
 )
+from backend.app.services.project_label_font import PROJECT_LABEL_FONT, supports_project_label_name
 from backend.app.services.spoolman import get_spoolman_client
 from backend.app.utils.http import build_content_disposition
 
@@ -95,6 +97,10 @@ class LabelRequest(LabelRenderOptions):
 
 class SmallPartLabelRequest(LabelRenderOptions):
     small_part_ids: list[int] = Field(..., min_length=1, max_length=MAX_LABELS_PER_REQUEST)
+
+
+class ProjectLabelRequest(BaseModel):
+    template: TemplateName
 
 
 def _split_extra_colors(raw: str | None) -> list[str] | None:
@@ -312,6 +318,27 @@ async def render_small_part_labels(
     data_list = [_small_part_to_label_data(part, deeplink_base) for part in ordered]
 
     return await _label_response(body, data_list, request, "printops-material-labels")
+
+
+@router.post("/projects/{project_id}/label")
+async def render_project_label(
+    project_id: Annotated[int, ApiPath(gt=0, le=2**31 - 1)],
+    body: ProjectLabelRequest,
+    request: Request,
+    db: AsyncSession = DB_SESSION,
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.PROJECTS_READ),
+) -> StreamingResponse:
+    """Render the project's name and QR link in an existing label size."""
+    name = await db.scalar(select(Project.name).where(Project.id == project_id))
+    if name is None:
+        raise HTTPException(404, "Project not found")
+    if not supports_project_label_name(name):
+        raise HTTPException(422, "The project label font does not support all characters in this project name")
+
+    base = await _resolve_deeplink_base(request, db)
+    data = LabelData(project_id, name, "", deeplink_url=f"{base}/projects/{project_id}", name_font=PROJECT_LABEL_FONT)
+    options = LabelRenderOptions(template=body.template, monochrome=True, fields=["name", "qr"])
+    return await _label_response(options, [data], request, "printops-project-label")
 
 
 @router.post("/spoolman/labels/preview")

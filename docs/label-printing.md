@@ -45,6 +45,26 @@ create, replace and delete the shared templates. Selecting a saved template
 loads its geometry into the editor. Edits to that geometry apply to the current
 print. Use **Save changes** to update the shared template.
 
+## Projektetiketten / Project labels
+
+Öffne ein Projekt und wähle **Projektetikett**. Wähle eine Standardgröße und
+lade das PDF herunter. Das Etikett enthält den Projektnamen und einen QR-Code
+zur Projektseite. Bei Avery wird das erste Etikett auf einem Bogen verwendet.
+Drucke das PDF in tatsächlicher Größe (100 %).
+
+Projektnamen werden auf bis zu drei Zeilen verteilt. Die eingebettete Schrift
+deckt unter anderem lateinische, griechische und kyrillische Buchstaben ab.
+Enthält der Name Zeichen außerhalb des Zeichenvorrats, meldet PrintOps den
+Fehler vor dem PDF-Export.
+
+Open a project, choose **Project label**, select a standard size and download
+the PDF. The label contains the project name and a QR code for its project page.
+Avery sheets use the first label position. Print the PDF at actual size (100%).
+
+Project names wrap across up to three lines. The embedded font includes Latin,
+Greek and Cyrillic letters. PrintOps reports unsupported characters before
+generating the PDF.
+
 ## Scan and assign spools
 
 Use **Scan spool label** in the filament inventory, SpoolBuddy inventory or

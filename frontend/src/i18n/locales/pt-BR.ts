@@ -6968,6 +6968,8 @@ export default {
 
   // Project detail page
   projectDetail: {
+    label: 'Etiqueta do projeto',
+    downloadLabelPdf: 'Baixar PDF',
     notFound: 'Projeto não encontrado',
     backToProjects: 'Voltar para Projetos',
     export: 'Exportar',

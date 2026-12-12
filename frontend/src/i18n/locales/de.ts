@@ -7017,6 +7017,8 @@ export default {
 
   // Project detail page
   projectDetail: {
+    label: 'Projektetikett',
+    downloadLabelPdf: 'PDF herunterladen',
     notFound: 'Projekt nicht gefunden',
     backToProjects: 'Zurück zu Projekten',
     export: 'Exportieren',
@@ -7625,15 +7627,15 @@ useEmbedded: 'Datei-eigene Einstellungen verwenden',
           hint: 'Ein Etikett pro Seite; gängige DK/Brother-Rollengröße, ideal für Filament-Beutel und Lager-Etiketten.',
         },
         box: {
-          label: 'Box label (62 × 29 mm)',
+          label: 'Boxetikett (62 × 29 mm)',
           hint: 'Ein Etikett pro Seite; für Brother PT/QL und Dymo-Kleinetiketten dimensioniert.',
         },
         averyL7160: {
-          label: 'Avery L7160 — A4 sheet (38.1 × 63.5 mm × 21)',
+          label: 'Avery L7160 — A4-Bogen (38,1 × 63,5 mm × 21)',
           hint: 'EU-Bogenformat; 21 Etiketten pro A4-Seite.',
         },
         avery5160: {
-          label: 'Avery 5160 — US Letter sheet (25.4 × 66.7 mm × 30)',
+          label: 'Avery 5160 — US-Letter-Bogen (25,4 × 66,7 mm × 30)',
           hint: 'US-Bogenformat; 30 Etiketten pro Letter-Seite.',
         },
       },

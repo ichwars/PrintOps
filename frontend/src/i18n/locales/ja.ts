@@ -6980,6 +6980,8 @@ export default {
 
   // Project detail page
   projectDetail: {
+    label: 'プロジェクトラベル',
+    downloadLabelPdf: 'PDFをダウンロード',
     notFound: '見つかりません',
     backToProjects: 'プロジェクト一覧に戻る',
     export: 'エクスポート',

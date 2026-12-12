@@ -7046,6 +7046,8 @@ export default {
 
   // Project detail page
   projectDetail: {
+    label: 'Project label',
+    downloadLabelPdf: 'Download PDF',
     notFound: 'Project not found',
     backToProjects: 'Back to Projects',
     export: 'Export',

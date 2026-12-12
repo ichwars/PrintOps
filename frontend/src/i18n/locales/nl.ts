@@ -7048,6 +7048,8 @@ export default {
 
   // Project detail page
   projectDetail: {
+    label: 'Projectlabel',
+    downloadLabelPdf: 'PDF downloaden',
     notFound: "Project niet gevonden",
     backToProjects: "Terug naar Projecten",
     export: "Exporteren",
