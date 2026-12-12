@@ -4,6 +4,7 @@ import { formatDuration, formatDurationFromHours, parseUTCDate } from '../utils/
 import type { PrintQueueItem, Printer } from '../api/client';
 import { queueItemThumbnailUrl } from '../utils/queueItemThumbnail';
 import { Button } from './Button';
+import { NativeSelect } from './ui/NativeSelect';
 
 /** Zoomable Gantt-style rolling timeline. One horizontal swimlane per printer
  *  (plus one per active target_model and one for unassigned items). Each
@@ -326,7 +327,7 @@ export function QueueTimelineView({
           )}
           <label className="flex items-center gap-2 text-sm text-bambu-gray">
             {t('queue.timeline.window.range')}
-            <select
+            <NativeSelect
               value={rangeHours}
               onChange={(event) => {
                 setRangeHours(Number(event.target.value));
@@ -337,7 +338,7 @@ export function QueueTimelineView({
               {RANGE_HOURS.map((hours) => (
                 <option key={hours} value={hours}>{formatDurationFromHours(hours)}</option>
               ))}
-            </select>
+            </NativeSelect>
           </label>
         </div>
         {allDoneBy && (
