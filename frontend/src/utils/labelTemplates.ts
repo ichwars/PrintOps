@@ -9,6 +9,8 @@ interface TemplateOption {
   fallbackHint: string;
 }
 
+export const LABEL_SHEET_CAPACITY: Partial<Record<SpoolLabelTemplate, number>> = { avery_l7160: 21, avery_5160: 30 };
+
 export const LABEL_TEMPLATE_OPTIONS: TemplateOption[] = [
   {
     value: 'ams_holder_74x33',

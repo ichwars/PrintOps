@@ -6989,6 +6989,7 @@ export default {
   projectDetail: {
     label: 'Proje etiketi',
     downloadLabelPdf: 'PDF indir',
+    labelCopies: 'Etiket kopya sayısı',
     notFound: 'Proje bulunamadı',
     backToProjects: 'Projelere Dön',
     export: 'Dışa Aktar',

@@ -7037,6 +7037,7 @@ export default {
   projectDetail: {
     label: 'Projektetikett',
     downloadLabelPdf: 'PDF herunterladen',
+    labelCopies: 'Etikettenanzahl',
     notFound: 'Projekt nicht gefunden',
     backToProjects: 'Zurück zu Projekten',
     export: 'Exportieren',

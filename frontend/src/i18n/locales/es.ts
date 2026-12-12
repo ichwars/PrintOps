@@ -7009,6 +7009,7 @@ export default {
   projectDetail: {
     label: 'Etiqueta del proyecto',
     downloadLabelPdf: 'Descargar PDF',
+    labelCopies: 'Copias de la etiqueta',
     notFound: 'Proyecto no encontrado',
     backToProjects: 'Volver a Proyectos',
     export: 'Exportar',

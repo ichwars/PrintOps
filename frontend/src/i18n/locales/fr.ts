@@ -6989,6 +6989,7 @@ export default {
   projectDetail: {
     label: 'Étiquette du projet',
     downloadLabelPdf: 'Télécharger le PDF',
+    labelCopies: 'Nombre d’étiquettes',
     notFound: 'Projet non trouvé',
     backToProjects: 'Retour aux Projets',
     export: 'Exporter',

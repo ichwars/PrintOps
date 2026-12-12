@@ -7068,6 +7068,7 @@ export default {
   projectDetail: {
     label: 'Projectlabel',
     downloadLabelPdf: 'PDF downloaden',
+    labelCopies: 'Aantal labels',
     notFound: "Project niet gevonden",
     backToProjects: "Terug naar Projecten",
     export: "Exporteren",

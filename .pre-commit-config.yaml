@@ -30,9 +30,8 @@ repos:
         exclude: ^(static/|frontend/tsconfig\.)
       - id: check-added-large-files
         args: ['--maxkb=1000']
-        # CHANGELOG.md is intentionally large (detailed per-release entries over
-        # many versions); exempt it while keeping the 1 MB guard for everything else.
-        exclude: ^(static/assets/|CHANGELOG\.md$)
+        # The changelog and the two licensed offline CJK label fonts are intentionally large.
+        exclude: ^(static/assets/|CHANGELOG\.md$|backend/app/resources/fonts/(DroidSansFallbackFull|NotoSansKR-Hangul)\.ttf$)
       - id: check-merge-conflict
       - id: debug-statements
       - id: detect-private-key

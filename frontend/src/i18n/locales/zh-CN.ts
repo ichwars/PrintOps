@@ -6988,6 +6988,7 @@ export default {
   projectDetail: {
     label: '项目标签',
     downloadLabelPdf: '下载 PDF',
+    labelCopies: '标签份数',
     notFound: '未找到项目',
     backToProjects: '返回项目',
     export: '导出',

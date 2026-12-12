@@ -7000,6 +7000,7 @@ export default {
   projectDetail: {
     label: 'プロジェクトラベル',
     downloadLabelPdf: 'PDFをダウンロード',
+    labelCopies: 'ラベルの枚数',
     notFound: '見つかりません',
     backToProjects: 'プロジェクト一覧に戻る',
     export: 'エクスポート',
