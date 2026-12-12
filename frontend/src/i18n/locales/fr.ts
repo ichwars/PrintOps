@@ -9048,6 +9048,8 @@ useEmbeddedHint: 'Découpe comme le concepteur l\'a configuré (parois, rempliss
     amsHumidityHighDescription: 'L\'humidité de l\'AMS standard dépasse le seuil',
     amsTemperatureHigh: 'Température AMS élevée',
     amsTemperatureHighDescription: 'La température de l\'AMS standard dépasse le seuil',
+    amsDryingComplete: 'Séchage AMS terminé',
+    amsDryingCompleteDescription: 'Envoyer une notification à la fin du cycle de séchage d’un AMS.',
     amsHtHumidityHigh: 'Humidité AMS-HT élevée',
     amsHtHumidityHighDescription: 'L\'humidité de l\'AMS-HT dépasse le seuil',
     amsHtTemperatureHigh: 'Température AMS-HT élevée',

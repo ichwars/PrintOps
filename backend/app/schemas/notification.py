@@ -62,6 +62,7 @@ class NotificationProviderBase(BaseModel):
     on_stock_break_alert: bool = Field(default=False, description="Notify when stock will run out before replenishment")
 
     # Event triggers - AMS environmental alarms (regular AMS)
+    on_ams_drying_complete: bool = Field(default=False, description="Notify when an AMS drying cycle completes")
     on_ams_humidity_high: bool = Field(default=False, description="Notify when AMS humidity exceeds threshold")
     on_ams_temperature_high: bool = Field(default=False, description="Notify when AMS temperature exceeds threshold")
 
@@ -161,6 +162,7 @@ class NotificationProviderUpdate(IgnoresNullForRequiredColumns):
     on_stock_break_alert: bool | None = None
 
     # Event triggers - AMS environmental alarms (regular AMS)
+    on_ams_drying_complete: bool | None = None
     on_ams_humidity_high: bool | None = None
     on_ams_temperature_high: bool | None = None
 

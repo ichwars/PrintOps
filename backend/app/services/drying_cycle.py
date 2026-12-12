@@ -24,6 +24,7 @@ class DryingCycle:
     excluded_slots: set[int] = field(default_factory=set)
     dryer_slots: frozenset[int] = field(default_factory=frozenset)
     stop_requested: bool = False
+    power_interrupted: bool = False
 
     def observe_dryer(self, unit: dict) -> None:
         if self.dryer_slots:
@@ -67,6 +68,7 @@ class DryingCycleEnd:
     hours: float | None
     # None means drying the whole unit. An empty set means an unknown drying zone.
     included_slots: frozenset[int] | None = None
+    ran_to_term: bool = False
 
 
 def completed_cycle(ams_id: int, cycle: DryingCycle, remaining: int, *, rack: bool = False) -> DryingCycleEnd | None:
@@ -85,4 +87,5 @@ def completed_cycle(ams_id: int, cycle: DryingCycle, remaining: int, *, rack: bo
         cycle.target_temp,
         hours,
         cycle.dryer_slots if rack else None,
+        ran_to_term=remaining <= RAN_TO_TERM_MINUTES and not cycle.stop_requested and not cycle.power_interrupted,
     )

@@ -358,6 +358,8 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
         previous = self.state.state
         self.state.connected = False
         self.state.state = "unknown"
+        for cycle in tuple(self.state.drying_telemetry.cycles.values()):
+            cycle.power_interrupted = True
         if self._state_before_power_off is None and previous not in ("", "unknown"):
             self._state_before_power_off = previous
         return True

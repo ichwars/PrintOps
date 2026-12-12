@@ -124,6 +124,7 @@ from backend.app.services.bambu_ftp import (
 )
 from backend.app.services.bambu_mqtt import PrinterState
 from backend.app.services.camera_light import automatic_camera_light
+from backend.app.services.drying_cycle import DryingCycleEnd
 from backend.app.services.github_backup import github_backup_service
 from backend.app.services.ha_sensor_manager import ha_sensor_manager
 from backend.app.services.homeassistant import homeassistant_service
@@ -5457,11 +5458,20 @@ async def on_drying_complete(printer_id: int, ams_id: int):
         )
 
 
-async def on_drying_cycle_end(printer_id: int, record):
+async def on_drying_cycle_end(printer_id: int, record: DryingCycleEnd) -> None:
     from backend.app.services.spool_drying import record_drying_cycle
 
-    async with async_session() as db:
-        await record_drying_cycle(db, printer_id, record)
+    try:
+        async with async_session() as db:
+            await record_drying_cycle(db, printer_id, record)
+    except Exception:
+        logging.getLogger(__name__).exception(
+            "Failed to record drying for printer %d (AMS %d)", printer_id, record.ams_id
+        )
+
+    if record.ran_to_term and (printer := printer_manager.get_printer(printer_id)) is not None:
+        async with async_session() as db:
+            await notification_service.on_ams_drying_complete(printer_id, printer.name, record, db)
 
 
 # Layer change callback for external camera timelapse

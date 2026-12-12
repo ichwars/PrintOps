@@ -9147,6 +9147,8 @@ export default {
     amsHumidityHighDescription: "Luchtvochtigheid van normale AMS overschrijdt drempel",
     amsTemperatureHigh: "AMS-temperatuur hoog",
     amsTemperatureHighDescription: "Temperatuur van normale AMS overschrijdt drempel",
+    amsDryingComplete: 'AMS-droging voltooid',
+    amsDryingCompleteDescription: 'Meld wanneer een AMS zijn droogcyclus voltooit.',
     amsHtHumidityHigh: "AMS-HT-luchtvochtigheid hoog",
     amsHtHumidityHighDescription: "AMS-HT-luchtvochtigheid overschrijdt drempel",
     amsHtTemperatureHigh: "AMS-HT-temperatuur hoog",

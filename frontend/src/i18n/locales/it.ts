@@ -9047,6 +9047,8 @@ useEmbeddedHint: 'Esegue lo slicing come impostato dal designer (pareti, riempim
     amsHumidityHighDescription: 'L\'umidità dell\'AMS standard supera la soglia',
     amsTemperatureHigh: 'Temperatura AMS elevata',
     amsTemperatureHighDescription: 'La temperatura dell\'AMS standard supera la soglia',
+    amsDryingComplete: 'Asciugatura AMS completata',
+    amsDryingCompleteDescription: 'Invia una notifica quando un AMS termina il ciclo di asciugatura.',
     amsHtHumidityHigh: 'Umidità AMS-HT elevata',
     amsHtHumidityHighDescription: 'L\'umidità dell\'AMS-HT supera la soglia',
     amsHtTemperatureHigh: 'Temperatura AMS-HT elevata',

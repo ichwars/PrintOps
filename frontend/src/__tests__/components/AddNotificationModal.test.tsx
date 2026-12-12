@@ -92,6 +92,23 @@ it('opts in to scheduled pause warnings per provider', async () => {
   await waitFor(() => expect(captured).toMatchObject({ on_print_pause_upcoming: true }));
 });
 
+it('opts in to AMS drying completion per provider', async () => {
+  let captured: unknown;
+  server.use(
+    http.patch('*/api/v1/notifications/1', async ({ request }) => {
+      captured = await request.json();
+      return HttpResponse.json({ id: 1 });
+    }),
+  );
+  const user = userEvent.setup();
+  render(<AddNotificationModal provider={buildProvider()} onClose={() => undefined} />);
+  const option = await screen.findByRole('switch', { name: 'AMS drying complete' });
+  expect(option).not.toBeChecked();
+  await user.click(option);
+  await user.click(screen.getByRole('button', { name: /^save$/i }));
+  await waitFor(() => expect(captured).toMatchObject({ on_ams_drying_complete: true }));
+});
+
 describe('AddNotificationModal — ntfy Priority (#990)', () => {
   it('renders the ntfy Priority section listing only enabled events', async () => {
     render(<AddNotificationModal provider={buildProvider()} onClose={() => undefined} />);

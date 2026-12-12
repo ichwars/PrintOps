@@ -9145,6 +9145,8 @@ export default {
     amsHumidityHighDescription: 'Regular AMS humidity exceeds threshold',
     amsTemperatureHigh: 'AMS Temperature High',
     amsTemperatureHighDescription: 'Regular AMS temperature exceeds threshold',
+    amsDryingComplete: 'AMS drying complete',
+    amsDryingCompleteDescription: 'Notify when an AMS finishes its drying cycle.',
     amsHtHumidityHigh: 'AMS-HT Humidity High',
     amsHtHumidityHighDescription: 'AMS-HT humidity exceeds threshold',
     amsHtTemperatureHigh: 'AMS-HT Temperature High',

@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.app.core.logging_filters import redact_refused_headers
 from backend.app.models.notification import NotificationLog, NotificationProvider
 from backend.app.models.notification_template import DEFAULT_TEMPLATES, NotificationTemplate
+from backend.app.services.drying_cycle import DryingCycleEnd
 from backend.app.services.notification_delivery import NotificationDelivery
 from backend.app.services.notification_digests import NotificationDigests
 from backend.app.services.notification_discord import send_discord
@@ -1562,6 +1563,22 @@ class NotificationService(NotificationQueueEvents, NotificationQualityEvents, No
         title, message = await self._build_message_from_template(db, "maintenance_due", variables)
         await self._send_to_providers(
             providers, title, message, db, "maintenance_due", printer_id, printer_name, variables=variables
+        )
+
+    async def on_ams_drying_complete(self, printer_id: int, printer_name: str, cycle: DryingCycleEnd, db: AsyncSession):
+        providers = await self._get_providers_for_event(db, "on_ams_drying_complete", printer_id)
+        if not providers:
+            return
+
+        variables = {
+            "printer": printer_name,
+            "ams_label": unit_label(cycle.ams_id),
+            "duration": str(cycle.hours) if cycle.hours is not None else "",
+            "temperature": str(cycle.target_temp) if cycle.target_temp is not None else "",
+        }
+        title, message = await self._build_message_from_template(db, "ams_drying_complete", variables)
+        await self._send_to_providers(
+            providers, title, message, db, "ams_drying_complete", printer_id, printer_name, variables=variables
         )
 
     async def on_ams_humidity_high(

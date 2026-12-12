@@ -153,6 +153,9 @@ export function NotificationProviderCard({ provider, onEdit }: NotificationProvi
             {provider.on_maintenance_due && (
               <span className="px-2 py-0.5 bg-purple-100 dark:bg-purple-500/20 text-purple-800 dark:text-purple-300 text-xs rounded">{t('notifications.maintenance')}</span>
             )}
+            {provider.on_ams_drying_complete && (
+              <span className="px-2 py-0.5 bg-teal-100 dark:bg-teal-500/20 text-teal-800 dark:text-teal-300 text-xs rounded">{t('notifications.amsDryingComplete')}</span>
+            )}
             {provider.on_ams_humidity_high && (
               <span className="px-2 py-0.5 bg-blue-100 dark:bg-blue-600/20 text-blue-700 dark:text-blue-300 text-xs rounded">{t('notifications.amsHumidity')}</span>
             )}
@@ -445,6 +448,18 @@ export function NotificationProviderCard({ provider, onEdit }: NotificationProvi
                   <Toggle
                     checked={provider.on_maintenance_due ?? false}
                     onChange={(checked) => updateMutation.mutate({ on_maintenance_due: checked })}
+                  />
+                </div>
+
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <p className="text-sm text-white">{t('notifications.amsDryingComplete')}</p>
+                    <p className="text-xs text-table-secondary">{t('notifications.amsDryingCompleteDescription')}</p>
+                  </div>
+                  <Toggle
+                    ariaLabel={t('notifications.amsDryingComplete')}
+                    checked={provider.on_ams_drying_complete ?? false}
+                    onChange={(checked) => updateMutation.mutate({ on_ams_drying_complete: checked })}
                   />
                 </div>
               </div>

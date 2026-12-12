@@ -772,6 +772,9 @@ async def run_migrations(conn):
     await migrate_number_sequence_monthly_reset_policy(conn, _safe_execute)
     await _migrate_document_payments(conn)
     await migrate_notification_options(conn, _safe_execute)
+    await _safe_execute(
+        conn, "ALTER TABLE notification_providers ADD COLUMN on_ams_drying_complete BOOLEAN NOT NULL DEFAULT FALSE"
+    )
     await migrate_inventory_fields(conn, _safe_execute)
 
     await _safe_execute(conn, "ALTER TABLE spool_usage_history ADD COLUMN spoolman_spool_id INTEGER")
