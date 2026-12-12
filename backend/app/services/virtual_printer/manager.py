@@ -972,7 +972,7 @@ class VirtualPrinterInstance:
         advertise = self.advertised_ip or self.remote_interface_ip or self.bind_ip or ""
         return cert_path, key_path, advertise
 
-    async def start_server(self) -> None:
+    async def start_server(self) -> bool:
         """Start server-mode services (FTP, MQTT, SSDP, Bind) on this VP's bind_ip."""
         logger.info("[VP %s] Starting server-mode services on %s", self.name, self.bind_ip)
 
@@ -1111,33 +1111,27 @@ class VirtualPrinterInstance:
             )
         )
 
-        # Wait briefly for every child service to actually finish binding its
-        # socket so ``is_running`` doesn't lie. Without this barrier a caller
-        # racing the start (e.g. the diagnostic route) would see is_running=True
-        # while ports were still in the gap between task creation and the
-        # ``asyncio.start_server`` returning. Bounded timeout — if a child
-        # hangs we log it and move on; the existing task tracking still
-        # catches the failure on the next iteration.
         ready_targets = [
             ("FTP", self._ftp.ready),
             ("MQTT", self._mqtt.ready),
             ("Bind", self._bind.ready),
             ("SSDP", self._ssdp.ready),
         ]
+        ready = asyncio.gather(*(event.wait() for _, event in ready_targets))
         try:
-            await asyncio.wait_for(
-                asyncio.gather(*(e.wait() for _, e in ready_targets)),
-                timeout=5.0,
-            )
-        except TimeoutError:
-            not_ready = [name for name, e in ready_targets if not e.is_set()]
-            logger.warning(
-                "[VP %s] Sub-service(s) didn't bind within 5s: %s — continuing anyway",
-                self.name,
-                ", ".join(not_ready) or "(none)",
-            )
+            completed, _ = await asyncio.wait([ready, *self._tasks], timeout=5.0, return_when=asyncio.FIRST_COMPLETED)
+            started = ready in completed and not ready.cancelled() and ready.exception() is None and self.is_running
+        finally:
+            ready.cancel()
+            await asyncio.gather(ready, return_exceptions=True)
 
+        if not started:
+            pending = ", ".join(name for name, event in ready_targets if not event.is_set()) or "(task stopped)"
+            logger.warning("[VP %s] Startup failed on %s. Unready services: %s", self.name, bind_addr, pending)
+            await self.stop_server()
+            return False
         logger.info("[VP %s] Server-mode services started on %s", self.name, bind_addr)
+        return True
 
     async def stop_server(self) -> None:
         """Stop server-mode services."""
@@ -1294,13 +1288,10 @@ class VirtualPrinterManager:
         self._session_factory: Callable | None = None
         self._printer_manager: PrinterManager | None = None
         self._instances: dict[int, VirtualPrinterInstance] = {}
-        # Serialize sync_from_db so concurrent PUT /vp/{id} calls can't
-        # race the start/stop sequence and leave duplicate sub-services
-        # bound to the same port. The lock is fine-grained enough that
-        # a single VP update completes in well under a second; if the
-        # user holds the lock with a long-running start they intended
-        # to anyway.
+        # Serialize database reconciliation, removal and service recovery.
         self._sync_lock = asyncio.Lock()
+        self._recovery_task: asyncio.Task | None = None
+        self._recovery_delays: dict[int, tuple[int, float]] = {}
 
         # Directories
         self._base_dir = app_settings.base_dir / "virtual_printer"
@@ -1345,6 +1336,58 @@ class VirtualPrinterManager:
         """Check if any virtual printer is running."""
         return len(self._instances) > 0
 
+    def start_recovery(self) -> None:
+        if self._recovery_task is None or self._recovery_task.done():
+            self._recovery_task = asyncio.create_task(self._supervise(), name="virtual-printer-recovery")
+
+    async def _supervise(self) -> None:
+        loop = asyncio.get_running_loop()
+        while True:
+            await asyncio.sleep(10)
+            try:
+                await self._recover_unhealthy(now=loop.time())
+            except Exception:
+                logger.exception("Virtual printer recovery check failed")
+
+    async def _recover_unhealthy(self, *, now: float) -> None:
+        async with self._sync_lock:
+            for vp_id, instance in self._instances.items():
+                if instance.is_running:
+                    self._recovery_delays.pop(vp_id, None)
+                    continue
+                failures, next_retry = self._recovery_delays.get(vp_id, (0, now))
+                if now < next_retry:
+                    continue
+                retry_delay = min(300, 10 * 2 ** min(failures, 5))
+                self._recovery_delays[vp_id] = (failures + 1, now + retry_delay)
+                try:
+                    await self._stop_instance(instance)
+                    await self._start_instance(instance)
+                except Exception:
+                    logger.exception("[VP %s] Recovery cleanup failed", instance.name)
+                if instance.is_running:
+                    self._recovery_delays.pop(vp_id, None)
+
+    async def _start_instance(self, instance: VirtualPrinterInstance) -> None:
+        try:
+            if instance.is_proxy:
+                await instance.start_proxy()
+            else:
+                await instance.start_server()
+        except Exception:
+            logger.exception("[VP %s] Startup failed; the recovery loop will retry", instance.name)
+            try:
+                await self._stop_instance(instance)
+            except Exception:
+                logger.exception("[VP %s] Startup cleanup failed", instance.name)
+
+    @staticmethod
+    async def _stop_instance(instance: VirtualPrinterInstance) -> None:
+        if instance.is_proxy:
+            await instance.stop_proxy()
+        else:
+            await instance.stop_server()
+
     async def sync_from_db(self) -> None:
         """Load all VPs from DB, reconcile running state.
 
@@ -1377,7 +1420,7 @@ class VirtualPrinterManager:
         enabled_ids = {vp.id for vp in enabled_vps}
         for vp_id in list(self._instances.keys()):
             if vp_id not in enabled_ids:
-                await self.remove_instance(vp_id)
+                await self._remove_instance_locked(vp_id)
 
         # Look up printer IPs for proxy VPs
         proxy_vps = [vp for vp in enabled_vps if vp.mode == "proxy"]
@@ -1444,7 +1487,7 @@ class VirtualPrinterManager:
                     instance.mode,
                     vp.mode,
                 )
-                await self.remove_instance(vp.id)
+                await self._remove_instance_locked(vp.id)
 
         # Start instances for all enabled VPs (skip already running)
         for vp in enabled_vps:
@@ -1478,8 +1521,7 @@ class VirtualPrinterManager:
                     session_factory=self._session_factory,
                 )
                 self._instances[vp.id] = instance
-                await instance.start_proxy()
-                logger.info("Started proxy VP: %s → %s (bind=%s)", instance.name, target_ip, instance.bind_ip)
+                await self._start_instance(instance)
             else:
                 instance = VirtualPrinterInstance(
                     vp_id=vp.id,
@@ -1501,28 +1543,32 @@ class VirtualPrinterManager:
                     printer_manager=self._printer_manager,
                 )
                 self._instances[vp.id] = instance
-                await instance.start_server()
-                logger.info("Started server-mode VP: %s on %s", instance.name, vp.bind_ip)
+                await self._start_instance(instance)
 
     async def remove_instance(self, vp_id: int) -> None:
         """Stop and remove a single VP instance."""
+        async with self._sync_lock:
+            await self._remove_instance_locked(vp_id)
+
+    async def _remove_instance_locked(self, vp_id: int) -> None:
         instance = self._instances.get(vp_id)
-        if instance:
-            if instance.is_proxy:
-                await instance.stop_proxy()
-            else:
-                await instance.stop_server()
-            if self._instances.get(vp_id) is instance:
-                del self._instances[vp_id]
+        if instance is not None:
+            await self._stop_instance(instance)
+            del self._instances[vp_id]
             logger.info("Removed VP instance: %s", instance.name)
+        self._recovery_delays.pop(vp_id, None)
 
     async def stop_all(self) -> None:
         """Shutdown all virtual printer services."""
         logger.info("Stopping all virtual printer services...")
+        if self._recovery_task is not None:
+            self._recovery_task.cancel()
+            await asyncio.gather(self._recovery_task, return_exceptions=True)
+            self._recovery_task = None
 
         async with self._sync_lock:
             for vp_id in list(self._instances):
-                await self.remove_instance(vp_id)
+                await self._remove_instance_locked(vp_id)
 
         logger.info("All virtual printer services stopped")
 

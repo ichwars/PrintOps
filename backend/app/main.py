@@ -5820,11 +5820,11 @@ async def lifespan(app: FastAPI):
 
     start_loop_watchdog()
 
-    # Initialize virtual printer manager and sync from DB
     from backend.app.services.virtual_printer import virtual_printer_manager
 
     virtual_printer_manager.set_session_factory(async_session)
     virtual_printer_manager.set_printer_manager(printer_manager)
+    virtual_printer_manager.start_recovery()
     try:
         await virtual_printer_manager.sync_from_db()
         logging.info("Virtual printer manager synced from database")
