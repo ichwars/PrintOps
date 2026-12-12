@@ -92,9 +92,10 @@ def profiles():
     ]
 
 
-def slice_request(export_type, *, malformed=False, renamed=False):
+def slice_request(export_type, *, malformed=False, renamed=False, selected_profiles=None):
     files = [("file", "cube.stl", "model/stl", cube_stl())]
-    for field, profile in profiles():
+    inputs = profiles() if selected_profiles is None else selected_profiles
+    for field, profile in inputs:
         if renamed and field == "printerProfile":
             profile["name"] = "PrintOps smoke custom printer"
         data = b"{invalid" if malformed and field == "filamentProfile" else json.dumps(profile).encode()
@@ -187,6 +188,48 @@ class NativeHttpSmoke(unittest.TestCase):
 
     def test_real_renamed_printer_slice(self):
         self.check_slice("gcode", renamed=True)
+
+    def test_h2s_high_flow_machine_profile_and_standard(self):
+        parent = "Bambu Lab H2S 0.4 nozzle"
+        printer = {"type": "machine", "name": parent, "inherits": parent, "from": "system"}
+        process = {"type": "process", "inherits": "0.20mm Standard @BBL H2S", "from": "system"}
+        filament = {
+            "type": "filament",
+            "inherits": "Generic PLA @BBL H2S",
+            "from": "system",
+            # Deliberately different fixture limits so the active variant is observable.
+            "filament_max_volumetric_speed": ["2", "20"],
+        }
+        high_flow = {
+            **printer,
+            "name": "PrintOps H2S High Flow fixture",
+            "printer_model": "Bambu Lab H2S",
+            "from": "User",
+            "nozzle_volume_type": ["High Flow"],
+        }
+
+        def run(machine, flow, expected_limit):
+            selected = [("printerProfile", machine), ("presetProfile", process), ("filamentProfile", filament)]
+            status, headers, body = slice_request("3mf", selected_profiles=selected)
+            self.assertEqual(status, 200, body[:1000])
+            with zipfile.ZipFile(io.BytesIO(body)) as archive:
+                settings = json.loads(archive.read("Metadata/project_settings.config"))
+                gcode = archive.read("Metadata/plate_1.gcode").decode()
+            self.assertEqual(settings["printer_model"], "Bambu Lab H2S")
+            self.assertEqual(settings["nozzle_diameter"], ["0.4"])
+            self.assertEqual(settings["nozzle_volume_type"], [flow])
+            self.assertEqual(settings["filament_max_volumetric_speed"], ["2", "20"])
+            self.assertIsNotNone(re.search(r"(?m)^G1 X[^\r\n]* E[.0-9]", gcode), "No extrusion move")
+            limit = re.search(r"(?m)^; filament_max_volumetric_speed = (\d+)$", gcode)
+            self.assertIsNotNone(limit, "G-code is missing the effective flow limit")
+            self.assertEqual(int(limit[1]), expected_limit)
+            return int(headers["x-print-time-seconds"])
+
+        standard_time = run(printer, "Standard", 2)
+        high_flow_time = run(high_flow, "High Flow", 20)
+        self.assertGreater(standard_time, high_flow_time)
+        self.assertEqual(run(printer, "Standard", 2), standard_time)
+        print(f"H2S 0.4 variant smoke with fixture limits: Standard {standard_time}s, High Flow {high_flow_time}s")
 
     def test_malformed_uploaded_json_rejected(self):
         status, _, body = slice_request("gcode", malformed=True)

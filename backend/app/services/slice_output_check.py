@@ -7,6 +7,7 @@ import json
 import logging
 import zipfile
 
+from backend.app.schemas.slicer import PresetRef
 from backend.app.utils.archive_budget import ArchiveBudgetError, read_json_member
 
 logger = logging.getLogger(__name__)
@@ -38,6 +39,17 @@ def _project_settings(content: bytes) -> dict | None:
         logger.debug("Slice output check skipped: cannot read %s (%s)", _PROJECT_SETTINGS, exc)
         return None
     return settings if isinstance(settings, dict) else None
+
+
+def imported_high_flow_profile(ref: PresetRef | None, printer_json: str | None) -> bool:
+    """Recognise the explicit single-extruder field of a local machine profile."""
+    if ref is None or ref.source != "local" or not printer_json:
+        return False
+    try:
+        profile = json.loads(printer_json)
+    except (ValueError, RecursionError):
+        return False
+    return isinstance(profile, dict) and profile.get("nozzle_volume_type") == ["High Flow"]
 
 
 def start_gcode_is_missing(content: bytes, *, export_3mf: bool) -> bool:
@@ -98,8 +110,13 @@ def slicer_output_error(
     export_3mf: bool,
     printer_preset_name: str | None,
     filament_preset_names: list[str | None],
+    require_high_flow: bool = False,
 ) -> str | None:
     """Return a user-facing reason when a sidecar result is not print-ready."""
+    if require_high_flow and export_3mf:
+        settings = _project_settings(content)
+        if settings is None or settings.get("nozzle_volume_type") != ["High Flow"]:
+            return "High Flow is missing from the slicer result. Check the imported machine profile and OrcaSlicer sidecar."
     if printer_preset_name and start_gcode_is_missing(content, export_3mf=export_3mf):
         return missing_start_gcode_message(printer_preset_name)
     unresolved = unresolved_filament_slots(content, export_3mf=export_3mf)
