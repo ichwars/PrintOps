@@ -3956,8 +3956,9 @@ export default {
         today: 'Oggi',
       },
       window: {
-        back12h: 'Indietro di 12 ore',
-        forward12h: 'Avanti di 12 ore',
+        back: 'Indietro di {{duration}}',
+        forward: 'Avanti di {{duration}}',
+        range: 'Intervallo di tempo',
         now: 'Adesso',
       },
       printerColumnHeader: 'Stampante',

@@ -6,6 +6,13 @@ auf einen anderen Drucker oder auf „beliebiger Drucker dieses Modells“ umges
 werden die bisherigen druckerspezifischen Zuordnungen neu ermittelt. Eigene
 Auftrags-, Platten-, Qualitäts- und Lagerbezüge bleiben bestehen.
 
+## Zeitachse der Warteschlange
+
+Der Zeitraum der Zeitachse lässt sich auf 2, 6, 12 oder 24 Stunden einstellen.
+Die Pfeile verschieben die Ansicht jeweils um den halben Zeitraum.
+Dicht aufeinanderfolgende Aufträge erscheinen bei Bedarf in getrennten Zeilen
+desselben Druckers. Jeder Balken öffnet den zugehörigen Auftrag.
+
 ## Material, Farbe und verfügbare Menge
 
 Eine gespeicherte Zuordnung wird gegen die aktuell gemeldeten Materialien des

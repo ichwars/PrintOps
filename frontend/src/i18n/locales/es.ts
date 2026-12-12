@@ -3962,8 +3962,9 @@ export default {
         today: 'Hoy',
       },
       window: {
-        back12h: '12 horas atrás',
-        forward12h: '12 horas adelante',
+        back: 'Retroceder {{duration}}',
+        forward: 'Avanzar {{duration}}',
+        range: 'Intervalo de tiempo',
         now: 'Ahora',
       },
       printerColumnHeader: 'Impresora',

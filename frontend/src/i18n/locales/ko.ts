@@ -3876,8 +3876,9 @@ export default {
         today: '오늘'
       },
       window: {
-        back12h: '12시간 이전',
-        forward12h: '12시간 이후',
+        back: '{{duration}} 뒤로',
+        forward: '{{duration}} 앞으로',
+        range: '시간 범위',
         now: '지금',
       },
       printerColumnHeader: '프린터',

@@ -3955,8 +3955,9 @@ export default {
         today: 'Bugün',
       },
       window: {
-        back12h: '12 saat geri',
-        forward12h: '12 saat ileri',
+        back: '{{duration}} geri',
+        forward: '{{duration}} ileri',
+        range: 'Zaman aralığı',
         now: 'Şimdi',
       },
       printerColumnHeader: 'Yazıcı',

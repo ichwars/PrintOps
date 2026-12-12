@@ -4011,8 +4011,9 @@ export default {
       },
       // Rolling-24h Gantt window
       window: {
-        back12h: "12 uur terug",
-        forward12h: "12 uur vooruit",
+        back: '{{duration}} terug',
+        forward: '{{duration}} vooruit',
+        range: 'Tijdsbereik',
         now: "Nu",
       },
       printerColumnHeader: "Printer",

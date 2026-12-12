@@ -3955,8 +3955,9 @@ export default {
         today: '今日',
       },
       window: {
-        back12h: '12時間戻る',
-        forward12h: '12時間進む',
+        back: '{{duration}} 戻る',
+        forward: '{{duration}} 進む',
+        range: '表示範囲',
         now: '現在',
       },
       printerColumnHeader: 'プリンター',
