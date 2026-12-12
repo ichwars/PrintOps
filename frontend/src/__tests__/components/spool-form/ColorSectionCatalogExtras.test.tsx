@@ -114,6 +114,34 @@ describe('ColorSection — catalog color picker (#1340)', () => {
     expect(calledKeys).not.toContain('effect_type');
   });
 
+  it('can expand other product lines from the selected catalog brand without mixing manufacturers', () => {
+    const { updateField } = renderColorSection({
+      formData: { subtype: 'Matte' },
+      catalogColors: [
+        { manufacturer: 'Bambu Lab', material: 'PETG HF', color_name: 'Other Blue', hex_color: '#446699' },
+        { manufacturer: 'Bambu Lab', material: 'PLA Matte', color_name: 'Matching Blue', hex_color: '#4876DC' },
+        { manufacturer: 'Another brand', material: 'PETG HF', color_name: 'Unrelated Blue', hex_color: '#7799DD' },
+      ],
+    });
+
+    expect(screen.getByTitle(/Matching Blue \(Bambu Lab/)).toBeVisible();
+    expect(screen.queryByTitle(/Other Blue/)).not.toBeInTheDocument();
+    const expand = screen.getByRole('button', { name: /show all/i });
+    fireEvent.click(expand);
+    expect(expand).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getAllByTitle(/(?:Matching|Other) Blue/).map(swatch => swatch.getAttribute('title'))).toEqual([
+      'Matching Blue (Bambu Lab — PLA Matte)', 'Other Blue (Bambu Lab — PETG HF)',
+    ]);
+    expect(screen.queryByTitle(/Unrelated Blue/)).not.toBeInTheDocument();
+
+    const search = screen.getByPlaceholderText(/search colors/i);
+    fireEvent.change(search, { target: { value: 'Other' } });
+    expect(screen.queryByTitle(/Matching Blue/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTitle(/Other Blue/));
+    expect(updateField).toHaveBeenCalledWith('color_name', 'Other Blue');
+    expect(updateField).not.toHaveBeenCalledWith('material', expect.anything());
+  });
+
   it('can sort the searched catalog by swatch colour and restore its original order', () => {
     renderColorSection({
       catalogColors: [

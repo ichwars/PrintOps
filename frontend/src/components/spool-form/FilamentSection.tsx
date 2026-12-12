@@ -2,9 +2,16 @@ import { useState, useRef, useEffect, useId, useMemo } from 'react';
 import { Search, Loader2, ChevronDown, Cloud, CloudOff } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { NumberField , TextField} from '../ui';
-import type { FilamentSectionProps, FilamentOption } from './types';
+import type { FilamentSectionProps, FilamentOption, FilamentIdentityField } from './types';
 import { KNOWN_VARIANTS } from './constants';
 import { parsePresetName } from './utils';
+
+function matchesProductLine(material: string, subtype: string, preset: ReturnType<typeof parsePresetName>) {
+  const normalize = (part: string) => part.trim().replace(/\s+/g, ' ').toLowerCase();
+  return Boolean(preset.material && preset.variant)
+    && normalize(material) === normalize(`${preset.material} ${preset.variant}`)
+    && normalize(subtype) === normalize(preset.variant);
+}
 
 export function FilamentSection({
   formData,
@@ -18,7 +25,7 @@ export function FilamentSection({
   availableMaterials,
   quickAdd,
   showQuantity = quickAdd,
-  splitPresetProductLine = false,
+  presetIdentitySources,
   quantity,
   onQuantityChange,
   errors,
@@ -129,24 +136,46 @@ export function FilamentSection({
     updateField('slicer_filament_name', option.displayName);
     setPresetDropdownOpen(false);
 
-    // Auto-fill material, brand, subtype from preset name
     const parsed = parsePresetName(option.name);
-    if (parsed.material) updateField('material', parsed.material);
-    if (parsed.brand) updateField('brand', parsed.brand);
-    if (parsed.variant) updateField('subtype', parsed.variant);
+    const sources = presetIdentitySources?.current;
+    const fillsFromPreset = (field: FilamentIdentityField) => !sources || !formData[field] || sources[field] === 'preset';
+    const subtype = fillsFromPreset('subtype') && parsed.variant ? parsed.variant : formData.subtype;
+    const split = sources && matchesProductLine(formData.material, subtype, parsed);
+    const presetValues: [FilamentIdentityField, string][] = [
+      ['material', parsed.material],
+      ['brand', parsed.brand],
+      ['subtype', parsed.variant],
+    ];
+    for (const [field, value] of presetValues) {
+      if (!value || !fillsFromPreset(field)) continue;
+      updateField(field, value);
+      if (sources) sources[field] = 'preset';
+    }
+    if (split) {
+      updateField('material', parsed.material);
+      if (sources) {
+        delete sources.material;
+        if (sources.subtype === 'preset') sources.subtype = 'product-line';
+      }
+    }
   };
 
-  const selectIdentity = (field: 'material' | 'subtype', value: string) => {
-    if (splitPresetProductLine && selectedPresetOption && formData.spoolman_filament_id === null) {
+  const selectIdentity = (field: FilamentIdentityField, value: string) => {
+    const sources = presetIdentitySources?.current;
+    if (sources) delete sources[field];
+
+    if (field !== 'brand' && sources && selectedPresetOption) {
       const parsed = parsePresetName(selectedPresetOption.name);
-      const normalize = (part: string) => part.trim().replace(/\s+/g, ' ').toLowerCase();
       const material = field === 'material' ? value : formData.material;
       const subtype = field === 'subtype' ? value : formData.subtype;
-      if (parsed.material && parsed.variant
-        && normalize(material) === normalize(parsed.material + ' ' + parsed.variant)
-        && normalize(subtype) === normalize(parsed.variant)) {
+      if (matchesProductLine(material, subtype, parsed)) {
         updateField('material', parsed.material);
+        delete sources.material;
+        if (sources.subtype === 'preset') sources.subtype = 'product-line';
         if (field === 'material') return;
+      } else if (field === 'material' && value !== formData.material && sources.subtype === 'product-line') {
+        // The inferred subtype is available to the next preset once its product line changes.
+        sources.subtype = 'preset';
       }
     }
     updateField(field, value);
@@ -361,7 +390,7 @@ export function FilamentSection({
                         formData.brand === brand ? 'bg-bambu-green/10 text-bambu-green' : 'text-white'
                       }`}
                       onClick={() => {
-                        updateField('brand', brand);
+                        selectIdentity('brand', brand);
                         setBrandDropdownOpen(false);
                         setBrandSearch('');
                       }}
@@ -376,7 +405,7 @@ export function FilamentSection({
                     type="button"
                     className="w-full px-3 py-2 text-left text-sm hover:bg-bambu-dark-tertiary text-bambu-green border-t border-bambu-dark-tertiary"
                     onClick={() => {
-                      updateField('brand', brandSearch);
+                      selectIdentity('brand', brandSearch);
                       setBrandDropdownOpen(false);
                       setBrandSearch('');
                     }}

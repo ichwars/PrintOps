@@ -161,6 +161,18 @@ Im Spoolman-Modus stammen Netto-, Tara- und Anfangsgewicht sowie Produktlinie
 weiterhin aus Spoolman. Das Zurücksetzen des Verbrauchszählers setzt die
 Verbrauchsbasis zurück und verändert das tatsächliche Spulengewicht nicht.
 
+## Presets, Farben und Leerspulen bei der Anlage auswählen
+
+Bei einer neuen eigenen Spule ergänzt ein Slicer-Preset freie Angaben zu Marke,
+Material und Subtyp. Manuelle Angaben bleiben erhalten. Wählst du beispielsweise
+**PLA Matte** und das dazu passende Preset, führt PrintOps **PLA** als Material
+und **Matte** als Subtyp.
+
+Die Farbauswahl zeigt passende Katalogfarben zuerst. Über **Alle**
+kannst du weitere Farben derselben Katalogmarke einblenden und durchsuchen.
+Bei der Leergewichtsauswahl stehen passende Markeneinträge am Anfang. Bereits
+gewählte Leerspulen und die Suche nach Name oder Gewicht bleiben verfügbar.
+
 ## Etiketten vorbereiten und exportieren
 
 Wähle die Spulen oder Kleinteile aus und öffne den Etikettendialog. Wähle eine
