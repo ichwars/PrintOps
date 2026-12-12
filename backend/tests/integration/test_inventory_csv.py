@@ -6,6 +6,9 @@ of brand + color_name → rgba.
 """
 
 import asyncio
+import csv
+import io
+from datetime import datetime
 
 import pytest
 from httpx import AsyncClient
@@ -292,6 +295,59 @@ class TestInventoryCsvReviewFollowups:
         assert row["spool"]["weight_used"] == 12.5
         assert row["spool"]["cost_per_kg"] == 22.5
         assert row["spool"]["note"] == "A; B"
+
+    async def test_csv_keeps_portable_spool_fields_and_reports_internal_columns(
+        self, async_client: AsyncClient, db_session: AsyncSession
+    ):
+        spool = Spool(
+            material="PETG",
+            spool_number="SP-PORTABLE",
+            core_weight=173,
+            weight_used=211.5,
+            weight_used_baseline=121.25,
+            weight_locked=False,
+            slicer_filament="GF00",
+            slicer_filament_name="PETG Profile",
+            data_origin="manual",
+            last_scale_weight=848,
+            last_weighed_at=datetime(2026, 12, 1, 10, 15),
+            last_dried_at=datetime(2026, 12, 1, 7, 0),
+            last_dried_temp=65,
+            last_dried_hours=3.5,
+        )
+        db_session.add(spool)
+        await db_session.commit()
+
+        exported = await async_client.get("/api/v1/inventory/spools/export")
+        row = next(csv.DictReader(io.StringIO(exported.text)))
+        assert row["core_weight"] == "173"
+        assert row["id"] == str(spool.id)
+        assert row["created_at"]
+        await db_session.delete(spool)
+        await db_session.commit()
+
+        preview = await async_client.post(
+            "/api/v1/inventory/spools/import?dry_run=true", files=_csv_upload(exported.text)
+        )
+        assert preview.status_code == 200
+        assert preview.json()["valid_count"] == 1
+        assert "Export-only columns" in " ".join(preview.json()["warnings"])
+        imported = await async_client.post("/api/v1/inventory/spools/import", files=_csv_upload(exported.text))
+        assert imported.status_code == 200
+        assert imported.json()["created"] == 1
+        restored = (await db_session.scalars(select(Spool))).one()
+        assert restored.core_weight == 173
+        assert restored.weight_used == 211.5
+        assert restored.weight_used_baseline == 121.25
+        assert restored.weight_locked is False
+        assert restored.slicer_filament == "GF00"
+        assert restored.slicer_filament_name == "PETG Profile"
+        assert restored.data_origin == "manual"
+        assert restored.last_scale_weight == 848
+        assert restored.last_weighed_at == datetime(2026, 12, 1, 10, 15)
+        assert restored.last_dried_at == datetime(2026, 12, 1, 7, 0)
+        assert restored.last_dried_temp == 65
+        assert restored.last_dried_hours == 3.5
 
     async def test_native_csv_round_trips_overdrawn_weight(self, async_client: AsyncClient, db_session: AsyncSession):
         spool = Spool(material="PLA", label_weight=1000, weight_used=1012.5)

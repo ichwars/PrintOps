@@ -162,8 +162,10 @@ Zeitpunkt der letzten Druckverwendung (`last_used`).
 ## Spulen aus einer CSV-Datei einlesen
 
 Der Export des Filamentlagers enthält Spulennummer, RFID-UID, Tray-UUID und
-Tag-Typ. Beim Import in ein leeres Inventar übernimmt PrintOps diese Werte.
-Bereits belegte Nummern und Tag-Kennungen erscheinen in der Vorschau als
+Tag-Typ sowie Leergewicht, Slicer-Preset, Verbrauchssperre und die letzten
+Wiege- und Trocknungswerte. Beim Import übernimmt PrintOps diese Werte.
+Die Vorschau weist auf interne IDs und Zeitstempel des Quellbestands hin.
+PrintOps vergibt diese Werte im Zielbestand selbst. Bereits belegte Nummern und Tag-Kennungen erscheinen in der Vorschau als
 Zeilenfehler. Vorhandene Spulen und ihre Zuordnungen bleiben erhalten.
 
 Die CSV darf Kommas oder Semikolons als Feldtrenner verwenden. In
