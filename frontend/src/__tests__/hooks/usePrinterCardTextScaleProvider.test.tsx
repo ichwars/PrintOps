@@ -15,7 +15,7 @@ let refresh: () => Promise<void>;
 let refreshUser: () => Promise<void>;
 let signOut: () => void;
 let finishLogin: ReturnType<typeof useAuth>['loginWithToken'];
-function Probe() {
+function Probe({ onRefreshUser }: { onRefreshUser?: (result: Promise<void>) => void } = {}) {
   const auth = useAuth();
   const preference = usePrinterCardTextScale();
   useEffect(() => {
@@ -27,9 +27,11 @@ function Probe() {
   return <>
     <output data-testid="verified">{String(auth.authStatusVerified)}</output>
     <output data-testid="loading">{String(auth.loading)}</output>
+    <output data-testid="account">{auth.user?.id}</output>
     <output data-testid="scale">{preference.scale}</output>
     <output data-testid="ready">{String(preference.ready)}</output>
     <button onClick={() => preference.setScale(90)}>Attempt preference write</button>
+    {onRefreshUser && <button onClick={() => onRefreshUser(auth.refreshUser())}>Refresh current user</button>}
     <PrinterCardTextScaleControl />
   </>;
 }
@@ -160,28 +162,40 @@ describe('card scale with real auth-status provenance', () => {
     }
   });
 
-  it.each(['mount', 'refreshUser'] as const)('never authorizes A preferences after token login B overtakes %s /me A', async source => {
+  it.each([
+    { source: 'mount', failed: false },
+    { source: 'refreshUser', failed: false },
+    { source: 'refreshUser', failed: true },
+  ] as const)('preserves the active account after a later $source result (failed=$failed)', async ({ source, failed }) => {
     storage.set(prefix + 'user:account-b', '120');
     setAuthToken('token-a');
     let releaseA!: () => void;
     const pending = new Promise<void>(resolve => { releaseA = resolve; });
+    let markStarted!: () => void;
+    const requestStarted = new Promise<void>(resolve => { markStarted = resolve; });
     let requests = 0;
     server.use(
       http.get('/api/v1/auth/status', () => HttpResponse.json({ auth_enabled: true, requires_setup: false })),
       http.get('/api/v1/auth/me', async ({ request }) => {
         expect(request.headers.get('Authorization')).toBe('Bearer token-a');
         requests++;
-        if (source === 'mount' || requests > 1) await pending;
+        if (source === 'mount' || requests > 1) {
+          markStarted();
+          await pending;
+          if (failed) return HttpResponse.json({ detail: 'Refresh failed' }, { status: 503 });
+        }
         return HttpResponse.json(account);
       }),
     );
-    render(<AuthProvider><Probe /></AuthProvider>);
     let refreshRequest: Promise<void> | undefined;
+    render(<AuthProvider><Probe onRefreshUser={result => { refreshRequest = result; }} /></AuthProvider>);
     if (source === 'refreshUser') {
-      await waitFor(() => expect(screen.getByTestId('scale')).toHaveTextContent('110'));
-      await act(async () => { refreshRequest = refreshUser(); });
+      await waitFor(() => expect(screen.getByTestId('loading')).toHaveTextContent('false'));
+      expect(screen.getByTestId('scale')).toHaveTextContent('110');
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh current user' }));
     }
-    await waitFor(() => expect(requests).toBe(source === 'mount' ? 1 : 2));
+    await requestStarted;
+    expect(requests).toBe(source === 'mount' ? 1 : 2);
     const sessionA = getAuthSessionId();
     act(() => finishLogin('token-b', { ...account, id: 8, sub: 'account-b' }));
     expect(getAuthSessionId()).toBeGreaterThan(sessionA);
@@ -189,6 +203,7 @@ describe('card scale with real auth-status provenance', () => {
     await waitFor(() => expect(screen.getByTestId('loading')).toHaveTextContent('false'));
     await waitFor(() => expect(screen.getByTestId('scale')).toHaveTextContent('120'));
     expect(getAuthToken()).toBe('token-b');
+    expect(screen.getByTestId('account')).toHaveTextContent('8');
     fireEvent.click(screen.getByText('Attempt preference write'));
     expect(storage.get(prefix + 'user:provider-account')).toBe('110');
     expect(storage.get(prefix + 'user:account-b')).toBe('90');
