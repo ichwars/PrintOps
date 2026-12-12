@@ -19,13 +19,17 @@ import logging
 import re
 import zipfile
 from io import BytesIO
+from xml.etree import ElementTree as ET
 
 from backend.app.utils.archive_budget import (
+    DEFAULT_ARCHIVE_BUDGET,
     MAX_3MF_PLATES,
     MAX_UPLOAD_BYTES,
     ArchiveBudgetError,
+    parse_xml_payload,
     read_json_member,
     read_text_member,
+    read_xml_member,
     read_zip_member,
     validate_zip_archive,
 )
@@ -155,7 +159,153 @@ def extract_source_printer_model(zip_bytes: bytes) -> str | None:
     return canonical or None
 
 
-_PLATE_BLOCK_RE = re.compile(r"<plate>.*?</plate>", re.DOTALL)
+_SLICER_METADATA_VALUE_LINE = re.compile(rb'([ \t]*<metadata key="[^"]*" value=")(.*)("\s*/>[ \t\r]*)')
+_FILAMENT_SEQUENCE_PATH = "Metadata/filament_sequence.json"
+_GCODE_RELS_PATH = "Metadata/_rels/model_settings.config.rels"
+_GCODE_PATH_PATTERN = re.compile(r"Metadata/plate_[0-9]+\.gcode")
+_RELATIONSHIP_NS = "http://schemas.openxmlformats.org/package/2006/relationships"
+_GCODE_RELATIONSHIP = "http://schemas.bambulab.com/package/2021/gcode"
+
+
+def repair_sliced_model_settings(archive_bytes: bytes) -> bytes:
+    """Make CLI-written model metadata parseable when values contain raw quotes."""
+    try:
+        with zipfile.ZipFile(BytesIO(archive_bytes)) as source:
+            validate_zip_archive(source)
+            original = read_zip_member(source, _MODEL_SETTINGS_PATH, max_bytes=DEFAULT_ARCHIVE_BUDGET.max_metadata_bytes)
+            try:
+                parse_xml_payload(original)
+                return archive_bytes
+            except ET.ParseError:
+                pass
+            lines = original.split(b"\n")
+            for index, line in enumerate(lines):
+                match = _SLICER_METADATA_VALUE_LINE.fullmatch(line)
+                if match is not None and b'"' in match[2]:
+                    lines[index] = match[1] + match[2].replace(b'"', b"&quot;") + match[3]
+            repaired = b"\n".join(lines)
+            if repaired == original:
+                return archive_bytes
+            parse_xml_payload(repaired)
+            buf = BytesIO()
+            with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as output:
+                for item in source.infolist():
+                    payload = repaired if item.filename == _MODEL_SETTINGS_PATH else read_zip_member(source, item)
+                    output.writestr(item, payload)
+            result = buf.getvalue()
+            return result if len(result) <= MAX_UPLOAD_BYTES else archive_bytes
+    except (zipfile.BadZipFile, KeyError, OSError, ValueError, ET.ParseError):
+        return archive_bytes
+
+
+def _metadata_xml(archive: zipfile.ZipFile, name: str) -> ET.Element | None:
+    try:
+        return read_xml_member(archive, name)
+    except (KeyError, ValueError, UnicodeError, ET.ParseError):
+        return None
+
+
+def _plate_element(root: ET.Element, key: str, index: int) -> ET.Element | None:
+    return root.find(f"plate/metadata[@key='{key}'][@value='{index}']/..")
+
+
+def _merge_model_plate(base: ET.Element, sliced: ET.Element, index: int) -> None:
+    current = _plate_element(base, "plater_id", index)
+    replacement = _plate_element(sliced, "plater_id", index)
+    if current is None or replacement is None or current is replacement:
+        return
+    # The base project owns object IDs. Sliced plates can have their own numbering.
+    objects = current.findall("model_instance")
+    for item in list(current):
+        current.remove(item)
+    current.extend(item for item in replacement if item.tag != "model_instance")
+    current.extend(objects)
+
+
+def _merge_gcode_relationships(existing: ET.Element | None, gcode_names: set[str]) -> ET.Element:
+    root = ET.Element(f"{{{_RELATIONSHIP_NS}}}Relationships") if existing is None else existing
+    for relation in list(root):
+        if relation.get("Type") == _GCODE_RELATIONSHIP:
+            root.remove(relation)
+    used_ids = {relation.get("Id") for relation in root}
+    index = 1
+    for name in sorted(gcode_names):
+        while f"rel-gcode-{index}" in used_ids:
+            index += 1
+        ET.SubElement(
+            root,
+            f"{{{_RELATIONSHIP_NS}}}Relationship",
+            {"Target": f"/{name}", "Id": f"rel-gcode-{index}", "Type": _GCODE_RELATIONSHIP},
+        )
+        index += 1
+    return root
+
+
+def _merged_metadata(ordered: list[tuple[int, bytes]]) -> dict[str, bytes]:
+    combined_info = ET.Element("config")
+    base_model = relationships = None
+    filament_sequences = None
+    gcode_names: set[str] = set()
+    for position, (index, content) in enumerate(ordered):
+        with zipfile.ZipFile(BytesIO(content)) as archive:
+            model = _metadata_xml(archive, _MODEL_SETTINGS_PATH)
+            slice_info = _metadata_xml(archive, _SLICE_INFO_PATH)
+            try:
+                sequence = read_json_member(archive, _FILAMENT_SEQUENCE_PATH)
+            except (KeyError, ValueError, UnicodeError):
+                sequence = None
+            if position == 0:
+                base_model = model
+                relationships = _metadata_xml(archive, _GCODE_RELS_PATH)
+                if slice_info is not None:
+                    combined_info.attrib.update(slice_info.attrib)
+                    combined_info.extend(child for child in slice_info if child.tag != "plate")
+                if isinstance(sequence, dict):
+                    filament_sequences = sequence.copy()
+                gcode_names.update(name for name in archive.namelist() if _GCODE_PATH_PATTERN.fullmatch(name))
+            elif model is not None and base_model is not None:
+                _merge_model_plate(base_model, model, index)
+            if slice_info is not None:
+                plate = _plate_element(slice_info, "index", index)
+                if plate is not None:
+                    combined_info.append(plate)
+            key = f"plate_{index}"
+            if isinstance(sequence, dict) and key in sequence:
+                if filament_sequences is None:
+                    filament_sequences = {}
+                filament_sequences[key] = sequence[key]
+            gcode = f"Metadata/plate_{index}.gcode"
+            if gcode in archive.namelist():
+                gcode_names.add(gcode)
+
+    if combined_info.find("header") is None:
+        header = ET.Element("header")
+        ET.SubElement(header, "header_item", {"key": "X-BBL-Client-Type", "value": "slicer"})
+        combined_info.insert(0, header)
+    updates = {_SLICE_INFO_PATH: ET.tostring(combined_info, encoding="utf-8", xml_declaration=True)}
+    if base_model is not None:
+        updates[_MODEL_SETTINGS_PATH] = ET.tostring(base_model, encoding="utf-8", xml_declaration=True)
+    if filament_sequences is not None:
+        updates[_FILAMENT_SEQUENCE_PATH] = json.dumps(filament_sequences, separators=(",", ":")).encode()
+    if gcode_names:
+        rels = _merge_gcode_relationships(relationships, gcode_names)
+        updates[_GCODE_RELS_PATH] = ET.tostring(rels, encoding="utf-8", xml_declaration=True)
+    return updates
+
+
+# Per-plate artifact filenames we lift from each input into the base.
+def _per_plate_entries(n: int) -> set[str]:
+    return {
+        f"Metadata/plate_{n}.gcode",
+        f"Metadata/plate_{n}.gcode.md5",
+        f"Metadata/plate_{n}.json",
+        f"Metadata/plate_{n}.png",
+        f"Metadata/plate_{n}_small.png",
+        f"Metadata/plate_no_light_{n}.png",
+        f"Metadata/top_{n}.png",
+        f"Metadata/pick_{n}.png",
+    }
+
 
 
 def merge_plate_3mfs(
@@ -200,9 +350,14 @@ def merge_plate_3mfs(
         raise ArchiveBudgetError(f"merge exceeds {MAX_3MF_PLATES} plate limit")
     ordered = sorted(plate_outputs, key=lambda p: p[0])
 
-    for _plate_num, payload in ordered:
+    if len({index for index, _ in ordered}) != len(ordered):
+        raise ValueError("merge_plate_3mfs: plate outputs must have unique indexes")
+    overlay_names: set[str] = set()
+    for position, (plate_num, payload) in enumerate(ordered):
         with zipfile.ZipFile(BytesIO(payload), "r") as archive:
             validate_zip_archive(archive)
+            if position:
+                overlay_names.update(_per_plate_entries(plate_num).intersection(archive.namelist()))
     if source_3mf_bytes is not None:
         with zipfile.ZipFile(BytesIO(source_3mf_bytes), "r") as archive:
             validate_zip_archive(archive)
@@ -210,46 +365,7 @@ def merge_plate_3mfs(
     if len(ordered) == 1:
         return ordered[0][1]
 
-    # Collect each plate's <plate>...</plate> block out of its
-    # slice_info.config. The single-plate slice output puts exactly one
-    # such block; if a plate's output is missing the section (shouldn't
-    # happen on a successful slice, but stay defensive) skip it — better
-    # to ship a partial multi-plate 3MF than to fail the whole merge.
-    plate_blocks: list[str] = []
-    for plate_num, plate_bytes in ordered:
-        try:
-            with zipfile.ZipFile(BytesIO(plate_bytes), "r") as zf:
-                if _SLICE_INFO_PATH not in zf.namelist():
-                    continue
-                xml = read_text_member(zf, _SLICE_INFO_PATH, errors="replace")
-        except (zipfile.BadZipFile, ArchiveBudgetError, OSError, KeyError) as exc:
-            logger.warning("merge_plate_3mfs: couldn't read plate %d slice_info (%s)", plate_num, exc)
-            continue
-        match = _PLATE_BLOCK_RE.search(xml)
-        if match:
-            plate_blocks.append(match.group(0))
-
-    combined_slice_info = (
-        '<?xml version="1.0" encoding="UTF-8"?>\n'
-        "<config>\n"
-        "  <header>\n"
-        '    <header_item key="X-BBL-Client-Type" value="slicer"/>\n'
-        '    <header_item key="X-BBL-Client-Version" value="02.06.00.51"/>\n'
-        "  </header>\n" + "\n".join(f"  {block}" for block in plate_blocks) + "\n</config>\n"
-    ).encode("utf-8")
-
-    # Per-plate artifact filenames we lift from each input into the base.
-    def _per_plate_entries(n: int) -> set[str]:
-        return {
-            f"Metadata/plate_{n}.gcode",
-            f"Metadata/plate_{n}.gcode.md5",
-            f"Metadata/plate_{n}.json",
-            f"Metadata/plate_{n}.png",
-            f"Metadata/plate_{n}_small.png",
-            f"Metadata/plate_no_light_{n}.png",
-            f"Metadata/top_{n}.png",
-            f"Metadata/pick_{n}.png",
-        }
+    metadata_updates = _merged_metadata(ordered)
 
     # When the per-plate slices skip writing ``plate_N.png`` (BS CLI with
     # ``--arrange`` does this — the gcode is fresh but the preview slot
@@ -277,6 +393,7 @@ def merge_plate_3mfs(
     base_num, base_bytes = ordered[0]
     out_buf = BytesIO()
     base_zip_names: set[str] = set()
+    written_overlays: set[str] = set()
     with (
         zipfile.ZipFile(BytesIO(base_bytes), "r") as base_zf,
         zipfile.ZipFile(out_buf, "w", zipfile.ZIP_DEFLATED) as out_zf,
@@ -287,10 +404,12 @@ def merge_plate_3mfs(
         # the ones that are missing.
         for item in base_zf.infolist():
             base_zip_names.add(item.filename)
-            if item.filename == _SLICE_INFO_PATH:
-                out_zf.writestr(item, combined_slice_info)
-            else:
-                out_zf.writestr(item, read_zip_member(base_zf, item))
+            if item.filename in overlay_names:
+                continue
+            updated = metadata_updates.pop(item.filename, None)
+            out_zf.writestr(item, updated if updated is not None else read_zip_member(base_zf, item))
+        for name, payload in metadata_updates.items():
+            out_zf.writestr(name, payload)
 
         # Source-thumbnail fallback for the base plate when the slicer
         # didn't write its own preview.
@@ -312,6 +431,7 @@ def merge_plate_3mfs(
                         if name in wanted:
                             out_zf.writestr(name, read_zip_member(plate_zf, name))
                             written.add(name)
+                            written_overlays.add(name)
             except (zipfile.BadZipFile, ArchiveBudgetError, OSError) as exc:
                 logger.warning(
                     "merge_plate_3mfs: couldn't read plate %d artifacts (%s); skipping",
@@ -322,6 +442,9 @@ def merge_plate_3mfs(
             for name, payload in _source_thumbnail_fallback(plate_num).items():
                 if name not in written and name not in base_zip_names:
                     out_zf.writestr(name, payload)
+
+        for name in sorted(overlay_names.intersection(base_zip_names) - written_overlays):
+            out_zf.writestr(name, read_zip_member(base_zf, name))
 
     result = out_buf.getvalue()
     if len(result) > MAX_UPLOAD_BYTES:
