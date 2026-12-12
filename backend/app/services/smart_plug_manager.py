@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.tasks import spawn_background_task
 from backend.app.services.drying_ownership import has_drying_reservation, printer_operation
-from backend.app.services.drying_telemetry import invalidate_drying_availability
+from backend.app.services.drying_telemetry import invalidate_drying_availability, printer_has_active_drying
 from backend.app.services.homeassistant import homeassistant_service
 from backend.app.services.preheat_ownership import preheat_ownership
 from backend.app.services.printer_manager import printer_manager
@@ -72,6 +72,7 @@ class SmartPlugManager:
                 await has_drying_reservation(db, printer_id)
                 or (getattr(plug, "id", None) is not None and await self.is_mqtt_meter(plug.id, db))
                 or self._power_off_blocked(printer_id)
+                or printer_has_active_drying(printer_manager.get_status(printer_id))
                 or printer_id in preheat_ownership.power_off_in_progress
             ):
                 logger.info("Deferring power-off: drying or heater ownership reserves printer %s", printer_id)
@@ -567,6 +568,8 @@ class SmartPlugManager:
         """Wait and turn off."""
         try:
             await asyncio.sleep(delay_seconds)
+            if controls_printer_power:
+                await self._wait_for_drying(printer_id, delay_seconds)
 
             # #1890: never cut power while a print is loaded / running. The
             # delay fires unconditionally after N minutes, so if the user
@@ -620,6 +623,14 @@ class SmartPlugManager:
         finally:
             if self._pending_off.get(plug_id) is asyncio.current_task():
                 self._pending_off.pop(plug_id, None)
+
+    @staticmethod
+    async def _wait_for_drying(printer_id: int, after_seconds: int) -> None:
+        while printer_has_active_drying(printer_manager.get_status(printer_id)):
+            while printer_has_active_drying(printer_manager.get_status(printer_id)):
+                await asyncio.sleep(30)
+            if after_seconds > 0:
+                await asyncio.sleep(after_seconds)
 
     def _schedule_temp_based_off(self, plug: "SmartPlug", printer_id: int, temp_threshold: int):
         """Monitor temperature and turn off when below threshold."""
@@ -720,6 +731,12 @@ class SmartPlugManager:
 
                         if await self.is_mqtt_meter(plug_id):
                             return
+                        if controls_printer_power:
+                            await self._wait_for_drying(printer_id, 0)
+                            if self._power_off_blocked(printer_id):
+                                await asyncio.sleep(check_interval)
+                                elapsed += check_interval
+                                continue
 
                         # All nozzles are below threshold, turn off
                         class PlugInfo:
@@ -905,6 +922,10 @@ class SmartPlugManager:
                     # Resume the appropriate off mode
                     if plug.off_delay_mode == "temperature":
                         self._schedule_temp_based_off(plug, plug.printer_id, plug.off_temp_threshold)
+                    elif plug.controls_printer_power and printer_has_active_drying(
+                        printer_manager.get_status(plug.printer_id)
+                    ):
+                        self._schedule_delayed_off(plug, plug.printer_id, plug.off_delay_minutes * 60)
                     else:
                         # For time mode, just turn off immediately since delay already passed
                         logger.info("Time-based auto-off was pending, turning off plug '%s' now", plug.name)

@@ -4,8 +4,9 @@ import time
 from dataclasses import dataclass, field
 
 from backend.app.services.ambient_humidity import HumidityObservation, observe_ams_humidity
-from backend.app.services.drying_cycle import DryingCycle, completed_cycle
+from backend.app.services.drying_cycle import RAN_TO_TERM_MINUTES, DryingCycle, completed_cycle
 from backend.app.utils.local_time import utcnow_naive
+from backend.app.utils.tray_ids import is_rack_ams, unit_ams_type
 
 
 @dataclass(frozen=True)
@@ -72,13 +73,38 @@ def observe_printer_state(state, data: dict) -> None:
         state.drying_telemetry.idle_observed_at = time.time()
 
 
+def _remaining_minutes(raw: object) -> int | None:
+    if type(raw) is int and raw >= 0:
+        return raw
+    if isinstance(raw, str) and len(raw) <= 8 and raw.isascii() and raw.isdecimal():
+        return int(raw)
+    return None
+
+
+def printer_has_active_drying(state) -> bool:
+    raw_data = getattr(state, "raw_data", None)
+    if not isinstance(raw_data, dict) or not isinstance(raw_data.get("ams"), list):
+        return False
+
+    parked = getattr(getattr(state, "drying_telemetry", None), "parked_countdowns", ())
+    parked_ids = {str(ams_id) for ams_id in parked}
+    return any(
+        isinstance(unit, dict)
+        and str(unit.get("id")) not in parked_ids
+        and (_remaining_minutes(unit.get("dry_time")) or 0) > 0
+        for unit in raw_data["ams"]
+    )
+
+
 def observe_ams_drying(client, explicit_units, merged_units) -> None:
     """Observe only units with an explicit dry_time, before cached merges can mask absence."""
     observe_ams_humidity(client.state, explicit_units)
     merged = {str(unit.get("id")): unit for unit in merged_units if isinstance(unit, dict)}
     telemetry = client.state.drying_telemetry
     for ams_id, cycle in telemetry.cycles.items():
-        cycle.observe_slots(merged.get(str(ams_id), {}))
+        details = merged.get(str(ams_id), {})
+        cycle.observe_slots(details)
+        cycle.observe_dryer(details)
     for unit in explicit_units:
         if not isinstance(unit, dict) or "dry_time" not in unit:
             continue
@@ -88,9 +114,7 @@ def observe_ams_drying(client, explicit_units, merged_units) -> None:
             continue
         if ams_id < 0:
             continue
-        raw = unit["dry_time"]
-        valid = (type(raw) is int and raw >= 0) or (isinstance(raw, str) and raw.isdigit())
-        current = int(raw) if valid else None
+        current = _remaining_minutes(unit["dry_time"])
         _observe_countdown(client.state.drying_telemetry, ams_id, current, unit)
         details = merged.get(str(ams_id), {})
         reasons = unit.get("dry_sf_reason")
@@ -116,14 +140,23 @@ def observe_ams_drying(client, explicit_units, merged_units) -> None:
                     request,
                 )
                 cycle.observe_slots(details)
+                cycle.observe_dryer(details)
             cycle.peak_minutes = max(current, cycle.peak_minutes)
         if previous > 0 and current == 0:
             client._drying_targets.pop(ams_id, None)
-            if client.on_drying_complete:
-                client.on_drying_complete(ams_id)
             cycle = telemetry.cycles.pop(ams_id, None)
-            if cycle is not None and client.on_drying_cycle_end:
-                record = completed_cycle(ams_id, cycle, previous)
+            if cycle is None:
+                continue  # First zero after reconnect cannot prove that drying finished.
+            elapsed = time.time() - prior_observation.observed_at if prior_observation is not None else 0
+            if (
+                client.on_drying_complete
+                and not cycle.stop_requested
+                and previous <= max(0, elapsed) / 60 + RAN_TO_TERM_MINUTES
+            ):
+                client.on_drying_complete(ams_id)
+            if client.on_drying_cycle_end:
+                rack = is_rack_ams(client._rack_ams_type(ams_id) or unit_ams_type(ams_id, details.get("info")))
+                record = completed_cycle(ams_id, cycle, previous, rack=rack)
                 if record is not None:
                     client.on_drying_cycle_end(record)
 

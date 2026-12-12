@@ -3715,11 +3715,8 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
             if mode == 1:
                 command["print"]["zone_id"] = self._ams3h_drying_zone_id(ams_id)
                 command["print"]["cooling_temp"] = ams3h_drying_cooling_temp(filament)
-        # Log the full wire JSON at INFO so support bundles capture exactly
-        # what we sent — needed to diagnose silent rejections (#1447) where
-        # the printer ACKs the command but never starts/stops drying.
-        # Paired with the ams_filament_drying response-payload INFO log so
-        # both halves of the conversation land in the bundle by default.
+        # Keep the command beside the firmware's reply in support logs (#1447).
+        # An acknowledgement alone does not prove that the heater changed state.
         wire_json = json.dumps(command)
         published = self._client.publish(self.topic_publish, wire_json, qos=qos)
         if qos == 0 and published.rc != mqtt.MQTT_ERR_SUCCESS:
@@ -3739,6 +3736,9 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
             }
         else:
             self._drying_targets.pop(ams_id, None)
+            cycle = self.state.drying_telemetry.cycles.get(ams_id)
+            if cycle is not None and published.rc == mqtt.MQTT_ERR_SUCCESS:
+                cycle.stop_requested = True
         return True
 
     def _handle_kprofile_response(self, data: dict):
