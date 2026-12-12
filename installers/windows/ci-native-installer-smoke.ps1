@@ -12,7 +12,8 @@ $directory = Join-Path $stage 'app'
 $iconPath = Join-Path $directory 'printops.ico'
 $programData = Join-Path $env:ProgramData 'PrintOps'
 $marker = Join-Path $programData 'data\installer-ci-only.txt'
-$uninstallKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall'
+$uninstallKey = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall'
+$appKeyPrefix = '{8C9C9E1A-7C5A-4F2A-9F1B-PRINTOPS00001'
 $shortcutFolder = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'PrintOps'
 New-Item -ItemType Directory -Force $stage | Out-Null
 $installer = @(Get-ChildItem (Join-Path $PSScriptRoot 'build\output') -Filter '*.exe' -File)
@@ -45,17 +46,50 @@ function Assert-ServiceReady {
     throw 'PrintOps service or loopback health did not become ready'
 }
 
+function Get-PrintOpsAppListEntry {
+    foreach ($view in @([Microsoft.Win32.RegistryView]::Registry64, [Microsoft.Win32.RegistryView]::Registry32)) {
+        $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, $view)
+        try {
+            $entries = $base.OpenSubKey($uninstallKey)
+            if ($null -eq $entries) { continue }
+            try {
+                foreach ($name in $entries.GetSubKeyNames()) {
+                    if (-not $name.StartsWith($appKeyPrefix, [StringComparison]::OrdinalIgnoreCase)) { continue }
+                    $app = $entries.OpenSubKey($name)
+                    try {
+                        [pscustomobject]@{
+                            View = $view
+                            Name = $app.GetValue('DisplayName')
+                            Version = $app.GetValue('DisplayVersion')
+                            Icon = $app.GetValue('DisplayIcon')
+                        }
+                    } finally {
+                        $app.Dispose()
+                    }
+                }
+            } finally {
+                $entries.Dispose()
+            }
+        } finally {
+            $base.Dispose()
+        }
+    }
+}
+
 function Assert-Branding {
     $icon = Get-FileHash $iconPath -Algorithm SHA256
     $sourceIcon = Get-FileHash (Join-Path $PSScriptRoot 'printops.ico') -Algorithm SHA256
     if ($icon.Hash -ne $sourceIcon.Hash) { throw 'Installed PrintOps icon differs from the build source' }
     $version = (Get-Content (Join-Path $directory 'VERSION') -Raw).Trim()
-    $entry = @(Get-ChildItem $uninstallKey | Get-ItemProperty |
-        Where-Object { $_.DisplayName -eq "PrintOps $version" })
+    $entry = @(Get-PrintOpsAppListEntry)
     if ($entry.Count -ne 1) {
-        throw "Expected one Windows App list entry with the installed version $version"
+        throw "Expected one Windows App list entry for the PrintOps AppId, found $($entry.Count)"
     }
-    if ($entry[0].DisplayIcon -notlike "*$iconPath*") {
+    Write-Host "Windows App list: $($entry[0].Name), version $($entry[0].Version), registry view $($entry[0].View)"
+    if ($entry[0].Name -notmatch '^PrintOps(?:\s|$)' -or $entry[0].Version -ne $version) {
+        throw "The Windows App list name or version does not match the installed PrintOps $version"
+    }
+    if ($entry[0].Icon -notlike "*$iconPath*") {
         throw "The Windows App list icon does not match the installed PrintOps icon"
     }
     $shortcut = @(Get-ChildItem $shortcutFolder -File |
@@ -103,7 +137,7 @@ try {
         (Get-ChildItem $shortcutFolder -File -ErrorAction SilentlyContinue) -or -not (Test-Path $marker)) {
         throw 'Uninstall did not remove the service, shortcut and branding while preserving the data'
     }
-    if (Get-ChildItem $uninstallKey | Get-ItemProperty | Where-Object { $_.DisplayName -match '^PrintOps(?:\s|$)' }) {
+    if (Get-PrintOpsAppListEntry) {
         throw 'Uninstall left the PrintOps App list entry'
     }
     Write-Host 'Uninstall removed the service, app and shortcuts and preserved synthetic application data'
