@@ -132,6 +132,8 @@ from backend.app.utils.threemf_tools import (
     extract_embedded_presets_from_3mf,
     extract_nozzle_mapping_from_3mf,
     extract_project_filaments_from_3mf,
+    extract_source_filament_slots,
+    extract_support_filament_slots_from_3mf,
 )
 
 logger = logging.getLogger(__name__)
@@ -2875,29 +2877,26 @@ async def get_library_file_filament_requirements(
             # (otherwise it silently fills the gap from embedded
             # defaults — surfaces as "I picked white but the print has
             # grey" because the source's grey support filament leaks
-            # into the output). Use the preview slice to mark which
-            # slots the picked plate actually consumes; the SliceModal
-            # disables the unused rows so the user only interacts with
-            # the dropdowns that matter, while the backend still has
-            # the complete list to pass to the CLI.
+            # into the output). Use the source and only preview when
+            # the file does not describe the selected plate's slots.
             if not filaments:
                 project_filaments = extract_project_filaments_from_3mf(zf)
                 used_slot_ids: set[int] = set()
                 if project_filaments and plate_id is not None:
-                    preview = await _try_preview_slice_filaments(
-                        db,
-                        kind="library_file",
-                        source_id=file_id,
-                        plate_id=plate_id,
-                        file_path=file_path,
-                        request_id=request_id,
-                    )
-                    if preview is not None:
-                        used_slot_ids = {f["slot_id"] for f in preview}
-                # Default to "every slot is used" when preview-slice
-                # didn't produce data: better to over-enable dropdowns
-                # than under-enable and have the user unable to pick a
-                # filament the plate actually uses.
+                    used_slot_ids = extract_source_filament_slots(zf, plate_id)
+                    if not used_slot_ids:
+                        preview = await _try_preview_slice_filaments(
+                            db,
+                            kind="library_file",
+                            source_id=file_id,
+                            plate_id=plate_id,
+                            file_path=file_path,
+                            request_id=request_id,
+                        )
+                        if preview:
+                            used_slot_ids = {f["slot_id"] for f in preview} | extract_support_filament_slots_from_3mf(
+                                zf
+                            )
                 fallback_all_used = not used_slot_ids
                 for f in project_filaments:
                     f["used_in_plate"] = fallback_all_used or f["slot_id"] in used_slot_ids

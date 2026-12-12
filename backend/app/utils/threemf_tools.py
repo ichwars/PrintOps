@@ -1455,6 +1455,12 @@ def _plate_model_sources(zf: zipfile.ZipFile, object_ids: set[str]) -> tuple[set
     return paths, painted_slots
 
 
+def extract_source_filament_slots(zf: zipfile.ZipFile, plate_id: int) -> set[int]:
+    """Find the slots a slice keeps, including the source's support material."""
+    geometry = extract_plate_extruder_set_from_3mf(zf, plate_id)
+    return geometry | extract_support_filament_slots_from_3mf(zf) if geometry else set()
+
+
 def extract_plate_extruder_set_from_3mf(zf: zipfile.ZipFile, plate_id: int) -> set[int]:
     """Return 1-indexed filament slots used by the selected plate.
 

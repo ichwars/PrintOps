@@ -389,22 +389,19 @@ def substitute_unused_plate_filaments(
     # Local import keeps the bytes->ZipFile boundary in this module and
     # avoids dragging zipfile into every caller.
     from backend.app.utils.threemf_tools import (
-        extract_plate_extruder_set_from_3mf,
-        extract_support_filament_slots_from_3mf,
+        extract_source_filament_slots,
         extract_support_filament_slots_from_config,
     )
 
     try:
         with zipfile.ZipFile(BytesIO(source_3mf_bytes), "r") as zf:
             validate_zip_archive(zf)
-            # Geometry-derived slots (per-object metadata + paint_color)
-            # plus process-derived support-filament slots. Supports aren't
-            # attached to object geometry so the geometry pass alone
-            # misses PVA-in-support-slot setups (#1881).
-            used = extract_plate_extruder_set_from_3mf(zf, plate_id)
-            used |= extract_support_filament_slots_from_3mf(zf)
+            used = extract_source_filament_slots(zf, plate_id)
     except (zipfile.BadZipFile, ArchiveBudgetError, OSError) as exc:
         logger.warning("Plate-filament parse failed (%s); leaving filament list unchanged", exc)
+        return items
+    if not used:
+        # Without geometry, support slots alone cannot be used as an anchor.
         return items
     if process_profile_json:
         try:
@@ -415,13 +412,6 @@ def substitute_unused_plate_filaments(
             # The selected process preset is the effective source of truth when
             # the original 3MF has supports disabled or omits enable_support.
             used |= extract_support_filament_slots_from_config(process_config)
-    if not used:
-        # Empty result usually means the source 3MF has no per-object
-        # extruder metadata (single-filament unsliced project). Treating
-        # "no info" as "every slot is used" matches the SliceModal's
-        # fail-open default — better to send the user's picks through
-        # than to silently rewrite them.
-        return items
     out = list(items)
     # Anchor on the lowest used slot that actually exists in the list. A
     # plate can reference a slot beyond the submitted list (a truncated or
