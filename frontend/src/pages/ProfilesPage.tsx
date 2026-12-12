@@ -543,6 +543,7 @@ function PresetDetailModal({
     onSuccess: () => {
       showToast(t('profiles.presets.toast.deleted'));
       queryClient.invalidateQueries({ queryKey: ['cloudSettings'] });
+      queryClient.invalidateQueries({ queryKey: ['slicerPresets'] });
       onDeleted();
     },
     onError: (error: Error) => showToast(error.message, 'error'),
@@ -1499,12 +1500,10 @@ function CreatePresetModal({
     showToast(t('profiles.templates.toast.created'));
   };
 
-  // Get templates for current type (only those marked to show in modals)
   const templatesForType = useMemo(() => {
     return customTemplates.filter(t => t.type === presetType && t.showInModal);
   }, [presetType, customTemplates]);
 
-  // Handle JSON edit
   const handleJsonChange = (text: string) => {
     setJsonText(text);
     try {
@@ -1516,7 +1515,6 @@ function CreatePresetModal({
     }
   };
 
-  // Handle file drop
   const handleFileDrop = (e: React.DragEvent) => {
     e.preventDefault();
     setIsDragging(false);
@@ -1527,7 +1525,6 @@ function CreatePresetModal({
         try {
           const content = event.target?.result as string;
           const parsed = JSON.parse(content);
-          // Handle both full preset format and settings-only format
           const settings = parsed.setting || parsed;
           setSettingsObj(prev => ({ ...prev, ...settings }));
           setJsonText(JSON.stringify({ ...settingsObj, ...settings }, null, 2));
@@ -1552,7 +1549,7 @@ function CreatePresetModal({
     },
     onSuccess: async () => {
       showToast(t('profiles.presets.toast.created'));
-      // Force immediate refetch of the settings list
+      void queryClient.invalidateQueries({ queryKey: ['slicerPresets'] });
       await queryClient.refetchQueries({ queryKey: ['cloudSettings'] });
       onClose();
     },
@@ -1566,13 +1563,16 @@ function CreatePresetModal({
     },
     onSuccess: async () => {
       showToast(t('profiles.presets.toast.updated'));
-      // Clear all detail caches to ensure fresh data
       queryClient.removeQueries({ queryKey: ['cloudSettingDetail'] });
-      // Force immediate refetch of the settings list
       await queryClient.refetchQueries({ queryKey: ['cloudSettings'] });
       onClose();
     },
     onError: (error: Error) => showToast(error.message, 'error'),
+    onSettled: async (_data, error) => {
+      void queryClient.invalidateQueries({ queryKey: ['slicerPresets'] });
+      void queryClient.invalidateQueries({ queryKey: ['slicer-pipelines'] });
+      if (error) await queryClient.invalidateQueries({ queryKey: ['cloudSettings'] });
+    },
   });
 
   const saveMutation = isEditMode ? updateMutation : createMutation;
