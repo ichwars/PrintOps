@@ -744,10 +744,11 @@ async def test_mqtt_run_energy_survives_midnight_and_restart(
     def feed(today, total, *, retained=False):
         # A new subscriber has no previous samples, just the saved configuration.
         subscriber = MQTTSmartPlugService()
+        subscriber.client = MagicMock()
         subscribe_plug_to_mqtt(subscriber, plug)
         payload = json.dumps({"ENERGY": {"Today": today, "Total": total}}).encode()
         subscriber._on_message(
-            MagicMock(), None, SimpleNamespace(topic="meter/fixture", payload=payload, retain=retained)
+            subscriber.client, None, SimpleNamespace(topic="meter/fixture", payload=payload, retain=retained)
         )
         data = subscriber.plug_data[plug.id]
         if data.energy_total is not None:
