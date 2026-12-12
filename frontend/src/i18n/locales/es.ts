@@ -2809,6 +2809,8 @@ export default {
     },
     // Connection status
     connection: {
+      pending: 'Consultando el estado…',
+      unavailable: 'Estado no disponible',
       connected: 'Conectada',
       offline: 'Desconectada',
 

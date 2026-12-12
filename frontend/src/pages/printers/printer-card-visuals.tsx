@@ -3,13 +3,40 @@ import { useState, useEffect, useMemo, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '../../contexts/ThemeContext';
-import { Box, Pause, Repeat } from 'lucide-react';
+import { Box, Link, Loader2, Pause, Repeat, Unlink } from 'lucide-react';
 import { withMediaToken } from '../../api/client';
 import { formatDuration } from '../../utils/date';
 import type { Printer, HMSError, PrinterStatus } from '../../api/client';
-import { filterKnownHMSErrors } from '../../components/HMSErrorModal';
+import { filterKnownHMSErrors, isSevereHMSError } from '../../components/HMSErrorModal';
 import { parseFilamentColor, isLightColor } from '../../utils/colors';
 import { nozzleFlowName, nozzleTypeName } from './printer-card-utils';
+
+export function PrinterConnectionIndicator({ connected, failed, errors, compact = false }: {
+  connected: boolean | undefined;
+  failed: boolean;
+  errors?: NonNullable<PrinterStatus['hms_errors']>;
+  compact?: boolean;
+}) {
+  const { t } = useTranslation();
+  const state = connected === true ? 'connected' : connected === false ? 'offline' : failed ? 'unavailable' : 'pending';
+  const hmsErrors = connected && errors ? filterKnownHMSErrors(errors) : [];
+  const label = t(`printers.connection.${state}`);
+
+  if (compact) {
+    const color = state === 'offline' || hmsErrors.some(isSevereHMSError) ? 'bg-status-error'
+      : hmsErrors.length ? 'bg-status-warning' : state === 'connected' ? 'bg-status-ok' : 'bg-bambu-gray';
+    return <span className={`h-2 w-2 shrink-0 rounded-full ${color}`}
+      title={hmsErrors.length ? `${hmsErrors.length} HMS ${hmsErrors.length === 1 ? 'error' : 'errors'}` : label} />;
+  }
+
+  const color = state === 'connected' ? 'bg-status-ok/20 text-status-ok'
+    : state === 'offline' ? 'bg-status-error/20 text-status-error' : 'bg-bambu-dark-tertiary text-bambu-gray';
+  const Icon = state === 'connected' ? Link : state === 'offline' ? Unlink : state === 'pending' ? Loader2 : null;
+  return <span className={`flex items-center gap-1.5 rounded-md px-2 py-1 text-xs ${color}`} data-connection={state}>
+    {Icon && <Icon aria-hidden="true" className={`h-3 w-3 ${state === 'pending' ? 'animate-spin' : ''}`} />}
+    {label}
+  </span>;
+}
 
 // Color names resolve via getColorName() which reads the backend color_catalog
 // (loaded once by ColorCatalogProvider). No hardcoded tables here — see #857.
@@ -946,14 +973,14 @@ export function StatusSummaryBar({ printers }: { printers: Printer[] | undefined
               <span className="text-white font-medium">{nextFinish.name}</span>
             </div>
             <div className="flex items-center gap-2 w-full sm:w-auto">
-              <div className="w-full sm:w-16 bg-bambu-dark-tertiary rounded-full h-1.5">
+              <div className="h-1.5 min-w-16 flex-1 rounded-full bg-bambu-dark-tertiary sm:flex-none">
                 <div
                   className="bg-bambu-green h-1.5 rounded-full transition-all"
                   style={{ width: `${nextFinish.progress}%` }}
                 />
               </div>
-              <span className="text-white font-medium">{Math.round(nextFinish.progress)}%</span>
-              <span className="text-bambu-gray">({formatDuration(nextFinish.remainingMin * 60)})</span>
+              <span className="shrink-0 whitespace-nowrap font-medium text-white">{Math.round(nextFinish.progress)}%</span>
+              <span className="shrink-0 whitespace-nowrap text-bambu-gray">({formatDuration(nextFinish.remainingMin * 60)})</span>
             </div>
           </div>
         </>

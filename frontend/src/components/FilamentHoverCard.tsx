@@ -1,4 +1,5 @@
-import { useState, useRef, useEffect, useLayoutEffect, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
+import { useFilamentSlotCard } from './useFilamentSlotCard';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
@@ -54,18 +55,9 @@ export function FilamentHoverCard({ data, children, disabled, className = '', sp
   const { t: translateInterface } = useTranslation();
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const [isVisible, setIsVisible] = useState(false);
-  const [position, setPosition] = useState<'top' | 'bottom'>('top');
-  // Screen-space coordinates for the portaled card (#1336 follow-up). Using
-  // a portal + position:fixed lets the popover escape sibling printer cards
-  // that create their own stacking contexts on the dashboard — without this,
-  // a card later in DOM order draws over the hover popover regardless of
-  // z-index because z-index doesn't cross stacking-context boundaries.
-  const [coords, setCoords] = useState<{ top: number; left: number } | null>(null);
+  const { visible: isVisible, placement: coords, dismiss, triggerProps, cardProps } = useFilamentSlotCard(disabled);
+  const position = coords?.position ?? 'top';
   const [copied, setCopied] = useState(false);
-  const triggerRef = useRef<HTMLDivElement>(null);
-  const cardRef = useRef<HTMLDivElement>(null);
-  const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const handleCopyUuid = () => {
     const uuid = data.trayUuid;
@@ -102,77 +94,6 @@ export function FilamentHoverCard({ data, children, disabled, className = '', sp
     document.body.removeChild(textarea);
   };
 
-  // Compute placement (top/bottom) + screen coordinates for the portaled
-  // card. Runs on visibility change, scroll, and resize so the popover
-  // tracks the trigger when the viewport moves. useLayoutEffect rather
-  // than useEffect so the first paint already has the correct coords —
-  // avoids a one-frame flicker at (0, 0).
-  useLayoutEffect(() => {
-    if (!isVisible) {
-      setCoords(null);
-      return;
-    }
-    const compute = () => {
-      if (!triggerRef.current || !cardRef.current) return;
-      const triggerRect = triggerRef.current.getBoundingClientRect();
-      const cardHeight = cardRef.current.offsetHeight;
-      const cardWidth = cardRef.current.offsetWidth;
-      const headerHeight = 56;
-      const spaceAbove = triggerRect.top - headerHeight;
-      const spaceBelow = window.innerHeight - triggerRect.bottom;
-      const placement: 'top' | 'bottom' =
-        spaceAbove < cardHeight + 12 && spaceBelow > spaceAbove ? 'bottom' : 'top';
-      const centerX = triggerRect.left + triggerRect.width / 2;
-      const left = Math.max(8, Math.min(centerX - cardWidth / 2, window.innerWidth - cardWidth - 8));
-      const top = placement === 'top' ? triggerRect.top - cardHeight - 8 : triggerRect.bottom + 8;
-      setPosition(placement);
-      setCoords({ top, left });
-    };
-    // First compute is synchronous from the layout effect; a follow-up rAF
-    // re-measures after the card actually has its rendered dimensions.
-    compute();
-    const rafId = requestAnimationFrame(compute);
-    window.addEventListener('scroll', compute, true);
-    window.addEventListener('resize', compute);
-    return () => {
-      cancelAnimationFrame(rafId);
-      window.removeEventListener('scroll', compute, true);
-      window.removeEventListener('resize', compute);
-    };
-  }, [isVisible]);
-
-  const handleMouseEnter = () => {
-    if (disabled) return;
-    if (timeoutRef.current) clearTimeout(timeoutRef.current);
-    // Small delay to prevent flicker on quick mouse movements
-    timeoutRef.current = setTimeout(() => setIsVisible(true), 80);
-  };
-
-  const handleMouseLeave = () => {
-    if (timeoutRef.current) clearTimeout(timeoutRef.current);
-    timeoutRef.current = setTimeout(() => setIsVisible(false), 100);
-  };
-
-  // Dismiss the card immediately, for actions that open a dialog or navigate away.
-  //
-  // The card is portaled at z-[60] so it can escape sibling printer cards' stacking
-  // contexts, which puts it ABOVE ConfigureAmsSlotModal and LinkSpoolModal at z-50 —
-  // so a card left standing draws over the very dialog it just opened. Mouseleave is
-  // the only thing that normally hides it, and a touch device never sends one after
-  // the tap that opened the card, so on a tablet it stays up indefinitely (#2631).
-  // Clearing the timeout is not optional: a pending show timer would re-open it.
-  const dismiss = () => {
-    if (timeoutRef.current) clearTimeout(timeoutRef.current);
-    setIsVisible(false);
-  };
-
-  // Cleanup timeout on unmount
-  useEffect(() => {
-    return () => {
-      if (timeoutRef.current) clearTimeout(timeoutRef.current);
-    };
-  }, []);
-
   // Get fill bar color based on percentage
   const getFillColor = (fill: number): string => {
     if (fill <= 15) return '#ef4444'; // red
@@ -186,11 +107,9 @@ export function FilamentHoverCard({ data, children, disabled, className = '', sp
 
   return (
     <div
-      ref={triggerRef}
+      {...triggerProps}
       data-testid="filament-slot"
       className={`relative ${className}`}
-      onMouseEnter={handleMouseEnter}
-      onMouseLeave={handleMouseLeave}
     >
       {children}
 
@@ -201,8 +120,8 @@ export function FilamentHoverCard({ data, children, disabled, className = '', sp
           (#1336 follow-up). */}
       {isVisible && createPortal(
         <div
-          ref={cardRef}
-          className="fixed z-[60]"
+          {...cardProps}
+          className="fixed z-[60] max-h-[calc(100dvh-1rem)] overflow-y-auto overscroll-contain"
           style={{
             top: coords?.top ?? -9999,
             left: coords?.left ?? -9999,
@@ -210,8 +129,6 @@ export function FilamentHoverCard({ data, children, disabled, className = '', sp
             // Hide until coords are computed to avoid a (-9999,-9999) flash.
             visibility: coords ? 'visible' : 'hidden',
           }}
-          onMouseEnter={handleMouseEnter}
-          onMouseLeave={handleMouseLeave}
         >
           {/* Card container */}
           <div className="
@@ -496,84 +413,25 @@ interface EmptySlotHoverCardProps {
 
 export function EmptySlotHoverCard({ children, className = '', configureSlot, onAssignSpool, actions, kind, assigned }: EmptySlotHoverCardProps) {
   const { t } = useTranslation();
-  const [isVisible, setIsVisible] = useState(false);
-  // Screen-space coords for the portaled card — same pattern as
-  // FilamentHoverCard, see comment there (#1336 follow-up).
-  const [coords, setCoords] = useState<{ top: number; left: number } | null>(null);
-  const triggerRef = useRef<HTMLDivElement>(null);
-  const cardRef = useRef<HTMLDivElement>(null);
-  const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const handleMouseEnter = () => {
-    if (timeoutRef.current) clearTimeout(timeoutRef.current);
-    timeoutRef.current = setTimeout(() => setIsVisible(true), 80);
-  };
-
-  const handleMouseLeave = () => {
-    if (timeoutRef.current) clearTimeout(timeoutRef.current);
-    timeoutRef.current = setTimeout(() => setIsVisible(false), 100);
-  };
-
-  // See FilamentHoverCard.dismiss — same z-[60]-over-a-z-50-dialog problem, and the
-  // same missing mouseleave on touch (#2631).
-  const dismiss = () => {
-    if (timeoutRef.current) clearTimeout(timeoutRef.current);
-    setIsVisible(false);
-  };
-
-  useEffect(() => {
-    return () => {
-      if (timeoutRef.current) clearTimeout(timeoutRef.current);
-    };
-  }, []);
-
-  useLayoutEffect(() => {
-    if (!isVisible) {
-      setCoords(null);
-      return;
-    }
-    const compute = () => {
-      if (!triggerRef.current || !cardRef.current) return;
-      const triggerRect = triggerRef.current.getBoundingClientRect();
-      const cardHeight = cardRef.current.offsetHeight;
-      const cardWidth = cardRef.current.offsetWidth;
-      const centerX = triggerRect.left + triggerRect.width / 2;
-      const left = Math.max(8, Math.min(centerX - cardWidth / 2, window.innerWidth - cardWidth - 8));
-      const top = triggerRect.top - cardHeight - 8;
-      setCoords({ top, left });
-    };
-    compute();
-    const rafId = requestAnimationFrame(compute);
-    window.addEventListener('scroll', compute, true);
-    window.addEventListener('resize', compute);
-    return () => {
-      cancelAnimationFrame(rafId);
-      window.removeEventListener('scroll', compute, true);
-      window.removeEventListener('resize', compute);
-    };
-  }, [isVisible]);
+  const { visible: isVisible, placement: coords, dismiss, triggerProps, cardProps } = useFilamentSlotCard();
 
   return (
     <div
-      ref={triggerRef}
+      {...triggerProps}
       className={`relative ${className}`}
       data-testid="empty-slot"
-      onMouseEnter={handleMouseEnter}
-      onMouseLeave={handleMouseLeave}
     >
       {children}
 
       {isVisible && createPortal(
         <div
-          ref={cardRef}
-          className="fixed z-[60]"
+          {...cardProps}
+          className="fixed z-[60] max-h-[calc(100dvh-1rem)] overflow-y-auto overscroll-contain"
           style={{
             top: coords?.top ?? -9999,
             left: coords?.left ?? -9999,
             visibility: coords ? 'visible' : 'hidden',
           }}
-          onMouseEnter={handleMouseEnter}
-          onMouseLeave={handleMouseLeave}
         >
           <div className="
             bg-bambu-dark-secondary border border-bambu-dark-tertiary

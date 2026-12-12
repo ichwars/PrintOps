@@ -5,7 +5,7 @@ import { createAmsSlotActions } from './PrinterCardAmsActions';
 import { computePopoverPosition } from '../../utils/popoverPosition';
 import { buildPresetOptions } from '../../utils/temperatureFanPresets';
 import { Checkbox } from '../../components/ui';
-import { Link, Unlink, Signal, Clock, RefreshCw, HardDrive, AlertTriangle, Zap, Wrench, ChevronDown, ArrowLeft, ArrowRight, ArrowUp, ArrowDown, Layers, Loader2, Square, Pause, Play, X, Fan, Wind, AirVent, Download, ScanSearch, CheckCircle, CheckSquare, User, Home, Printer as PrinterIcon, Info, Cable, Flame, Snowflake, Gauge, DoorOpen, DoorClosed, Move, Stethoscope, LineChart as LineChartIcon } from 'lucide-react';
+import { Signal, Clock, RefreshCw, HardDrive, AlertTriangle, Zap, Wrench, ChevronDown, ArrowLeft, ArrowRight, ArrowUp, ArrowDown, Layers, Loader2, Square, Pause, Play, X, Fan, Wind, AirVent, Download, ScanSearch, CheckCircle, CheckSquare, User, Home, Printer as PrinterIcon, Info, Cable, Flame, Snowflake, Gauge, DoorOpen, DoorClosed, Move, Stethoscope, LineChart as LineChartIcon } from 'lucide-react';
 import { formatDateOnly, formatETA, formatDuration } from '../../utils/date';
 import { Card, CardContent } from '../../components/Card';
 import { PrinterCardScaledContent } from './PrinterCardTextScale';
@@ -25,7 +25,7 @@ import { PRINTER_CONTROL_CAPABILITIES, isCloudControlCandidate, isCloudControlUn
 import { FilamentSlotCircle } from '../../components/FilamentSlotCircle';
 import { getColorName } from '../../utils/colors';
 import { MODELS_WITH_CHAMBER_FAN, getStatusDisplay, mapModelCode } from './printer-status';
-import { CoverImage, DualNozzleHoverCard, HeaterTemperatureReadings, HeaterThermometer, HumidityIndicator, NozzleBadge, NozzleIcon, NozzleRackCard, NozzleSlotHoverCard, PrinterPauseDetails, TemperatureIndicator } from './printer-card-visuals';
+import { CoverImage, DualNozzleHoverCard, HeaterTemperatureReadings, HeaterThermometer, HumidityIndicator, NozzleBadge, NozzleIcon, NozzleRackCard, NozzleSlotHoverCard, PrinterConnectionIndicator, PrinterPauseDetails, TemperatureIndicator } from './printer-card-visuals';
 import { IndicatorControlPopover, NozzleTemperatureControlBox } from './printer-toolbar';
 import { AmsNameHoverCard } from './AmsNameHoverCard';
 import { DRYING_POPOVER_ESTIMATED_HEIGHT, DRYING_POPOVER_WIDTH } from './printer-card-constants';
@@ -64,7 +64,7 @@ export function PrinterCard(props: PrinterCardProps) {
     isDraggingFile, isDropUploading, setAmsHistoryModal, setHeaterHistoryModal, setAssignSpoolModal,
     setConfigureSlotModal, setShowFirmwareModal, isCheckingPlate, status, firmwareInfo,
     loadedFilamentTypes, loadedFilaments, loadedVariants, filamentInfo, slotPresets, amsLabels,
-    refetchAmsLabels, wifiSignal, isConnected, amsExtruderMap, amsData, effectiveTrayNow,
+    refetchAmsLabels, wifiSignal, isConnected, statusFailed, amsExtruderMap, amsData, effectiveTrayNow,
     expectedTray, previousTray, smartPlug, scriptPlugs, plugStatus, queueCount, currentPrintUser,
     lastPrint, needsPlateClear, showClearPlateButton, hasPrinterControlPermission,
     localPrinterControlUnavailable, cloudControlConfigured, activeControlPath,
@@ -161,30 +161,7 @@ return (
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-2">
                     <h3 className={`font-semibold text-white ${getTitleSize()}`}>{printer.name}</h3>
-                    {/* Connection indicator dot for compact mode */}
-                    {viewMode === 'compact' && (() => {
-                      const hmsErrors = status?.connected && status.hms_errors ? filterKnownHMSErrors(status.hms_errors) : [];
-                      const hasSevere = hmsErrors.some(isSevereHMSError);
-                      const hasWarning = hmsErrors.length > 0;
-                      const pipColor = !status?.connected
-                        ? 'bg-status-error'
-                        : hasSevere
-                          ? 'bg-status-error'
-                          : hasWarning
-                            ? 'bg-status-warning'
-                            : 'bg-status-ok';
-                      const pipTitle = !status?.connected
-                        ? t('printers.connection.offline')
-                        : hasWarning
-                          ? `${hmsErrors.length} HMS ${hmsErrors.length === 1 ? 'error' : 'errors'}`
-                          : t('printers.connection.connected');
-                      return (
-                        <div
-                          className={`w-2 h-2 rounded-full flex-shrink-0 ${pipColor}`}
-                          title={pipTitle}
-                        />
-                      );
-                    })()}
+                    {viewMode === 'compact' && <PrinterConnectionIndicator connected={isConnected} failed={statusFailed} errors={status?.hms_errors} compact />}
                   </div>
                   {viewMode === 'compact' && showClearPlateButton && (
                     <button
@@ -234,20 +211,7 @@ return (
                   {t('printers.maintenance.pillLabel')}
                 </span>
               ) : (
-                <span
-                  className={`flex items-center gap-1.5 px-2 py-1 rounded-md text-xs ${
-                    status?.connected
-                      ? 'bg-status-ok/20 text-status-ok'
-                      : 'bg-status-error/20 text-status-error'
-                  }`}
-                >
-                  {status?.connected ? (
-                    <Link className="w-3 h-3" />
-                  ) : (
-                    <Unlink className="w-3 h-3" />
-                  )}
-                  {status?.connected ? t('printers.connection.connected') : t('printers.connection.offline')}
-                </span>
+                <PrinterConnectionIndicator connected={isConnected} failed={statusFailed} />
               )}
               {localPrinterControlUnavailable && (
                 <span
@@ -297,7 +261,7 @@ return (
                 {t('printers.controlMatrix.title', 'Steuerwege')}
               </button>
               {/* Run connection diagnostic — offered when the printer is offline, NOT in maintenance */}
-              {printer.is_active !== false && !status?.connected && (
+              {printer.is_active !== false && isConnected === false && (
                 <button
                   onClick={() => setShowDiagnostic(true)}
                   className="flex items-center gap-1 px-2 py-1 rounded-md text-xs cursor-pointer bg-bambu-dark-tertiary text-bambu-gray hover:text-white transition-colors"
@@ -1094,7 +1058,7 @@ return (
               const isControlBusy = stopPrintMutation.isPending || pausePrintMutation.isPending || resumePrintMutation.isPending;
               const unavailablePrintActionClass = 'bg-bambu-dark text-bambu-gray/50 cursor-not-allowed opacity-50';
               const iconControlClass = 'flex h-8 w-8 items-center justify-center rounded-lg text-xs font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed';
-              const printControlClass = 'flex h-8 w-20 items-center justify-center gap-1 px-2 rounded-lg text-xs font-medium transition-colors';
+              const printControlClass = 'flex h-8 items-center justify-center gap-1 whitespace-nowrap rounded-lg px-2 text-xs font-medium transition-colors';
 
               return (
                 <div className="mt-3">
@@ -1106,7 +1070,7 @@ return (
                     <div className="flex-1 h-[2px] bg-bambu-dark-tertiary" />
                   </div>
 
-                  <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-2">
                     {/* Left: Secondary controls */}
                     <div className="flex flex-wrap items-center gap-2 min-w-0">
                       <button
@@ -1421,7 +1385,7 @@ return (
                     </div>
 
                     {/* Right: Print Control Buttons */}
-                    <div className="ml-auto flex items-center justify-end gap-2 flex-shrink-0">
+                    <div className="flex shrink-0 items-center gap-2">
                       {/* Pause/Resume button */}
                       {(() => {
                         const pauseAction: PrinterControlAction = isPaused ? 'resume' : 'pause';

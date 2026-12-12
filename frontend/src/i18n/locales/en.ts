@@ -2843,6 +2843,8 @@ export default {
     },
     // Connection status
     connection: {
+      pending: 'Checking status…',
+      unavailable: 'Status unavailable',
       connected: 'Connected',
       offline: 'Offline',
 

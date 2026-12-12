@@ -2845,6 +2845,8 @@ export default {
     },
     // Connection status
     connection: {
+      pending: 'Status controleren…',
+      unavailable: 'Status niet beschikbaar',
       connected: "Verbonden",
       offline: "Offline",
 

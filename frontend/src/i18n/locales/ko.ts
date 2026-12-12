@@ -2776,6 +2776,8 @@ export default {
       connectionFailedNotAdded: '프린터에 연결할 수 없습니다. IP, 시리얼 번호, 액세스 코드를 확인하세요. 프린터가 추가되지 않았습니다.'
     },
     connection: {
+      pending: '상태 확인 중…',
+      unavailable: '상태를 확인할 수 없음',
       connected: '연결됨',
       offline: '오프라인'
     ,

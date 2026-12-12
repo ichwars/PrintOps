@@ -2802,6 +2802,8 @@ export default {
     },
     // Connection status
     connection: {
+      pending: '状態を確認中…',
+      unavailable: '状態を取得できません',
       connected: '接続中',
       offline: 'オフライン',
 

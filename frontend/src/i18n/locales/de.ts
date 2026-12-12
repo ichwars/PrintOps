@@ -2840,6 +2840,8 @@ export default {
     },
     // Connection status
     connection: {
+      pending: 'Status wird abgerufen…',
+      unavailable: 'Status nicht verfügbar',
       connected: 'Verbunden',
       offline: 'Offline',
 

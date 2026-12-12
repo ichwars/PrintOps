@@ -2803,6 +2803,8 @@ export default {
     },
     // Connection status
     connection: {
+      pending: '正在检查状态…',
+      unavailable: '无法获取状态',
       connected: '已连接',
       offline: '离线',
 

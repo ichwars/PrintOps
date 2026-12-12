@@ -3293,6 +3293,18 @@ export function ArchivesPage() {
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [handleKeyDown]);
 
+  const archivePagination = (
+    <ArchivePaginationBar
+      pageIndex={visiblePageIndex}
+      pageSize={pageSize}
+      totalRows={totalFiltered}
+      onPageChange={setPageIndex}
+      onPageSizeChange={(size) => { setPageSize(size); setPageIndex(0); }}
+      t={t}
+    />
+  );
+  const topArchivePagination = pageSize > 0 && totalFiltered > pageSize ? archivePagination : null;
+
   return (
     <div
       className="p-4 md:p-8 relative"
@@ -3826,6 +3838,7 @@ export function ArchivesPage() {
         </Card>
       ) : viewMode === 'grid' ? (
         <>
+          {topArchivePagination}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
             {paginatedArchives?.map((archive) => (
               <ArchiveCard
@@ -3846,17 +3859,11 @@ export function ArchivesPage() {
               />
             ))}
           </div>
-          <ArchivePaginationBar
-            pageIndex={visiblePageIndex}
-            pageSize={pageSize}
-            totalRows={totalFiltered}
-            onPageChange={setPageIndex}
-            onPageSizeChange={(size) => { setPageSize(size); setPageIndex(0); }}
-            t={t}
-          />
+          {archivePagination}
         </>
       ) : viewMode === 'list' ? (
         <>
+          {topArchivePagination}
           <Card data-table-list>
             <div className="divide-y divide-bambu-dark-tertiary">
               {/* List Header */}
@@ -3887,14 +3894,7 @@ export function ArchivesPage() {
               ))}
             </div>
           </Card>
-          <ArchivePaginationBar
-            pageIndex={visiblePageIndex}
-            pageSize={pageSize}
-            totalRows={totalFiltered}
-            onPageChange={setPageIndex}
-            onPageSizeChange={(size) => { setPageSize(size); setPageIndex(0); }}
-            t={t}
-          />
+          {archivePagination}
         </>
       ) : viewMode === 'log' ? (
         <div className="space-y-4">

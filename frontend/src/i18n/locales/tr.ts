@@ -2802,6 +2802,8 @@ export default {
     },
     // Bağlantı durumu
     connection: {
+      pending: 'Durum denetleniyor…',
+      unavailable: 'Durum alınamıyor',
       connected: 'Bağlı',
       offline: 'Çevrimdışı',
 
