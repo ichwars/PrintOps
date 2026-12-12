@@ -8527,6 +8527,7 @@ useEmbeddedHint: 'Esegue lo slicing come impostato dal designer (pareti, riempim
       title: 'Stampante target',
       configured: 'Target proxy configurato',
       notConfigured: 'Nessuna stampante target selezionata - richiesta per modalita proxy',
+      anyOfModel: 'Qualsiasi {{model}} disponibile',
       placeholder: 'Seleziona una stampante...',
       hint: 'Seleziona la stampante a cui fare proxy. La stampante deve essere in modalita LAN.',
       noPrinters: 'Nessuna stampante configurata. Aggiungi una stampante per usare la modalita proxy.',

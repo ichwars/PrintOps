@@ -8502,6 +8502,7 @@ useEmbeddedHint: 'Yukarıdaki profiller yerine tasarımcının ayarlarıyla (duv
       title: 'Hedef Yazıcı',
       configured: 'Proxy hedefi yapılandırıldı',
       notConfigured: 'Hedef yazıcı seçilmedi - proxy modu için gerekli',
+      anyOfModel: 'Herhangi bir uygun {{model}}',
       placeholder: 'Bir yazıcı seçin...',
       hint: 'Dilimleyici trafiğine proxy yapmak için yazıcıyı seçin. Yazıcı LAN modunda olmalıdır.',
       noPrinters: 'Yapılandırılmış yazıcı yok. Proxy modunu kullanmak için önce bir yazıcı ekleyin.',

@@ -8627,6 +8627,7 @@ export default {
       title: "Doelprinter",
       configured: "Proxydoel geconfigureerd",
       notConfigured: "Geen doelprinter geselecteerd - vereist voor proxymodus",
+      anyOfModel: 'Elke beschikbare {{model}}',
       placeholder: "Selecteer een printer...",
       hint: "Selecteer de printer waarnaar slicerverkeer via de proxy moet worden doorgestuurd. De printer moet in LAN-modus staan.",
       noPrinters: "Geen printers geconfigureerd. Voeg eerst een printer toe om de proxymodus te gebruiken.",

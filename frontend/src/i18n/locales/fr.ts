@@ -8528,6 +8528,7 @@ useEmbeddedHint: 'Découpe comme le concepteur l\'a configuré (parois, rempliss
       title: 'Imprimante cible',
       configured: 'Cible configurée',
       notConfigured: 'Imprimante requise pour mode Proxy',
+      anyOfModel: 'N\'importe quelle {{model}} disponible',
       placeholder: 'Choisir imprimante...',
       hint: 'L\'imprimante doit être en mode LAN.',
       noPrinters: 'Ajoutez une imprimante réelle d\'abord.',

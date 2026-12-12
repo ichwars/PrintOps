@@ -507,6 +507,10 @@ async def update_virtual_printer(
         # Auto-inherit model from target printer in proxy mode (unless user explicitly set model)
         if body.model is None and vp.mode == "proxy" and target_printer.model:
             vp.model = _resolve_printer_model(target_printer.model) or target_printer.model
+    elif "target_printer_id" in body.model_fields_set:
+        if vp.mode == "proxy":
+            return JSONResponse(status_code=400, content={"detail": "Target printer is required for proxy mode"})
+        vp.target_printer_id = None
     if body.auto_dispatch is not None:
         vp.auto_dispatch = body.auto_dispatch
     if body.queue_force_color_match is not None:

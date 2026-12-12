@@ -8275,6 +8275,7 @@ useEmbedded: '파일의 내장 설정 사용',
       title: '대상 프린터',
       configured: '프록시 대상 구성됨',
       notConfigured: '대상 프린터가 선택되지 않음 - 프록시 모드에 필요',
+      anyOfModel: '사용 가능한 모든 {{model}}',
       placeholder: '프린터 선택...',
       hint: '슬라이서 트래픽을 프록시할 프린터를 선택하세요. 프린터는 LAN 모드여야 합니다.',
       noPrinters: '구성된 프린터 없음. 프록시 모드를 사용하려면 먼저 프린터를 추가하세요.'

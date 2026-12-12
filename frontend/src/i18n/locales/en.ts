@@ -8625,6 +8625,7 @@ export default {
       title: 'Target Printer',
       configured: 'Proxy target configured',
       notConfigured: 'No target printer selected - required for proxy mode',
+      anyOfModel: 'Any available {{model}}',
       placeholder: 'Select a printer...',
       hint: 'Select the printer to proxy slicer traffic to. The printer must be in LAN mode.',
       noPrinters: 'No printers configured. Add a printer first to use proxy mode.',
