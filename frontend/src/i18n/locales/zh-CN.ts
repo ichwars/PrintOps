@@ -7035,6 +7035,7 @@ export default {
       empty: '暂无备注。点击编辑添加备注。',
     },
     files: {
+      rejected: "质检不通过",
       title: '文件',
       linkFolders: '从文件管理器链接文件夹',
       forQuickAccess: '到此项目以便快速访问。',

@@ -7113,6 +7113,7 @@ export default {
       empty: 'No notes yet. Click Edit to add notes.',
     },
     files: {
+      rejected: "Rejected",
       title: 'Files',
       linkFolders: 'Link folders from the File Manager',
       forQuickAccess: 'to this project for quick access.',

@@ -7115,6 +7115,7 @@ export default {
       empty: "Nog geen notities. Klik op Bewerken om notities toe te voegen.",
     },
     files: {
+      rejected: "Afgekeurd",
       title: "Bestanden",
       linkFolders: "Koppel mappen vanuit Bestandsbeheer",
       forQuickAccess: "aan dit project voor snelle toegang.",

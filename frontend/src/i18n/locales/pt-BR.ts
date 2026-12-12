@@ -7035,6 +7035,7 @@ export default {
       empty: 'Nenhuma nota ainda. Clique em Editar para adicionar notas.',
     },
     files: {
+      rejected: "Reprovado",
       title: 'Arquivos',
       linkFolders: 'Vincular pastas do Gerenciador de Arquivos',
       forQuickAccess: 'a este projeto para acesso rápido.',

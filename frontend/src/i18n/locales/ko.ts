@@ -6847,6 +6847,7 @@ export default {
       empty: '아직 메모가 없습니다. 편집을 클릭하여 메모를 추가하세요.'
     },
     files: {
+      rejected: "불합격",
       title: '파일',
       linkFolders: '파일 관리자에서 폴더 연결',
       forQuickAccess: '빠른 접근을 위해 이 프로젝트에 연결합니다.',

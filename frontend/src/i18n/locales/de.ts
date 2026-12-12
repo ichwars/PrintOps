@@ -7084,6 +7084,7 @@ export default {
       empty: 'Noch keine Notizen. Klicken Sie auf Bearbeiten, um Notizen hinzuzufügen.',
     },
     files: {
+      rejected: "Verworfen",
       title: 'Dateien',
       linkFolders: 'Ordner aus dem Dateimanager verknüpfen',
       forQuickAccess: 'für schnellen Zugriff auf dieses Projekt.',

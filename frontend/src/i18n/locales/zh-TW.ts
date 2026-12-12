@@ -7035,6 +7035,7 @@ export default {
       empty: '尚無備註。點選編輯新增備註。',
     },
     files: {
+      rejected: "品檢未通過",
       title: '檔案',
       linkFolders: '從檔案管理器連結資料夾',
       forQuickAccess: '到此項目以便快速存取。',

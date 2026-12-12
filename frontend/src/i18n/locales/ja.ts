@@ -7047,6 +7047,7 @@ export default {
       empty: '<空>',
     },
     files: {
+      rejected: "不合格",
       title: 'ファイル',
       linkFolders: 'ファイルマネージャーからフォルダーをリンク',
       forQuickAccess: 'してクイックアクセスできるようにします。',

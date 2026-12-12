@@ -7056,6 +7056,7 @@ export default {
       empty: 'Aún no hay notas. Haga clic en Editar para añadir notas.',
     },
     files: {
+      rejected: "Rechazado",
       title: 'Archivos',
       linkFolders: 'Vincule carpetas del gestor de archivos',
       forQuickAccess: 'a este proyecto para un acceso rápido.',

@@ -7035,6 +7035,7 @@ export default {
       empty: 'Nessuna nota ancora. Clicca Modifica per aggiungere note.',
     },
     files: {
+      rejected: "Scartato",
       title: 'File',
       linkFolders: 'Collega cartelle dal Gestore file',
       forQuickAccess: 'a questo progetto per accesso rapido.',

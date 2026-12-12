@@ -7036,6 +7036,7 @@ export default {
       empty: 'Aucune note. Cliquez sur modifier.',
     },
     files: {
+      rejected: "Rejeté",
       title: 'Fichiers',
       linkFolders: 'Liez des dossiers depuis le gestionnaire',
       forQuickAccess: 'pour un accès rapide.',

@@ -7036,6 +7036,7 @@ export default {
       empty: 'Henüz not yok. Not eklemek için Düzenle\'ye tıklayın.',
     },
     files: {
+      rejected: "Reddedildi",
       title: 'Dosyalar',
       linkFolders: 'Dosya Yöneticisinden klasörleri bağla',
       forQuickAccess: 'hızlı erişim için bu projeye.',

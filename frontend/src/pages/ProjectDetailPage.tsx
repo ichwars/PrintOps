@@ -45,7 +45,7 @@ import { RichTextEditor } from '../components/RichTextEditor';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { PrintModal } from '../components/PrintModal';
 
-// Project edit modal (reused from ProjectsPage)
+import { ProjectFileStatusBadges } from '../components/ProjectFileStatusBadges';
 import { ProjectModal } from './ProjectsPage';
 import { useDisplayCurrency } from '../hooks/useDisplayCurrency';
 import { isSlicedLibraryFile } from '../utils/libraryFiles';
@@ -208,6 +208,7 @@ export function ProjectDetailPage() {
     queryKey: ['project', projectId],
     queryFn: () => api.getProject(projectId),
     enabled: projectId > 0,
+    refetchOnWindowFocus: 'always',
   });
 
   const { data: archives, isLoading: archivesLoading } = useQuery({
@@ -246,7 +247,6 @@ export function ProjectDetailPage() {
     enabled: projectId > 0,
   });
 
-  // Group files by folder_id for the section-based render
   const filesByFolder = useMemo(() => {
     const map = new Map<number, LibraryFileListItem[]>();
     for (const file of allProjectFiles ?? []) {
@@ -1029,7 +1029,6 @@ export function ProjectDetailPage() {
                                 )}
                               </div>
 
-                              {/* Name + type badge */}
                               <div className="flex-1 min-w-0">
                                 <p className="text-sm text-white truncate" title={file.print_name || file.filename}>
                                   {file.print_name || file.filename}
@@ -1041,6 +1040,7 @@ export function ProjectDetailPage() {
                                 }`}>
                                   {file.file_type.toUpperCase()}
                                 </span>
+                                <ProjectFileStatusBadges status={project.file_print_status?.[file.id]} />
                               </div>
 
                               {/* Print actions for sliced files */}
@@ -1505,7 +1505,6 @@ export function ProjectDetailPage() {
         />
       )}
 
-      {/* Print from project */}
       {printFile && (
         <PrintModal
           mode="create"
@@ -1515,6 +1514,7 @@ export function ProjectDetailPage() {
           onClose={() => setPrintFile(null)}
           onSuccess={() => {
             setPrintFile(null);
+            queryClient.invalidateQueries({ queryKey: ['project', projectId] });
             queryClient.invalidateQueries({ queryKey: ['archives'] });
             queryClient.invalidateQueries({ queryKey: ['queue'] });
           }}
