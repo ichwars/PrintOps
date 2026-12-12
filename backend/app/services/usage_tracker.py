@@ -1550,7 +1550,7 @@ async def _track_from_3mf(
     # A single-filament print with no mapping can use the printer's loaded-tray history.
     nonzero_slots = [u for u in filament_usage if u.get("used_g", 0) > 0]
     tray_now_override: int | None = None
-    tray_changes = getattr(state, "tray_change_log", None) or []
+    tray_changes = list(getattr(state, "tray_change_log", None) or [])
     fed_slots = fed_filament_slot_ids(filament_usage)
     changes_by_slot = tray_changes_by_slot(
         tray_changes,
