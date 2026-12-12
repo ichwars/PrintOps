@@ -9279,6 +9279,8 @@ export default {
     pushoverExpire: "Noodverval (s)",
     pushoverSound: 'Meldingsgeluid',
     pushoverSoundPlaceholder: 'Standaard van apparaat',
+    webhookSubmitterEmail: "E-mailadres van de indiener versturen",
+    webhookSubmitterEmailHelp: "Alleen beheerders kunnen deze JSON-webhook toestaan een e-mailadres te verzenden bij de start of het einde van een print. Het adres wordt verzonden in het veld submitted_by_email.",
     pushoverSoundHelp: 'Kies een ingebouwd geluid of typ de naam van een eigen geluid uit je Pushover-account en controleer het met \'Configuratie testen\'. Maak het veld leeg om alle ingebouwde geluiden te zien. Laat leeg om het standaardgeluid van het apparaat te gebruiken.',
     botToken: "Bottoken",
     chatId: "Chat-ID",

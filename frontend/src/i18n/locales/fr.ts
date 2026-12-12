@@ -9180,6 +9180,8 @@ useEmbeddedHint: 'Découpe comme le concepteur l\'a configuré (parois, rempliss
     pushoverExpire: 'Expiration d\'urgence (s)',
     pushoverSound: 'Son de notification',
     pushoverSoundPlaceholder: 'Par défaut de l\'appareil',
+    webhookSubmitterEmail: "Envoyer l’adresse e-mail de la personne ayant lancé l’impression",
+    webhookSubmitterEmailHelp: "Seuls les administrateurs peuvent autoriser ce webhook JSON à transmettre une adresse e-mail au début ou à la fin de l’impression. L’adresse est envoyée dans le champ submitted_by_email.",
     pushoverSoundHelp: 'Choisissez un son intégré ou saisissez le nom d\'un son personnalisé de votre compte Pushover, puis vérifiez-le avec « Tester la configuration ». Videz le champ pour voir tous les sons intégrés. Laissez vide pour utiliser le son par défaut de l\'appareil.',
     botToken: 'Jeton du bot',
     chatId: 'ID du chat',

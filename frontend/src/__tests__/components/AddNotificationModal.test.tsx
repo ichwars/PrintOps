@@ -19,6 +19,7 @@ import { render } from '../utils';
 import { server } from '../mocks/server';
 import { AddNotificationModal } from '../../components/AddNotificationModal';
 import type { NotificationProvider } from '../../api/client';
+import * as authContext from '../../contexts/AuthContext';
 import { SECRET_PLACEHOLDER } from '../../utils/secrets';
 
 afterEach(() => {
@@ -469,4 +470,50 @@ it('includes the saved provider ID when testing a retained credential', async ()
   await user.click(screen.getByRole('button', { name: /test/i }));
   expect(await screen.findByText('Connection verified')).toBeInTheDocument();
   expect(sent).toHaveBeenCalledWith({ provider_type: 'ntfy', provider_id: 1, config });
+});
+
+describe('submitter email for JSON webhooks', () => {
+  const optionName = 'Send the print submitter’s email';
+
+  function asNotificationEditor(isAdmin: boolean) {
+    const useAuth = authContext.useAuth;
+    vi.spyOn(authContext, 'useAuth').mockImplementation(() => ({ ...useAuth(), authEnabled: true, isAdmin }));
+  }
+
+  it('lets an authenticated administrator explicitly opt in and save', async () => {
+    asNotificationEditor(true);
+    let saved: unknown;
+    server.use(http.patch('*/api/v1/notifications/1', async ({ request }) => {
+      saved = await request.json();
+      return HttpResponse.json({ id: 1 });
+    }));
+    const user = userEvent.setup();
+    render(<AddNotificationModal provider={buildProvider({
+      provider_type: 'webhook', config: { webhook_url: 'https://example.test/fixture' },
+    })} onClose={() => undefined} />);
+    const option = screen.getByRole('checkbox', { name: optionName });
+    expect(option).not.toBeChecked();
+    await user.click(option);
+    await user.click(screen.getByRole('button', { name: /^save$/i }));
+    await waitFor(() => expect(saved).toMatchObject({ webhook_include_submitter_email: true }));
+  });
+
+  it('keeps approval read-only for a delegated notification editor', () => {
+    asNotificationEditor(false);
+    render(<AddNotificationModal provider={buildProvider({
+      provider_type: 'webhook', config: { webhook_url: 'https://example.test/fixture' },
+      webhook_include_submitter_email: true,
+    })} onClose={() => undefined} />);
+    const option = screen.getByRole('checkbox', { name: optionName });
+    expect(option).toBeChecked();
+    expect(option).toBeDisabled();
+  });
+
+  it('omits the option for Slack-format payloads', () => {
+    asNotificationEditor(true);
+    render(<AddNotificationModal provider={buildProvider({
+      provider_type: 'webhook', config: { webhook_url: 'https://example.test/fixture', payload_format: 'slack' },
+    })} onClose={() => undefined} />);
+    expect(screen.queryByRole('checkbox', { name: optionName })).not.toBeInTheDocument();
+  });
 });

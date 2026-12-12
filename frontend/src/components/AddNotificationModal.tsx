@@ -3,6 +3,7 @@ import { useMutation, useQueryClient, useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Save, Loader2, Send, CheckCircle, XCircle } from 'lucide-react';
 import { api } from '../api/client';
+import { useAuth } from '../contexts/AuthContext';
 import type { NotificationPhotoEvent, NotificationProvider, NotificationProviderCreate, NotificationProviderUpdate, ProviderType } from '../api/client';
 import { Button } from './Button';
 import { Checkbox, LegacySelect, Modal, NumberField, TextField, TimeField } from './ui';
@@ -39,6 +40,7 @@ const PHOTO_EVENT_LABELS = {
 
 export function AddNotificationModal({ provider, onClose }: AddNotificationModalProps) {
   const { t } = useTranslation();
+  const { authEnabled, isAdmin } = useAuth();
   const queryClient = useQueryClient();
   const isEditing = !!provider;
   const formId = useId();
@@ -56,6 +58,7 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
 
   const [attachPhoto, setAttachPhoto] = useState(provider?.attach_photo ?? true);
   const [photoSkipEvents, setPhotoSkipEvents] = useState(provider?.photo_skip_events ?? []);
+  const [includeSubmitterEmail, setIncludeSubmitterEmail] = useState(provider?.webhook_include_submitter_email ?? false);
 
   // Event toggles
   const [onPrintStart, setOnPrintStart] = useState(provider?.on_print_start ?? false);
@@ -90,6 +93,9 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
         )
       : {},
   );
+
+  const isGenericWebhook = providerType === 'webhook' && (config.payload_format ?? 'generic') === 'generic';
+  const mayApproveSubmitterEmail = authEnabled && isAdmin;
 
   // Per-event ntfy priority (#990). Map of event key → 1-5. Persisted into
   // config.event_priorities on save; only sent when the provider is ntfy.
@@ -187,6 +193,9 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
       printer_id: printerId,
       attach_photo: attachPhoto,
       photo_skip_events: photoSkipEvents,
+      ...(mayApproveSubmitterEmail && (isGenericWebhook || provider?.webhook_include_submitter_email)
+        ? { webhook_include_submitter_email: isGenericWebhook && includeSubmitterEmail }
+        : {}),
       quiet_hours_enabled: quietHoursEnabled,
       quiet_hours_start: quietHoursEnabled ? quietHoursStart : null,
       quiet_hours_end: quietHoursEnabled ? quietHoursEnd : null,
@@ -449,6 +458,15 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
                 )}
               </div>
             ))}
+            {isGenericWebhook && (mayApproveSubmitterEmail || provider?.webhook_include_submitter_email) && (
+              <Checkbox
+                label={t('notifications.webhookSubmitterEmail')}
+                helperText={t('notifications.webhookSubmitterEmailHelp')}
+                checked={includeSubmitterEmail}
+                disabled={!mayApproveSubmitterEmail}
+                onCheckedChange={setIncludeSubmitterEmail}
+              />
+            )}
             {providerType === 'pushover' && (
               <>
                 <TextField

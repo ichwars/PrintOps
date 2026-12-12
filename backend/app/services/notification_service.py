@@ -29,7 +29,7 @@ from backend.app.services.notification_provider_response import (
 )
 from backend.app.services.notification_quality import NotificationQualityEvents
 from backend.app.services.notification_queue_events import NotificationQueueEvents
-from backend.app.services.notification_submitter import print_submitter_name
+from backend.app.services.notification_submitter import is_generic_webhook, print_submitter_email, print_submitter_name
 from backend.app.services.notification_telegram import send_telegram
 from backend.app.utils.tray_ids import EXTERNAL_AMS_ID, is_ams_ht_id, unit_label
 
@@ -651,8 +651,12 @@ class NotificationService(NotificationQueueEvents, NotificationQualityEvents, No
                 response = await client.post(webhook_url, json=payload, headers=headers)
                 if response.status_code in (200, 201, 202, 204):
                     return True, "Webhook delivered successfully"
+                if "submitted_by_email" in payload:
+                    return False, f"HTTP {response.status_code} from the configured webhook endpoint"
                 return False, _opaque_http_failure(response, label="webhook endpoint")
             except Exception as e:
+                if "submitted_by_email" in payload:
+                    return False, "Webhook delivery failed"
                 return False, f"Webhook error: {str(e)}"
 
         if payload_format == "slack" and event_type == "app_message":
@@ -758,6 +762,7 @@ class NotificationService(NotificationQueueEvents, NotificationQualityEvents, No
         variables: dict | None = None,
         *,
         bypass_quiet_hours: bool = False,
+        submitter_email: str | None = None,
     ) -> tuple[bool, str]:
         """Send notification to a specific provider."""
         # Check quiet hours
@@ -831,6 +836,12 @@ class NotificationService(NotificationQueueEvents, NotificationQualityEvents, No
                     config, title, message, image_data=image_data, **({"plain_text": True} if plain_text else {})
                 )
             elif provider.provider_type == "webhook":
+                if (
+                    submitter_email
+                    and provider.webhook_include_submitter_email is True
+                    and is_generic_webhook(provider.provider_type, config)
+                ):
+                    variables = {**(variables or {}), "submitted_by_email": submitter_email}
                 return await self._send_webhook(
                     config,
                     title,
@@ -934,6 +945,8 @@ class NotificationService(NotificationQueueEvents, NotificationQualityEvents, No
         image_data: bytes | None = None,
         variables: dict | None = None,
         skip_digest_provider_ids: set[int] | None = None,
+        *,
+        submitter_email: str | None = None,
     ) -> dict[int, NotificationDelivery]:
         """Send notification to multiple providers and log the results.
 
@@ -977,6 +990,7 @@ class NotificationService(NotificationQueueEvents, NotificationQualityEvents, No
                     image_data=image_data,
                     event_type=event_type,
                     variables=provider_variables,
+                    submitter_email=submitter_email,
                 )
 
                 status = (
@@ -1032,6 +1046,20 @@ class NotificationService(NotificationQueueEvents, NotificationQualityEvents, No
                     printer_name=printer_name,
                 )
         return outcomes
+
+    async def _resolve_webhook_submitter_email(
+        self, db: AsyncSession, providers: list[NotificationProvider], archive_data: dict | None
+    ) -> str | None:
+        if archive_data is None or not any(
+            provider.provider_type == "webhook" and provider.webhook_include_submitter_email is True
+            for provider in providers
+        ):
+            return None
+        from backend.app.core.auth import is_auth_enabled
+
+        if not await is_auth_enabled(db):
+            return None
+        return await print_submitter_email(db, archive_data)
 
     async def on_print_start(
         self,
@@ -1117,6 +1145,7 @@ class NotificationService(NotificationQueueEvents, NotificationQualityEvents, No
             printer_name,
             image_data=image_data,
             variables=variables,
+            submitter_email=await self._resolve_webhook_submitter_email(db, providers, archive_data),
         )
 
     async def on_print_complete(
@@ -1229,6 +1258,7 @@ class NotificationService(NotificationQueueEvents, NotificationQualityEvents, No
             printer_name,
             image_data=image_data,
             variables=variables,
+            submitter_email=await self._resolve_webhook_submitter_email(db, providers, archive_data),
         )
 
     async def on_print_progress(

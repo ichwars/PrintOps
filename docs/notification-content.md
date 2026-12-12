@@ -15,6 +15,13 @@ Vorlagen für Start, Abschluss, Fehler und Abbruch können den Platzhalter
 Kontos, wenn der Drucklauf eine eindeutige Zuordnung hat. Die persönliche
 E-Mail-Zustellung verwendet die E-Mail-Adresse des jeweiligen Kontos.
 
+Bei aktivierter Anmeldung kann ein Administrator einen generischen JSON-Webhook
+für das Feld `submitted_by_email` freigeben. Die Option ist je Kanal zunächst
+ausgeschaltet. Freigabe und Änderungen am Ziel sind Administratoren vorbehalten.
+Die Adresse wird nur beim Start, Abschluss, Fehler oder Abbruch eines Drucks
+mit aktivem zugeordnetem Konto übertragen. Vorlagen, Verlauf und Digest
+enthalten das Feld nicht.
+
 ## Notification content
 
 The **Pushover** channel offers an optional sound field. It suggests built-in
@@ -28,5 +35,11 @@ it without the image and its generated link.
 Start, completion, failure and cancellation templates can use
 `{submitted_by}` for the recorded active account. Personal email delivery
 uses the recipient address of that account.
+
+With authentication enabled, an administrator can opt a generic JSON webhook
+into the `submitted_by_email` field. The option defaults off per channel.
+Administrators approve it and control changes to its destination. The address
+is delivered when a print with a known active submitter starts, completes,
+fails or stops. Templates, delivery history and digests omit this field.
 
 [Pushover API documentation](https://pushover.net/api#sounds)

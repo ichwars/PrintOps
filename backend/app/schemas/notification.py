@@ -47,6 +47,7 @@ class NotificationProviderBase(BaseModel):
     config: dict[str, Any] = Field(..., description="Provider-specific configuration")
 
     attach_photo: bool = True
+    webhook_include_submitter_email: bool = False
     photo_skip_events: list[PhotoEvent] = Field(default_factory=list, max_length=11)
 
     on_app_message: bool = False
@@ -157,6 +158,7 @@ class NotificationProviderUpdate(IgnoresNullForRequiredColumns):
     provider_type: ProviderType | None = None
     enabled: bool | None = None
     attach_photo: bool | None = None
+    webhook_include_submitter_email: bool | None = None
     photo_skip_events: list[PhotoEvent] | None = Field(default=None, max_length=11)
     config: dict[str, Any] | None = None
 

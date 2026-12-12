@@ -9277,6 +9277,8 @@ export default {
     pushoverExpire: 'Emergency Expire (s)',
     pushoverSound: 'Notification Sound',
     pushoverSoundPlaceholder: 'Device default',
+    webhookSubmitterEmail: "Send the print submitter’s email",
+    webhookSubmitterEmailHelp: "Only administrators can approve this JSON webhook for email addresses when a print starts or ends. The address is sent in the submitted_by_email field.",
     pushoverSoundHelp: 'Pick a built-in sound or type the name of a custom sound from your Pushover account, then use Test Configuration to check it. Clear the field to see every built-in sound. Leave empty to use the device\'s default sound.',
     botToken: 'Bot Token',
     chatId: 'Chat ID',

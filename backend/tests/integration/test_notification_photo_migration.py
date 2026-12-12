@@ -32,12 +32,17 @@ async def test_legacy_photo_preference_upgrade_and_repeatability(monkeypatch, di
                 NotificationProvider.__table__.insert().values(id=1, name="Legacy", provider_type="ntfy", config="{}")
             )
             await conn.execute(text("ALTER TABLE notification_providers DROP COLUMN attach_photo"))
+            await conn.execute(text("ALTER TABLE notification_providers DROP COLUMN webhook_include_submitter_email"))
             await database.run_migrations(conn)
+            query_email_opt_in = text("SELECT webhook_include_submitter_email FROM notification_providers WHERE id=1")
+            assert (await conn.execute(query_email_opt_in)).scalar_one() in (False, 0)
             assert (
                 await conn.execute(text("SELECT attach_photo FROM notification_providers WHERE id=1"))
             ).scalar_one() in (True, 1)
             await conn.execute(text("UPDATE notification_providers SET attach_photo=FALSE WHERE id=1"))
+            await conn.execute(text("UPDATE notification_providers SET webhook_include_submitter_email=TRUE WHERE id=1"))
             await database.run_migrations(conn)
+            assert (await conn.execute(query_email_opt_in)).scalar_one() in (True, 1)
             assert (
                 await conn.execute(text("SELECT attach_photo FROM notification_providers WHERE id=1"))
             ).scalar_one() in (False, 0)

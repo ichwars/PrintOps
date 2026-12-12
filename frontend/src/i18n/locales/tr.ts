@@ -9138,6 +9138,8 @@ useEmbeddedHint: 'Yukarıdaki profiller yerine tasarımcının ayarlarıyla (duv
     pushoverExpire: 'Acil süre sonu (sn)',
     pushoverSound: 'Bildirim sesi',
     pushoverSoundPlaceholder: 'Cihaz varsayılanı',
+    webhookSubmitterEmail: "Baskıyı gönderen kişinin e-posta adresini gönder",
+    webhookSubmitterEmailHelp: "Yalnızca yöneticiler, baskı başladığında veya bittiğinde e-posta adresi göndermesi için bu JSON webhook’una izin verebilir. Adres submitted_by_email alanında gönderilir.",
     pushoverSoundHelp: 'Yerleşik bir ses seçin veya Pushover hesabınızdaki özel bir sesin adını yazın, ardından "Yapılandırmayı Test Et" ile kontrol edin. Tüm yerleşik sesleri görmek için alanı temizleyin. Cihazın varsayılan sesini kullanmak için boş bırakın.',
     botToken: 'Bot Belirteci',
     chatId: 'Sohbet ID',

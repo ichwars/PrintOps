@@ -28,6 +28,7 @@ from backend.app.schemas.notification import (
 )
 from backend.app.services.notification_scope import notification_log_scope, provider_in_scope
 from backend.app.services.notification_service import notification_service
+from backend.app.services.notification_submitter import is_generic_webhook
 from backend.app.services.secret_fields import (
     SecretConfigError,
     mask_notification_config,
@@ -40,6 +41,28 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/notifications", tags=["notifications"])
 router.include_router(app_messages_router)
 router.include_router(telegram_quality_router)
+
+_SUBMITTER_EMAIL_OPTIONS = {
+    "webhook_include_submitter_email",
+    "config",
+    "provider_type",
+    "printer_id",
+    "enabled",
+    "on_print_start",
+    "on_print_complete",
+    "on_print_failed",
+    "on_print_stopped",
+}
+
+
+def _require_submitter_email_admin(access: OwnershipAccess) -> None:
+    if access.api_key is not None or access.user is None or not access.user.is_admin:
+        raise HTTPException(403, "An authenticated administrator must approve webhook submitter email")
+
+
+def _validate_submitter_email_webhook(provider_type: str, config: dict) -> None:
+    if not is_generic_webhook(provider_type, config):
+        raise HTTPException(400, "Submitter email is available only for generic JSON webhooks")
 
 
 def _stored_provider_config(provider: NotificationProvider) -> dict:
@@ -56,6 +79,7 @@ def _provider_to_dict(provider: NotificationProvider) -> dict:
         "enabled": provider.enabled,
         "attach_photo": provider.attach_photo is not False,
         "photo_skip_events": provider.photo_skip_events or [],
+        "webhook_include_submitter_email": provider.webhook_include_submitter_email,
         "config": mask_notification_config(_stored_provider_config(provider)),
         # Print lifecycle events
         "on_print_start": provider.on_print_start,
@@ -177,6 +201,9 @@ async def create_notification_provider(
     access: OwnershipAccess = Depends(require_permission_with_key(Permission.NOTIFICATIONS_CREATE)),
 ):
     """Create a new notification provider."""
+    if provider_data.webhook_include_submitter_email:
+        _require_submitter_email_admin(access)
+        _validate_submitter_email_webhook(provider_data.provider_type.value, provider_data.config)
     try:
         reject_placeholder(provider_data.config)
     except SecretConfigError as exc:
@@ -191,6 +218,7 @@ async def create_notification_provider(
         enabled=provider_data.enabled,
         attach_photo=provider_data.attach_photo,
         photo_skip_events=provider_data.photo_skip_events,
+        webhook_include_submitter_email=provider_data.webhook_include_submitter_email,
         config=json.dumps(provider_data.config),
         # Print lifecycle events
         on_print_start=provider_data.on_print_start,
@@ -525,6 +553,20 @@ async def update_notification_provider(
             )
         except SecretConfigError as exc:
             raise HTTPException(400, str(exc)) from None
+
+    email_opt_in = update_dict.get("webhook_include_submitter_email", provider.webhook_include_submitter_email)
+    if email_opt_in:
+        previous_config = _stored_provider_config(provider)
+        changed_options = {
+            key
+            for key in _SUBMITTER_EMAIL_OPTIONS.intersection(update_dict)
+            if update_dict[key] != (previous_config if key == "config" else getattr(provider, key))
+        }
+        if update_dict.get("enabled") is False:
+            changed_options.discard("enabled")
+        if changed_options:
+            _require_submitter_email_admin(access)
+        _validate_submitter_email_webhook(new_type, update_dict.get("config", previous_config))
 
     if {"config", "enabled", "provider_type", "printer_id", "on_print_confirm_request"} & update_dict.keys():
         from backend.app.services.telegram_quality import invalidate_provider
