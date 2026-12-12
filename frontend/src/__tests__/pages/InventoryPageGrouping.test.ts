@@ -318,6 +318,17 @@ describe('aggregateGroupSpool (#1368)', () => {
     expect(agg.label_weight - agg.weight_used).toBe(1200);
   });
 
+  it('keeps individual scale readings out of the collapsed group row', () => {
+    const weighed = makeSpool({ id: 1, last_scale_weight: 577, last_weighed_at: '2026-01-01T10:00:00Z' });
+    const another = makeSpool({ id: 2, last_scale_weight: 625, last_weighed_at: '2026-01-02T10:00:00Z' });
+
+    expect(aggregateGroupSpool([weighed, another])).toMatchObject({
+      last_scale_weight: null,
+      last_weighed_at: null,
+    });
+    expect(aggregateGroupSpool([weighed]).last_scale_weight).toBe(577);
+  });
+
   it('carries identity fields from the first member', () => {
     const agg = aggregateGroupSpool([
       makeSpool({ id: 7, material: 'PETG', brand: 'Bambu Lab', color_name: 'Blue', rgba: '0000FFFF' }),

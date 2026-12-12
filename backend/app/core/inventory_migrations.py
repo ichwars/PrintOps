@@ -43,6 +43,19 @@ async def migrate_inventory_fields(
     )
 
 
+async def migrate_spool_scale_tracking(
+    conn: AsyncConnection, safe_execute: Callable[[AsyncConnection, str], Awaitable[None]]
+) -> None:
+    """Add scale tracking fields and repair old fractional SQLite readings."""
+    await safe_execute(conn, "ALTER TABLE spool ADD COLUMN last_scale_weight INTEGER")
+    await safe_execute(conn, "ALTER TABLE spool ADD COLUMN last_weighed_at DATETIME")
+    if conn.dialect.name == "sqlite":
+        await conn.exec_driver_sql(
+            "UPDATE spool SET last_scale_weight = CAST(ROUND(last_scale_weight) AS INTEGER) "
+            "WHERE typeof(last_scale_weight) = 'real'"
+        )
+
+
 async def backfill_inventory_data(session: AsyncSession) -> None:
     from backend.app.services.filament_sku_identity import backfill_material_numbers
     from backend.app.services.warehouse_shopping_list import remove_completed_shopping_items

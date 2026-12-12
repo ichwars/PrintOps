@@ -23,7 +23,7 @@ from backend.app.core.h3c_queue_migration import (
     H3C_QUEUE_TRAY_MIGRATION_KEY as H3C_QUEUE_TRAY_MIGRATION_KEY,
     _migrate_h3c_queue_tray_ids as _migrate_h3c_queue_tray_ids,
 )
-from backend.app.core.inventory_migrations import migrate_inventory_fields
+from backend.app.core.inventory_migrations import migrate_inventory_fields, migrate_spool_scale_tracking
 from backend.app.core.library_migrations import reclassify_sliced_3mf_library_files, repair_compound_3mf_library_types
 from backend.app.core.number_sequence_migrations import migrate_number_sequence_monthly_reset_policy
 from backend.app.core.postgres_migration_ddl import (
@@ -1757,9 +1757,7 @@ async def run_migrations(conn):
     # Migration: Add weight_locked flag to spool table (skip AMS auto-sync for manually-entered weights)
     await _safe_execute(conn, "ALTER TABLE spool ADD COLUMN weight_locked BOOLEAN DEFAULT 0")
 
-    # Migration: Add SpoolBuddy scale weight tracking columns to spool table
-    await _safe_execute(conn, "ALTER TABLE spool ADD COLUMN last_scale_weight INTEGER")
-    await _safe_execute(conn, "ALTER TABLE spool ADD COLUMN last_weighed_at DATETIME")
+    await migrate_spool_scale_tracking(conn, _safe_execute)
 
     # Migration: Add cost tracking fields to spool table
     await _safe_execute(conn, "ALTER TABLE spool ADD COLUMN cost_per_kg REAL")

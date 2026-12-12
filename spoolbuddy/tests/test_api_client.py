@@ -149,6 +149,55 @@ class TestHeartbeat:
         assert result is None
 
 
+class TestReconnectState:
+    @pytest.mark.asyncio
+    async def test_latest_state_per_device_is_replayed_without_dropping_write_results(self, api):
+        api._client.post = AsyncMock(side_effect=httpx.ConnectError("offline"))
+        await api.scale_reading("one", 250, False)
+        await api.scale_reading("two", 360.5, True)
+        await api.tag_scanned("one", "AA112233")
+        await api.tag_removed("one", "AA112233")
+        await api.write_tag_result("one", 7, "BB112233", True, "ok")
+        await api.scale_reading("one", 251.5, True)
+
+        online = httpx.Response(200, json={"status": "ok"}, request=httpx.Request("POST", "http://localhost"))
+        api._client.post = AsyncMock(return_value=online)
+        await api.heartbeat("one", nfc_ok=True, scale_ok=True, uptime_s=6)
+
+        replay = [
+            (call.args[0].removeprefix(api._base), call.kwargs["json"]) for call in api._client.post.call_args_list
+        ]
+        assert [path for path, _ in replay] == [
+            "/devices/one/heartbeat",
+            "/scale/reading",
+            "/nfc/tag-removed",
+            WRITE_RESULT_PATH,
+            "/scale/reading",
+        ]
+        assert [
+            (data["device_id"], data["weight_grams"], data["stable"])
+            for path, data in replay
+            if path == "/scale/reading"
+        ] == [("two", 360.5, True), ("one", 251.5, True)]
+
+    @pytest.mark.asyncio
+    async def test_live_state_supersedes_buffered_state_before_heartbeat(self, api):
+        api._client.post = AsyncMock(side_effect=httpx.ConnectError("offline"))
+        await api.scale_reading("one", 250, False)
+
+        online = httpx.Response(200, json={"status": "ok"}, request=httpx.Request("POST", "http://localhost"))
+        api._client.post = AsyncMock(return_value=online)
+        await api.scale_reading("one", 251.5, True)
+        await api.heartbeat("one", nfc_ok=True, scale_ok=True, uptime_s=6)
+
+        weights = [
+            call.kwargs["json"]["weight_grams"]
+            for call in api._client.post.call_args_list
+            if call.args[0].endswith("/scale/reading")
+        ]
+        assert weights == [251.5]
+
+
 class TestRegisterDevice:
     @pytest.mark.asyncio
     async def test_register_retries_until_success(self, api):

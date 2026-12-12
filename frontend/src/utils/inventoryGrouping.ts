@@ -23,5 +23,8 @@ export function aggregateGroupSpool(spools: InventorySpool[]): InventorySpool {
     weight_used: weightUsed,
     core_weight: coreWeight,
     stock_checked_at: checkedAt,
+    // A group total cannot be compared to one member's scale reading.
+    last_scale_weight: spools.length > 1 ? null : base.last_scale_weight,
+    last_weighed_at: spools.length > 1 ? null : base.last_weighed_at,
   };
 }

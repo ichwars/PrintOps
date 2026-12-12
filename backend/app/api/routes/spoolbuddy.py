@@ -5,6 +5,7 @@ import contextlib
 import ipaddress
 import json
 import logging
+import math
 import time
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
@@ -919,7 +920,8 @@ async def update_spool_weight(
 
         net_filament = max(0, req.weight_grams - spool.core_weight)
         spool.weight_used = max(0, spool.label_weight - net_filament)
-        spool.last_scale_weight = req.weight_grams
+        # Keep whole grams in the inventory metadata while using the decimal for consumption.
+        spool.last_scale_weight = math.floor(req.weight_grams + 0.5)
         spool.last_weighed_at = datetime.now(timezone.utc)
         spool.weight_locked = True
         await db.commit()
