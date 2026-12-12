@@ -7157,6 +7157,9 @@ useEmbedded: '파일의 내장 설정 사용',
   },
 
   inventory: {
+    nozzleTempMin: '최저 노즐 온도',
+    nozzleTempMax: '최고 노즐 온도',
+    nozzleRangeError: '양의 정수를 입력하세요. 최저 온도는 최고 온도 이하여야 합니다.',
     title: '스풀 재고',
     addToInventory: '인벤토리에 추가',
     addToInventoryPending: '추가 중...',

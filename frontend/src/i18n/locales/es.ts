@@ -7377,6 +7377,9 @@ useEmbedded: 'Usar los ajustes integrados del archivo',
 
   // Inventory
   inventory: {
+    nozzleTempMin: 'Temperatura mínima de la boquilla',
+    nozzleTempMax: 'Temperatura máxima de la boquilla',
+    nozzleRangeError: 'Introduce números enteros positivos. El mínimo no debe superar el máximo.',
     title: 'Inventario de bobinas',
     subtitle: 'Gestione sus bobinas',
     addToInventory: 'Añadir al inventario',

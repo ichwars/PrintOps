@@ -7356,6 +7356,9 @@ useEmbeddedHint: 'Esegue lo slicing come impostato dal designer (pareti, riempim
 
   // Inventory
   inventory: {
+    nozzleTempMin: 'Temperatura minima dell’ugello',
+    nozzleTempMax: 'Temperatura massima dell’ugello',
+    nozzleRangeError: 'Inserisci numeri interi positivi. Il minimo non deve superare il massimo.',
     title: 'Inventario Bobine',
     subtitle: 'Gestisci le tue bobine',
     addToInventory: 'Aggiungi all\'inventario',

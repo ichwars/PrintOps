@@ -60,6 +60,10 @@ export const inventoryMaintenanceMethods = {
   confirmSpoolStockCheck: (ids: number[]) => request<{ stock_checked_at: string }>('/inventory/spools/stock-check', { method: 'POST', body: JSON.stringify({ ids }) }),
 
   getSpool: (id: number) => request<InventorySpool>(`/inventory/spools/${id}`),
+  getPresetNozzleRange: (id: string) =>
+    request<Pick<InventorySpool, 'nozzle_temp_min' | 'nozzle_temp_max'>>(
+      `/inventory/preset-nozzle-range?slicer_filament=${encodeURIComponent(id)}`,
+    ),
 
   createSpool: (data: Omit<InventorySpool, 'id' | 'archived_at' | 'created_at' | 'updated_at' | 'k_profiles'>) =>
     request<InventorySpool>('/inventory/spools', {

@@ -1,8 +1,8 @@
-import { useState, useEffect, useMemo, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { X, Loader2, Save, Beaker, Palette, Zap, Tag, Unlink, ShoppingCart } from 'lucide-react';
-import { api, ApiError } from '../api/client';
+import { api, ApiError, getAuthSessionId, subscribeAuthSession } from '../api/client';
 import type { InventorySpool, SlicerSetting, SpoolCatalogEntry, LocalPreset, BuiltinFilament, SpoolmanBulkCreateResult, SpoolKProfileInput, SpoolmanFilamentEntry } from '../api/client';
 import {
   procurementOffersApi,
@@ -20,6 +20,7 @@ import { defaultFormData, validateForm, SPOOLMAN_LINKED_FIELDS } from './spool-f
 import { buildFilamentOptions, extractBrandsFromPresets, fetchPrinterCalibrations, findPresetOption, loadRecentColors, parsePresetName, repairLegacyBambuFilamentId, saveRecentColor } from './spool-form/utils';
 import { MATERIALS } from './spool-form/constants';
 import { FilamentSection } from './spool-form/FilamentSection';
+import { NumberField } from './ui/NumberField';
 import { ColorSection } from './spool-form/ColorSection';
 import { AdditionalSection } from './spool-form/AdditionalSection';
 import { SpoolmanFilamentPicker } from './spool-form/SpoolmanFilamentPicker';
@@ -126,6 +127,9 @@ export function SpoolFormModal({
 
   // Form state
   const [lastDriedInput, setLastDriedInput] = useState<string | null>(null);
+  const [nozzleDraft, setNozzleDraft] = useState<{ min: string; max: string } | null>(null);
+  const [nozzleError, setNozzleError] = useState(false);
+  const authSession = useSyncExternalStore(subscribeAuthSession, getAuthSessionId);
   const [formData, setFormData] = useState<SpoolFormData>(defaultFormData);
   const [errors, setErrors] = useState<Partial<Record<keyof SpoolFormData, string>>>({});
   const [activeTab, setActiveTab] = useState<TabId>('filament');
@@ -418,6 +422,25 @@ export function SpoolFormModal({
     () => findPresetOption(formData.slicer_filament, filamentOptions),
     [formData.slicer_filament, filamentOptions],
   );
+
+  const storedNozzleMin = spool?.nozzle_temp_min ?? null;
+  const storedNozzleMax = spool?.nozzle_temp_max ?? null;
+  const hasStoredNozzleRange = storedNozzleMin !== null || storedNozzleMax !== null;
+  const nozzlePresetCode = selectedPresetOption?.code ?? formData.slicer_filament;
+  const nozzleSuggestion = useQuery({
+    queryKey: ['spool-nozzle-range', authSession, nozzlePresetCode],
+    queryFn: () => api.getPresetNozzleRange(nozzlePresetCode),
+    enabled: isOpen && !spoolmanMode && !hasStoredNozzleRange && !nozzleDraft && /^[a-zA-Z0-9_-]+$/.test(nozzlePresetCode),
+    gcTime: 0,
+    retry: false,
+  }).data;
+  const nozzleMin = nozzleDraft?.min ?? String((hasStoredNozzleRange ? storedNozzleMin : nozzleSuggestion?.nozzle_temp_min) ?? '');
+  const nozzleMax = nozzleDraft?.max ?? String((hasStoredNozzleRange ? storedNozzleMax : nozzleSuggestion?.nozzle_temp_max) ?? '');
+
+  useEffect(() => {
+    setNozzleDraft(null);
+    setNozzleError(false);
+  }, [isOpen, mode, spool?.id, spoolmanMode]);
 
   // Reset form when modal opens/closes or spool changes
   useEffect(() => {
@@ -892,6 +915,17 @@ export function SpoolFormModal({
   if (!isOpen) return null;
 
   const handleSubmit = () => {
+    const rangeMin = nozzleMin === '' ? null : Number(nozzleMin);
+    const rangeMax = nozzleMax === '' ? null : Number(nozzleMax);
+    const invalidValue = (value: number | null) => value !== null && (!Number.isSafeInteger(value) || value <= 0);
+    if (!spoolmanMode && nozzleDraft && (
+      invalidValue(rangeMin) || invalidValue(rangeMax) ||
+      (rangeMin !== null && rangeMax !== null && rangeMin > rangeMax)
+    )) {
+      setNozzleError(true);
+      setActiveTab('filament');
+      return;
+    }
     const validation = validateForm(formData, quickAdd, spoolmanMode, presetRequired);
     if (!validation.isValid) {
       setErrors(validation.errors);
@@ -916,8 +950,9 @@ export function SpoolFormModal({
         : { core_weight: formData.core_weight, core_weight_catalog_id: formData.core_weight_catalog_id }),
       slicer_filament: formData.slicer_filament || null,
       slicer_filament_name: formData.slicer_filament_name || selectedPresetOption?.displayName || null,
-      nozzle_temp_min: null,
-      nozzle_temp_max: null,
+      ...(!spoolmanMode && (!isEditing || nozzleDraft)
+        ? { nozzle_temp_min: rangeMin, nozzle_temp_max: rangeMax }
+        : {}),
       note: formData.note || null,
       cost_per_kg: formData.cost_per_kg,
       category: formData.category.trim() || null,
@@ -1089,6 +1124,31 @@ export function SpoolFormModal({
                   onQuantityChange={setQuantity}
                   errors={errors}
                 />
+                {!spoolmanMode && (
+                  <div className="mt-3 grid grid-cols-2 gap-3">
+                    <NumberField
+                      label={t('inventory.nozzleTempMin')}
+                      min={1}
+                      suffix="°C"
+                      value={nozzleMin}
+                      onValueChange={(min) => {
+                        setNozzleDraft({ min, max: nozzleMax });
+                        setNozzleError(false);
+                      }}
+                    />
+                    <NumberField
+                      label={t('inventory.nozzleTempMax')}
+                      min={1}
+                      suffix="°C"
+                      value={nozzleMax}
+                      error={nozzleError ? t('inventory.nozzleRangeError') : undefined}
+                      onValueChange={(max) => {
+                        setNozzleDraft({ min: nozzleMin, max });
+                        setNozzleError(false);
+                      }}
+                    />
+                  </div>
+                )}
               </div>
 
               {/* Color Section */}

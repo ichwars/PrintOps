@@ -27,6 +27,18 @@ while retaining configured model overrides and K profiles. Closing the preset
 search without choosing an option preserves the saved name even when its preset
 is missing from the list.
 
+Im nativen Spulenlager kannst du unter **Filament** die minimale und maximale
+Düsentemperatur speichern. Ist ein Bereich im gewählten Preset verfügbar und
+sind noch keine Werte hinterlegt, zeigt die Maske einen Vorschlag. Beim
+Bearbeiten bleiben unveränderte Werte erhalten. Beim Kopieren werden die
+gespeicherten Werte übernommen. Beide Felder können einzeln geleert werden.
+
+In the native spool inventory, set the minimum and maximum nozzle temperature
+under **Filament**. The editor suggests the selected preset's range when it is
+available and the spool has no stored values. An unrelated edit preserves the
+stored range. A copy carries over the stored values. Each field can be cleared
+independently.
+
 If the separate model-map save fails, the editor retains the draft and saved
 spool IDs. Retrying saves the profiles without repeating a successful spool
 create or update; bulk retries reuse every created ID. The editor reports success
