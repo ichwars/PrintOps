@@ -6,6 +6,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { render } from '../utils';
 import { Layout } from '../../components/Layout';
+import i18n from '../../i18n';
 import darkWordmark from '../../assets/printops-logo-dark.svg';
 import { http, HttpResponse } from 'msw';
 import { server } from '../mocks/server';
@@ -604,6 +605,28 @@ describe('Layout', () => {
       // validated by the mocked server.
       setAuthToken('test-token');
     };
+
+    it('can change UI language without settings permissions or a settings write', async () => {
+      enableAuthWithUser(['projects:read']);
+      const writeSettings = vi.fn();
+      server.use(http.put('/api/v1/settings/', () => {
+        writeSettings();
+        return HttpResponse.json({});
+      }));
+
+      render(<Layout />);
+      await screen.findByTitle('Logout');
+      expect(sidebarLink('/settings')).toBeNull();
+      try {
+        fireEvent.change(screen.getByRole('combobox', { name: 'Language' }), { target: { value: 'de' } });
+        await waitFor(() => expect(i18n.resolvedLanguage).toBe('de'));
+        expect(document.documentElement.lang).toBe('de');
+        expect(localStorage.setItem).toHaveBeenCalledWith('bambutrack_language', 'de');
+        expect(writeSettings).not.toHaveBeenCalled();
+      } finally {
+        await act(() => i18n.changeLanguage('en'));
+      }
+    });
 
     const findMakerWorldNavLink = () => {
       // Sidebar nav links use react-router's `to` prop, which renders as a

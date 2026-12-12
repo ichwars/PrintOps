@@ -7,6 +7,10 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { openComboboxOptions, render, selectComboboxOption } from '../utils';
 import { QueuePage } from '../../pages/QueuePage';
+import { PrintersPage } from '../../pages/PrintersPage';
+import { useAuth } from '../../contexts/AuthContext';
+import { setAuthToken } from '../../api/client';
+import { Route, Routes } from 'react-router';
 import { http, HttpResponse } from 'msw';
 import { server } from '../mocks/server';
 
@@ -205,6 +209,114 @@ describe('QueuePage', () => {
     expect(copies).toEqual([id]);
   });
 
+  it('groups actionable queue tasks and opens the linked printer card', async () => {
+    const activePrinter = mockPrinters[0];
+    const otherPrinter = { ...activePrinter, id: 2, name: 'Other Printer' };
+    const pending = mockQueueItems[0];
+    server.use(
+      http.get('/api/v1/printers/', () => HttpResponse.json([activePrinter, otherPrinter])),
+      http.get('/api/v1/printers/:id/status', ({ params }) => HttpResponse.json({
+        connected: true,
+        state: 'IDLE',
+        awaiting_plate_clear: Number(params.id) === 2,
+        temperatures: { nozzle: 25, bed: 25, chamber: 25 },
+        vt_tray: [],
+      })),
+      http.get('/api/v1/settings/ui-preferences', () => HttpResponse.json({ require_plate_clear: true })),
+      http.get('/api/v1/queue/', () => HttpResponse.json([
+        { ...pending, manual_start: true },
+        { ...pending, id: 4, archive_name: 'Interlocked job', waiting_reason: 'Waiting on enclosure door', wait_requires_attention: true },
+        { ...pending, id: 5, archive_name: 'Clear bed job', printer_id: 2, printer_name: 'Other Printer' },
+        { ...pending, id: 6, archive_name: 'Routing problem', printer_id: null, target_model: 'P1S', waiting_reason: 'No P1S printers', wait_requires_attention: true },
+        { ...pending, id: 7, archive_name: 'Busy job', printer_id: null, target_model: 'P1S', waiting_reason: 'Busy: P1S', wait_requires_attention: false },
+        { ...pending, id: 8, archive_name: 'Future job', manual_start: true, scheduled_time: '2099-01-01T00:00:00Z' },
+        { ...pending, id: 9, archive_name: 'Dispatching job', manual_start: true, dispatching: true },
+        mockQueueItems[1],
+      ])),
+    );
+    vi.mocked(localStorage.getItem).mockImplementation((key) => key === 'printerPageView' ? 'camwall' : null);
+    window.history.replaceState(null, '', '/queue');
+    try {
+      render(
+        <Routes>
+          <Route path="/queue" element={<QueuePage />} />
+          <Route path="/printers" element={<PrintersPage />} />
+        </Routes>,
+      );
+      await userEvent.click(screen.getByRole('button', { name: 'Tasks' }));
+      const printerGroup = await screen.findByRole('region', { name: 'Test Printer' });
+      expect(within(printerGroup).getByText('Test Print 1')).toBeInTheDocument();
+      expect(within(printerGroup).getByText('Waiting on enclosure door')).toBeInTheDocument();
+      const otherPrinterGroup = await screen.findByRole('region', { name: 'Other Printer' });
+      expect(within(otherPrinterGroup).getByText('Clear bed job')).toBeInTheDocument();
+      expect(within(otherPrinterGroup).getByText('Clear the print bed and confirm')).toBeInTheDocument();
+      const modelGroup = screen.getByRole('region', { name: 'Any P1S' });
+      expect(within(modelGroup).getByText('Routing problem')).toBeInTheDocument();
+      for (const notATask of ['Busy job', 'Future job', 'Dispatching job', 'Active Print']) {
+        expect(screen.queryByText(notATask)).not.toBeInTheDocument();
+      }
+      const printerLink = within(otherPrinterGroup).getByRole('link', { name: 'Other Printer' });
+      expect(printerLink).toHaveAttribute('href', '/printers#printer-card-2');
+      await userEvent.click(printerLink);
+      await waitFor(() => expect(document.getElementById('printer-card-2')).toBeVisible());
+      expect(window.location.pathname).toBe('/printers');
+      expect(window.location.hash).toBe('#printer-card-2');
+    } finally {
+      window.history.replaceState(null, '', '/');
+    }
+  });
+
+  it('uses the existing start flow for an editable task', async () => {
+    const started: number[] = [];
+    let staged = true;
+    server.use(
+      http.get('/api/v1/queue/', () => HttpResponse.json([{ ...mockQueueItems[0], manual_start: staged }])),
+      http.post('/api/v1/queue/:id/start', ({ params }) => {
+        started.push(Number(params.id));
+        staged = false;
+        return HttpResponse.json({ success: true });
+      }),
+    );
+    render(<QueuePage />);
+    await userEvent.click(screen.getByRole('button', { name: 'Tasks' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Start Print' }));
+    expect(await screen.findByText('No queued jobs need attention.')).toBeInTheDocument();
+    expect(started).toEqual([1]);
+  });
+
+  it('only offers actions for owned tasks and hides printer links without printer read permission', async () => {
+    const pending = mockQueueItems[0];
+    setAuthToken('queue-task-fixture');
+    try {
+      server.use(
+        http.get('/api/v1/auth/status', () => HttpResponse.json({ auth_enabled: true, requires_setup: false })),
+        http.get('/api/v1/auth/me', () => HttpResponse.json({
+          id: 21, username: 'operator', is_active: true, is_admin: false,
+          permissions: ['queue:read_all', 'queue:update_own'],
+        })),
+        http.get('/api/v1/printers/', () => HttpResponse.json({ detail: 'Forbidden' }, { status: 403 })),
+        http.get('/api/v1/queue/', () => HttpResponse.json([
+          { ...pending, manual_start: true, created_by_id: 21 },
+          { ...pending, id: 4, archive_name: 'Other user job', manual_start: true, created_by_id: 22 },
+        ])),
+      );
+      function AuthenticatedQueue() {
+        const { user } = useAuth();
+        return user ? <QueuePage /> : null;
+      }
+      render(<AuthenticatedQueue />);
+      await userEvent.click(await screen.findByRole('button', { name: 'Tasks' }));
+      const printerGroup = await screen.findByRole('region', { name: 'Test Printer' });
+      const [own, other] = within(printerGroup).getAllByRole('listitem');
+      expect(within(own).getByRole('button', { name: 'Start Print' })).toBeEnabled();
+      expect(within(own).getByRole('button', { name: 'Edit' })).toBeEnabled();
+      expect(within(other).queryByRole('button')).not.toBeInTheDocument();
+      expect(within(printerGroup).queryByRole('link')).not.toBeInTheDocument();
+    } finally {
+      setAuthToken(null);
+    }
+  });
+
   describe('rendering', () => {
     it('renders the page title', async () => {
       render(<QueuePage />);
@@ -242,6 +354,24 @@ describe('QueuePage', () => {
   });
 
   describe('queue items display', () => {
+    it('shows each model alternative with its own plate and materials while keeping the batch', async () => {
+      server.use(http.get('/api/v1/queue/', () => HttpResponse.json([{
+        ...mockQueueItems[0],
+        archive_id: null, printer_id: null, target_model: 'H2S', batch_name: 'Order fixture',
+        variants: [
+          { library_file_id: 7, target_model: 'H2S', filename: 'a.3mf', position: 0,
+            plate_id: 2, required_filament_types: ['PLA', 'PETG'] },
+          { library_file_id: 8, target_model: 'H2C', filename: 'b.3mf', position: 1,
+            plate_id: 3, required_filament_types: ['ABS'] },
+        ],
+      }])));
+
+      render(<QueuePage />);
+      expect(await screen.findByText('Order fixture')).toBeInTheDocument();
+      expect(screen.getByText('H2S · Plate 2 · PLA / PETG')).toBeInTheDocument();
+      expect(screen.getByText('H2C · Plate 3 · ABS')).toBeInTheDocument();
+    });
+
     it('shows a dispatched colour difference and the running job’s backup tray', async () => {
       const substitution = { slot_id: 1, type: 'PLA', wanted: '#FFFFFF', got: '#FF0000', tray: 2 };
       server.use(

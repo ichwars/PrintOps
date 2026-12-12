@@ -61,6 +61,15 @@ Slots werden ausgenommen. Die Funktion verwendet den aktiven Bestand
 externe Trocknung nachgetragen oder gelöscht werden. Eine manuelle Änderung
 löscht die Temperatur und Dauer des vorherigen AMS-Eintrags.
 
+## Ende einer Trocknung melden
+
+Unter **Einstellungen → Integrationen → Benachrichtigungen** lässt sich
+**AMS-Trocknung abgeschlossen** je Anbieter einschalten. Die Einstellung ist
+standardmäßig aus. PrintOps meldet ein beobachtetes Ende, wenn der AMS-Countdown
+mit höchstens fünf Minuten Restzeit auf null wechselt. Ein über PrintOps gesendeter
+Stopp, ein erkannter Stromverlust oder ein erster Nullwert nach Wiederverbindung
+löst keine Meldung aus.
+
 ## Zeitzone, Zeitumstellung und verpasste Termine
 
 Die Uhrzeit gilt in der gespeicherten IANA-Zeitzone, etwa `Europe/Berlin`, unabhängig

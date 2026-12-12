@@ -3,6 +3,7 @@ import { NavLink, Outlet, useNavigate, useLocation } from 'react-router';
 import { Printer, Archive, ListOrdered, BarChart3, Cloud, Settings, ShoppingCart, Sun, Moon, Monitor, ChevronLeft, ChevronRight, ChevronDown, Keyboard, Github, ArrowUpCircle, Wrench, FolderKanban, FolderOpen, X, Menu, Info, Plug, Bug, LogOut, Key, Loader2, ShieldAlert, Globe, Bell, Warehouse, ClipboardList, Package, Boxes, PackageCheck, FileText, Calculator, Users, Receipt, Database, Truck, CircleDollarSign, type LucideIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { PrintOpsWordmark } from './PrintOpsWordmark';
+import { LanguagePicker } from './LanguagePicker';
 import { useTheme } from '../contexts/ThemeContext';
 import { KeyboardShortcutsModal } from './KeyboardShortcutsModal';
 import { CameraOverlayButton, CameraOverlayProvider } from './CameraOverlayLauncher';
@@ -143,7 +144,6 @@ export function setDefaultView(path: string) {
 }
 
 export function Layout() {
-  const { t: translateInterface } = useTranslation();
   const navigate = useNavigate();
   const location = useLocation();
   const { mode, toggleMode } = useTheme();
@@ -716,7 +716,7 @@ export function Layout() {
           <button
             onClick={() => setMobileDrawerOpen(true)}
             className="p-2 -ml-2 rounded-lg hover:bg-bambu-dark-tertiary transition-colors"
-            aria-label={translateInterface("layout.openMenu")}
+            aria-label={t('layout.openMenu')}
           >
             <Menu className="w-6 h-6 text-white" />
           </button>
@@ -982,7 +982,7 @@ export function Layout() {
                 ) : (
                   <span
                     className="p-2 rounded-lg text-bambu-gray/50 cursor-not-allowed"
-                    title={translateInterface("layout.noPermissionSystemInfo")}
+                    title={t('layout.noPermissionSystemInfo')}
                   >
                     <Info className="w-5 h-5" />
                   </span>
@@ -1011,6 +1011,7 @@ export function Layout() {
                 >
                   <ThemeIcon className="w-5 h-5" />
                 </button>
+                <LanguagePicker compact />
                 {authEnabled && user && (
                   <>
                     <NavLink
@@ -1095,7 +1096,7 @@ export function Layout() {
               ) : (
                 <span
                   className="p-2 rounded-lg text-bambu-gray/50 cursor-not-allowed"
-                  title={translateInterface("layout.noPermissionSystemInfo")}
+                  title={t('layout.noPermissionSystemInfo')}
                 >
                   <Info className="w-5 h-5" />
                 </span>
@@ -1124,6 +1125,7 @@ export function Layout() {
               >
                 <ThemeIcon className="w-5 h-5" />
               </button>
+              <LanguagePicker compact />
               {authEnabled && user && (
                 <>
                   <NavLink

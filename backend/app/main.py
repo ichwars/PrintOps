@@ -124,6 +124,7 @@ from backend.app.services.bambu_ftp import (
 )
 from backend.app.services.bambu_mqtt import PrinterState
 from backend.app.services.camera_light import automatic_camera_light
+from backend.app.services.drying_cycle import DryingCycleEnd
 from backend.app.services.github_backup import github_backup_service
 from backend.app.services.ha_sensor_manager import ha_sensor_manager
 from backend.app.services.homeassistant import homeassistant_service
@@ -5441,9 +5442,8 @@ async def on_drying_complete(printer_id: int, ams_id: int):
     the ones with ``auto_off_after_drying`` enabled, after their
     per-plug delay. Multiple AMS units finishing close together (e.g. a
     dual-AMS dry that ends within the same MQTT push) call this once
-    per unit — the manager's ``_cancel_pending_off`` collapses
-    repeated scheduling on the same plug to one timer, so duplicate
-    fires are safe.
+    per unit. The manager's ``_cancel_pending_off`` collapses repeated
+    scheduling on the same plug to one timer.
     """
     try:
         async with async_session() as db:
@@ -5457,14 +5457,14 @@ async def on_drying_complete(printer_id: int, ams_id: int):
         )
 
 
-async def on_drying_cycle_end(printer_id: int, record):
-    from backend.app.services.spool_drying import record_drying_cycle
+async def on_drying_cycle_end(printer_id: int, record: DryingCycleEnd) -> None:
+    from backend.app.services.spool_drying import record_and_report_drying_cycle
 
-    async with async_session() as db:
-        await record_drying_cycle(db, printer_id, record)
+    printer = printer_manager.get_printer(printer_id) if record.ran_to_term else None
+    printer_name = printer.name if printer else None
+    await record_and_report_drying_cycle(async_session, notification_service, printer_id, printer_name, record)
 
 
-# Layer change callback for external camera timelapse
 async def on_layer_change(printer_id: int, layer_num: int):
     """Capture timelapse frame on layer change + first layer notification."""
     from backend.app.services.layer_timelapse import on_layer_change as tl_layer_change

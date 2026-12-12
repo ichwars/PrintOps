@@ -136,6 +136,11 @@ passive-port mappings and firewall rules. If discovery is absent but manual IP
 connections work, inspect SSDP forwarding. Credentials and TLS settings are
 independent of the address override.
 
+In Queue mode, choose **Any available model** in the target printer field to
+remove a fixed assignment. Jobs can then use an eligible printer of the
+virtual printer's model. The saved slicer access code continues to work.
+Proxy mode requires a specific printer.
+
 ## Personal slicer access
 
 With PrintOps authentication enabled, open **Connect slicer** and generate a

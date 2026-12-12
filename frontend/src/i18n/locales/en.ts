@@ -3676,6 +3676,12 @@ export default {
 
   // Queue page
   queue: {
+    tasks: {
+      title: "Tasks",
+      empty: "No queued jobs need attention.",
+      clearBed: "Clear the print bed and confirm",
+      inactivePrinter: "Printer is disabled",
+    },
     editSuccess: "Queue item updated.",
     title: 'Print Queue',
     subtitle: 'Schedule and manage your print jobs',
@@ -6855,6 +6861,7 @@ export default {
     hideModified: 'Hide modified dates',
     lastModified: 'Last modified',
     resultsCount: '{{showing}} of {{total}} files',
+    showMore: 'Show more',
     selectAll: 'Select All',
     deselectAll: 'Deselect All',
     selected: '{{count}} selected',
@@ -7335,6 +7342,7 @@ export default {
     runningWithProgress: '{{name}} — {{stage}} ({{percent}}%) — {{elapsed}}',
     runningWithProgressMultiPlate: 'Plate {{plateIndex}} of {{plateCount}} • {{name}} — {{stage}} ({{percent}}%) — {{elapsed}}',
     completedToast: 'Sliced {{name}}',
+    addToQueue: 'Add to queue',
     failedTitle: 'Slicing failed',
     failedToast: 'Slicing {{name}} failed: {{detail}}',
     tier: {
@@ -8623,6 +8631,7 @@ export default {
       title: 'Target Printer',
       configured: 'Proxy target configured',
       notConfigured: 'No target printer selected - required for proxy mode',
+      anyOfModel: 'Any available {{model}}',
       placeholder: 'Select a printer...',
       hint: 'Select the printer to proxy slicer traffic to. The printer must be in LAN mode.',
       noPrinters: 'No printers configured. Add a printer first to use proxy mode.',
@@ -9142,6 +9151,8 @@ export default {
     amsHumidityHighDescription: 'Regular AMS humidity exceeds threshold',
     amsTemperatureHigh: 'AMS Temperature High',
     amsTemperatureHighDescription: 'Regular AMS temperature exceeds threshold',
+    amsDryingComplete: 'AMS drying complete',
+    amsDryingCompleteDescription: 'Notify when an AMS finishes its drying cycle.',
     amsHtHumidityHigh: 'AMS-HT Humidity High',
     amsHtHumidityHighDescription: 'AMS-HT humidity exceeds threshold',
     amsHtTemperatureHigh: 'AMS-HT Temperature High',

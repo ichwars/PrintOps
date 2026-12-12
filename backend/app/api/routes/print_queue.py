@@ -86,12 +86,14 @@ from backend.app.services.queue_announcements import announce_queue_jobs_added
 from backend.app.services.queue_failure_gate import resume_model, resume_printers
 from backend.app.services.queue_item_printer import PRINTER_RESOLVED_DEFAULTS
 from backend.app.services.queue_item_updates import apply_bulk_queue_updates
+from backend.app.services.queue_model_candidates import queue_models_match
 from backend.app.services.queue_position import lock_queue_positions, reorder_queue_positions
 from backend.app.services.queue_source_metadata import (
     active_printer_model,
     printed_plate_of_multi_plate_file,
     saved_slicer_ams_mapping,
 )
+from backend.app.services.queue_upload_refusal import asks_nothing_new
 from backend.app.utils.local_time import to_naive_utc
 from backend.app.utils.printer_models import is_gcode_compatible
 from backend.app.utils.safe_path import safe_join_under
@@ -113,6 +115,14 @@ def _ensure_queue_printer_access(user: User | None, item: PrintQueueItem) -> Non
         raise HTTPException(404, "Queue item not found")
 
 
+def _queue_json_list(value: str | None) -> list | None:
+    try:
+        data = json.loads(value) if value else None
+    except json.JSONDecodeError:
+        return None
+    return data if isinstance(data, list) else None
+
+
 def _variant_summaries(item: PrintQueueItem) -> list[QueueVariantSummary]:
     """Cross-model candidates for display (#671), or [] if they weren't loaded.
 
@@ -127,6 +137,9 @@ def _variant_summaries(item: PrintQueueItem) -> list[QueueVariantSummary]:
             filename=v.library_file.filename if v.library_file else "",
             target_model=v.target_model,
             position=v.position,
+            plate_id=v.plate_id,
+            required_filament_types=_queue_json_list(v.required_filament_types),
+            filament_overrides=_queue_json_list(v.filament_overrides),
         )
         for v in item.variants
     ]
@@ -250,29 +263,9 @@ _COLOR_SUBSTITUTIONS = TypeAdapter(list[ColorSubstitution])
 
 def _enrich_response(item: PrintQueueItem, shortest_first: bool | None = None) -> PrintQueueItemResponse:
     """Add nested archive/printer/library_file info to response."""
-    # Parse ams_mapping from JSON string BEFORE model_validate
-    ams_mapping_parsed = None
-    if item.ams_mapping:
-        try:
-            ams_mapping_parsed = json.loads(item.ams_mapping)
-        except json.JSONDecodeError:
-            ams_mapping_parsed = None
-
-    # Parse required_filament_types from JSON string
-    required_filament_types_parsed = None
-    if item.required_filament_types:
-        try:
-            required_filament_types_parsed = json.loads(item.required_filament_types)
-        except json.JSONDecodeError:
-            required_filament_types_parsed = None
-
-    # Parse filament_overrides from JSON string
-    filament_overrides_parsed = None
-    if item.filament_overrides:
-        try:
-            filament_overrides_parsed = json.loads(item.filament_overrides)
-        except json.JSONDecodeError:
-            filament_overrides_parsed = None
+    ams_mapping_parsed = _queue_json_list(item.ams_mapping)
+    required_filament_types_parsed = _queue_json_list(item.required_filament_types)
+    filament_overrides_parsed = _queue_json_list(item.filament_overrides)
 
     # Parse the opaque H2C rack slicer-pick JSON retained from project_file (#1780).
     nozzle_mapping_parsed = None
@@ -295,8 +288,6 @@ def _enrich_response(item: PrintQueueItem, shortest_first: bool | None = None) -
             color_substitutions = _COLOR_SUBSTITUTIONS.validate_json(item.color_substitutions)
         except ValidationError:
             pass
-
-    # Create response with parsed ams_mapping
     item_dict = {
         "id": item.id,
         "printer_id": item.printer_id,
@@ -305,6 +296,7 @@ def _enrich_response(item: PrintQueueItem, shortest_first: bool | None = None) -
         "required_filament_types": required_filament_types_parsed,
         "filament_overrides": filament_overrides_parsed,
         "waiting_reason": item.waiting_reason,
+        "wait_requires_attention": bool(item.waiting_reason and not asks_nothing_new(item.waiting_reason)),
         "archive_id": item.archive_id,
         "library_file_id": item.library_file_id,
         "position": item.position,
@@ -480,14 +472,18 @@ async def list_queue(
                         PrintQueueItem.printer_id == printer_id,
                         and_(
                             PrintQueueItem.printer_id.is_(None),
-                            func.lower(PrintQueueItem.target_model) == effective_model.lower(),
+                            queue_models_match([effective_model]),
                         ),
                     )
                 )
             else:
                 query = query.where(PrintQueueItem.printer_id == printer_id)
     elif target_model:
-        query = query.where(func.lower(PrintQueueItem.target_model) == target_model.lower())
+        matches = queue_models_match([target_model])
+        assigned = and_(
+            PrintQueueItem.printer_id.is_not(None), func.lower(PrintQueueItem.target_model) == target_model.lower()
+        )
+        query = query.where(or_(and_(PrintQueueItem.printer_id.is_(None), matches), assigned))
     if status:
         query = query.where(PrintQueueItem.status.in_([value.strip() for value in status.split(",") if value.strip()]))
 

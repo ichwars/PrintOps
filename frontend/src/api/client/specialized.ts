@@ -680,7 +680,7 @@ export const multiVirtualPrinterApi = {
     mode?: string;
     model?: string;
     access_code?: string;
-    target_printer_id?: number;
+    target_printer_id?: number | null;
     auto_dispatch?: boolean;
     queue_force_color_match?: boolean;
     gcode_injection?: boolean;

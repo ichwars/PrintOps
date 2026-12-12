@@ -341,7 +341,6 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
         """
         return self._report_messages_since_connect
 
-    # Maximum time (seconds) without a message before considering connection stale
     STALE_TIMEOUT = 60.0
 
     def is_stale(self) -> bool:
@@ -358,6 +357,7 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
         previous = self.state.state
         self.state.connected = False
         self.state.state = "unknown"
+        self.state.drying_telemetry.mark_power_interrupted()
         if self._state_before_power_off is None and previous not in ("", "unknown"):
             self._state_before_power_off = previous
         return True

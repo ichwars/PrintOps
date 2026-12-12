@@ -3678,6 +3678,12 @@ export default {
 
   // Queue page
   queue: {
+    tasks: {
+      title: "Taken",
+      empty: "Geen wachtrijtaken vereisen aandacht.",
+      clearBed: "Maak het printbed leeg en bevestig",
+      inactivePrinter: "Printer is uitgeschakeld",
+    },
     editSuccess: "Wachtrij-item bijgewerkt.",
     title: "Afdrukwachtrij",
     subtitle: "Plan en beheer je afdruktaken",
@@ -6857,6 +6863,7 @@ export default {
     hideModified: "Wijzigingsdatums verbergen",
     lastModified: "Laatst gewijzigd",
     resultsCount: "{{showing}} van {{total}} bestanden",
+    showMore: "Meer tonen",
     selectAll: "Alles selecteren",
     deselectAll: "Alles deselecteren",
     selected: "{{count}} geselecteerd",
@@ -7337,6 +7344,7 @@ export default {
     runningWithProgress: "{{name}} — {{stage}} ({{percent}}%) — {{elapsed}}",
     runningWithProgressMultiPlate: "Plaat {{plateIndex}} van {{plateCount}} • {{name}} — {{stage}} ({{percent}}%) — {{elapsed}}",
     completedToast: "{{name}} gesliced",
+    addToQueue: 'Toevoegen aan afdrukwachtrij',
     failedTitle: "Slicen mislukt",
     failedToast: "Slicen van {{name}} mislukt: {{detail}}",
     tier: {
@@ -8625,6 +8633,7 @@ export default {
       title: "Doelprinter",
       configured: "Proxydoel geconfigureerd",
       notConfigured: "Geen doelprinter geselecteerd - vereist voor proxymodus",
+      anyOfModel: 'Elke beschikbare {{model}}',
       placeholder: "Selecteer een printer...",
       hint: "Selecteer de printer waarnaar slicerverkeer via de proxy moet worden doorgestuurd. De printer moet in LAN-modus staan.",
       noPrinters: "Geen printers geconfigureerd. Voeg eerst een printer toe om de proxymodus te gebruiken.",
@@ -9144,6 +9153,8 @@ export default {
     amsHumidityHighDescription: "Luchtvochtigheid van normale AMS overschrijdt drempel",
     amsTemperatureHigh: "AMS-temperatuur hoog",
     amsTemperatureHighDescription: "Temperatuur van normale AMS overschrijdt drempel",
+    amsDryingComplete: 'AMS-droging voltooid',
+    amsDryingCompleteDescription: 'Meld wanneer een AMS zijn droogcyclus voltooit.',
     amsHtHumidityHigh: "AMS-HT-luchtvochtigheid hoog",
     amsHtHumidityHighDescription: "AMS-HT-luchtvochtigheid overschrijdt drempel",
     amsHtTemperatureHigh: "AMS-HT-temperatuur hoog",

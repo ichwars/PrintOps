@@ -3630,6 +3630,12 @@ export default {
 
   // Queue page
   queue: {
+    tasks: {
+      title: "Tâches",
+      empty: "Aucun travail en file d’attente ne nécessite d’intervention.",
+      clearBed: "Libérez le plateau d’impression et confirmez",
+      inactivePrinter: "L’imprimante est désactivée",
+    },
     editSuccess: "Élément de la file d’attente mis à jour.",
     filamentMissing: {
       confirmTitle: 'Filament non charge',
@@ -6778,6 +6784,7 @@ export default {
     hideModified: 'Masquer les dates de modification',
     lastModified: 'Dernière modification',
     resultsCount: '{{showing}} sur {{total}} fichiers',
+    showMore: 'Afficher plus',
     selectAll: 'Tout sélectionner',
     deselectAll: 'Tout désélectionner',
     selected: '{{count}} sélectionnés',
@@ -7252,6 +7259,7 @@ useEmbeddedHint: 'Découpe comme le concepteur l\'a configuré (parois, rempliss
     runningWithProgress: '{{name}} – {{stage}} ({{percent}} %) – {{elapsed}}',
     runningWithProgressMultiPlate: 'Plateau {{plateIndex}} sur {{plateCount}} • {{name}} – {{stage}} ({{percent}} %) – {{elapsed}}',
     completedToast: '{{name}} découpé',
+    addToQueue: 'Ajouter à la file',
     failedTitle: 'Échec du découpage',
     failedToast: 'Échec du découpage de {{name}} : {{detail}}',
     tier: {
@@ -8526,6 +8534,7 @@ useEmbeddedHint: 'Découpe comme le concepteur l\'a configuré (parois, rempliss
       title: 'Imprimante cible',
       configured: 'Cible configurée',
       notConfigured: 'Imprimante requise pour mode Proxy',
+      anyOfModel: 'N\'importe quelle {{model}} disponible',
       placeholder: 'Choisir imprimante...',
       hint: 'L\'imprimante doit être en mode LAN.',
       noPrinters: 'Ajoutez une imprimante réelle d\'abord.',
@@ -9045,6 +9054,8 @@ useEmbeddedHint: 'Découpe comme le concepteur l\'a configuré (parois, rempliss
     amsHumidityHighDescription: 'L\'humidité de l\'AMS standard dépasse le seuil',
     amsTemperatureHigh: 'Température AMS élevée',
     amsTemperatureHighDescription: 'La température de l\'AMS standard dépasse le seuil',
+    amsDryingComplete: 'Séchage AMS terminé',
+    amsDryingCompleteDescription: 'Envoyer une notification à la fin du cycle de séchage d’un AMS.',
     amsHtHumidityHigh: 'Humidité AMS-HT élevée',
     amsHtHumidityHighDescription: 'L\'humidité de l\'AMS-HT dépasse le seuil',
     amsHtTemperatureHigh: 'Température AMS-HT élevée',

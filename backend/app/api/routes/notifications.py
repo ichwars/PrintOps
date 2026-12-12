@@ -76,6 +76,7 @@ def _provider_to_dict(provider: NotificationProvider) -> dict:
         "on_ha_sensor_alert": provider.on_ha_sensor_alert,
         "on_app_message": provider.on_app_message,
         # AMS environmental alarms (regular AMS)
+        "on_ams_drying_complete": provider.on_ams_drying_complete,
         "on_ams_humidity_high": provider.on_ams_humidity_high,
         "on_ams_temperature_high": provider.on_ams_temperature_high,
         # AMS-HT environmental alarms
@@ -209,6 +210,7 @@ async def create_notification_provider(
         on_ha_sensor_alert=provider_data.on_ha_sensor_alert,
         on_app_message=provider_data.on_app_message,
         # AMS environmental alarms (regular AMS)
+        on_ams_drying_complete=provider_data.on_ams_drying_complete,
         on_ams_humidity_high=provider_data.on_ams_humidity_high,
         on_ams_temperature_high=provider_data.on_ams_temperature_high,
         # AMS-HT environmental alarms

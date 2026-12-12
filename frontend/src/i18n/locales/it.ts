@@ -3630,6 +3630,12 @@ export default {
 
   // Queue page
   queue: {
+    tasks: {
+      title: "Attività",
+      empty: "Nessun lavoro in coda richiede attenzione.",
+      clearBed: "Libera il piano di stampa e conferma",
+      inactivePrinter: "La stampante è disattivata",
+    },
     editSuccess: "Elemento in coda aggiornato.",
     filamentMissing: {
       confirmTitle: 'Filamento non caricato',
@@ -6777,6 +6783,7 @@ export default {
     hideModified: 'Nascondi date di modifica',
     lastModified: 'Ultima modifica',
     resultsCount: '{{showing}} di {{total}} file',
+    showMore: 'Mostra altro',
     selectAll: 'Seleziona tutto',
     deselectAll: 'Deseleziona tutto',
     selected: '{{count}} selezionati',
@@ -7251,6 +7258,7 @@ useEmbeddedHint: 'Esegue lo slicing come impostato dal designer (pareti, riempim
     runningWithProgress: '{{name}} – {{stage}} ({{percent}}%) – {{elapsed}}',
     runningWithProgressMultiPlate: 'Piatto {{plateIndex}} di {{plateCount}} • {{name}} – {{stage}} ({{percent}}%) – {{elapsed}}',
     completedToast: '{{name}} sezionato',
+    addToQueue: 'Aggiungi alla coda di stampa',
     failedTitle: 'Slicing fallito',
     failedToast: 'Slicing di {{name}} fallito: {{detail}}',
     tier: {
@@ -8525,6 +8533,7 @@ useEmbeddedHint: 'Esegue lo slicing come impostato dal designer (pareti, riempim
       title: 'Stampante target',
       configured: 'Target proxy configurato',
       notConfigured: 'Nessuna stampante target selezionata - richiesta per modalita proxy',
+      anyOfModel: 'Qualsiasi {{model}} disponibile',
       placeholder: 'Seleziona una stampante...',
       hint: 'Seleziona la stampante a cui fare proxy. La stampante deve essere in modalita LAN.',
       noPrinters: 'Nessuna stampante configurata. Aggiungi una stampante per usare la modalita proxy.',
@@ -9044,6 +9053,8 @@ useEmbeddedHint: 'Esegue lo slicing come impostato dal designer (pareti, riempim
     amsHumidityHighDescription: 'L\'umidità dell\'AMS standard supera la soglia',
     amsTemperatureHigh: 'Temperatura AMS elevata',
     amsTemperatureHighDescription: 'La temperatura dell\'AMS standard supera la soglia',
+    amsDryingComplete: 'Asciugatura AMS completata',
+    amsDryingCompleteDescription: 'Invia una notifica quando un AMS termina il ciclo di asciugatura.',
     amsHtHumidityHigh: 'Umidità AMS-HT elevata',
     amsHtHumidityHighDescription: 'L\'umidità dell\'AMS-HT supera la soglia',
     amsHtTemperatureHigh: 'Temperatura AMS-HT elevata',

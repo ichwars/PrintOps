@@ -317,12 +317,16 @@ export interface PrintQueueItem {
   target_model: string | null;  // Target printer model for model-based assignment
   target_location: string | null;  // Target location filter for model-based assignment
   required_filament_types: string[] | null;  // Required filament types for model-based assignment
-  waiting_reason: string | null;  // Why a model-based job hasn't started yet
+  waiting_reason: string | null;  // Why a pending job hasn't started yet
+  wait_requires_attention?: boolean;
   variants?: Array<{
     library_file_id: number;
     filename: string;
     target_model: string;
     position: number;
+    plate_id?: number | null;
+    required_filament_types?: string[] | null;
+    filament_overrides?: PrintQueueItem['filament_overrides'];
   }>;
   // Either archive_id OR library_file_id must be set (archive created at print start)
   archive_id: number | null;

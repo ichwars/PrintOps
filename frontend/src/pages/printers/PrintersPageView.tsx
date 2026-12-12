@@ -3,6 +3,7 @@ import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } fr
 import { BED_TEMP_DEFAULTS, CHAMBER_TEMP_DEFAULTS, FAN_SPEED_DEFAULTS, NOZZLE_TEMP_DEFAULTS, parsePresetTriple } from '../../utils/temperatureFanPresets';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { useLocation } from 'react-router';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useEmbeddedCameraSelection } from '../../hooks/useEmbeddedCameraSelection';
 import { isIosHomeScreenApp, openCameraWindow } from '../../utils/cameraWindow';
@@ -99,6 +100,9 @@ function PowerDropdownItem({
 }
 
 export function PrintersPage() {
+  const { hash, key: navigationKey } = useLocation();
+  const linkedPrinterId = Number(/^#printer-card-(\d+)$/.exec(hash)?.[1]) || null;
+  const [dismissedPrinterLink, setDismissedPrinterLink] = useState<string | null>(null);
   const { t: translateInterface } = useTranslation();
   const { t } = useTranslation();
   const { resolvedMode, darkAccent, lightAccent } = useTheme();
@@ -130,7 +134,7 @@ export function PrintersPage() {
   });
   // Page view: 'cards' = printer cards (default), 'camwall' = grid of live camera tiles
   const [pageView, setPageView] = useState<'cards' | 'camwall'>(() => {
-    return localStorage.getItem('printerPageView') === 'camwall' ? 'camwall' : 'cards';
+    return !linkedPrinterId && localStorage.getItem('printerPageView') === 'camwall' ? 'camwall' : 'cards';
   });
   // Cam-wall settings — per-user, no backend write (a Pi 4 install caps the
   // live count lower than a NUC; default 4 is the documented Pi 4 ceiling).
@@ -201,6 +205,11 @@ export function PrintersPage() {
     queryKey: ['printers'],
     queryFn: api.getPrinters,
   });
+
+  const linkedPrinterExists = linkedPrinterId !== null && printers?.some(printer => printer.id === linkedPrinterId);
+  useEffect(() => {
+    if (linkedPrinterExists && linkedPrinterId !== null) scrollPrinterIntoView(linkedPrinterId);
+  }, [linkedPrinterExists, linkedPrinterId, navigationKey, scrollPrinterIntoView]);
 
   const { cameras: embeddedCameras, ready: cameraLaunchReady, openCamera: openEmbeddedCamera, closeCamera: closeEmbeddedCamera } = useEmbeddedCameraSelection(printers);
 
@@ -672,9 +681,9 @@ export function PrintersPage() {
     setIsSelectionMode(true);
   }, [sortedPrinters]);
 
-  const toggleSectionCollapse = useCallback((key: string) => {
+  const setSectionOpen = useCallback((key: string, open: boolean) => {
     setCollapsedSections(prev => {
-      const next = { ...prev, [key]: !prev[key] };
+      const next = { ...prev, [key]: !open };
       try { localStorage.setItem('printerCollapsedSections', JSON.stringify(next)); } catch { /* quota exceeded / private mode */ }
       return next;
     });
@@ -1133,7 +1142,8 @@ export function PrintersPage() {
           })().map((groupKey) => {
             const groupPrinters = groupedPrinters[groupKey];
             const collapseKey = `${sortBy}:${groupKey}`;
-            const isOpen = !collapsedSections[collapseKey];
+            const opensByLink = dismissedPrinterLink !== navigationKey && groupPrinters.some(printer => printer.id === linkedPrinterId);
+            const isOpen = opensByLink || !collapsedSections[collapseKey];
 
             const dot = sortBy === 'status'
               ? STATUS_GROUP_META[groupKey]?.dot || 'bg-bambu-green'
@@ -1146,7 +1156,10 @@ export function PrintersPage() {
               <Collapsible
                 key={groupKey}
                 open={isOpen}
-                onToggle={() => toggleSectionCollapse(collapseKey)}
+                onToggle={(open) => {
+                  if (opensByLink) setDismissedPrinterLink(navigationKey);
+                  setSectionOpen(collapseKey, open);
+                }}
                 summaryClassName="py-1"
                 summary={
                   <h2 className="text-lg font-semibold text-white flex items-center gap-2">
@@ -1174,7 +1187,7 @@ export function PrintersPage() {
                     <PrinterCard
                       key={printer.id}
                       printer={printer}
-                      hideIfDisconnected={hideDisconnected}
+                      hideIfDisconnected={hideDisconnected && printer.id !== linkedPrinterId}
                       maintenanceInfo={maintenanceByPrinter[printer.id]}
                       viewMode={viewMode}
                       cardSize={cardSize}
@@ -1221,7 +1234,7 @@ export function PrintersPage() {
             <PrinterCard
               key={printer.id}
               printer={printer}
-              hideIfDisconnected={hideDisconnected}
+              hideIfDisconnected={hideDisconnected && printer.id !== linkedPrinterId}
               maintenanceInfo={maintenanceByPrinter[printer.id]}
               viewMode={viewMode}
               cardSize={cardSize}

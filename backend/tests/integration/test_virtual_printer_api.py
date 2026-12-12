@@ -536,6 +536,36 @@ class TestVirtualPrinterAccessCodeInheritance:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
+    @pytest.mark.parametrize("mode, expected_status", [("queue", 200), ("proxy", 400)])
+    async def test_explicit_null_target_keeps_settings_update_distinct_from_omission(
+        self, async_client: AsyncClient, printer_factory, db_session, mode, expected_status
+    ):
+        from backend.app.models.virtual_printer import VirtualPrinter
+
+        target = await printer_factory(name="Target fixture", access_code="FIXTURE1")
+        create = await async_client.post(
+            "/api/v1/virtual-printers",
+            json={"name": "Target fixture", "mode": mode, "target_printer_id": target.id},
+        )
+        assert create.status_code == 200, create.text
+        vp_id = create.json()["id"]
+        url = f"/api/v1/virtual-printers/{vp_id}"
+        vp = await db_session.get(VirtualPrinter, vp_id)
+        access_code = vp.access_code
+        changed = await async_client.put(url, json={"name": "Renamed"})
+        assert changed.json()["target_printer_id"] == target.id
+
+        cleared = await async_client.put(url, json={"target_printer_id": None})
+        assert cleared.status_code == expected_status, cleared.text
+        persisted = await async_client.get(url)
+        assert persisted.status_code == 200
+        assert persisted.json()["target_printer_id"] == (None if mode == "queue" else target.id)
+        assert "access_code" not in persisted.json()
+        await db_session.refresh(vp)
+        assert vp.access_code == access_code
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
     async def test_update_explicit_access_code_with_target_is_overridden(
         self, async_client: AsyncClient, printer_factory, db_session
     ):

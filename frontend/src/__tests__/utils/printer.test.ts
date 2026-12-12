@@ -120,6 +120,19 @@ describe('getPrinterImage', () => {
 });
 
 describe('filterCompatibleQueueItems', () => {
+  it('uses the alternative assigned to the printer model for materials', () => {
+    const item = queueItem([]);
+    item.printer_id = null;
+    item.required_filament_types = ['PLA'];
+    item.variants = [
+      { library_file_id: 1, target_model: 'H2S', filename: 'a.3mf', position: 0, required_filament_types: ['PLA'] },
+      { library_file_id: 2, target_model: 'H2C', filename: 'b.3mf', position: 1, required_filament_types: ['ABS'] },
+    ];
+
+    expect(filterCompatibleQueueItems([item], new Set(['ABS']), undefined, undefined, 'H2C')).toEqual([item]);
+    expect(filterCompatibleQueueItems([item], new Set(['PLA']), undefined, undefined, 'H2C')).toEqual([]);
+  });
+
   it('requires the force-color tray_info_idx when variant data is available', () => {
     const item = queueItem([
       {

@@ -4,6 +4,10 @@ Self-contained Docker Compose stack that runs HTTP wrappers around the
 OrcaSlicer and/or Bambu Studio CLI. PrintOps's **Slice** action calls
 these to slice models server-side, no desktop slicer required.
 
+After a successful slice, **Add to queue** opens the normal print dialog
+for the result file. The dialog lets you choose the printer or model and
+review print settings before you confirm. Closing it retains the file.
+
 This folder is **optional**. PrintOps works without it — Slice falls back
 to opening the model in the user's local desktop slicer via URI scheme.
 Enable the API path by:

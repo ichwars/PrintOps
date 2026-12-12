@@ -379,21 +379,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (authEnabled && getAuthToken()) {
       const check = authStatusCheckRef.current;
       const requestSession = getAuthSessionId();
+      const isCurrent = () =>
+        mountedRef.current && check === authStatusCheckRef.current && requestSession === getAuthSessionId();
       try {
         const currentUser = await api.getCurrentUser();
-        if (mountedRef.current) {
-          setUser(currentUser);
-          if (check === authStatusCheckRef.current && requestSession === getAuthSessionId()) {
-            setPreferenceIdentity(currentUser.id > 0 && currentUser.sub
-              ? { session: requestSession, sub: currentUser.sub, epoch: check } : null);
-          }
-        }
+        if (!isCurrent()) return;
+        setUser(currentUser);
+        setPreferenceIdentity(currentUser.id > 0 && currentUser.sub
+          ? { session: requestSession, sub: currentUser.sub, epoch: check } : null);
       } catch {
+        if (!isCurrent()) return;
         setAuthToken(null);
-        if (mountedRef.current) {
-          setPreferenceIdentity(null);
-          setUser(null);
-        }
+        setPreferenceIdentity(null);
+        setUser(null);
       }
     }
   };

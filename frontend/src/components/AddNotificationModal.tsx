@@ -54,6 +54,7 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
   const [onStorageSensorAlert, setOnStorageSensorAlert] = useState(provider?.on_storage_sensor_alert ?? false);
   const [onAppMessage, setOnAppMessage] = useState(provider?.on_app_message ?? false);
   const [onHaSensorAlert, setOnHaSensorAlert] = useState(provider?.on_ha_sensor_alert ?? false);
+  const [onAmsDryingComplete, setOnAmsDryingComplete] = useState(provider?.on_ams_drying_complete ?? false);
   const [onFirstLayerComplete, setOnFirstLayerComplete] = useState(provider?.on_first_layer_complete ?? false);
 
   // Provider-specific config (scalar fields only — event_priorities is split out
@@ -188,6 +189,7 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
       on_ha_sensor_alert: onHaSensorAlert,
       on_app_message: onAppMessage,
       on_storage_sensor_alert: onStorageSensorAlert,
+      on_ams_drying_complete: onAmsDryingComplete,
       on_first_layer_complete: onFirstLayerComplete,
     };
 
@@ -641,6 +643,17 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
                   <span className="text-sm text-white">{t('notifications.maintenance')}</span>
                   <Toggle checked={onMaintenanceDue} onChange={setOnMaintenanceDue} />
                 </div>
+                <div className="flex items-center justify-between col-span-2 gap-3">
+                  <div>
+                    <span className="text-sm text-white">{t('notifications.amsDryingComplete')}</span>
+                    <p className="text-xs text-table-secondary">{t('notifications.amsDryingCompleteDescription')}</p>
+                  </div>
+                  <Toggle
+                    ariaLabel={t('notifications.amsDryingComplete')}
+                    checked={onAmsDryingComplete}
+                    onChange={setOnAmsDryingComplete}
+                  />
+                </div>
               </div>
             </div>
 
@@ -690,6 +703,7 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
               if (onPrinterError) enabledEvents.push({ key: 'on_printer_error', label: t('notifications.error') });
               if (onStorageSensorAlert) enabledEvents.push({ key: 'on_storage_sensor_alert', label: t('storageSensors.notifications') });
               if (onAppMessage) enabledEvents.push({ key: 'on_app_message', label: t('appNotifications.label') });
+              if (onAmsDryingComplete) enabledEvents.push({ key: 'on_ams_drying_complete', label: t('notifications.amsDryingComplete') });
               if (onHaSensorAlert) enabledEvents.push({ key: 'on_ha_sensor_alert', label: t('notifications.haSensorAlert') });
               if (onAiFailureDetection) enabledEvents.push({ key: 'on_ai_failure_detection', label: t('notifications.aiFailureDetection') });
               if (onFilamentLow) enabledEvents.push({ key: 'on_filament_low', label: t('notifications.lowFilament') });

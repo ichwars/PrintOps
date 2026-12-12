@@ -51,6 +51,19 @@ const localeBackend: BackendModule = {
 const SUPPORTED_LNGS = ['en', 'de', 'es', 'fr', 'ja', 'it', 'ko', 'nl', 'pt-BR', 'tr', 'zh-CN', 'zh-TW'];
 const APPLIANCE_CONSUMED_KEY = 'printops_appliance_locale_consumed';
 
+i18n.on('languageChanged', (language) => {
+  if (typeof document !== 'undefined') document.documentElement.lang = resolveSupportedLanguage(language);
+});
+
+export function changeInterfaceLanguage(language: string) {
+  try {
+    window.localStorage.setItem(APPLIANCE_CONSUMED_KEY, '1');
+  } catch {
+    // The selection still applies immediately when browser storage is disabled.
+  }
+  return i18n.changeLanguage(resolveSupportedLanguage(language));
+}
+
 export const i18nReady = i18n
   .use(LanguageDetector)
   .use(initReactI18next)
@@ -102,7 +115,7 @@ function applyApplianceLocale() {
   fetch('/api/v1/system/appliance')
     .then((r) => (r.ok ? r.json() : null))
     .then((data) => {
-      if (!data || typeof data.locale !== 'string') return;
+      if (storage.getItem(APPLIANCE_CONSUMED_KEY) || !data || typeof data.locale !== 'string') return;
       if (!SUPPORTED_LNGS.includes(data.locale)) return;
       i18n.changeLanguage(data.locale);
       storage.setItem(APPLIANCE_CONSUMED_KEY, '1');

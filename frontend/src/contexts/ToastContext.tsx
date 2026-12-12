@@ -38,7 +38,7 @@ interface DispatchToastData {
 
 interface ToastAction {
   label: string;
-  href: string;
+  href?: string;
   onClick?: () => void;
 }
 
@@ -59,7 +59,7 @@ interface Toast {
 }
 
 interface ToastContextType {
-  showToast: (message: string, type?: ToastType) => void;
+  showToast: (message: string, type?: ToastType, action?: ToastAction) => void;
   showPersistentToast: ShowPersistentToast;
   dismissToast: (id: string) => void;
   setViewportSuppressed: (suppressed: boolean) => void;
@@ -90,6 +90,12 @@ const bgColors = {
   info: 'bg-blue-500/10 border-blue-500/30',
   loading: 'bg-bambu-green/10 border-bambu-green/30',
 };
+
+const TOAST_ACTION_CLASS = 'ml-2 px-2 py-1 rounded text-xs font-medium bg-bambu-green/20 text-bambu-green hover:bg-bambu-green/30 whitespace-nowrap';
+
+function toastLifetime({ message, type, action }: Toast): number {
+  return Math.max(toastDuration(message, type), action ? 10000 : 0);
+}
 
 const DISPATCH_TOAST_ID = 'background-dispatch';
 const DISPATCH_TERMINAL_DISMISS_MS = 3500;
@@ -166,11 +172,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     timeoutRefs.current.set(id, timeout);
   }, []);
 
-  const showToast = useCallback((message: string, type: ToastType = 'success') => {
+  const showToast = useCallback((message: string, type: ToastType = 'success', action?: ToastAction) => {
     if (!isMountedRef.current) return;
     const id = Math.random().toString(36).substr(2, 9);
-    setToasts((prev) => [...prev, { id, message, type }]);
-    scheduleDismiss(id, toastDuration(message, type));
+    const toast = { id, message, type, action };
+    setToasts((prev) => [...prev, toast]);
+    scheduleDismiss(id, toastLifetime(toast));
   }, [scheduleDismiss]);
 
   const setInteraction = (toast: Toast, kind: 'hovered' | 'focused', active: boolean) => {
@@ -182,7 +189,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       const timeout = timeoutRefs.current.get(toast.id);
       if (timeout) clearTimeout(timeout);
       timeoutRefs.current.delete(toast.id);
-    } else scheduleDismiss(toast.id, toastDuration(toast.message, toast.type));
+    } else scheduleDismiss(toast.id, toastLifetime(toast));
   };
 
   const showPersistentToast = useCallback(
@@ -485,7 +492,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               <>
                 {icons[toast.type]}
                 <span className="text-white text-sm min-w-0 break-words whitespace-pre-wrap">{toast.message}</span>
-                {toast.action && (
+                {toast.action?.href && (
                   <a
                     href={toast.action.href}
                     target="_blank"
@@ -494,10 +501,22 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                       toast.action?.onClick?.();
                       dismissToast(toast.id);
                     }}
-                    className="ml-2 px-2 py-1 rounded text-xs font-medium bg-bambu-green/20 text-bambu-green hover:bg-bambu-green/30 whitespace-nowrap"
+                    className={TOAST_ACTION_CLASS}
                   >
                     {toast.action.label}
                   </a>
+                )}
+                {toast.action && !toast.action.href && (
+                  <button
+                    type="button"
+                    className={TOAST_ACTION_CLASS}
+                    onClick={() => {
+                      toast.action?.onClick?.();
+                      dismissToast(toast.id);
+                    }}
+                  >
+                    {toast.action.label}
+                  </button>
                 )}
                 <IconButton
                   onClick={() => dismissToast(toast.id)}

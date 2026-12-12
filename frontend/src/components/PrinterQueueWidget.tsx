@@ -27,7 +27,7 @@ export function PrinterQueueWidget({ printerId, printerModel, loadedFilamentType
   const { data: queue } = usePrinterPendingQueue(printerId, printerModel);
 
   // Filament compatibility is only one prerequisite, not dispatch eligibility.
-  const compatibleQueue = queue ? filterCompatibleQueueItems(queue, loadedFilamentTypes, loadedFilaments, loadedVariants) : undefined;
+  const compatibleQueue = queue ? filterCompatibleQueueItems(queue, loadedFilamentTypes, loadedFilaments, loadedVariants, printerModel) : undefined;
   const totalPending = compatibleQueue?.length || 0;
 
   if (totalPending === 0) {

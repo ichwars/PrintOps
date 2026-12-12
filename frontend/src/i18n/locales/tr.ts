@@ -3629,6 +3629,12 @@ export default {
   },
 
   queue: {
+    tasks: {
+      title: "Görevler",
+      empty: "Kuyrukta işlem gerektiren iş yok.",
+      clearBed: "Baskı tablasını boşaltıp onaylayın",
+      inactivePrinter: "Yazıcı devre dışı",
+    },
     editSuccess: "Kuyruk öğesi güncellendi.",
     title: 'Baskı Kuyruğu',
     subtitle: 'Baskı işlerinizi zamanlayın ve yönetin',
@@ -6784,6 +6790,7 @@ export default {
     hideModified: 'Değiştirme tarihlerini gizle',
     lastModified: 'Son değiştirme',
     resultsCount: '{{total}} dosyadan {{showing}} tanesi',
+    showMore: 'Daha fazla göster',
     selectAll: 'Tümünü Seç',
     deselectAll: 'Seçimi Kaldır',
     selected: '{{count}} seçildi',
@@ -7252,6 +7259,7 @@ useEmbeddedHint: 'Yukarıdaki profiller yerine tasarımcının ayarlarıyla (duv
     runningWithProgress: '{{name}} — {{stage}} (%{{percent}}) — {{elapsed}}',
     runningWithProgressMultiPlate: '{{plateCount}}/{{plateIndex}} plaka • {{name}} — {{stage}} (%{{percent}}) — {{elapsed}}',
     completedToast: '{{name}} dilimlendi',
+    addToQueue: 'Baskı kuyruğuna ekle',
     failedTitle: 'Dilimleme başarısız',
     failedToast: '{{name}} dilimleme başarısız: {{detail}}',
     tier: {
@@ -8500,6 +8508,7 @@ useEmbeddedHint: 'Yukarıdaki profiller yerine tasarımcının ayarlarıyla (duv
       title: 'Hedef Yazıcı',
       configured: 'Proxy hedefi yapılandırıldı',
       notConfigured: 'Hedef yazıcı seçilmedi - proxy modu için gerekli',
+      anyOfModel: 'Herhangi bir uygun {{model}}',
       placeholder: 'Bir yazıcı seçin...',
       hint: 'Dilimleyici trafiğine proxy yapmak için yazıcıyı seçin. Yazıcı LAN modunda olmalıdır.',
       noPrinters: 'Yapılandırılmış yazıcı yok. Proxy modunu kullanmak için önce bir yazıcı ekleyin.',
@@ -9011,6 +9020,8 @@ useEmbeddedHint: 'Yukarıdaki profiller yerine tasarımcının ayarlarıyla (duv
     amsHumidityHighDescription: 'Normal AMS nemi eşiği aşıyor',
     amsTemperatureHigh: 'AMS Sıcaklığı Yüksek',
     amsTemperatureHighDescription: 'Normal AMS sıcaklığı eşiği aşıyor',
+    amsDryingComplete: 'AMS kurutması tamamlandı',
+    amsDryingCompleteDescription: 'Bir AMS kurutma döngüsünü tamamladığında bildirim gönderir.',
     amsHtHumidityHigh: 'AMS-HT Nemi Yüksek',
     amsHtHumidityHighDescription: 'AMS-HT nemi eşiği aşıyor',
     amsHtTemperatureHigh: 'AMS-HT Sıcaklığı Yüksek',

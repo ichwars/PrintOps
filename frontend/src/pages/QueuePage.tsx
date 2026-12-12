@@ -23,6 +23,7 @@ import { compareQueueOrder } from '../utils/queueOrder';
 import { queueItemDisplayName } from '../utils/queueItemName';
 import { useQueueHistory } from '../hooks/useQueueHistory';
 import { QueueDuplicateButton } from '../components/QueueDuplicateButton';
+import { QueueMaterialsSummary } from '../components/QueueMaterialsSummary';
 import {
   Clock,
   Trash2,
@@ -56,14 +57,12 @@ import {
   ChevronRight,
   ChevronUp,
   List,
-  GanttChart,
   Code,
   Snail,
   Package,
   PackageOpen,
   Ungroup,
   Ban,
-  Workflow,
 } from 'lucide-react';
 import { api, ApiError } from '../api/client';
 import { PipelineRunsView } from './PipelineRunsPage';
@@ -80,6 +79,8 @@ import { useAuth } from '../contexts/AuthContext';
 import { QueueFailureBanners } from '../components/QueueFailureBanners';
 import { QueueFilamentNotes } from '../components/QueueFilamentNotes';
 import { QueueStatsBar } from '../components/QueueStatsBar';
+import { QueueTasks } from '../components/QueueTasks';
+import { QueueViewTabs, type QueueViewTab } from '../components/QueueViewTabs';
 import { CompactHistoryRow } from '../components/CompactHistoryRow';
 import { ThumbnailHoverPreview } from '../components/ThumbnailHoverPreview';
 import { queueItemThumbnailUrl } from '../utils/queueItemThumbnail';
@@ -363,7 +364,6 @@ function SortableQueueItem({
     enabled: item.printer_id != null && item.status === 'printing',
   });
 
-  // Determine if we're printing a library file
   const isLibraryFile = !!item.library_file_id && !item.archive_id;
   // Fetch archive plate details. Skip when the linked archive has been
   // soft-deleted (#1348 follow-up): its 3MF is gone from disk so the
@@ -374,14 +374,12 @@ function SortableQueueItem({
     enabled: !!item.archive_id && !isLibraryFile && !item.archive_deleted,
   });
 
-  // Fetch library file plate details
   const { data: libraryPlatesData } = useQuery({
     queryKey: ['library-file-plates', item.library_file_id],
     queryFn: () => api.getLibraryFilePlates(item.library_file_id!),
     enabled: isLibraryFile && !!item.library_file_id,
   });
 
-  // Combine plates data from either source
   const platesData = isLibraryFile ? libraryPlatesData : archivePlatesData;
   const plates = platesData?.plates ?? [];
 
@@ -552,7 +550,7 @@ function SortableQueueItem({
               {(item.variants?.length ?? 0) > 1 && !item.printer_id
                 ? `${t('queue.filter.any')} ${item.variants!.map(v => v.target_model).join(' / ')}${item.target_location ? ` @ ${item.target_location}` : ''}`
                 : item.target_model && !item.printer_id
-                ? `${t('queue.filter.any')} ${item.target_model}${item.target_location ? ` @ ${item.target_location}` : ''}${item.required_filament_types?.length ? ` (${item.required_filament_types.join(', ')})` : ''}`
+                ? `${t('queue.filter.any')} ${item.target_model}${item.target_location ? ` @ ${item.target_location}` : ''}`
                 : item.printer_id === null
                   ? t('queue.filter.unassigned')
                   : (item.printer_name || `${t('common.printer')} #${item.printer_id}`)}
@@ -609,6 +607,8 @@ function SortableQueueItem({
               </span>
             )}
           </div>
+
+          <QueueMaterialsSummary item={item} plates={plates} />
 
           {/* Options badges */}
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 mt-1.5 sm:mt-2">
@@ -1363,16 +1363,16 @@ export function QueuePage() {
   // History tab renders unconditionally so this no longer drives the UI.
   // Tabbed page structure: Active queue stays as the main view; History
   // and Timeline split off. Persists per-user via localStorage.
-  const [activeTab, setActiveTab] = useState<'queue' | 'batches' | 'history' | 'timeline' | 'pipelines'>(() => {
+  const [activeTab, setActiveTab] = useState<QueueViewTab>(() => {
     // URL deep-link wins so the legacy /pipelines/runs redirect lands on the
     // right tab. localStorage holds the per-user last-selected fallback.
     const search = new URLSearchParams(window.location.search);
     const url = search.get('tab');
-    if (url === 'pipelines' || url === 'history' || url === 'timeline' || url === 'queue' || url === 'batches') {
+    if (url === 'pipelines' || url === 'history' || url === 'timeline' || url === 'queue' || url === 'batches' || url === 'tasks') {
       return url;
     }
     const saved = localStorage.getItem('queue.activeTab');
-    if (saved === 'history' || saved === 'timeline' || saved === 'pipelines' || saved === 'batches') return saved;
+    if (saved === 'history' || saved === 'timeline' || saved === 'pipelines' || saved === 'batches' || saved === 'tasks') return saved;
     return 'queue';
   });
   // Active-tab layout toggle. "position" = today's flat list; "printer"
@@ -1454,7 +1454,7 @@ export function QueuePage() {
   const activeStatus = !filterStatus
     ? 'pending,printing,skipped'
     : ['pending', 'printing', 'skipped'].includes(filterStatus) ? filterStatus : null;
-  const { data: queue, isLoading } = useQuery({
+  const { data: queue, isLoading, isError } = useQuery({
     queryKey: ['queue', filterPrinter, activeStatus],
     queryFn: () => api.getQueue(filterPrinter || undefined, activeStatus || undefined),
     enabled: activeTab !== 'history' && activeStatus !== null,
@@ -1470,6 +1470,12 @@ export function QueuePage() {
   const { data: printers } = useQuery({
     queryKey: ['printers'],
     queryFn: () => api.getPrinters(),
+  });
+
+  const { data: printerPreferences } = useQuery({
+    queryKey: ['ui-preferences'],
+    queryFn: api.getUiPreferences,
+    enabled: activeTab === 'tasks' && hasPermission('printers:read'),
   });
 
   const sjfMutation = useMutation({
@@ -1812,11 +1818,11 @@ export function QueuePage() {
   const [etaNow, setEtaNow] = useState(() => Date.now());
   const hasEtas = etaEligibleIds.size > 0;
   useEffect(() => {
-    if (!hasEtas) return;
+    if (!hasEtas && activeTab !== 'tasks') return;
     setEtaNow(Date.now());
     const timer = setInterval(() => setEtaNow(Date.now()), 30000);
     return () => clearInterval(timer);
-  }, [hasEtas]);
+  }, [activeTab, hasEtas]);
 
   // Build a map of printer_id -> state for quick lookup
   const printerStateMap = useMemo(() => {
@@ -2148,40 +2154,13 @@ export function QueuePage() {
         </div>
       </div>
 
-      {/* Tab strip — Active queue is the main view; History and Timeline
-          live in their own tabs so the queue page stays focused. */}
-      <div className="flex gap-1 border-b border-bambu-dark-tertiary mb-6 overflow-x-auto">
-        {([
-          { id: 'queue' as const, label: t('queue.tabs.queue'), icon: Clock, count: pendingItems.length + activeItems.length },
-          { id: 'batches' as const, label: t('queue.tabs.batches'), icon: Package, count: activeBatchCount },
-          { id: 'history' as const, label: t('queue.tabs.history'), icon: ListOrdered, count: history.total },
-          { id: 'timeline' as const, label: t('queue.tabs.timeline'), icon: GanttChart, count: null as number | null },
-          // Slicer Pipelines dashboard (#1425 PR C). Lives here instead of
-          // its own sidebar entry so the Print Queue page is the single
-          // place an operator looks for "what's running / what ran".
-          { id: 'pipelines' as const, label: t('queue.tabs.pipelines'), icon: Workflow, count: null as number | null },
-        ]).map(({ id, label, icon: Icon, count }) => (
-          <button
-            key={id}
-            onClick={() => setActiveTab(id)}
-            className={`px-4 py-2.5 text-sm flex items-center gap-2 border-b-2 -mb-px transition-colors whitespace-nowrap ${
-              activeTab === id
-                ? 'text-white border-bambu-green font-medium'
-                : 'text-bambu-gray border-transparent hover:text-white'
-            }`}
-          >
-            <Icon className="w-4 h-4" />
-            {label}
-            {count !== null && count > 0 && (
-              <span className={`text-xs px-1.5 py-0.5 rounded-full ${
-                activeTab === id ? 'bg-bambu-green/20 text-bambu-green' : 'bg-bambu-dark-tertiary text-bambu-gray'
-              }`}>
-                {count}
-              </span>
-            )}
-          </button>
-        ))}
-      </div>
+      <QueueViewTabs
+        activeTab={activeTab}
+        setActiveTab={setActiveTab}
+        queueCount={pendingItems.length + activeItems.length}
+        activeBatchCount={activeBatchCount}
+        historyCount={history.total}
+      />
 
       {/* Summary Stats — about the print queue, not pipelines. */}
       {activeTab !== 'pipelines' && activeTab !== 'batches' && <QueueStatsBar
@@ -2316,6 +2295,24 @@ export function QueuePage() {
         <PipelineRunsView />
       ) : activeTab === 'batches' ? (
         <BatchOrdersView hasPermission={hasPermission} t={t} />
+      ) : activeTab === 'tasks' ? (
+        isLoading ? (
+          <p className="py-12 text-center text-bambu-gray">{t('common.loading')}</p>
+        ) : isError && !queue ? (
+          <p role="alert" className="py-12 text-center text-status-error">{t('errors.loadFailed')}</p>
+        ) : (
+          <QueueTasks
+            items={pendingItems}
+            printers={hasPermission('printers:read') ? printers ?? [] : []}
+            plateClearRequired={printerPreferences?.require_plate_clear === true}
+            statusByPrinter={liveStatusByPrinter}
+            now={etaNow}
+            canEdit={item => canModify('queue', 'update', item.created_by_id)}
+            onEdit={setEditItem}
+            onStart={item => startMutation.mutate({ id: item.id })}
+            startPending={startMutation.isPending}
+          />
+        )
       ) : (activeTab === 'history' ? history.isLoading : isLoading) ? (
         <div className="text-center py-12 text-bambu-gray">{t('common.loading')}</div>
       ) : activeTab === 'history' && history.isError && !history.items.length ? (
