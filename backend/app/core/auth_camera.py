@@ -9,8 +9,15 @@ from fastapi.security.utils import get_authorization_scheme_param
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.app.core.auth_issuers import bind_api_key_issuer, bind_user_issuer, load_api_key_issuer, load_user_issuer
+from backend.app.core.auth_issuers import (
+    api_key_issuer_fingerprint,
+    bind_api_key_issuer,
+    bind_user_issuer,
+    load_api_key_issuer,
+    load_user_issuer,
+)
 from backend.app.core.permissions import Permission
+from backend.app.models.api_key import APIKey
 from backend.app.models.auth_ephemeral import AuthEphemeralToken, TokenType
 from backend.app.models.long_lived_token import LongLivedToken
 from backend.app.models.printer import Printer
@@ -22,6 +29,8 @@ CAMERA_STREAM_TOKEN_EXPIRE_MINUTES = 60
 @dataclass(frozen=True)
 class StreamOpener:
     token: str | None = field(default=None, repr=False)
+    api_key_id: int | None = None
+    api_key_fingerprint: str | None = field(default=None, repr=False)
     share_id: int | None = None
     share_owner_id: int | None = None
     share_scope: str | None = None
@@ -72,6 +81,10 @@ def _printer_allowed(user: User, printer_id: int | None) -> bool:
     return auth.user_can_access_printer(user, printer_id)
 
 
+def _api_key_can_view(key: APIKey, printer_id: int | None) -> bool:
+    return key.can_read_status and (key.printer_ids is None or printer_id in key.printer_ids)
+
+
 async def _ephemeral_status(db: AsyncSession, row: AuthEphemeralToken, printer_id: int | None) -> int:
     from backend.app.core import auth
 
@@ -80,9 +93,7 @@ async def _ephemeral_status(db: AsyncSession, row: AuthEphemeralToken, printer_i
         if issuer is None:
             return 401
         key, _ = issuer
-        if not key.can_read_status or (key.printer_ids is not None and printer_id not in key.printer_ids):
-            return 403
-        return 200
+        return 200 if _api_key_can_view(key, printer_id) else 403
     if not row.username:
         return 401 if await auth.is_auth_enabled(db) else 200
 
@@ -135,13 +146,22 @@ async def _token_access(db: AsyncSession, token: str, printer_id: int | None) ->
     )
 
 
-async def camera_request_access(token: str | None, printer_id: int) -> tuple[int, StreamOpener | None]:
+async def camera_request_access(
+    token: str | None, printer_id: int, *, api_key_value: str | None = None
+) -> tuple[int, StreamOpener | None]:
     from backend.app.core import auth
 
     async with auth.async_session() as db:
         if not await auth.is_auth_enabled(db):
             return 200, StreamOpener()
-        return await _token_access(db, token, printer_id) if token else (401, None)
+        if token:
+            return await _token_access(db, token, printer_id)
+        key = await auth._validate_api_key(db, api_key_value) if api_key_value else None
+        if key is None:
+            return 401, None
+        if not _api_key_can_view(key, printer_id):
+            return 403, None
+        return 200, StreamOpener(api_key_id=key.id, api_key_fingerprint=api_key_issuer_fingerprint(key))
 
 
 async def verify_camera_stream_token(token: str, printer_id: int | None = None) -> bool:
@@ -163,6 +183,9 @@ async def stream_opener_still_allowed(opener: StreamOpener, printer_id: int) -> 
         if opener.token is not None:
             row = await _get_ephemeral(db, opener.token)
             return row is not None and await _ephemeral_status(db, row, printer_id) == 200
+        if opener.api_key_id is not None:
+            issuer = await load_api_key_issuer(db, opener.api_key_id, opener.api_key_fingerprint)
+            return issuer is not None and _api_key_can_view(issuer[0], printer_id)
         if opener.share_id is None:
             return not await auth.is_auth_enabled(db)
         record = await db.get(LongLivedToken, opener.share_id)
