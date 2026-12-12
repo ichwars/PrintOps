@@ -66,6 +66,7 @@ from backend.app.services.queue_color_substitutions import find_color_substituti
 from backend.app.services.queue_dispatch_state import (
     MODEL_GATE_WAIT_REASON,
     defer_dispatch,
+    discard_aborted_upload,
     edited_since_loaded,
     fail_dispatch,
     find_ungated_printer,
@@ -84,6 +85,12 @@ from backend.app.services.queue_filament_mapping import (
 from backend.app.services.queue_item_printer import drop_printer_resolved
 from backend.app.services.queue_keep_warm import QueueKeepWarm
 from backend.app.services.queue_loaded_filament import order_loaded_filament
+from backend.app.services.queue_material_policy import (
+    MATERIAL_HOLDS,
+    final_material_hold,
+    preflight_print_material,
+    set_material_hold,
+)
 from backend.app.services.queue_mixed_filament import pad_p3c_mixed_ams_mapping
 from backend.app.services.queue_model_candidates import (
     LibraryRowClaims as LibraryRowClaims,
@@ -643,21 +650,13 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
                             await db.commit()
                         skip_reasons["upload_backoff"] = skip_reasons.get("upload_backoff", 0) + 1
                         continue
-                    # Held by a sensor interlock (#1148). Checked before the
-                    # busy_printers test that would otherwise swallow it
-                    # silently — "waiting for a printer" and "waiting for you
-                    # to shut the enclosure" need to read differently, and only
-                    # one of them is something the user can fix.
-                    #
-                    # The interlock is the only thing that writes a
-                    # waiting_reason on this branch — the model-based branch
-                    # nulls it at the moment it assigns a printer — so any
-                    # reason still standing once the hold lifts is stale and is
-                    # cleared here. Doing it at dispatch instead would leave a
-                    # shut door reading "Waiting on Enclosure Door" for as long
-                    # as the printer stayed busy with something else.
+                    # Expose sensor holds before the busy check and clear them when lifted.
                     interlock_reason = interlocked.get(item.printer_id)
-                    reason = f"Waiting on {interlock_reason}" if interlock_reason else None
+                    reason = (
+                        f"Waiting on {interlock_reason}"
+                        if interlock_reason
+                        else (item.waiting_reason if item.waiting_reason in MATERIAL_HOLDS else None)
+                    )
                     if item.waiting_reason != reason:
                         item.waiting_reason = reason
                         await db.commit()
@@ -898,7 +897,8 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
 
                         # Assign printer and start - clear waiting reason
                         item.printer_id = printer_id
-                        item.waiting_reason = None
+                        if item.waiting_reason not in MATERIAL_HOLDS:
+                            item.waiting_reason = None
                         logger.info("Model-based assignment: queue item %s assigned to printer %s", item.id, printer_id)
 
                         # Send assignment notification
@@ -2588,6 +2588,8 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
             if not await edited_since_loaded(db, item):
                 await self._fail_dispatch(db, item, nozzle_error)
             return
+        if await preflight_print_material(db, item, printer_manager):
+            return
         await stop_drying_before_print(self, db, printer_manager, item.printer_id)
         try:
             async with preheat_ownership.dispatch(item, printer_manager, db):
@@ -2690,39 +2692,40 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
             source_path,
             effective_plate_id,
         )
-        now_utc = None if nozzle_error else await mark_printing_for_dispatch(db, item, color_substitutions)
+        feed_options = external_feed_options(
+            printer.model, pre_status, ams_mapping, file_path, effective_plate_id, item.use_ams
+        )
+        material_hold = (
+            None
+            if nozzle_error
+            else await final_material_hold(
+                db, item, source_path, effective_plate_id, printer.model, pre_status, ams_mapping, feed_options
+            )
+        )
+        now_utc = (
+            None if nozzle_error or material_hold else await mark_printing_for_dispatch(db, item, color_substitutions)
+        )
         if now_utc is None:
-            reason = nozzle_error or "cancelled_mid_dispatch"
+            reason = nozzle_error or material_hold or "cancelled_mid_dispatch"
+            if material_hold:
+                await set_material_hold(db, item, material_hold)
             logger.info("Queue item %s aborted before MQTT: %s", item.id, reason)
             if nozzle_error:
                 await self._fail_dispatch(db, item, nozzle_error)
+            if nozzle_error or material_hold:
                 cleanup_consumed_library_files(item.id, cleanup_disk_paths)
-            try:
-                await delete_file_async(
-                    printer.ip_address,
-                    printer.access_code,
-                    remote_path,
-                    socket_timeout=ftp_timeout,
-                    printer_model=printer.model,
-                )
-            except Exception as cleanup_err:
-                logger.debug(
-                    "Queue item %s: best-effort cleanup of uploaded file failed: %s",
-                    item.id,
-                    cleanup_err,
-                )
-            try:
-                await ws_manager.send_queue_item_failed(
-                    user_id=toast_uid,
-                    queue_item_id=item.id,
-                    printer_id=item.printer_id,
-                    reason=reason,
-                )
-            except Exception:
-                pass
+            await discard_aborted_upload(
+                printer,
+                item,
+                remote_path,
+                ftp_timeout,
+                toast_uid,
+                reason,
+                delete_file_async,
+                ws_manager.send_queue_item_failed,
+            )
             return
-        # Sync the in-memory item so subsequent code that reads item.status /
-        # item.started_at sees the values we just persisted.
+        # Keep the caller's row in sync with the dispatch claim.
         item.status = "printing"
         item.started_at = now_utc
         item.color_substitutions = color_substitutions
@@ -2733,10 +2736,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
 
         logger.info("Queue item %s: Status set to 'printing', sending print command...", item.id)
 
-        # Capture state before dispatch so the watchdog can detect whether the
-        # printer actually transitioned (#967). Also capture subtask_id so the
-        # watchdog can recognise "command landed but state hasn't flipped yet"
-        # on slow H2D transitions (#1078).
+        # Give the watchdog both state and subtask evidence for slow transitions (#967, #1078).
         pre_state = getattr(pre_status, "state", None) if pre_status else None
         pre_subtask_id = getattr(pre_status, "subtask_id", None) if pre_status else None
         pre_gcode_file = getattr(pre_status, "gcode_file", None) if pre_status else None
@@ -2758,9 +2758,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
             vibration_cali=item.vibration_cali,
             layer_inspect=item.layer_inspect,
             timelapse=bool(item.timelapse),
-            **external_feed_options(
-                printer.model, pre_status, ams_mapping, file_path, effective_plate_id, item.use_ams
-            ),
+            **feed_options,
             nozzle_offset_cali=item.nozzle_offset_cali,
             nozzle_mapping=item.nozzle_mapping,
         )

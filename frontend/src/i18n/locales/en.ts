@@ -6174,6 +6174,15 @@ export default {
       creating: 'Creating...',
       saveChanges: 'Save Changes',
     },
+    materialAccess: {
+      title: "Material access",
+      restrict: "Restrict print materials",
+      allowed: "Allowed material types",
+      help: "Separate types with commas, for example PLA, PETG. An active empty list permits no material.",
+      scope: "Applies to jobs that PrintOps starts for a known account. VP proxy connections and already running prints are outside this rule.",
+      restricted: "The job account is not permitted to use a required material.",
+      unverified: "The material for this plate or feed could not be verified.",
+    },
     form: {
       groupName: 'Group Name',
       groupNamePlaceholder: 'Enter group name',

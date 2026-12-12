@@ -16,16 +16,19 @@ add that themselves based on their own setting.
 from __future__ import annotations
 
 import logging
+import math
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 
-from backend.app.utils.threemf_tools import extract_nozzle_mapping_from_3mf, slice_filament_is_used
+from backend.app.utils.threemf_tools import extract_nozzle_mapping_from_3mf, read_xml_member, slice_filament_is_used
 
 logger = logging.getLogger(__name__)
 
 
-def extract_filament_requirements(file_path: Path, plate_id: int | None = None) -> list[dict]:
+def extract_filament_requirements(
+    file_path: Path, plate_id: int | None = None, *, require_complete: bool = False
+) -> list[dict]:
     """Parse `[{slot_id, type, color, tray_info_idx, used_grams, nozzle_id?}]` from a 3MF.
 
     Args:
@@ -49,10 +52,16 @@ def extract_filament_requirements(file_path: Path, plate_id: int | None = None) 
             if "Metadata/slice_info.config" not in zf.namelist():
                 return []
 
-            content = zf.read("Metadata/slice_info.config").decode()
-            root = ET.fromstring(content)  # noqa: S314  # nosec B314
+            if require_complete:
+                if plate_id is None or f"Metadata/plate_{plate_id}.gcode" not in zf.namelist():
+                    return []
+                root = read_xml_member(zf, "Metadata/slice_info.config")
+            else:
+                content = zf.read("Metadata/slice_info.config").decode()
+                root = ET.fromstring(content)  # noqa: S314  # nosec B314
 
             if plate_id is not None:
+                selected_plates = 0
                 for plate_elem in root.findall("./plate"):
                     plate_index = None
                     for meta in plate_elem.findall("metadata"):
@@ -63,8 +72,12 @@ def extract_filament_requirements(file_path: Path, plate_id: int | None = None) 
                                 pass
                             break
                     if plate_index == plate_id:
-                        _collect_filaments(plate_elem, filaments)
-                        break
+                        if require_complete and selected_plates:
+                            return []
+                        selected_plates += 1
+                        _collect_filaments(plate_elem, filaments, require_complete=require_complete)
+                        if not require_complete:
+                            break
             else:
                 # Modern BambuStudio format wraps filaments inside <plate> elements.
                 # When no plate filter is requested, collect from every plate and
@@ -72,7 +85,7 @@ def extract_filament_requirements(file_path: Path, plate_id: int | None = None) 
                 plate_elems = root.findall("./plate")
                 if plate_elems:
                     for plate_elem in plate_elems:
-                        _collect_filaments(plate_elem, filaments)
+                        _collect_filaments(plate_elem, filaments, require_complete=require_complete)
                     # Deduplicate: same slot_id can appear on multiple plates.
                     # Keep the entry with the highest used_grams; ties go to the
                     # first plate (stable after sort + dict insertion order).
@@ -84,7 +97,7 @@ def extract_filament_requirements(file_path: Path, plate_id: int | None = None) 
                     filaments = list(seen.values())
                 else:
                     # Older / non-plate-wrapped format: filaments are direct children of root.
-                    _collect_filaments(root, filaments)
+                    _collect_filaments(root, filaments, require_complete=require_complete)
 
             filaments.sort(key=lambda x: x["slot_id"])
 
@@ -137,22 +150,30 @@ def overrides_for_plate(overrides: list[dict], file_path: Path | None, plate_id:
     return narrowed
 
 
-def _collect_filaments(parent: ET.Element, into: list[dict]) -> None:
+def _collect_filaments(parent: ET.Element, into: list[dict], *, require_complete: bool = False) -> None:
     """Walk every `./filament` child under `parent` and append normalised
     entries to `into`. Keep support the slicer marks used at 0.00 g."""
+    if require_complete and parent.findall("./mixed_filament"):
+        raise ValueError("Mixed filament feed is not independently determined")
     for filament_elem in parent.findall("./filament"):
         filament_id = filament_elem.get("id")
-        if not filament_id:
-            continue
         try:
-            used_grams = float(filament_elem.get("used_g", "0"))
+            used_grams = float(filament_elem.get("used_g", "nan" if require_complete else "0"))
+            if require_complete and (not math.isfinite(used_grams) or used_grams < 0):
+                raise ValueError("Unknown filament usage")
         except (ValueError, TypeError):
+            if require_complete:
+                raise
             continue
         if not slice_filament_is_used(filament_elem, used_grams):
             continue
         try:
             slot_id = int(filament_id)
+            if require_complete and (slot_id < 1 or any(row["slot_id"] == slot_id for row in into)):
+                raise ValueError("Unknown or repeated filament slot")
         except (ValueError, TypeError):
+            if require_complete:
+                raise
             continue
         into.append(
             {

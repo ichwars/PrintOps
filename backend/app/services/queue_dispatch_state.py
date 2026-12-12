@@ -42,6 +42,33 @@ async def mark_printing_for_dispatch(
     return started_at if cast(CursorResult, result).rowcount else None
 
 
+async def discard_aborted_upload(printer, item, remote_path, ftp_timeout, toast_uid, reason, delete_file, send_failed):
+    """Clean up the upload after a late gate or cancellation."""
+    try:
+        await delete_file(
+            printer.ip_address,
+            printer.access_code,
+            remote_path,
+            socket_timeout=ftp_timeout,
+            printer_model=printer.model,
+        )
+    except Exception as cleanup_err:
+        logger.debug(
+            "Queue item %s: best-effort cleanup of uploaded file failed: %s",
+            item.id,
+            cleanup_err,
+        )
+    try:
+        await send_failed(
+            user_id=toast_uid,
+            queue_item_id=item.id,
+            printer_id=item.printer_id,
+            reason=reason,
+        )
+    except Exception:
+        pass
+
+
 async def fail_dispatch(db: AsyncSession, item: PrintQueueItem, message: str) -> bool:
     """Fail only an item still awaiting or executing this dispatch."""
     result = await db.execute(

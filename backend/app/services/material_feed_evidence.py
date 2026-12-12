@@ -1,0 +1,88 @@
+"""Keep policy evidence from complete feed observations, outside merged printer state."""
+
+import time
+from dataclasses import dataclass, field
+
+from backend.app.utils.tray_ids import tray_flag_bit, unit_ams_type
+
+# A live connection outlasts individual spool reports. Give those reports the
+# same maximum age as the printer's normal connection staleness window.
+REPORT_MAX_AGE = 60.0
+
+
+@dataclass(frozen=True)
+class _Report:
+    generation: int = -1
+    at: float = 0.0
+    materials: dict[tuple[int, int], str] = field(default_factory=dict)
+
+    def get(self, generation: int, unit_id: int, tray_id: int) -> str | None:
+        if self.generation == generation and time.monotonic() - self.at <= REPORT_MAX_AGE:
+            return self.materials.get((unit_id, tray_id))
+        return None
+
+
+@dataclass
+class MaterialFeedEvidence:
+    ams: _Report = field(default_factory=_Report)
+    external: _Report = field(default_factory=_Report)
+
+    def observe_ams(self, frame: object, generation: int) -> None:
+        if isinstance(frame, dict) and not {"ams", "tray_exist_bits", "ams_exist_bits"} & frame.keys():
+            return
+        self.ams = _Report(generation, time.monotonic(), _ams_materials(frame))
+
+    def observe_external(self, frame: dict, generation: int) -> None:
+        if "vir_slot" not in frame and "vt_tray" not in frame:
+            return
+        trays = frame.get("vir_slot", frame.get("vt_tray"))
+        if isinstance(trays, dict):
+            trays = [trays]
+        entries = []
+        if isinstance(trays, list):
+            for tray in trays:
+                if not isinstance(tray, dict) or tray.get("exists") is not True:
+                    continue
+                try:
+                    tray_id = int(tray.get("id", 254))
+                except (TypeError, ValueError):
+                    continue
+                if len(trays) == 1 and tray_id == 255:
+                    tray_id = 254
+                if isinstance(material := tray.get("tray_type"), str) and material.strip():
+                    entries.append(((255, tray_id), material))
+        self.external = _Report(generation, time.monotonic(), _unique(entries))
+
+
+def _unique(entries: list[tuple[tuple[int, int], str]]) -> dict[tuple[int, int], str]:
+    materials = dict(entries)
+    return materials if len(materials) == len(entries) else {}
+
+
+def _ams_materials(frame: object) -> dict[tuple[int, int], str]:
+    if not isinstance(frame, dict) or not isinstance(units := frame.get("ams"), list):
+        return {}
+    value = frame.get("tray_exist_bits")
+    try:
+        bits = value if type(value) is int else int(value, 16)
+    except (TypeError, ValueError):
+        return {}
+    if bits <= 0:
+        return {}
+    entries = []
+    for unit in units:
+        if not isinstance(unit, dict) or not isinstance(trays := unit.get("tray"), list):
+            continue
+        for tray in trays:
+            if not isinstance(tray, dict):
+                continue
+            try:
+                unit_id, tray_id = int(unit["id"]), int(tray["id"])
+                bit = tray_flag_bit(unit_id, tray_id, unit_ams_type(unit_id, unit.get("info")))
+            except (KeyError, TypeError, ValueError):
+                continue
+            if bit is None or bit < 0 or not (bits >> bit & 1):
+                continue
+            if isinstance(material := tray.get("tray_type"), str) and material.strip():
+                entries.append(((unit_id, tray_id), material))
+    return _unique(entries)

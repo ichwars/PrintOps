@@ -4,13 +4,13 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { ArrowLeft, Save, Loader2, Search, Shield, AlertTriangle } from 'lucide-react';
 import { api } from '../api/client';
-import type { Permission, PermissionCategory } from '../api/client';
+import type { GroupCreate, GroupUpdate, Permission, PermissionCategory } from '../api/client';
 import { Button } from '../components/Button';
 import { Card } from '../components/Card';
 import { dashboardStyles } from '../components/dashboardStyles';
 import { useToast } from '../contexts/ToastContext';
 import { useIsSidebarCompact } from '../hooks/useIsSidebarCompact';
-import { Checkbox, ScrollArea, TextField } from '../components/ui';
+import { Checkbox, ScrollArea, Switch, TextField } from '../components/ui';
 
 export function GroupEditPage() {
   const { id } = useParams<{ id: string }>();
@@ -25,6 +25,9 @@ export function GroupEditPage() {
   const [description, setDescription] = useState('');
   const [permissions, setPermissions] = useState<Permission[]>([]);
   const [search, setSearch] = useState('');
+  const [materialRestricted, setMaterialRestricted] = useState(false);
+  const [materialTypes, setMaterialTypes] = useState('');
+  const [materialEdited, setMaterialEdited] = useState(false);
   const [initialized, setInitialized] = useState(false);
 
   const { data: groupData, isLoading: groupLoading } = useQuery({
@@ -43,11 +46,13 @@ export function GroupEditPage() {
     setName(groupData.name);
     setDescription(groupData.description || '');
     setPermissions(groupData.permissions);
+    setMaterialRestricted(groupData.filament_type_allowlist != null);
+    setMaterialTypes(groupData.filament_type_allowlist?.join(', ') ?? '');
     setInitialized(true);
   }
 
   const createMutation = useMutation({
-    mutationFn: (data: { name: string; description?: string; permissions: Permission[] }) =>
+    mutationFn: (data: GroupCreate) =>
       api.createGroup(data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['groups'] });
@@ -61,7 +66,7 @@ export function GroupEditPage() {
   });
 
   const updateMutation = useMutation({
-    mutationFn: (data: { name?: string; description?: string; permissions: Permission[] }) =>
+    mutationFn: (data: GroupUpdate) =>
       api.updateGroup(Number(id), data),
     onSuccess: (updatedGroup) => {
       queryClient.invalidateQueries({ queryKey: ['groups'] });
@@ -91,17 +96,22 @@ export function GroupEditPage() {
       showToast(t('groups.toast.enterGroupName'), 'error');
       return;
     }
+    const filament_type_allowlist = materialRestricted
+      ? materialTypes.split(',').map(material => material.trim()).filter(Boolean)
+      : null;
     if (isEditing) {
       updateMutation.mutate({
         name: name !== groupData?.name ? name : undefined,
         description,
-        permissions,
+        permissions: groupData?.is_system ? undefined : permissions,
+        filament_type_allowlist: materialEdited ? filament_type_allowlist : undefined,
       });
     } else {
       createMutation.mutate({
         name,
         description: description || undefined,
         permissions,
+        filament_type_allowlist,
       });
     }
   };
@@ -214,16 +224,34 @@ export function GroupEditPage() {
         </div>
       </div>
 
+      <fieldset className="space-y-3 rounded-lg border border-bambu-dark-tertiary p-4">
+        <legend className="px-1 text-sm font-medium text-white">{t('groups.materialAccess.title')}</legend>
+        <p className="text-sm text-table-secondary">{t('groups.materialAccess.scope')}</p>
+        <Switch
+          label={t('groups.materialAccess.restrict')}
+          checked={materialRestricted}
+          onCheckedChange={(checked) => { setMaterialRestricted(checked); setMaterialEdited(true); }}
+        />
+        {materialRestricted && (
+          <TextField
+            label={t('groups.materialAccess.allowed')}
+            helperText={t('groups.materialAccess.help')}
+            value={materialTypes}
+            onChange={(event) => { setMaterialTypes(event.target.value); setMaterialEdited(true); }}
+          />
+        )}
+      </fieldset>
+
       {/* Toolbar */}
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <span className="text-sm text-table-secondary">
             {t('groups.editor.permissionsSelected', { count: permissions.length })} / {totalPermissions}
           </span>
-          <Button size="sm" variant="ghost" onClick={selectAll}>
+          <Button size="sm" variant="ghost" onClick={selectAll} disabled={groupData?.is_system}>
             {t('groups.editor.selectAll')}
           </Button>
-          <Button size="sm" variant="ghost" onClick={clearAll}>
+          <Button size="sm" variant="ghost" onClick={clearAll} disabled={groupData?.is_system}>
             {t('groups.editor.clearAll')}
           </Button>
         </div>
@@ -259,6 +287,7 @@ export function GroupEditPage() {
                 <div className={`${dashboardStyles.cardHeader} flex items-center justify-between gap-2 rounded-t-xl`}>
                   <div className="flex items-center gap-3">
                     <Checkbox
+                      disabled={groupData?.is_system}
                       checked={fullySelected}
                       indeterminate={partiallySelected}
                       ariaLabel={category.name}
@@ -278,6 +307,7 @@ export function GroupEditPage() {
                       className="flex items-center gap-3 px-2 py-1.5 rounded hover:bg-bambu-dark-secondary cursor-pointer"
                     >
                       <Checkbox
+                        disabled={groupData?.is_system}
                         checked={permissions.includes(perm.value)}
                         onChange={() => togglePermission(perm.value)}
                       />

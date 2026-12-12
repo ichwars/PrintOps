@@ -5,6 +5,7 @@ import { Button } from './Button';
 import { Card } from './Card';
 import { parseUTCDate } from '../utils/date';
 import { queueItemDisplayName } from '../utils/queueItemName';
+import { materialPolicyMessage } from '../utils/materialPolicyMessage';
 
 interface QueueTasksProps {
   items: PrintQueueItem[];
@@ -37,7 +38,7 @@ export function QueueTasks({
 
     const printer = item.printer_id == null ? undefined : printersById.get(item.printer_id);
     const reasons: string[] = [];
-    if (item.waiting_reason && item.wait_requires_attention) reasons.push(item.waiting_reason);
+    if (item.waiting_reason && item.wait_requires_attention) reasons.push(materialPolicyMessage(item.waiting_reason, t) ?? item.waiting_reason);
     if (item.filament_short) reasons.push(t('queue.filamentShort.rowBadge'));
     else if (item.manual_start) reasons.push(t('queue.cardPreview.manual'));
     if (printer && !printer.is_active) reasons.push(t('queue.tasks.inactivePrinter'));

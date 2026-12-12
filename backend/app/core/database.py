@@ -763,7 +763,7 @@ async def run_migrations(conn):
     """
     from sqlalchemy import text
 
-    # Legacy SQLite databases lack the unique index required by settings migration markers.
+    await _safe_execute(conn, "ALTER TABLE groups ADD COLUMN filament_type_allowlist JSON")
     async with conn.begin_nested():
         await conn.execute(text("DELETE FROM settings WHERE id NOT IN (SELECT MIN(id) FROM settings GROUP BY key)"))
     await _safe_execute(conn, "CREATE UNIQUE INDEX IF NOT EXISTS ix_settings_key ON settings(key)")

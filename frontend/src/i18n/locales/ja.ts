@@ -6108,6 +6108,15 @@ export default {
       creating: '作成中...',
       saveChanges: '変更を保存',
     },
+    materialAccess: {
+      title: "材料の使用権限",
+      restrict: "印刷材料を制限する",
+      allowed: "使用できる材料の種類",
+      help: "PLA, PETG のように種類をカンマで区切ります。有効なリストが空の場合、すべての材料が使用できません。",
+      scope: "PrintOps が識別済みのアカウントで開始するジョブに適用されます。仮想プリンターのプロキシ接続と印刷中のジョブは対象外です。",
+      restricted: "ジョブのアカウントに必要な材料の使用権限がありません。",
+      unverified: "このプレートまたは供給経路の材料を確認できませんでした。",
+    },
     form: {
       groupName: 'グループ名',
       groupNamePlaceholder: 'グループ名を入力',

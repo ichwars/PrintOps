@@ -5938,6 +5938,15 @@ export default {
       creating: '생성 중...',
       saveChanges: '변경 사항 저장'
     },
+    materialAccess: {
+      title: "재료 사용 권한",
+      restrict: "인쇄 재료 제한",
+      allowed: "허용된 재료 유형",
+      help: "PLA, PETG처럼 쉼표로 유형을 구분합니다. 활성 목록이 비어 있으면 모든 재료가 제한됩니다.",
+      scope: "PrintOps가 확인된 계정으로 시작하는 작업에 적용됩니다. 가상 프린터 프록시 연결과 이미 진행 중인 인쇄는 이 규칙의 적용 범위 밖입니다.",
+      restricted: "작업 계정에 필요한 재료의 사용 권한이 없습니다.",
+      unverified: "이 플레이트 또는 공급 경로의 재료를 확인할 수 없습니다.",
+    },
     form: {
       groupName: '그룹 이름',
       groupNamePlaceholder: '그룹 이름 입력',
