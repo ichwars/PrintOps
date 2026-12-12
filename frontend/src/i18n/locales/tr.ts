@@ -6111,6 +6111,15 @@ export default {
       creating: 'Oluşturuluyor...',
       saveChanges: 'Değişiklikleri Kaydet',
     },
+    materialAccess: {
+      title: "Malzeme erişimi",
+      restrict: "Baskı malzemelerini kısıtla",
+      allowed: "İzin verilen malzeme türleri",
+      help: "Türleri virgülle ayırın, örneğin PLA, PETG. Etkin ve boş bir liste hiçbir malzemeye izin vermez.",
+      scope: "PrintOps’un bilinen bir hesap için başlattığı işlere uygulanır. Sanal yazıcı proxy bağlantıları ve devam eden baskılar bu kuralın kapsamı dışındadır.",
+      restricted: "İş hesabı gerekli bir malzemeyi kullanamaz.",
+      unverified: "Bu tabla veya besleme için malzeme doğrulanamadı.",
+    },
     form: {
       groupName: 'Grup Adı',
       groupNamePlaceholder: 'Grup adını girin',

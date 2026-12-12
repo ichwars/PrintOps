@@ -6096,6 +6096,15 @@ export default {
       creating: '建立中...',
       saveChanges: '儲存更改',
     },
+    materialAccess: {
+      title: "材料使用權限",
+      restrict: "限制列印材料",
+      allowed: "允許的材料類型",
+      help: "以逗號分隔材料類型，例如 PLA, PETG。啟用的清單為空時，所有材料皆不可用。",
+      scope: "適用於 PrintOps 為已知帳號啟動的工作。虛擬印表機代理連線及進行中的列印不受此規則約束。",
+      restricted: "此工作帳號無權使用所需材料。",
+      unverified: "無法確認此列印板或進料通道的材料。",
+    },
     form: {
       groupName: '群組名稱',
       groupNamePlaceholder: '輸入群組名稱',

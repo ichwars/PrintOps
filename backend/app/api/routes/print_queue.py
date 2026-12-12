@@ -88,11 +88,13 @@ from backend.app.services.queue_announcements import announce_queue_jobs_added
 from backend.app.services.queue_failure_gate import resume_model, resume_printers
 from backend.app.services.queue_item_printer import PRINTER_RESOLVED_DEFAULTS
 from backend.app.services.queue_item_updates import apply_bulk_queue_updates
+from backend.app.services.queue_material_policy import material_allowlist, require_queue_materials
 from backend.app.services.queue_model_candidates import queue_models_match
 from backend.app.services.queue_position import lock_queue_positions, reorder_queue_positions
 from backend.app.services.queue_source_metadata import (
     active_printer_model,
     printed_plate_of_multi_plate_file,
+    resolve_queue_source_path,
     saved_slicer_ams_mapping,
 )
 from backend.app.services.queue_upload_refusal import asks_nothing_new
@@ -234,22 +236,6 @@ async def _assert_can_dispatch_batch_sources(db: AsyncSession, batch_id: int, vi
         await require_archive_source(db, archive_id, visibility)
     for file_id in library_ids:
         await require_library_source(db, file_id, visibility)
-
-
-async def _resolve_source_path(db: AsyncSession, item: PrintQueueItem) -> Path | None:
-    """Resolve an existing queue item's source 3MF on disk, or None."""
-    if item.archive_id:
-        result = await db.execute(select(PrintArchive).where(PrintArchive.id == item.archive_id))
-        archive = result.scalar_one_or_none()
-        if archive:
-            return settings.base_dir / archive.file_path
-    if item.library_file_id:
-        result = await db.execute(LibraryFile.active().where(LibraryFile.id == item.library_file_id))
-        library_file = result.scalar_one_or_none()
-        if library_file:
-            lib_path = Path(library_file.file_path)
-            return lib_path if lib_path.is_absolute() else settings.base_dir / library_file.file_path
-    return None
 
 
 def _source_sliced_for(archive: PrintArchive | None, library_file: LibraryFile | None) -> str | None:
@@ -749,12 +735,15 @@ async def create_queue_items(
                 all_types = existing_types | set(override_types)
                 required_filament_types = json.dumps(sorted(all_types))
 
-    # Validate quantity
+    allowed = await material_allowlist(db, current_user.id if current_user else None)
+    await require_queue_materials(allowed, file_path, plate_id, _queue_json_list(filament_overrides_json))
+    for spec, variant_file, _model in variant_specs:
+        await require_queue_materials(
+            allowed, _print_source_path(variant_file.file_path), spec.plate_id, spec.filament_overrides
+        )
     quantity = max(1, data.quantity)
 
-    # Validate batch_id if provided. Client passes batch_id when adding items
-    # into a pre-created batch (multi-plate auto-batch or "Group as batch" flow).
-    # 404 keeps the existing-id leak surface low.
+    # Validate the batch and keep inaccessible batch IDs indistinguishable from missing IDs.
     batch = None
     batch_id = None
     if data.batch_id is not None:
@@ -1605,7 +1594,7 @@ async def update_queue_item(
         if overrides:
             overrides = overrides_for_plate(
                 overrides,
-                await _resolve_source_path(db, item),
+                await resolve_queue_source_path(db, item),
                 update_data.get("plate_id", item.plate_id),
             )
         update_data["filament_overrides"] = json.dumps(overrides) if overrides else None
@@ -1623,6 +1612,17 @@ async def update_queue_item(
         update_data["print_time_seconds"], _ = queue_source_estimate(
             archive, library_file, update_data["plate_id"], settings.base_dir
         )
+
+    if {"plate_id", "filament_overrides"} & update_data.keys():
+        allowed = await material_allowlist(db, item.created_by_id)
+        if allowed is not None:
+            overrides = _queue_json_list(update_data.get("filament_overrides", item.filament_overrides))
+            await require_queue_materials(
+                allowed,
+                await resolve_queue_source_path(db, item),
+                update_data.get("plate_id", item.plate_id),
+                overrides,
+            )
 
     if update_data:
         conditions = [

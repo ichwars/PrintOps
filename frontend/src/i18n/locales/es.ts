@@ -6117,6 +6117,15 @@ export default {
       creating: 'Creando...',
       saveChanges: 'Guardar cambios',
     },
+    materialAccess: {
+      title: "Acceso a materiales",
+      restrict: "Restringir los materiales de impresión",
+      allowed: "Tipos de material permitidos",
+      help: "Separa los tipos con comas, por ejemplo PLA, PETG. Una lista activa vacía no permite ningún material.",
+      scope: "Se aplica a los trabajos que PrintOps inicia para una cuenta conocida. Las conexiones proxy de impresoras virtuales y las impresiones en curso quedan fuera de esta regla.",
+      restricted: "La cuenta del trabajo no tiene acceso a un material requerido.",
+      unverified: "No se pudo verificar el material de esta placa o alimentación.",
+    },
     form: {
       groupName: 'Nombre del grupo',
       groupNamePlaceholder: 'Introduzca el nombre del grupo',

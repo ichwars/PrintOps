@@ -6145,6 +6145,15 @@ export default {
       creating: 'Erstellen...',
       saveChanges: 'Änderungen speichern',
     },
+    materialAccess: {
+      title: "Materialfreigabe",
+      restrict: "Druckmaterialien beschränken",
+      allowed: "Zugelassene Materialtypen",
+      help: "Typen durch Kommas trennen, zum Beispiel PLA, PETG. Eine aktive, leere Liste gibt kein Material frei.",
+      scope: "Gilt für Aufträge, die PrintOps für ein bekanntes Konto startet. VP-Proxy-Verbindungen und laufende Drucke liegen außerhalb dieser Regel.",
+      restricted: "Dem Auftragskonto fehlt die Freigabe für ein benötigtes Material.",
+      unverified: "Das Material für diese Platte oder Zuführung konnte nicht bestätigt werden.",
+    },
     form: {
       groupName: 'Gruppenname',
       groupNamePlaceholder: 'Gruppennamen eingeben',

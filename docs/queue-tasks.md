@@ -11,3 +11,11 @@ Die Druckerüberschrift öffnet die zugehörige Druckerkarte, wenn du den Drucke
 Unter **Einstellungen → Drucker & Produktion → Druckprozess → Filamentpriorität** kannst du die Priorität aktivieren. Wenn mehrere aufeinanderfolgende automatische Aufträge aus demselben Konto demselben Drucker zugewiesen sind, kann die Warteschlange einen Auftrag vorziehen, dessen Filament der Drucker als geladen meldet. Das Vorziehen speichert keine neue Auftragsposition.
 
 Nach der eingestellten Wartezeit ab Erstellung, standardmäßig 48 Stunden, behält ein Auftrag seine reguläre Reihenfolge. Batches, geplante Aufträge, manuelle Freigaben und Aufträge mit automatischer Druckerwahl begrenzen, welche Aufträge einander überholen dürfen. Vor dem Update angelegte Aufträge behalten ihre bisherige Reihenfolge. Die Prüfungen für Druckerzugriff, Platte, Material und Düse gelten weiterhin. Die Option ist zunächst ausgeschaltet und veranlasst keine zusätzlichen AMS-Lesevorgänge.
+
+## Materialfreigabe pro Benutzergruppe
+
+In der Gruppenverwaltung kannst du die von einem bekannten Konto über PrintOps gestarteten Druckaufträge auf eine Liste von Materialtypen beschränken. Die Regel ist pro Gruppe zunächst ausgeschaltet. Bei mehreren aktiven Regeln gelten die ausdrücklich freigegebenen Typen aus diesen Gruppen. Eine aktive, leere Liste gibt kein Material frei. Trage die Materialtypen so ein, wie sie in der Druckdatei und am Drucker gemeldet werden. Groß- und Kleinschreibung spielen beim Vergleich keine Rolle.
+
+PrintOps prüft die gewählte Platte und das tatsächlich für den Start zugeordnete Material. Fehlende oder widersprüchliche Materialdaten halten den Auftrag zur Prüfung an. Die Bestätigung einer zu kleinen Restmenge gilt weiterhin nur für die entsprechende Druckprüfung. Der Geltungsbereich ist der von PrintOps gesteuerte Start mit bekanntem Auftragskonto. Über den VP-Proxy übertragene Starts, Aufträge ohne bekannten Kontobezug und bereits laufende Drucke liegen außerhalb dieser Regel.
+
+Die Freigabe erfordert einen aktuellen Bericht der laufenden Druckerverbindung mit Materialtyp und belegter Zuführung. Zusammengeführte Altdaten reichen für die Freigabe nicht aus. Bei externen Zuführungen ohne ausdrückliche Belegungsmeldung bleibt der Auftrag wartend. Die Geräteabnahme der unterstützten Firmware- und AMS-Kombinationen steht aus.

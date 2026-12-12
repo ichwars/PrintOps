@@ -6096,6 +6096,15 @@ export default {
       creating: 'Creazione...',
       saveChanges: 'Salva modifiche',
     },
+    materialAccess: {
+      title: "Accesso ai materiali",
+      restrict: "Limita i materiali di stampa",
+      allowed: "Tipi di materiale consentiti",
+      help: "Separa i tipi con virgole, ad esempio PLA, PETG. Un elenco attivo vuoto non consente alcun materiale.",
+      scope: "Si applica ai lavori avviati da PrintOps per un account noto. Le connessioni proxy delle stampanti virtuali e le stampe in corso sono escluse.",
+      restricted: "L’account del lavoro non può usare un materiale richiesto.",
+      unverified: "Impossibile verificare il materiale per questo piatto o alimentatore.",
+    },
     form: {
       groupName: 'Nome gruppo',
       groupNamePlaceholder: 'Inserisci nome gruppo',

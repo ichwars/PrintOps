@@ -6176,6 +6176,15 @@ export default {
       creating: "Maken...",
       saveChanges: "Wijzigingen opslaan",
     },
+    materialAccess: {
+      title: "Materiaaltoegang",
+      restrict: "Printmaterialen beperken",
+      allowed: "Toegestane materiaaltypen",
+      help: "Scheid typen met komma’s, bijvoorbeeld PLA, PETG. Een actieve lege lijst staat geen materiaal toe.",
+      scope: "Geldt voor taken die PrintOps voor een bekend account start. VP-proxyverbindingen en lopende prints vallen buiten deze regel.",
+      restricted: "Het taakaccount mag een vereist materiaal niet gebruiken.",
+      unverified: "Het materiaal voor deze plaat of toevoer kon niet worden gecontroleerd.",
+    },
     form: {
       groupName: "Groepsnaam",
       groupNamePlaceholder: "Voer groepsnaam in",

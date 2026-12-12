@@ -82,6 +82,25 @@ describe('GroupEditPage', () => {
     );
   });
 
+  it('explains the scope and persists an active empty material allowlist', async () => {
+    const user = userEvent.setup();
+    const requests: Array<Record<string, unknown>> = [];
+    server.use(http.post('/api/v1/groups/', async ({ request }) => {
+      const body = await request.json() as Record<string, unknown>;
+      requests.push(body);
+      return HttpResponse.json({ ...mockGroup, ...body, is_system: false });
+    }));
+    render(<GroupEditPage />);
+    expect(await screen.findByText(/VP proxy connections and already running prints/)).toBeInTheDocument();
+    const toggle = screen.getByRole('switch', { name: 'Restrict print materials' });
+    expect(toggle).not.toBeChecked();
+    await user.click(toggle);
+    expect(screen.getByLabelText('Allowed material types')).toHaveValue('');
+    await user.type(screen.getByPlaceholderText('Enter group name'), 'Fixture materials');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(requests[0]).toMatchObject({ filament_type_allowlist: [] }));
+  });
+
   describe('create mode', () => {
     it('renders create title when no id param', async () => {
       render(<GroupEditPage />);
@@ -218,6 +237,16 @@ describe('GroupEditPage', () => {
 
   describe('cache invalidation after save (#1083)', () => {
     it('primes the single-group detail cache with the update response body', async () => {
+      const patches: Array<Record<string, unknown>> = [];
+      const editable = { ...mockGroup, is_system: false };
+      server.use(
+        http.get('/api/v1/groups/2', () => HttpResponse.json(editable)),
+        http.patch('/api/v1/groups/:id', async ({ request }) => {
+          const body = await request.json() as Record<string, unknown>;
+          patches.push(body);
+          return HttpResponse.json({ ...editable, ...body });
+        }),
+      );
       // Regression for #1083: before the fix, onSuccess only invalidated the
       // ['groups'] list query. The ['group', id] detail cache stayed stale
       // under the global 60s staleTime, so reopening the editor showed the
@@ -278,6 +307,7 @@ describe('GroupEditPage', () => {
       const cached = queryClient.getQueryData(['group', '2']) as { permissions: string[] } | undefined;
       expect(cached).toBeDefined();
       expect(cached!.permissions).toContain('archives:read');
+      expect(patches[0]).not.toHaveProperty('filament_type_allowlist');
     });
   });
 });

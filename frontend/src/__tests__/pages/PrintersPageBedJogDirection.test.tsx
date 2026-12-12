@@ -22,6 +22,10 @@ const idleStatus = {
 
 async function openJogControls(model: string) {
   const requests: URLSearchParams[] = [];
+  let printerStatusRequested!: () => void;
+  const printerStatusRequest = new Promise<void>((resolve) => {
+    printerStatusRequested = resolve;
+  });
   server.use(
     http.get('/api/v1/printers/', () => HttpResponse.json([{
       id: 1,
@@ -38,7 +42,10 @@ async function openJogControls(model: string) {
       created_at: '2024-01-01T00:00:00Z',
       updated_at: '2024-01-01T00:00:00Z',
     }])),
-    http.get('/api/v1/printers/:id/status', () => HttpResponse.json(idleStatus)),
+    http.get('/api/v1/printers/:id/status', () => {
+      printerStatusRequested();
+      return HttpResponse.json(idleStatus);
+    }),
     http.get('/api/v1/queue/', () => HttpResponse.json([])),
     http.post('/api/v1/printers/:id/bed-jog', ({ request }) => {
       requests.push(new URL(request.url).searchParams);
@@ -48,6 +55,7 @@ async function openJogControls(model: string) {
 
   const user = userEvent.setup();
   render(<PrintersPage />);
+  await printerStatusRequest;
   await user.click(await screen.findByTitle('Jog Controls'));
   return { user, requests };
 }

@@ -886,8 +886,8 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
                 except Exception as e:
                     logger.error("[%s] Error handling AMS data from print: %s", self.serial_number, e)
 
-            # Handle vir_slot (H2-series external spool data) — list of external trays
-            # Process vir_slot FIRST so it takes priority over vt_tray
+            self.state.material_feed_evidence.observe_external(print_data, self.state.connection_generation)
+            # The H2-series vir_slot list takes priority over vt_tray.
             if "vir_slot" in print_data:
                 vir_slot = print_data["vir_slot"]
                 if isinstance(vir_slot, list) and vir_slot:
@@ -1387,15 +1387,13 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
         """
         import hashlib
 
-        # Handle nested ams structure: {"ams": {"ams": [...]}} or {"ams": [...]}
-        # Also handle P1S partial updates: {"tray_now": ..., "tray_tar": ...} without "ams" key
         ams_list = None
         if isinstance(ams_data, dict):
             if "ams" in ams_data:
                 ams_list = ams_data["ams"]
                 self._normalize_a2l_am_units(ams_list)
                 apply_rack_ams_zone_fields(ams_list, dict(self.tray_layout.units))
-            # Log all AMS dict fields to debug tray_now for H2D dual-nozzle
+            self.state.material_feed_evidence.observe_ams(ams_data, self.state.connection_generation)
             non_list_fields = {k: v for k, v in ams_data.items() if k != "ams"}
             if non_list_fields:
                 logger.debug("[%s] AMS dict fields: %s", self.serial_number, non_list_fields)
@@ -1511,6 +1509,7 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
             ams_list = ams_data
             self._normalize_a2l_am_units(ams_list)
             apply_rack_ams_zone_fields(ams_list, dict(self.tray_layout.units))
+            self.state.material_feed_evidence.observe_ams(ams_data, self.state.connection_generation)
         else:
             logger.warning("[%s] Unexpected AMS data format: %s", self.serial_number, type(ams_data))
             return

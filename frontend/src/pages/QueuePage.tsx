@@ -21,6 +21,7 @@ import {
 import { CSS } from '@dnd-kit/utilities';
 import { compareQueueOrder } from '../utils/queueOrder';
 import { queueItemDisplayName } from '../utils/queueItemName';
+import { materialPolicyMessage } from '../utils/materialPolicyMessage';
 import { useQueueHistory } from '../hooks/useQueueHistory';
 import { QueueDuplicateButton } from '../components/QueueDuplicateButton';
 import { QueueMaterialsSummary } from '../components/QueueMaterialsSummary';
@@ -686,11 +687,10 @@ function SortableQueueItem({
 
           <QueueFilamentNotes item={item} printerStatus={status} t={t} />
 
-          {/* Waiting reason for model-based assignments */}
           {item.waiting_reason && item.status === 'pending' && (
             <p className="text-[10px] sm:text-xs text-purple-700 dark:text-purple-400 mt-1.5 sm:mt-2 flex items-start gap-1">
               <AlertCircle className="w-3 h-3 mt-0.5 flex-shrink-0" />
-              <span>{item.waiting_reason}</span>
+              <span>{materialPolicyMessage(item.waiting_reason, t) ?? item.waiting_reason}</span>
             </p>
           )}
 
