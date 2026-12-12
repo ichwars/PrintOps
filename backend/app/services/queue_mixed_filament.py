@@ -8,22 +8,36 @@ from xml.etree.ElementTree import Element, ParseError
 import defusedxml.ElementTree as ET
 from defusedxml.common import DefusedXmlException
 
+from backend.app.services.bambu_state import PrinterState
 from backend.app.utils.printer_models import normalize_printer_model, normalize_printer_model_id
-from backend.app.utils.tray_ids import EXTERNAL_DEPUTY_ID
+from backend.app.utils.tray_ids import EXTERNAL_DEPUTY_ID, TrayLayout
 
 _SLICE_INFO = "Metadata/slice_info.config"
 _MAX_SLICE_INFO_BYTES = 2 * 1024 * 1024
 
 
 def pad_p3c_mixed_ams_mapping(
-    mapping, source_path: Path, plate_id: int, printer_model: str | None, use_ams: bool, status
+    mapping,
+    source_path: Path,
+    plate_id: int,
+    printer_model: str | None,
+    use_ams: bool,
+    status: PrinterState | None,
 ):
     """Append placeholders for a proven virtual suffix, retaining the stored mapping."""
     if not use_ams or not isinstance(mapping, list) or not mapping:
         return mapping
     if normalize_printer_model(normalize_printer_model_id(printer_model)) != "P3C":
         return mapping
-    if (getattr(status, "raw_data", None) or {}).get("ams") == []:
+    if status is None or not status.connected:
+        return mapping
+    units = status.raw_data.get("ams")
+    if not isinstance(units, list) or not units:
+        return mapping
+    layout = TrayLayout.from_units(unit for unit in units if isinstance(unit, dict))
+    if layout.rack or len(layout.units) != len(units):
+        return mapping
+    if any(not 0 <= unit_id < EXTERNAL_DEPUTY_ID for unit_id, _ in layout.units):
         return mapping
 
     try:

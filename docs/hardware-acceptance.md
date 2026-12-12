@@ -46,9 +46,10 @@ gemeldeten Werte festgehalten; Modellnamen ersetzen diese Daten nicht.
 
 Für [#434](https://github.com/ichwars/PrintOps/issues/434) ergänzt die Queue
 beim Start mit AMS den Platzhalter für eindeutig belegte virtuelle Slots am
-Ende der Zuordnung. Maßgeblich sind die Slicer-Metadaten der ausgewählten
-Platte. Die Regression verwendet einen synthetischen P3C-Würfel aus Bambu
-Studio 02.09.02.65 mit zwei physischen PLA-Spulen und einem virtuellen Mix.
+Ende der Zuordnung. Dafür braucht PrintOps eine gemeldete AMS-Einheit und
+die Slicer-Metadaten der ausgewählten Platte. Die Regression verwendet
+einen synthetischen P3C-Würfel aus Bambu Studio 02.09.02.65 mit zwei
+physischen PLA-Spulen und einem virtuellen Mix.
 
 Die Geräteabnahme bleibt offen. Sie erfordert einen P3C mit dokumentiertem
 Firmware- und AMS-Stand, einen erfolgreichen Druckstart für diese Platte und

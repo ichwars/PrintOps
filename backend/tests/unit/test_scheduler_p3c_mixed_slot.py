@@ -2,7 +2,6 @@
 
 import json
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import MagicMock
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile
@@ -12,6 +11,7 @@ import pytest
 from backend.app.models.print_queue import PrintQueueItem
 from backend.app.models.printer import Printer
 from backend.app.services.bambu_mqtt import BambuMQTTClient
+from backend.app.services.bambu_state import PrinterState
 from backend.app.services.filament_requirements import extract_filament_requirements
 from backend.app.services.queue_mixed_filament import pad_p3c_mixed_ams_mapping
 from backend.tests.unit.test_scheduler_cancel_race import _dispatch, queue_factory  # noqa: F401
@@ -23,7 +23,7 @@ FIXTURE = Path(__file__).parents[1] / "_fixtures" / "p3c_mixed_slot_slice_info.x
 
 def _write_archive(path, case):
     slice_info = FIXTURE.read_bytes()
-    if case not in {"native", "corrupt", "missing"}:
+    if case not in {"native", "corrupt", "missing", "missing_ams"}:
         root = ET.fromstring(slice_info)
         plate = root.find("plate")
         slot_count = plate.find("metadata[@key='filament_maps']")
@@ -67,6 +67,7 @@ def _write_archive(path, case):
         ("native", 1, "N11", True, [8, 3], [8, 3, -1]),
         ("other_plate", 1, "P3C", True, [8, 3], [8, 3, -1]),
         ("other_plate", 2, "P3C", True, [8, 3], [8, 3]),
+        ("missing_ams", 1, "P3C", True, [8, 3], [8, 3]),
         ("native", 1, "H3C", True, [8, 3], [8, 3]),
         ("native", 1, "P3C", False, [8, 3], [8, 3]),
         ("native", 1, "P3C", True, [8, 3, -1], [8, 3, -1]),
@@ -108,8 +109,13 @@ async def test_mixed_slot_changes_only_the_wire_mapping(
     mqtt = BambuMQTTClient("127.0.0.1", "SYNTHETIC-P3C", "test", model=model)
     mqtt._client = MagicMock()
     mqtt.state.connected = True
+    if case != "missing_ams":
+        mqtt.state.raw_data["ams"] = [
+            {"id": "0", "tray": [{"id": "3", "tray_type": "PLA"}]},
+            {"id": "2", "tray": [{"id": "0", "tray_type": "PLA"}]},
+        ]
     ctx.start_print.side_effect = lambda _printer_id, filename, **opts: mqtt.start_print(filename, **opts)
-    await _dispatch(ctx)
+    await _dispatch(ctx, printer_status=mqtt.state)
     ctx.start_print.assert_called_once()
     assert ctx.start_print.call_args.kwargs["ams_mapping"] == expected
     mqtt._client.publish.assert_called_once()
@@ -131,8 +137,21 @@ async def test_mixed_slot_changes_only_the_wire_mapping(
         assert (await db.get(PrintQueueItem, ctx.queue_item_id)).ams_mapping == stored
 
 
-def test_reported_disconnected_ams_keeps_wire_mapping(tmp_path):
+@pytest.mark.parametrize(
+    "status",
+    [
+        None,
+        PrinterState(connected=True),
+        PrinterState(connected=True, raw_data={"ams": []}),
+        PrinterState(connected=True, raw_data={"ams": {"ams": [{"id": "0"}]}}),
+        PrinterState(connected=True, raw_data={"ams": [{}]}),
+        PrinterState(connected=True, raw_data={"ams": [{"id": "0"}, None]}),
+        PrinterState(connected=True, raw_data={"ams": [{"id": "255"}]}),
+        PrinterState(connected=False, raw_data={"ams": [{"id": "0"}]}),
+    ],
+)
+def test_missing_or_ambiguous_ams_report_keeps_wire_mapping(tmp_path, status):
     path = tmp_path / "p3c.3mf"
     _write_archive(path, "native")
     mapping = [8, 3]
-    assert pad_p3c_mixed_ams_mapping(mapping, path, 1, "P3C", True, SimpleNamespace(raw_data={"ams": []})) is mapping
+    assert pad_p3c_mixed_ams_mapping(mapping, path, 1, "P3C", True, status) is mapping
