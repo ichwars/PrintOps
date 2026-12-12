@@ -82,6 +82,8 @@ from backend.app.utils.threemf_tools import (
     extract_embedded_presets_from_3mf,
     extract_nozzle_mapping_from_3mf,
     extract_project_filaments_from_3mf,
+    extract_source_filament_slots,
+    extract_support_filament_slots_from_3mf,
     names_carry_gcode,
 )
 
@@ -3935,34 +3937,32 @@ async def get_filament_requirements(
                                 }
                             )
 
-            # Unsliced project files: see library.py for full rationale.
-            # Return the FULL project_settings.config slot list with a
-            # used_in_plate flag derived from the preview slice; the
-            # CLI needs every slot pre-filled to avoid silent default
-            # substitution.
+            # Keep all project slots for CLI defaults. Mark the ones
+            # used by the source plate, falling back to the preview.
             if not filaments:
                 project_filaments = extract_project_filaments_from_3mf(zf)
                 used_slot_ids: set[int] = set()
                 if project_filaments and plate_id is not None:
-                    preview = await _try_preview_slice_filaments(
-                        db,
-                        kind="archive",
-                        source_id=archive_id,
-                        plate_id=plate_id,
-                        file_path=file_path,
-                        request_id=request_id,
-                    )
-                    if preview is not None:
-                        used_slot_ids = {f["slot_id"] for f in preview}
+                    used_slot_ids = extract_source_filament_slots(zf, plate_id)
+                    if not used_slot_ids:
+                        preview = await _try_preview_slice_filaments(
+                            db,
+                            kind="archive",
+                            source_id=archive_id,
+                            plate_id=plate_id,
+                            file_path=file_path,
+                            request_id=request_id,
+                        )
+                        if preview:
+                            used_slot_ids = {f["slot_id"] for f in preview} | extract_support_filament_slots_from_3mf(
+                                zf
+                            )
                 fallback_all_used = not used_slot_ids
                 for f in project_filaments:
                     f["used_in_plate"] = fallback_all_used or f["slot_id"] in used_slot_ids
                 filaments = project_filaments
 
-            # Sort by slot ID
             filaments.sort(key=lambda x: x["slot_id"])
-
-            # Enrich with nozzle mapping for dual-nozzle printers
             nozzle_mapping = extract_nozzle_mapping_from_3mf(zf, plate_id=plate_id)
             if nozzle_mapping:
                 for filament in filaments:

@@ -7440,6 +7440,9 @@ export default {
 
   // Inventory
   inventory: {
+    nozzleTempMin: 'Minimum nozzle temperature',
+    nozzleTempMax: 'Maximum nozzle temperature',
+    nozzleRangeError: 'Enter positive whole numbers. The minimum must not exceed the maximum.',
     title: 'Spool Inventory',
     subtitle: 'Manage your spools',
     addToInventory: 'Add to Inventory',

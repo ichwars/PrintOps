@@ -48,12 +48,15 @@ async def ensure_spoolman_drying_fields(client: SpoolmanClient) -> None:
 
 
 def _assignment_filter(model, timestamp, printer_id: int, cycle: DryingCycleEnd) -> tuple:
-    return (
+    conditions = (
         model.printer_id == printer_id,
         model.ams_id == cycle.ams_id,
         timestamp <= cycle.first_observed_at,
         model.tray_id.not_in(cycle.excluded_slots),
     )
+    if cycle.included_slots is not None:
+        return (*conditions, model.tray_id.in_(cycle.included_slots))
+    return conditions
 
 
 async def _stamp_native(db: AsyncSession, printer_id: int, cycle: DryingCycleEnd) -> int:
@@ -100,6 +103,8 @@ async def _stamp_spoolman(spool_ids: set[int], cycle: DryingCycleEnd) -> int:
 
 
 async def record_drying_cycle(db: AsyncSession, printer_id: int, cycle: DryingCycleEnd) -> int:
+    if cycle.included_slots == frozenset():
+        return 0
     async with get_ams_assignment_lock(printer_id):
         spoolman = await spoolman_owns_assignments(db)
         if spoolman:

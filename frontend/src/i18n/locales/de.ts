@@ -7405,6 +7405,9 @@ useEmbedded: 'Datei-eigene Einstellungen verwenden',
 
   // Inventar
   inventory: {
+    nozzleTempMin: 'Minimale Düsentemperatur',
+    nozzleTempMax: 'Maximale Düsentemperatur',
+    nozzleRangeError: 'Gib positive ganze Zahlen ein. Das Minimum darf das Maximum nicht überschreiten.',
     title: 'Spulen-Inventar',
     subtitle: 'Verwalten Sie Ihre Spulen',
     addToInventory: 'Zum Inventar hinzufügen',

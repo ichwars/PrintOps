@@ -7442,6 +7442,9 @@ export default {
 
   // Inventory
   inventory: {
+    nozzleTempMin: 'Minimale nozzletemperatuur',
+    nozzleTempMax: 'Maximale nozzletemperatuur',
+    nozzleRangeError: 'Voer positieve gehele getallen in. Het minimum mag niet hoger zijn dan het maximum.',
     title: "Spoelvoorraad",
     subtitle: "Beheer je spoelen",
     addToInventory: "Aan voorraad toevoegen",

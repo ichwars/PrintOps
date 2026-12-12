@@ -23,6 +23,7 @@ vi.mock('../../api/client', () => ({
     getAuthStatus: vi.fn().mockResolvedValue({ auth_enabled: false }),
     getCloudStatus: vi.fn().mockResolvedValue({ is_authenticated: false }),
     getFilamentPresets: vi.fn().mockResolvedValue([]),
+    getPresetNozzleRange: vi.fn().mockResolvedValue({ nozzle_temp_min: null, nozzle_temp_max: null }),
     getSpoolCatalog: vi.fn().mockResolvedValue([]),
     getLocations: vi.fn().mockResolvedValue([]),
     getColorCatalog: vi.fn().mockResolvedValue([]),
@@ -1619,5 +1620,56 @@ describe('SpoolFormModal retains saved targets after a model preset failure', ()
     expect(api.saveSpoolmanFilamentPresets).toHaveBeenLastCalledWith(88, [
       { printer_model: 'P2S', slicer_filament: null, slicer_filament_name: null },
     ]);
+  });
+});
+
+
+describe('SpoolFormModal nozzle temperature range', () => {
+  const withRange = { ...existingSpool, nozzle_temp_min: 195, nozzle_temp_max: 230 };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(api.getPresetNozzleRange).mockResolvedValue({ nozzle_temp_min: 200, nozzle_temp_max: 240 });
+    vi.mocked(api.getSpoolFilamentPresets).mockResolvedValue([]);
+  });
+
+  it('omits the range on an unrelated edit', async () => {
+    render(<SpoolFormModal isOpen onClose={vi.fn()} mode="edit" spool={withRange} currencySymbol="$" />);
+    expect(screen.getByRole('spinbutton', { name: 'Minimum nozzle temperature' })).toHaveValue(195);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.updateSpool).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(api.updateSpool).mock.calls[0][1]).not.toHaveProperty('nozzle_temp_min');
+    expect(vi.mocked(api.updateSpool).mock.calls[0][1]).not.toHaveProperty('nozzle_temp_max');
+    expect(api.getPresetNozzleRange).not.toHaveBeenCalled();
+  });
+
+  it('copies a partial stored range without pulling another value from the preset', async () => {
+    const source = { ...withRange, nozzle_temp_max: null };
+    render(<SpoolFormModal isOpen onClose={vi.fn()} mode="copy" spool={source} currencySymbol="$" />);
+    const save = screen.getByRole('button', { name: 'Copy Spool' });
+    await waitFor(() => expect(save).toBeEnabled());
+    fireEvent.click(save);
+    await waitFor(() => expect(api.createSpool).toHaveBeenCalledWith(
+      expect.objectContaining({ nozzle_temp_min: 195, nozzle_temp_max: null }),
+    ));
+  });
+
+  it('shows the preset suggestion and saves the values chosen manually', async () => {
+    render(<SpoolFormModal isOpen onClose={vi.fn()} mode="edit" spool={existingSpool} currencySymbol="$" />);
+    const min = screen.getByRole('spinbutton', { name: 'Minimum nozzle temperature' });
+    const max = screen.getByRole('spinbutton', { name: 'Maximum nozzle temperature' });
+    await waitFor(() => expect(min).toHaveValue(200));
+    expect(max).toHaveValue(240);
+    const save = screen.getByRole('button', { name: 'Save' });
+    fireEvent.change(min, { target: { value: '250' } });
+    fireEvent.click(save);
+    expect(screen.getByText('Enter positive whole numbers. The minimum must not exceed the maximum.')).toBeVisible();
+    expect(api.updateSpool).not.toHaveBeenCalled();
+    fireEvent.change(min, { target: { value: '' } });
+    fireEvent.change(max, { target: { value: '245' } });
+    fireEvent.click(save);
+    await waitFor(() => expect(api.updateSpool).toHaveBeenCalledWith(
+      existingSpool.id, expect.objectContaining({ nozzle_temp_min: null, nozzle_temp_max: 245 }),
+    ));
   });
 });

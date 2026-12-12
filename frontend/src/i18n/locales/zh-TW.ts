@@ -7356,6 +7356,9 @@ useEmbedded: '使用檔案內建設定',
 
   // Inventory
   inventory: {
+    nozzleTempMin: '最低噴嘴溫度',
+    nozzleTempMax: '最高噴嘴溫度',
+    nozzleRangeError: '請輸入正整數。最低溫度不得高於最高溫度。',
     title: '耗材庫存',
     subtitle: '管理您的料盤',
     addToInventory: '新增至庫存',

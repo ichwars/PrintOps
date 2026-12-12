@@ -7368,6 +7368,9 @@ useEmbedded: 'ファイル内蔵設定を使用',
 
   // Inventory
   inventory: {
+    nozzleTempMin: 'ノズルの最低温度',
+    nozzleTempMax: 'ノズルの最高温度',
+    nozzleRangeError: '正の整数を入力してください。最低温度は最高温度以下にしてください。',
     title: 'スプール在庫管理',
     subtitle: 'スプールを管理',
     addToInventory: '在庫に追加',

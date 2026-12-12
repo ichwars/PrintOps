@@ -116,3 +116,54 @@ async def test_spoolman_marks_only_original_spools_and_keeps_other_extra(db_sess
     assert mapped["last_dried_temp"] == 60 and mapped["last_dried_hours"] == 8
     assert spools[101]["extra"]["tag"] == '"original"'
     client.update_spool_full.assert_awaited_once()
+
+
+@pytest.mark.parametrize("zone", [[5, "7"], []])
+async def test_rack_drying_records_only_the_dryer_slots(zone, db_session, printer_factory):
+    printer = await printer_factory()
+    spools = {slot: Spool(material="PLA") for slot in (1, 5, 6, 7)}
+    db_session.add_all(spools.values())
+    await db_session.flush()
+    for slot, spool in spools.items():
+        db_session.add(
+            SpoolAssignment(
+                spool_id=spool.id,
+                printer_id=printer.id,
+                ams_id=32,
+                tray_id=slot,
+                created_at=utcnow_naive() - timedelta(hours=1),
+            )
+        )
+    await db_session.commit()
+    completed = []
+    client = BambuMQTTClient("192.0.2.1", "FIXTURE-RACK", "fixture", on_drying_cycle_end=completed.append)
+
+    for remaining, reported_zone in ((60, zone), (1, []), (0, [])):
+        unit = {"id": "32", "dry_time": remaining, "dry_zone_slots": reported_zone}
+        observe_ams_drying(client, [unit], [unit])
+
+    assert len(completed) == 1
+    assert completed[0].included_slots == (frozenset({5, 7}) if zone else frozenset())
+    assert await spool_drying.record_drying_cycle(db_session, printer.id, completed[0]) == (2 if zone else 0)
+    for slot, spool in spools.items():
+        await db_session.refresh(spool)
+        assert bool(spool.last_dried_at) is (bool(zone) and slot in {5, 7})
+
+
+async def test_spoolman_ignores_rack_slots_outside_the_dryer(db_session, printer_factory, monkeypatch):
+    printer = await printer_factory(spoolman_enabled=True)
+    for slot in (1, 5, 6, 7):
+        await upsert_spoolman_slot(db_session, (printer.id, 32, slot), 100 + slot)
+    await db_session.commit()
+    observed = utcnow_naive()
+    client = SpoolmanClient("http://fixture.invalid")
+    monkeypatch.setattr(client, "ensure_extra_field", AsyncMock(return_value=True))
+    monkeypatch.setattr(client, "get_spool", AsyncMock(return_value={"extra": {}}))
+    monkeypatch.setattr(client, "update_spool_full", AsyncMock())
+    monkeypatch.setattr(spool_drying, "get_spoolman_client", AsyncMock(return_value=client))
+    record = DryingCycleEnd(
+        32, observed, observed + timedelta(hours=1), frozenset(), 60, 1.0, included_slots=frozenset({5, 7})
+    )
+
+    assert await spool_drying.record_drying_cycle(db_session, printer.id, record) == 2
+    assert [call.kwargs["spool_id"] for call in client.update_spool_full.await_args_list] == [105, 107]

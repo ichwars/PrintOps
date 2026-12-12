@@ -169,6 +169,19 @@ class BambuCloudAuthError(BambuCloudError):
     pass
 
 
+class BambuCloudPresetUpdateError(BambuCloudError):
+    """The replacement failed after the original preset was deleted."""
+
+    def __init__(self, restored_id: str | None, preset_type: str):
+        message = "Failed to update setting."
+        message += (
+            " The previous preset was restored." if restored_id else " The previous preset could not be restored."
+        )
+        super().__init__(message)
+        self.restored_id = restored_id
+        self.preset_type = preset_type
+
+
 def _cloud_json(response: httpx.Response) -> dict:
     try:
         data = response.json()
@@ -853,26 +866,24 @@ class BambuCloudService:
             # Delete the old setting FIRST to avoid name conflicts
             await self.delete_setting(setting_id)
 
-            # Create new setting via POST
-            payload = {
-                "type": preset_type,
-                "name": updated_name,
-                "version": current.get("version", "2.0.0.0"),
-                "base_id": current.get("base_id", ""),
-                "setting": updated_setting,
-            }
+            version = current.get("version", "2.0.0.0")
+            base_id = current.get("base_id", "")
+            try:
+                data = await self.create_setting(preset_type, updated_name, base_id, updated_setting, version)
+            except BambuCloudError as error:
+                restored_id = None
+                try:
+                    restored = await self.create_setting(
+                        preset_type, current.get("name", "Untitled"), base_id, current.get("setting", {}), version
+                    )
+                    restored_id = restored.get("setting_id")
+                except BambuCloudError:
+                    logger.warning("Bambu Cloud refused to restore a preset after a failed edit")
+                raise BambuCloudPresetUpdateError(restored_id, preset_type) from error
 
-            response = await self._client.post(
-                f"{self.base_url}/v1/iot-service/api/slicer/setting", headers=self._get_headers(), json=payload
-            )
-
-            data = _cloud_json(response)
-
-            if response.status_code == 200:
-                return data
-
-            error_msg = data.get("message") or data.get("error") or f"HTTP {response.status_code}"
-            raise BambuCloudError(f"Failed to update setting: {error_msg}")
+            data.setdefault("name", updated_name)
+            data["type"] = preset_type
+            return data
 
         except httpx.RequestError as error:
             raise BambuCloudError("Bambu Cloud is unreachable") from error

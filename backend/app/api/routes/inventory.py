@@ -13,6 +13,7 @@ from sqlalchemy.orm import selectinload
 
 from backend.app.api.routes import filament_profile_defaults, inventory_stocktake, inventory_usage
 from backend.app.api.routes._spoolman_helpers import _spoolman_is_enabled as _spoolman_is_enabled
+from backend.app.api.routes.inventory_preset_range import router as preset_range_router
 from backend.app.core.auth import (
     OwnershipAccess,
     RequireAnyPermissionIfAuthEnabled,
@@ -112,9 +113,8 @@ router = APIRouter(prefix="/inventory", tags=["inventory"])
 router.include_router(filament_profile_defaults.router)
 router.include_router(inventory_usage.router)
 router.include_router(inventory_stocktake.router)
+router.include_router(preset_range_router)
 
-# Bounded read size for the CSV import body so a chunked upload with no
-# Content-Length can't stream past the cap into memory before we notice.
 _CSV_UPLOAD_CHUNK_BYTES = 64 * 1024
 
 FILAMENT_COLORS_API = "https://filamentcolors.xyz/api"

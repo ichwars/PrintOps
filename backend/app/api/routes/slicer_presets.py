@@ -79,6 +79,11 @@ _cloud_cache: dict[tuple[int, str], tuple[float, dict[str, list[UnifiedPreset]]]
 _orca_cloud_cache: dict[tuple[int, str], tuple[float, dict[str, list[UnifiedPreset]]]] = {}
 
 
+def invalidate_cloud_presets_for_user(user_id: int) -> None:
+    for key in [key for key in _cloud_cache if key[0] == user_id]:
+        del _cloud_cache[key]
+
+
 def _token_fingerprint(token: str) -> str:
     """Short stable hash of the cloud token for use as a cache-key component.
     Storing only the hash means we can safely keep multiple per-(user, token)

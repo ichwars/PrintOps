@@ -149,6 +149,7 @@ def test_daily_reset_does_not_reset_the_lifetime_counter():
     from backend.app.services.mqtt_smart_plug import MQTTSmartPlugService, mqtt_meter_reading
 
     service = MQTTSmartPlugService()
+    service.client = MagicMock()
     plug = _plug(
         mqtt_energy_topic="meter/telemetry",
         mqtt_energy_path="ENERGY.Today",
@@ -158,7 +159,7 @@ def test_daily_reset_does_not_reset_the_lifetime_counter():
     subscribe_plug_to_mqtt(service, plug)
 
     def receive(payload):
-        service._on_message(MagicMock(), None, SimpleNamespace(topic="meter/telemetry", payload=payload))
+        service._on_message(service.client, None, SimpleNamespace(topic="meter/telemetry", payload=payload))
         return mqtt_meter_reading(plug, service.get_plug_data(plug.id))
 
     before = receive(b'{"ENERGY":{"Today":1.5,"Total":20000}}')
