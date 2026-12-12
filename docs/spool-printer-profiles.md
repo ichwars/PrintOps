@@ -46,6 +46,17 @@ and closes only after the requested profiles are saved.
 The assignment paths and slot display use the same model resolver. RFID paths
 keep the firmware's tag metadata and use existing calibration selection commands.
 
+Bei einer verzögerten Zuordnung in der internen Spulenverwaltung lädt PrintOps
+das Cloud-Preset nur für das ursprüngliche Konto oder den ursprünglichen
+API-Schlüssel mit gültiger Cloud- und Druckerfreigabe. Ein geändertes Preset
+erfordert eine neue Zuordnung, um diese Freigabe anzuwenden. Bestehende
+Zuordnungen ohne gespeicherte Freigabe verwenden die lokale Auflösung.
+
+When an internal inventory assignment is deferred, PrintOps resolves the cloud
+preset under the original user or API key with current cloud and printer access.
+Assign the spool again to authorize a different preset. Existing assignments
+without stored authorization use the local lookup path.
+
 Overrides are application-owned records in `spool_filament_preset` and
 `spoolman_filament_preset`. Normal database startup creates these tables on both
 SQLite and PostgreSQL, including existing installations. Existing spool columns

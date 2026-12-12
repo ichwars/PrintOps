@@ -1547,7 +1547,7 @@ async def assign_spoolman_slot(
             tray_info_idx, setting_id, sub_brand_override, type_override = await resolve_slicer_filament(
                 db=db,
                 current_user=cloud_user,
-                orca_lookup_allowed=allowed,
+                cloud_lookup_allowed=allowed,
                 slicer_filament=preset.slicer_filament,
                 slicer_filament_name=preset.slicer_filament_name,
                 material=material,

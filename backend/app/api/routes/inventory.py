@@ -3,7 +3,7 @@ import logging
 from datetime import datetime, timezone
 
 import httpx
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import delete, func, select, text
@@ -70,9 +70,10 @@ from backend.app.services.location_service import (
     protect_warehouse_location,
     rename_location as rename_location_record,
 )
-from backend.app.services.orca_filament_lookup import _ORCA_PROFILE_ID, orca_cloud_caller
+from backend.app.services.orca_filament_lookup import _ORCA_PROFILE_ID
 from backend.app.services.order_errors import ResourceNotFoundError, VersionConflictError
 from backend.app.services.slicer_filament_resolver import resolve_slicer_filament, reusable_slot_filament_id
+from backend.app.services.spool_assignment_cloud import assignment_preset_user
 from backend.app.services.spool_csv import (
     MAX_CSV_IMPORT_BYTES,
     ImportPreview,
@@ -180,7 +181,7 @@ async def apply_spool_to_slot_via_mqtt(
     current_tray_type: str = "",
     current_tray_sub_brands: str = "",
     assignment: SpoolAssignment | None = None,
-    orca_lookup_allowed: bool = True,
+    cloud_lookup_allowed: bool = True,
     orca_generic_fallback: bool = True,
 ) -> bool:
     """Publish AMS settings and calibration on assignment or deferred loading.
@@ -196,6 +197,8 @@ async def apply_spool_to_slot_via_mqtt(
 
     state = printer_manager.get_status(printer_id)
     preset = await resolve_spool_preset(db, spool, printer_id)
+    if current_user is not None and assignment and assignment.cloud_preset_id not in (None, preset.slicer_filament):
+        current_user = None
 
     tray_type = printer_filament_type(spool.material)
     tray_sub_brands = tray_sub_brand(spool.brand, spool.material, spool.subtype)
@@ -208,7 +211,7 @@ async def apply_spool_to_slot_via_mqtt(
         slicer_filament=preset.slicer_filament,
         slicer_filament_name=preset.slicer_filament_name,
         material=spool.material,
-        orca_lookup_allowed=orca_lookup_allowed,
+        cloud_lookup_allowed=cloud_lookup_allowed,
         orca_generic_fallback=orca_generic_fallback,
     )
     if sub_brand_override:
@@ -1876,7 +1879,6 @@ async def assign_spool(
     data: SpoolAssignmentCreate,
     db: AsyncSession = DB_SESSION,
     access: OwnershipAccess = Depends(require_permission_with_key(Permission.INVENTORY_UPDATE)),
-    http_request: Request = None,
 ):
     """Assign a spool to an AMS slot and auto-configure via MQTT."""
     from backend.app.services.ams_slot_presence import spool_present
@@ -1963,6 +1965,7 @@ async def assign_spool(
             await db.delete(old)
             await db.flush()
 
+        preset = await resolve_spool_preset(db, spool, data.printer_id)
         assignment = SpoolAssignment(
             spool_id=data.spool_id,
             printer_id=data.printer_id,
@@ -1970,6 +1973,9 @@ async def assign_spool(
             tray_id=data.tray_id,
             fingerprint_color=fingerprint_color,
             fingerprint_type=fingerprint_type,
+            cloud_preset_id=preset.slicer_filament,
+            cloud_user_id=access.user.id if access.user else None,
+            cloud_api_key_id=access.api_key.id if access.api_key and access.api_key.can_access_cloud else None,
         )
         db.add(assignment)
         await spool_swaps.record_assignment(
@@ -1982,15 +1988,9 @@ async def assign_spool(
         configured = False
         if not slot_is_definitely_empty:
             try:
-                cloud_user, allowed = (
-                    await orca_cloud_caller(http_request, db, access.user)
-                    if http_request is not None
-                    else (access.user, True)
-                )
                 configured = await apply_spool_to_slot_via_mqtt(
                     db=db,
-                    current_user=cloud_user,
-                    orca_lookup_allowed=allowed,
+                    current_user=await assignment_preset_user(db, assignment),
                     spool=spool,
                     printer_id=data.printer_id,
                     ams_id=data.ams_id,

@@ -1595,13 +1595,12 @@ async def _unlink_stale_assignments(printer_id: int, ams_data: list, _print_acti
                         continue
                     if not fp_type.strip() and loaded and assignment.spool:
                         try:
-                            from backend.app.api.routes.inventory import (
-                                apply_spool_to_slot_via_mqtt,
-                            )
+                            from backend.app.api.routes.inventory import apply_spool_to_slot_via_mqtt
+                            from backend.app.services.spool_assignment_cloud import assignment_preset_user
 
                             configured = await apply_spool_to_slot_via_mqtt(
                                 db=db,
-                                current_user=None,
+                                current_user=await assignment_preset_user(db, assignment),
                                 orca_generic_fallback=False,
                                 spool=assignment.spool,
                                 printer_id=printer_id,
