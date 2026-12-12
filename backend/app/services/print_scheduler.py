@@ -4,7 +4,7 @@ import asyncio
 import json
 import logging
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -28,6 +28,7 @@ from backend.app.models.spoolman_slot_assignment import SpoolmanSlotAssignment
 from backend.app.services.archive_plate_estimates import archive_run_estimate
 from backend.app.services.archive_plate_metadata import refresh_archive_plate_metadata
 from backend.app.services.automatic_drying_dispatch import check_auto_drying
+from backend.app.services.automatic_drying_presets import plan_automatic_drying, reject_duplicate_preset_keys
 from backend.app.services.automatic_drying_state import init_drying_state, start_drying, stop_drying, sync_drying_state
 from backend.app.services.bambu_ftp import (
     FtpFailureKind,
@@ -1977,13 +1978,13 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
                 pass
         return default
 
-    async def _get_drying_presets(self, db: AsyncSession) -> dict[str, dict[str, int]]:
+    async def _get_drying_presets(self, db: AsyncSession) -> Mapping[str, object]:
         """Get drying presets (user-configured or built-in defaults)."""
         result = await db.execute(select(Settings).where(Settings.key == "drying_presets"))
         setting = result.scalar_one_or_none()
         if setting and setting.value:
             try:
-                presets = json.loads(setting.value)
+                presets = json.loads(setting.value, object_pairs_hook=reject_duplicate_preset_keys)
                 if isinstance(presets, dict) and presets:
                     return presets
             except json.JSONDecodeError:
@@ -2042,43 +2043,9 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
         return min(candidates)
 
     def _get_conservative_drying_params(
-        self, trays: list[dict], module_type: str, presets: dict[str, dict[str, int]]
+        self, trays: list[dict], module_type: str, presets: Mapping[str, object]
     ) -> tuple[int, int, str] | None:
-        """Get the most conservative drying params for mixed filament types in an AMS unit.
-
-        Returns (temp, duration_hours, filament_type) or None if no drying-eligible filaments.
-        """
-        temp_key = module_type if module_type in ("n3f", "n3s") else "n3f"
-        hours_key = f"{temp_key}_hours"
-
-        min_temp = None
-        max_hours = None
-        filament_type = ""
-
-        for tray in trays:
-            tray_type = tray.get("tray_type", "")
-            if not tray_type:
-                continue
-            # Normalize filament type for preset lookup (e.g., "PLA Basic" -> "PLA")
-            base_type = tray_type.split()[0].upper()
-            preset = presets.get(base_type)
-            if not preset:
-                continue
-
-            temp = preset.get(temp_key, 55)
-            hours = preset.get(hours_key, 12)
-
-            # Conservative: lowest temp, longest duration
-            if min_temp is None or temp < min_temp:
-                min_temp = temp
-            if max_hours is None or hours > max_hours:
-                max_hours = hours
-            if not filament_type:
-                filament_type = base_type
-
-        if min_temp is None:
-            return None
-        return (min_temp, max_hours or 12, filament_type)
+        return plan_automatic_drying(trays, module_type, presets, self.DEFAULT_DRYING_PRESETS)
 
     async def _check_auto_drying(
         self,

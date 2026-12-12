@@ -267,7 +267,9 @@ async def check_auto_drying(
             params = self._get_conservative_drying_params(trays, module_type, presets)
             if not params:
                 logger.debug(
-                    "Auto-drying: printer %d AMS %d skipped — no drying-eligible filaments in trays", pid, ams_id
+                    "Auto-drying: printer %d AMS %d skipped because the loaded material presets give no valid plan",
+                    pid,
+                    ams_id,
                 )
                 continue
 
