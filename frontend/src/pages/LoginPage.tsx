@@ -216,6 +216,8 @@ export function LoginPage() {
     const oidcError = searchParams.get('oidc_error');
 
     if (!oidcToken && !oidcError) return;
+    // The provider already completed an attempt for this visit.
+    autologinAttemptedRef.current = true;
 
     if (oidcError) {
       // L-3: Whitelist known OIDC error codes so provider-controlled text is never

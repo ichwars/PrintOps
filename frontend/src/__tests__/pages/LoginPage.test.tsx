@@ -566,6 +566,31 @@ describe('LoginPage', () => {
       });
     });
 
+    it.each(['callback-error', 'exchange-error'])('allows manual SSO after %s with delayed status', async (failure) => {
+      let releaseStatus!: () => void;
+      const statusReady = new Promise<void>((resolve) => { releaseStatus = resolve; });
+      const authorize = vi.fn(() => HttpResponse.error());
+      server.use(
+        http.get('/api/v1/auth/advanced-auth/status', async () => {
+          await statusReady;
+          return HttpResponse.json({ advanced_auth_enabled: true, local_login_enabled: false, autologin_provider_id: 1 });
+        }),
+        http.get('/api/v1/auth/oidc/providers', () => HttpResponse.json([{ id: 1, name: 'Fixture SSO' }])),
+        http.get('/api/v1/auth/oidc/authorize/1', authorize),
+        http.post('/api/v1/auth/oidc/exchange', () => HttpResponse.json({ detail: 'Fixture error' }, { status: 400 })),
+      );
+      const suffix = failure === 'callback-error' ? '?oidc_error=oidc_provider_error' : '#oidc_token=fixture';
+      window.history.replaceState(null, '', '/login' + suffix);
+      render(<LoginPage />);
+      await waitFor(() => expect(window.location.search + window.location.hash).toBe(''));
+      releaseStatus();
+
+      await screen.findByText(/local.*(disabled|not available)/i);
+      expect(authorize).not.toHaveBeenCalled();
+      await userEvent.click(await screen.findByRole('button', { name: /Fixture SSO/i }));
+      await waitFor(() => expect(authorize).toHaveBeenCalledOnce());
+    });
+
     it('shows error toast when OIDC exchange returns unexpected response shape', async () => {
       server.use(
         // Response is missing both access_token and requires_2fa — hits the else branch
