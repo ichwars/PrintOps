@@ -323,6 +323,9 @@ export interface PrintQueueItem {
     filename: string;
     target_model: string;
     position: number;
+    plate_id?: number | null;
+    required_filament_types?: string[] | null;
+    filament_overrides?: PrintQueueItem['filament_overrides'];
   }>;
   // Either archive_id OR library_file_id must be set (archive created at print start)
   archive_id: number | null;

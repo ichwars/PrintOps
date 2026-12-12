@@ -242,6 +242,24 @@ describe('QueuePage', () => {
   });
 
   describe('queue items display', () => {
+    it('shows each model alternative with its own plate and materials while keeping the batch', async () => {
+      server.use(http.get('/api/v1/queue/', () => HttpResponse.json([{
+        ...mockQueueItems[0],
+        archive_id: null, printer_id: null, target_model: 'H2S', batch_name: 'Order fixture',
+        variants: [
+          { library_file_id: 7, target_model: 'H2S', filename: 'a.3mf', position: 0,
+            plate_id: 2, required_filament_types: ['PLA', 'PETG'] },
+          { library_file_id: 8, target_model: 'H2C', filename: 'b.3mf', position: 1,
+            plate_id: 3, required_filament_types: ['ABS'] },
+        ],
+      }])));
+
+      render(<QueuePage />);
+      expect(await screen.findByText('Order fixture')).toBeInTheDocument();
+      expect(screen.getByText('H2S · Plate 2 · PLA / PETG')).toBeInTheDocument();
+      expect(screen.getByText('H2C · Plate 3 · ABS')).toBeInTheDocument();
+    });
+
     it('shows a dispatched colour difference and the running job’s backup tray', async () => {
       const substitution = { slot_id: 1, type: 'PLA', wanted: '#FFFFFF', got: '#FF0000', tray: 2 };
       server.use(

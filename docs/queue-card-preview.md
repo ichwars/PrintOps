@@ -1,5 +1,10 @@
 # Printer card queue preview
 
+Jobs with alternative versions appear on the eligible printer models that
+have an available version. Each printer preview checks the materials for its
+own version. Queue cards show each version's plate and materials when that
+information is available, alongside the existing order and batch details.
+
 The existing expanded printer card links to the queue and shows one **queued
 candidate**, its name and a status. The badge counts the caller's visible,
 filament-compatible pending entries. An empty compatible queue has no preview.

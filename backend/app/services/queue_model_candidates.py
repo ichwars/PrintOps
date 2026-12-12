@@ -4,10 +4,11 @@ import asyncio
 import json
 import logging
 import math
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
-from sqlalchemy import select
+from sqlalchemy import and_, func, or_, select
 
 from backend.app.core.config import settings
 from backend.app.models.archive import PrintArchive
@@ -23,6 +24,19 @@ from backend.app.utils.safe_path import PathTraversalError, assert_under, safe_j
 from backend.app.utils.tray_ids import AMS3H_UNIT_ID, RACK_EXTERNAL_IDS, RACK_SLOT_COUNT, TrayLayout, external_hotend
 
 logger = logging.getLogger(__name__)
+
+
+def queue_models_match(models: Iterable[str]):
+    names = tuple(model.lower() for model in models)
+    active_alternative = PrintQueueItem.variants.any(
+        and_(
+            func.lower(PrintQueueVariant.target_model).in_(names),
+            PrintQueueVariant.library_file.has(LibraryFile.deleted_at.is_(None)),
+        )
+    )
+    return or_(
+        active_alternative, and_(~PrintQueueItem.variants.any(), func.lower(PrintQueueItem.target_model).in_(names))
+    )
 
 
 @dataclass(slots=True)

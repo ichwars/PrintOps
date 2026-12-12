@@ -5,7 +5,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.api.routes.cloud import resolve_api_key_cloud_owner
@@ -36,6 +36,7 @@ from backend.app.schemas.printer import PrinterStatus
 from backend.app.schemas.printer_ha_sensor import PrinterHASensorReading
 from backend.app.schemas.smart_plug import SmartPlugResponse
 from backend.app.services.library_archive_folders import read_archive_folders
+from backend.app.services.queue_model_candidates import queue_models_match
 from backend.app.services.smart_plug_selection import pick_power_plug, rank_power_plugs
 
 router = APIRouter(prefix="/bulk", tags=["bulk"])
@@ -174,7 +175,7 @@ async def get_printer_queues(
         .where(
             or_(
                 PrintQueueItem.printer_id.in_(grouped),
-                and_(PrintQueueItem.printer_id.is_(None), func.lower(PrintQueueItem.target_model).in_(by_model)),
+                and_(PrintQueueItem.printer_id.is_(None), queue_models_match(by_model)),
             )
         )
         .order_by(PrintQueueItem.position, PrintQueueItem.id)
@@ -186,9 +187,20 @@ async def get_printer_queues(
     for item, response in zip(items, responses, strict=True):
         if item.printer_id is not None:
             grouped[item.printer_id].append(response)
-        elif item.target_model:
-            for printer_id in by_model.get(item.target_model.lower(), ()):
-                grouped[printer_id].append(response)
+        else:
+            if item.variants:
+                models = {
+                    variant.target_model.lower()
+                    for variant in item.variants
+                    if variant.library_file and variant.library_file.deleted_at is None
+                }
+            elif item.target_model:
+                models = {item.target_model.lower()}
+            else:
+                continue
+            for model in models:
+                for printer_id in by_model.get(model, ()):
+                    grouped[printer_id].append(response)
     return grouped
 
 

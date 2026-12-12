@@ -51,12 +51,18 @@ export function filterCompatibleQueueItems(
   items: PrintQueueItem[],
   loadedFilamentTypes?: Set<string>,
   loadedFilaments?: Set<string>,
-  loadedVariants?: Set<string>
+  loadedVariants?: Set<string>,
+  printerModel?: string | null,
 ): PrintQueueItem[] {
   return items.filter(item => {
+    const variant = item.printer_id == null && printerModel
+      ? item.variants?.find(candidate => candidate.target_model.toLowerCase() === printerModel.toLowerCase())
+      : undefined;
+    const types = variant ? variant.required_filament_types : item.required_filament_types;
+    const overrides = variant ? variant.filament_overrides : item.filament_overrides;
     // Type check: all required filament types must be loaded
-    if (item.required_filament_types && item.required_filament_types.length > 0 && loadedFilamentTypes !== undefined) {
-      if (!item.required_filament_types.every((t: string) => loadedFilamentTypes.has(t.toUpperCase()))) {
+    if (types?.length && loadedFilamentTypes !== undefined) {
+      if (!types.every(type => loadedFilamentTypes.has(type.toUpperCase()))) {
         return false;
       }
     }
@@ -64,9 +70,9 @@ export function filterCompatibleQueueItems(
     // Color check: evaluate force_color_match per slot
     // Only apply when loadedFilaments is provided (not undefined).
     // An empty Set means no filaments are loaded — force-matched slots cannot match.
-    if (item.filament_overrides && item.filament_overrides.length > 0 && loadedFilaments !== undefined) {
-      const forceOverrides = item.filament_overrides.filter(o => o.force_color_match === true);
-      const prefOverrides = item.filament_overrides.filter(o => o.force_color_match !== true);
+    if (overrides?.length && loadedFilaments !== undefined) {
+      const forceOverrides = overrides.filter(o => o.force_color_match === true);
+      const prefOverrides = overrides.filter(o => o.force_color_match !== true);
 
       // Keep the queue list consistent with the scheduler's forced color tolerance.
       if (forceOverrides.length > 0) {

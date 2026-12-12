@@ -23,6 +23,7 @@ import { compareQueueOrder } from '../utils/queueOrder';
 import { queueItemDisplayName } from '../utils/queueItemName';
 import { useQueueHistory } from '../hooks/useQueueHistory';
 import { QueueDuplicateButton } from '../components/QueueDuplicateButton';
+import { QueueMaterialsSummary } from '../components/QueueMaterialsSummary';
 import {
   Clock,
   Trash2,
@@ -363,7 +364,6 @@ function SortableQueueItem({
     enabled: item.printer_id != null && item.status === 'printing',
   });
 
-  // Determine if we're printing a library file
   const isLibraryFile = !!item.library_file_id && !item.archive_id;
   // Fetch archive plate details. Skip when the linked archive has been
   // soft-deleted (#1348 follow-up): its 3MF is gone from disk so the
@@ -374,14 +374,12 @@ function SortableQueueItem({
     enabled: !!item.archive_id && !isLibraryFile && !item.archive_deleted,
   });
 
-  // Fetch library file plate details
   const { data: libraryPlatesData } = useQuery({
     queryKey: ['library-file-plates', item.library_file_id],
     queryFn: () => api.getLibraryFilePlates(item.library_file_id!),
     enabled: isLibraryFile && !!item.library_file_id,
   });
 
-  // Combine plates data from either source
   const platesData = isLibraryFile ? libraryPlatesData : archivePlatesData;
   const plates = platesData?.plates ?? [];
 
@@ -552,7 +550,7 @@ function SortableQueueItem({
               {(item.variants?.length ?? 0) > 1 && !item.printer_id
                 ? `${t('queue.filter.any')} ${item.variants!.map(v => v.target_model).join(' / ')}${item.target_location ? ` @ ${item.target_location}` : ''}`
                 : item.target_model && !item.printer_id
-                ? `${t('queue.filter.any')} ${item.target_model}${item.target_location ? ` @ ${item.target_location}` : ''}${item.required_filament_types?.length ? ` (${item.required_filament_types.join(', ')})` : ''}`
+                ? `${t('queue.filter.any')} ${item.target_model}${item.target_location ? ` @ ${item.target_location}` : ''}`
                 : item.printer_id === null
                   ? t('queue.filter.unassigned')
                   : (item.printer_name || `${t('common.printer')} #${item.printer_id}`)}
@@ -609,6 +607,8 @@ function SortableQueueItem({
               </span>
             )}
           </div>
+
+          <QueueMaterialsSummary item={item} plates={plates} />
 
           {/* Options badges */}
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 mt-1.5 sm:mt-2">
