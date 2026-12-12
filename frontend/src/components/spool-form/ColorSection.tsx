@@ -212,7 +212,7 @@ export function ColorSection({
     if (!sortByColor) return matches;
 
     return matches
-      .map((color, id) => ({ color, id, rgba: color.hex, extra_colors: color.extra_colors }))
+      .map((color, id) => ({ color, id, rgba: color.hex, extra_colors: color.extra_colors ?? null }))
       .sort(compareInventoryColors)
       .map(({ color }) => color);
   }, [colorSearch, matchedCatalogColors, sortByColor]);
