@@ -128,6 +128,12 @@ container: configure a reachable sidecar host/address in Settings → Slicer.
 
 Override via `ORCA_API_PORT` / `BAMBU_API_PORT` in `.env`.
 
+Set `SIDECAR_BIND` in the same `.env` to publish both ports on one host address.
+Use `127.0.0.1` for PrintOps running on the same host with host networking, or the
+host address that the PrintOps container or proxy uses to reach the sidecar.
+Use brackets for IPv6, for example `SIDECAR_BIND=[::1]`. Leaving the value empty
+preserves Docker's default host bindings.
+
 ## PrintOps wiring
 
 In the PrintOps UI: **Settings → Slicer**:
