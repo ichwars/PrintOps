@@ -904,6 +904,38 @@ class TestPendingAutoOffPersistence:
             mock_mark.assert_called_once_with(1)
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("printer_id", [1, None])
+    async def test_resume_power_off_with_active_drying(self, manager, printer_id):
+        mock_plug = MagicMock(printer_id=printer_id, plug_type="tasmota", off_delay_mode="time", off_delay_minutes=5)
+        mock_db = AsyncMock()
+        mock_plug.controls_printer_power = True
+        mock_plug.auto_off_pending = True
+        mock_plug.auto_off_pending_since = None
+        result = MagicMock()
+        result.scalars.return_value.all.return_value = [mock_plug]
+        mock_db.execute.return_value = result
+
+        with (
+            patch("backend.app.core.database.async_session") as session,
+            patch("backend.app.services.smart_plug_manager.printer_manager") as printers,
+            patch.object(manager, "get_service_for_plug", AsyncMock()) as get_service,
+            patch.object(manager, "_schedule_delayed_off") as schedule,
+        ):
+            session.return_value.__aenter__.return_value = mock_db
+            printers.is_print_active.return_value = False
+            printers.get_status.return_value.raw_data = {"ams": [{"id": "0", "dry_time": 10}]}
+
+            await manager.resume_pending_auto_offs()
+
+            get_service.assert_not_awaited()
+            if printer_id is None:
+                printers.get_status.assert_not_called()
+                schedule.assert_not_called()
+            else:
+                printers.get_status.assert_called_once_with(printer_id)
+                schedule.assert_called_once_with(mock_plug, printer_id, 300)
+
+    @pytest.mark.asyncio
     async def test_resume_pending_auto_off_skipped_when_printing(self, manager):
         """#1890: on restart, a stale pending off must NOT power off a live print;
         the pending flag is cleared instead."""
