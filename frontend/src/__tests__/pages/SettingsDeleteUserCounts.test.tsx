@@ -55,7 +55,7 @@ describe('SettingsPage delete-user item counts', () => {
     render(<SettingsPage />);
 
     const owner = await screen.findByText('Artifact owner');
-    await user.click(within(owner.closest('.py-3') as HTMLElement).getByRole('button'));
+    await user.click(within(owner.closest('.py-3') as HTMLElement).getByRole('button', { name: i18n.t('common.delete') + ': Artifact owner' }));
     const firstCount = await screen.findByText(labels[0], { selector: 'li' });
     expect(within(firstCount.parentElement!).getAllByRole('listitem').map(item => item.textContent)).toEqual(labels);
     expect(deletions).toHaveLength(0);
@@ -72,7 +72,7 @@ describe('SettingsPage delete-user item counts', () => {
     await i18n.changeLanguage('nl');
     render(<SettingsPage />);
     const owner = await screen.findByText('Artifact owner');
-    await userEvent.setup().click(within(owner.closest('.py-3') as HTMLElement).getByRole('button'));
+    await userEvent.setup().click(within(owner.closest('.py-3') as HTMLElement).getByRole('button', { name: i18n.t('common.delete') + ': Artifact owner' }));
     const queueCount = await screen.findByText('1 wachtrij-item', { selector: 'li' });
     expect(within(queueCount.parentElement!).getAllByRole('listitem').map(item => item.textContent)).toEqual([
       '1 wachtrij-item', '3 bibliotheekbestanden',
