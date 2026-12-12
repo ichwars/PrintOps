@@ -32,7 +32,8 @@ export function ProjectHeaderActions({ projectId, canRead, canEdit, onExport, on
   const copyCount = Number(copies);
   const validCopies = Number.isInteger(copyCount) && copyCount >= 1 && copyCount <= MAX_LABEL_COPIES;
   const position = Number(start);
-  const capacity = LABEL_SHEET_CAPACITY[template];
+  const sheetLayout = template === 'custom' ? parseSheetDraft(sheetDraft) : null;
+  const capacity = sheetLayout ? sheetLayout.cols * sheetLayout.rows : LABEL_SHEET_CAPACITY[template];
   const validPosition = !capacity || (Number.isInteger(position) && position >= 1 && position <= capacity);
   const label = useMutation({
     mutationFn: (options: ProjectLabelOptions) => api.downloadProjectLabel(projectId, options),
@@ -42,6 +43,15 @@ export function ProjectHeaderActions({ projectId, canRead, canEdit, onExport, on
     },
     onError: (error) => showToast(t('inventory.labels.error', { msg: error.message }), 'error'),
   });
+  const downloadLabel = () => {
+    const options = { copies: copyCount, start_position: capacity ? position : 1 };
+    if (template !== 'custom') {
+      label.mutate({ ...options, template });
+    } else if (sheetLayout) {
+      label.mutate({ ...options, template, layout: sheetLayout });
+    }
+  };
+  const canDownload = canRead && validCopies && validPosition && (template !== 'custom' || sheetLayout !== null);
   const denied = canRead ? undefined : t('projectDetail.noExportPermission');
   const closeLabel = () => {
     if (!label.isPending) setLabelOpen(false);
@@ -73,14 +83,9 @@ export function ProjectHeaderActions({ projectId, canRead, canEdit, onExport, on
             <Button variant="secondary" disabled={label.isPending} onClick={closeLabel}>
               {t('common.cancel')}
             </Button>
-            {template !== 'custom' && (
-              <Button
-                disabled={!canRead || label.isPending || !validCopies || !validPosition}
-                onClick={() => label.mutate({ template, copies: copyCount, start_position: capacity ? position : 1 })}
-              >
-                {t('projectDetail.downloadLabelPdf')}
-              </Button>
-            )}
+            <Button disabled={!canDownload || label.isPending} onClick={downloadLabel}>
+              {t('projectDetail.downloadLabelPdf')}
+            </Button>
           </>
         }
       >
@@ -107,7 +112,7 @@ export function ProjectHeaderActions({ projectId, canRead, canEdit, onExport, on
             disabled={label.isPending}
             error={validCopies ? undefined : t('inventory.labels.startPositionError', { max: MAX_LABEL_COPIES })}
           />
-          {capacity && (
+          {template !== 'custom' && capacity && (
             <NumberField
               label={t('inventory.labels.startPosition')}
               value={start}
@@ -124,14 +129,11 @@ export function ProjectHeaderActions({ projectId, canRead, canEdit, onExport, on
             <LabelSheetLayoutEditor
               draft={sheetDraft}
               onChange={setSheetDraft}
-              layout={parseSheetDraft(sheetDraft)}
+              layout={sheetLayout}
               labelCount={validCopies ? copyCount : 0}
               printing={label.isPending || !canRead}
               showSavedTemplates={false}
-              printLabel={t('projectDetail.downloadLabelPdf')}
-              onPrint={(layout, start_position) => label.mutate({
-                template: 'custom', layout, start_position, copies: copyCount,
-              })}
+              startPosition={{ value: start, onChange: setStart }}
             />
           )}
         </div>

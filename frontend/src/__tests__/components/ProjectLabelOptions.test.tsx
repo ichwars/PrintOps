@@ -62,6 +62,9 @@ describe('Project label PDF options', () => {
     await user.type(width, '60');
     const start = dialog.getByRole('spinbutton', { name: 'Start position' });
     await user.clear(start);
+    await user.type(start, '22');
+    expect(download).toBeDisabled();
+    await user.clear(start);
     await user.type(start, '4');
     await user.click(download);
     await waitFor(() => expect(downloadBlob).toHaveBeenCalledOnce());

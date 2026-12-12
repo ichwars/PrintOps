@@ -18,8 +18,8 @@ interface Props {
   pngDpi?: number;
   printing: boolean;
   showSavedTemplates?: boolean;
-  printLabel?: string;
-  onPrint: (layout: LabelSheetLayout, position: number) => void;
+  startPosition?: { value: string; onChange: (value: string) => void };
+  onPrint?: (layout: LabelSheetLayout, position: number) => void;
 }
 
 function SheetDiagram({ layout, position, labelCount }: {
@@ -50,7 +50,7 @@ function SheetDiagram({ layout, position, labelCount }: {
 }
 
 export function LabelSheetLayoutEditor({
-  draft, onChange, layout, labelCount, pngDpi, printing, showSavedTemplates = true, printLabel, onPrint,
+  draft, onChange, layout, labelCount, pngDpi, printing, showSavedTemplates = true, startPosition, onPrint,
 }: Props) {
   const { t } = useTranslation();
   const { user, hasPermission } = useAuth();
@@ -63,7 +63,9 @@ export function LabelSheetLayoutEditor({
   const canEdit = showSavedTemplates && hasPermission('inventory:update');
   const [selected, setSelected] = useState<number>();
   const [name, setName] = useState('');
-  const [start, setStart] = useState('1');
+  const [localStart, setLocalStart] = useState('1');
+  const start = startPosition?.value ?? localStart;
+  const setStart = startPosition?.onChange ?? setLocalStart;
   const [confirmDelete, setConfirmDelete] = useState(false);
   const saved = templates.data?.find(template => template.id === selected);
   const save = useMutation({
@@ -166,10 +168,12 @@ export function LabelSheetLayoutEditor({
           </Button>}
         </div>
       </div>}
-      <Button disabled={busy || !layout || !validPosition || !labelCount || tooManyPages}
-        onClick={() => layout && onPrint(layout, position)}>
-        {printLabel ?? t('inventory.labels.custom.print')}
-      </Button>
+      {onPrint && (
+        <Button disabled={busy || !layout || !validPosition || !labelCount || tooManyPages}
+          onClick={() => layout && onPrint(layout, position)}>
+          {t('inventory.labels.custom.print')}
+        </Button>
+      )}
       {canEdit && confirmDelete && saved && <ConfirmModal title={t('inventory.labels.custom.deleteTitle')}
         message={t('inventory.labels.custom.deleteMessage', { name: saved.name })}
         confirmText={t('common.delete')} variant="danger" overlayZIndex="z-[110]" isLoading={remove.isPending}
