@@ -643,12 +643,12 @@ function SettingsSection({
     <div className="space-y-8">
       {/* Maintenance Types */}
       <div>
-        <div className="flex items-center justify-between mb-4">
+        <div className="mb-4 flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
           <div>
             <h2 className="text-lg font-semibold text-white">{t('maintenance.maintenanceTypes')}</h2>
             <p className="text-sm text-bambu-gray mt-1">{t('maintenance.maintenanceTypesDescription')}</p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               variant="secondary"
               onClick={onRestoreDefaults}
@@ -716,7 +716,7 @@ function SettingsSection({
                 <div className="mt-4 flex items-end justify-between">
                   <div>
                     <label className="block text-xs text-bambu-gray mb-1.5">{t('maintenance.icon')}</label>
-                    <div className="flex gap-1">
+                    <div className="flex flex-wrap gap-1">
                       {Object.keys(iconMap).map((iconName) => {
                         const IconComp = iconMap[iconName];
                         return (
