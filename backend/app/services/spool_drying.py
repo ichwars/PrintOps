@@ -3,9 +3,10 @@
 import json
 import logging
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from sqlalchemy import or_, select, update
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from backend.app.api.routes._spoolman_helpers import (
     BAMBU_LAST_DRIED_AT_KEY,
@@ -27,6 +28,10 @@ from backend.app.services.spoolman import (
     SpoolmanUnavailableError,
     get_spoolman_client,
 )
+
+if TYPE_CHECKING:
+    from backend.app.models.printer import Printer
+    from backend.app.services.notification_service import NotificationService
 
 logger = logging.getLogger(__name__)
 
@@ -124,3 +129,21 @@ async def record_drying_cycle(db: AsyncSession, printer_id: int, cycle: DryingCy
     if stamped:
         await ws_manager.broadcast({"type": "inventory_changed"})
     return stamped
+
+
+async def record_and_report_drying_cycle(
+    session_factory: async_sessionmaker[AsyncSession],
+    notifications: "NotificationService",
+    printer_id: int,
+    printer: "Printer | None",
+    record: DryingCycleEnd,
+) -> None:
+    try:
+        async with session_factory() as db:
+            await record_drying_cycle(db, printer_id, record)
+    except Exception:
+        logger.exception("Failed to record drying for printer %d (AMS %d)", printer_id, record.ams_id)
+
+    if printer is not None:
+        async with session_factory() as db:
+            await notifications.on_ams_drying_complete(printer_id, printer.name, record, db)

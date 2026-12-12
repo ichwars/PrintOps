@@ -30,6 +30,10 @@ class DryingTelemetry:
     parked_countdowns: set[int] = field(default_factory=set)
     cycles: dict[int, DryingCycle] = field(default_factory=dict)
 
+    def mark_power_interrupted(self) -> None:
+        for cycle in tuple(self.cycles.values()):
+            cycle.power_interrupted = True
+
 
 def invalidate_drying_availability(state) -> None:
     if state is not None:

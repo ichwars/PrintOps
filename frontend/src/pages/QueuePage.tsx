@@ -57,14 +57,12 @@ import {
   ChevronRight,
   ChevronUp,
   List,
-  GanttChart,
   Code,
   Snail,
   Package,
   PackageOpen,
   Ungroup,
   Ban,
-  Workflow,
 } from 'lucide-react';
 import { api, ApiError } from '../api/client';
 import { PipelineRunsView } from './PipelineRunsPage';
@@ -82,6 +80,7 @@ import { QueueFailureBanners } from '../components/QueueFailureBanners';
 import { QueueFilamentNotes } from '../components/QueueFilamentNotes';
 import { QueueStatsBar } from '../components/QueueStatsBar';
 import { QueueTasks } from '../components/QueueTasks';
+import { QueueViewTabs, type QueueViewTab } from '../components/QueueViewTabs';
 import { CompactHistoryRow } from '../components/CompactHistoryRow';
 import { ThumbnailHoverPreview } from '../components/ThumbnailHoverPreview';
 import { queueItemThumbnailUrl } from '../utils/queueItemThumbnail';
@@ -1364,7 +1363,7 @@ export function QueuePage() {
   // History tab renders unconditionally so this no longer drives the UI.
   // Tabbed page structure: Active queue stays as the main view; History
   // and Timeline split off. Persists per-user via localStorage.
-  const [activeTab, setActiveTab] = useState<'queue' | 'tasks' | 'batches' | 'history' | 'timeline' | 'pipelines'>(() => {
+  const [activeTab, setActiveTab] = useState<QueueViewTab>(() => {
     // URL deep-link wins so the legacy /pipelines/runs redirect lands on the
     // right tab. localStorage holds the per-user last-selected fallback.
     const search = new URLSearchParams(window.location.search);
@@ -2155,41 +2154,13 @@ export function QueuePage() {
         </div>
       </div>
 
-      {/* Tab strip — Active queue is the main view; History and Timeline
-          live in their own tabs so the queue page stays focused. */}
-      <div className="flex gap-1 border-b border-bambu-dark-tertiary mb-6 overflow-x-auto">
-        {([
-          { id: 'queue' as const, label: t('queue.tabs.queue'), icon: Clock, count: pendingItems.length + activeItems.length },
-          { id: 'tasks' as const, label: t('queue.tasks.title'), icon: CheckSquare, count: null },
-          { id: 'batches' as const, label: t('queue.tabs.batches'), icon: Package, count: activeBatchCount },
-          { id: 'history' as const, label: t('queue.tabs.history'), icon: ListOrdered, count: history.total },
-          { id: 'timeline' as const, label: t('queue.tabs.timeline'), icon: GanttChart, count: null as number | null },
-          // Slicer Pipelines dashboard (#1425 PR C). Lives here instead of
-          // its own sidebar entry so the Print Queue page is the single
-          // place an operator looks for "what's running / what ran".
-          { id: 'pipelines' as const, label: t('queue.tabs.pipelines'), icon: Workflow, count: null as number | null },
-        ]).map(({ id, label, icon: Icon, count }) => (
-          <button
-            key={id}
-            onClick={() => setActiveTab(id)}
-            className={`px-4 py-2.5 text-sm flex items-center gap-2 border-b-2 -mb-px transition-colors whitespace-nowrap ${
-              activeTab === id
-                ? 'text-white border-bambu-green font-medium'
-                : 'text-bambu-gray border-transparent hover:text-white'
-            }`}
-          >
-            <Icon className="w-4 h-4" />
-            {label}
-            {count !== null && count > 0 && (
-              <span className={`text-xs px-1.5 py-0.5 rounded-full ${
-                activeTab === id ? 'bg-bambu-green/20 text-bambu-green' : 'bg-bambu-dark-tertiary text-bambu-gray'
-              }`}>
-                {count}
-              </span>
-            )}
-          </button>
-        ))}
-      </div>
+      <QueueViewTabs
+        activeTab={activeTab}
+        setActiveTab={setActiveTab}
+        queueCount={pendingItems.length + activeItems.length}
+        activeBatchCount={activeBatchCount}
+        historyCount={history.total}
+      />
 
       {/* Summary Stats — about the print queue, not pipelines. */}
       {activeTab !== 'pipelines' && activeTab !== 'batches' && <QueueStatsBar

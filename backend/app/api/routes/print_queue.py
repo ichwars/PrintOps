@@ -288,8 +288,6 @@ def _enrich_response(item: PrintQueueItem, shortest_first: bool | None = None) -
             color_substitutions = _COLOR_SUBSTITUTIONS.validate_json(item.color_substitutions)
         except ValidationError:
             pass
-
-    # Create response with parsed ams_mapping
     item_dict = {
         "id": item.id,
         "printer_id": item.printer_id,
