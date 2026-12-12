@@ -3,6 +3,7 @@
  */
 
 import { http, HttpResponse } from 'msw';
+import type { api } from '../../api/client';
 
 // Sample data
 const mockSmartPlugs = [
@@ -420,8 +421,14 @@ export const handlers = [
     });
   }),
 
-  http.get('/api/v1/archives/:id/filament-requirements', () => {
-    return HttpResponse.json([]);
+  http.get('/api/v1/archives/:id/filament-requirements', ({ params, request }) => {
+    const plateId = new URL(request.url).searchParams.get('plate_id');
+    return HttpResponse.json({
+      archive_id: Number(params.id),
+      filename: 'sample.3mf',
+      plate_id: plateId === null ? null : Number(plateId),
+      filaments: [],
+    } satisfies Awaited<ReturnType<typeof api.getArchiveFilamentRequirements>>);
   }),
 
   // Library
