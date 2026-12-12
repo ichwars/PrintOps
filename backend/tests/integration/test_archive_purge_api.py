@@ -255,3 +255,44 @@ async def test_auto_purge_skipped_when_disabled(
 
     db_session.expire_all()
     assert await db_session.get(PrintArchive, stale_id) is not None
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+@pytest.mark.parametrize("automatic", [False, True])
+@pytest.mark.parametrize("purge_stats", [False, True])
+async def test_archive_cleanup_keeps_favourites(
+    async_client: AsyncClient, archive_factory, printer_factory, db_session, automatic, purge_stats
+):
+    from backend.app.models.archive import PrintArchive
+    from backend.app.services.archive_purge import archive_purge_service
+
+    printer = await printer_factory()
+    favourite = await archive_factory(printer.id, print_name="Keep", file_size=700)
+    stale = await archive_factory(printer.id, print_name="Purge", file_size=300)
+    favourite_id, stale_id = favourite.id, stale.id
+    favourite.is_favorite = True
+    favourite.created_at = stale.created_at = datetime.now(timezone.utc) - timedelta(days=400)
+    await db_session.commit()
+
+    preview = await archive_purge_service.preview_purge(db_session, older_than_days=365, purge_stats=purge_stats)
+    assert (preview["count"], preview["total_bytes"]) == (1, 300)
+
+    if automatic:
+        await archive_purge_service.set_settings(db_session, enabled=True, days=365, purge_stats=purge_stats)
+        assert await archive_purge_service._maybe_run_auto_purge(db_session) == 1
+    else:
+        response = await async_client.post(
+            "/api/v1/archives/purge", json={"older_than_days": 365, "purge_stats": purge_stats}
+        )
+        assert response.status_code == 200
+        assert response.json()["deleted"] == 1
+
+    db_session.expire_all()
+    kept = await db_session.get(PrintArchive, favourite_id)
+    assert kept is not None and kept.deleted_at is None
+    removed = await db_session.get(PrintArchive, stale_id)
+    if purge_stats:
+        assert removed is None
+    else:
+        assert removed is not None and removed.deleted_at is not None

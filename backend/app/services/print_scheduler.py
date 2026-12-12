@@ -68,6 +68,7 @@ from backend.app.services.queue_dispatch_state import (
     edited_since_loaded,
     fail_dispatch,
     find_ungated_printer,
+    inactive_pinned_printer_ids,
     mark_printing_for_dispatch,
     previous_print_succeeded,
     skip_after_previous_failure,
@@ -92,8 +93,14 @@ from backend.app.services.queue_model_candidates import (
     known_nozzle_mismatch,
 )
 from backend.app.services.queue_print_attribution import QueuePrintAttribution
+from backend.app.services.queue_printer_power import power_on_and_wait
 from backend.app.services.queue_source_metadata import effective_dispatch_plate_id
-from backend.app.services.queue_upload_refusal import asks_nothing_new, hold_reason, requeue_refused_upload
+from backend.app.services.queue_upload_refusal import (
+    active_upload_holds,
+    asks_nothing_new,
+    hold_reason,
+    requeue_refused_upload,
+)
 from backend.app.services.scheduled_drying import scheduled_drying
 from backend.app.services.smart_plug_manager import smart_plug_manager
 from backend.app.services.smart_plug_selection import (
@@ -568,15 +575,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
 
             busy_printers = await self._busy_printers_for_pass(db)
 
-            now_mono = time.monotonic()
-            upload_held: dict[int, str] = {}
-            for printer_id, retry_at in list(self._upload_backoff.items()):
-                if now_mono >= retry_at:
-                    del self._upload_backoff[printer_id]
-                else:
-                    printer = await self._get_printer(db, printer_id)
-                    label = printer.name if printer else f"Printer {printer_id}"
-                    upload_held[printer_id] = hold_reason(label, self._upload_refusal_kind.get(printer_id))
+            upload_held = await active_upload_holds(self, db)
 
             # Printers held by a Home Assistant sensor interlock (#1148) — an
             # enclosure door left open, say. The fixed-printer branch turns
@@ -608,8 +607,14 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
             dispatch_ids: list[int] = []
             library_rows = LibraryRowClaims()
 
+            inactive_pinned = await inactive_pinned_printer_ids(db, items)
+
             model_wake_attempted = False
             for item in items:
+                if item.printer_id in inactive_pinned:
+                    skip_reasons["maintenance"] = skip_reasons.get("maintenance", 0) + 1
+                    continue
+
                 # Check scheduled time first (scheduled_time is stored in UTC from ISO string)
                 if item.scheduled_time:
                     sched = item.scheduled_time
@@ -2261,63 +2266,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
         await preheat_and_soak(self, db, item, printer, archive, printer_manager, get_ftp_retry_settings)
 
     async def _power_on_and_wait(self, plug: SmartPlug, printer_id: int, db: AsyncSession) -> bool:
-        """Turn on smart plug and wait for printer to connect.
-
-        Returns True if printer connected successfully within timeout.
-        """
-        # Get the appropriate service for the plug type (Tasmota or Home Assistant)
-        service = await smart_plug_manager.get_service_for_plug(plug, db)
-
-        # Check current plug state
-        status = await service.get_status(plug)
-        if not status.get("reachable"):
-            logger.warning("Smart plug '%s' is not reachable", plug.name)
-            return False
-
-        switched = status.get("state") != "ON"
-        if switched:
-            if not await smart_plug_manager.turn_on_plug(plug, db, service=service):
-                logger.warning("Failed to turn on smart plug '%s'", plug.name)
-                return False
-            logger.info("Powered on smart plug '%s' for printer %s", plug.name, printer_id)
-
-        # Get printer from database for connection
-        result = await db.execute(select(Printer).where(Printer.id == printer_id))
-        printer = result.scalar_one_or_none()
-        if not printer:
-            logger.error("Printer %s not found in database", printer_id)
-            return False
-
-        # Release the connection and read snapshot before the long boot wait.
-        await db.commit()
-        if switched:
-            await smart_plug_manager.on_plug_switched(plug, True, db, automatic=True)
-
-        # Wait for printer to boot (give it some time before trying to connect)
-        logger.info("Waiting 30s for printer %s to boot...", printer_id)
-        await asyncio.sleep(30)
-
-        # Try to connect to the printer periodically
-        elapsed = 30  # Already waited 30s
-        while elapsed < self._power_on_wait_time:
-            # Try to connect
-            logger.info("Attempting to connect to printer %s...", printer_id)
-            try:
-                connected = await printer_manager.connect_printer(printer)
-                if connected:
-                    logger.info("Printer %s connected after %ss", printer_id, elapsed)
-                    # Give it a moment to stabilize and get status
-                    await asyncio.sleep(5)
-                    return True
-            except Exception as e:
-                logger.debug("Connection attempt failed: %s", e)
-
-            await asyncio.sleep(self._power_on_check_interval)
-            elapsed += self._power_on_check_interval
-            logger.debug("Waiting for printer %s to connect... (%ss)", printer_id, elapsed)
-
-        logger.warning("Printer %s did not connect within %ss after power on", printer_id, self._power_on_wait_time)
-        return False
+        return await power_on_and_wait(db, plug, printer_id, self._power_on_wait_time, self._power_on_check_interval)
 
     async def _skip_after_previous_failure(self, db, item, printer_id) -> bool:
         return await skip_after_previous_failure(self, db, item, printer_id)
@@ -2477,6 +2426,10 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
                 return
             logger.error("Queue item %s: Printer %s not found", item.id, item.printer_id)
             await self._power_off_if_needed(db, item)
+            return
+
+        if not printer.is_active:
+            logger.info("Queue item %s: Printer %s is inactive, deferring dispatch", item.id, item.printer_id)
             return
 
         # Check printer is connected

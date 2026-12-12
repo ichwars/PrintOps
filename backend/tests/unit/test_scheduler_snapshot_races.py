@@ -367,3 +367,61 @@ async def test_any_edit_to_what_the_dispatch_is_worked_out_from_waits_a_round(on
         with _edit_during_the_pass(one_printer, scheduler, **edit):
             await scheduler.check_queue()
             assert not scheduler._inflight
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("connected", [False, True])
+async def test_fixed_queue_never_wakes_or_dispatches_an_inactive_printer(one_printer, connected):  # noqa: F811
+    await one_printer.add_item()
+    async with one_printer.session_maker() as db:
+        printer = await db.get(Printer, one_printer.printer_id)
+        printer.is_active = False
+        db.add(SmartPlug(name="Outlet", plug_type="tasmota", printer_id=printer.id, auto_on=True))
+        await db.commit()
+
+    async with _scheduler(one_printer, idle=connected) as scheduler:
+        with (
+            patch.object(scheduler_module.printer_manager, "is_connected", return_value=connected),
+            patch.object(scheduler, "_power_on_and_wait", AsyncMock(return_value=False)) as wake,
+        ):
+            await scheduler.check_queue()
+            assert not scheduler._inflight
+
+    wake.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_no_reconnect_when_printer_enters_maintenance_during_boot(one_printer):  # noqa: F811
+    async def disable_during_wait(_seconds):
+        async with one_printer.session_maker() as writer:
+            printer = await writer.get(Printer, one_printer.printer_id)
+            printer.is_active = False
+            await writer.commit()
+
+    plug = SimpleNamespace(name="Outlet")
+    service = MagicMock(get_status=AsyncMock(return_value={"reachable": True, "state": "ON"}))
+    connect = AsyncMock(return_value=True)
+    async with one_printer.session_maker() as db:
+        with (
+            patch.object(scheduler_module.smart_plug_manager, "get_service_for_plug", AsyncMock(return_value=service)),
+            patch.object(scheduler_module.asyncio, "sleep", disable_during_wait),
+            patch.object(scheduler_module.printer_manager, "connect_printer", connect),
+        ):
+            assert not await PrintScheduler()._power_on_and_wait(plug, one_printer.printer_id, db)
+
+    connect.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_maintenance_after_upload_prevents_dispatch_state_transition(one_printer):  # noqa: F811
+    from backend.app.services.queue_dispatch_state import mark_printing_for_dispatch
+
+    item_id = await one_printer.add_item()
+    async with one_printer.session_maker() as db:
+        item = await db.get(PrintQueueItem, item_id)
+        printer = await db.get(Printer, item.printer_id)
+        printer.is_active = False
+        await db.commit()
+        assert await mark_printing_for_dispatch(db, item, None) is None
+        await db.refresh(item)
+        assert item.status == "pending"

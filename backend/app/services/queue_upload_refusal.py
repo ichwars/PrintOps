@@ -31,6 +31,19 @@ def asks_nothing_new(reason: str) -> bool:
     return all(part.strip().startswith("Busy:") or part.strip().endswith(RETRY_TAIL) for part in reason.split(" | "))
 
 
+async def active_upload_holds(scheduler, db) -> dict[int, str]:
+    now = time.monotonic()
+    held = {}
+    for printer_id, retry_at in list(scheduler._upload_backoff.items()):
+        if now >= retry_at:
+            del scheduler._upload_backoff[printer_id]
+        else:
+            printer = await scheduler._get_printer(db, printer_id)
+            label = printer.name if printer else f"Printer {printer_id}"
+            held[printer_id] = hold_reason(label, scheduler._upload_refusal_kind.get(printer_id))
+    return held
+
+
 async def requeue_refused_upload(scheduler, db, item, printer, error_msg, toast_uid, kind, delay):
     refusals = scheduler._upload_refusals.get(printer.id, 0) + 1
     scheduler._upload_refusals[printer.id] = refusals
