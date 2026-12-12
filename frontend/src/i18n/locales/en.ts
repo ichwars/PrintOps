@@ -3956,6 +3956,8 @@ export default {
       released: 'Print released to queue',
       startFailed: 'Failed to start print',
       reorderFailed: 'Failed to reorder queue',
+      duplicated: 'Queue item duplicated',
+      duplicateFailed: 'Failed to duplicate the queue item',
       historyCleared: 'Cleared {{count}} history item(s)',
       clearHistoryFailed: 'Failed to clear history',
       updateFailed: 'Failed to update items',
@@ -4009,8 +4011,9 @@ export default {
       },
       // Rolling-24h Gantt window
       window: {
-        back12h: 'Back 12 hours',
-        forward12h: 'Forward 12 hours',
+        back: 'Back {{duration}}',
+        forward: 'Forward {{duration}}',
+        range: 'Time range',
         now: 'Now',
       },
       printerColumnHeader: 'Printer',
@@ -8572,6 +8575,18 @@ export default {
   },
 
   // Virtual Printer
+  connectSlicer: {
+    title: 'Connect slicer',
+    accessCode: 'Personal access code',
+    instructions: 'Use bblp as the username in your slicer. Copy the code before you leave this page.',
+    rotation: 'Generating a new code replaces the existing code.',
+    generate: 'Generate new code',
+    noPrinters: 'No virtual printers are available for this account.',
+    authRequired: 'Sign in to connect a slicer.',
+    loadError: 'Could not load the slicer connection.',
+    codeError: 'Could not generate an access code.',
+  },
+
   virtualPrinter: {
     title: 'Virtual Printer',
     running: 'Running',

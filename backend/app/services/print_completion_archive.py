@@ -12,6 +12,79 @@ from backend.app.services.print_completion_identity import (
 from backend.app.services.running_print_archive import job_id
 
 
+def completion_lookup_keys(
+    printer_id: int,
+    filename: str | None,
+    subtask_name: str | None,
+) -> list[tuple[int, str]]:
+    """Use the same set of aliases that a printer can report at start and finish."""
+    # Build list of possible keys to try (matching how they were registered in on_print_start)
+    possible_keys = []
+
+    # Try subtask_name variations first (most reliable for matching)
+    if subtask_name:
+        possible_keys.append((printer_id, f"{subtask_name}.3mf"))
+        possible_keys.append((printer_id, f"{subtask_name}.gcode.3mf"))
+        possible_keys.append((printer_id, subtask_name))
+
+    # Try filename variations
+    if filename:
+        # Extract just the filename if it's a path
+        fname = filename.split("/")[-1] if "/" in filename else filename
+
+        if fname.endswith(".3mf"):
+            possible_keys.append((printer_id, fname))
+        elif fname.endswith(".gcode"):
+            base_name = fname.rsplit(".", 1)[0]
+            possible_keys.append((printer_id, f"{base_name}.gcode.3mf"))
+            possible_keys.append((printer_id, f"{base_name}.3mf"))
+            possible_keys.append((printer_id, fname))
+        else:
+            possible_keys.append((printer_id, f"{fname}.gcode.3mf"))
+            possible_keys.append((printer_id, f"{fname}.3mf"))
+            possible_keys.append((printer_id, fname))
+
+        # Also try full path versions
+        if filename.endswith(".3mf"):
+            possible_keys.append((printer_id, filename))
+        elif filename.endswith(".gcode"):
+            base_name = filename.rsplit(".", 1)[0]
+            possible_keys.append((printer_id, f"{base_name}.3mf"))
+            possible_keys.append((printer_id, filename))
+        else:
+            possible_keys.append((printer_id, f"{filename}.3mf"))
+            possible_keys.append((printer_id, filename))
+    return possible_keys
+
+
+async def is_recorded_slicer_completion(db, printer_id: int, data: dict) -> bool:
+    """A duplicate terminal frame must not repeat usage, notifications or queue updates."""
+    subtask_id = _event_subtask_id(data)
+    if subtask_id is None or data.get("_reconciled"):
+        return False
+
+    record = (
+        await db.execute(
+            select(PrintLogEntry.status, PrintLogEntry.ended_offline)
+            .join(PrintArchive, PrintArchive.id == PrintLogEntry.archive_id)
+            .where(
+                PrintLogEntry.printer_id == printer_id,
+                PrintLogEntry.subtask_id == subtask_id,
+                PrintArchive.slicer_gcode_hash.is_not(None),
+                PrintArchive.slicer_gcode_hash != "",
+            )
+            .order_by(PrintLogEntry.id.desc())
+            .limit(1)
+            .execution_options(**{INCLUDE_OPEN_RUNS: True})
+        )
+    ).one_or_none()
+    return bool(
+        record
+        and record.status in {"completed", "failed", "aborted", "cancelled", "stopped"}
+        and not record.ended_offline
+    )
+
+
 async def find_completion_archive(db, printer_id, data, *, exclude_archives=()):
     current_id = _event_subtask_id(data)
     rows = (

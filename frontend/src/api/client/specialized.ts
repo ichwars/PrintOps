@@ -641,7 +641,16 @@ export interface VirtualPrinterListResponse {
   models: Record<string, string>;
 }
 
+export interface SlicerConnection {
+  has_personal_code: boolean;
+  printers: Array<Pick<VirtualPrinterConfig, 'id' | 'name' | 'serial' | 'model_name' |
+    'bind_ip' | 'advertised_ip' | 'remote_interface_ip'>>;
+}
+
 export const multiVirtualPrinterApi = {
+  getSlicerConnection: () => request<SlicerConnection>('/virtual-printers/connect-info'),
+  rotateSlicerCode: () => request<{ access_code: string }>('/virtual-printers/personal-access-code', { method: 'POST' }),
+  getPersonalCaCertificate: () => request<VPCaCertificate>('/virtual-printers/personal-ca-certificate'),
   list: () => request<VirtualPrinterListResponse>('/virtual-printers'),
 
   get: (id: number) => request<VirtualPrinterConfig>(`/virtual-printers/${id}`),

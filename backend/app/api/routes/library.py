@@ -134,6 +134,7 @@ from backend.app.utils.threemf_tools import (
     extract_project_filaments_from_3mf,
     extract_source_filament_slots,
     extract_support_filament_slots_from_3mf,
+    preview_metadata_from_3mf,
     slice_filament_is_used,
 )
 
@@ -2415,7 +2416,6 @@ async def get_library_file_plates(
     and filament requirements. For single-plate exports, returns a single plate.
     """
     user, can_read_all = auth_result
-    # Get the library file
     result = await db.execute(LibraryFile.active().where(LibraryFile.id == file_id))
     lib_file = _ensure_library_file_visible(result.scalar_one_or_none(), user, can_read_all)
 
@@ -2426,20 +2426,18 @@ async def get_library_file_plates(
     if not file_path.exists():
         raise HTTPException(status_code=404, detail="File not found on disk")
 
-    # Only 3MF files have plates
+    summary = {"file_id": file_id, "filename": lib_file.filename, "plates": [], "is_multi_plate": False}
     if not lib_file.filename.lower().endswith(".3mf"):
-        return {"file_id": file_id, "filename": lib_file.filename, "plates": [], "is_multi_plate": False}
+        return summary
 
     plates = []
-    # Printer / process preset names the 3MF was prepared with — used by the
-    # SliceModal to default its dropdowns (#1325). Initialised here so the
-    # final return never raises NameError when the file isn't a valid zip.
     embedded_presets: dict[str, str | None] = {"printer": None, "process": None}
-
+    preview_metadata = {}
     try:
         with zipfile.ZipFile(file_path, "r") as zf:
             namelist = zf.namelist()
             embedded_presets = extract_embedded_presets_from_3mf(zf)
+            preview_metadata = preview_metadata_from_3mf(zf)
 
             # Find all plate gcode files to determine available plates
             gcode_files = [n for n in namelist if n.startswith("Metadata/plate_") and n.endswith(".gcode")]
@@ -2480,8 +2478,7 @@ async def get_library_file_plates(
                         plate_indices.append(index)
 
             if not plate_indices:
-                # No plate metadata found
-                return {"file_id": file_id, "filename": lib_file.filename, "plates": [], "is_multi_plate": False}
+                return {**summary, **preview_metadata}
 
             plate_indices.sort()
 
@@ -2660,12 +2657,12 @@ async def get_library_file_plates(
         logger.warning("Failed to parse plates from library file %s: %s", file_id, e)
 
     return {
-        "file_id": file_id,
-        "filename": lib_file.filename,
+        **summary,
         "plates": plates,
         "is_multi_plate": len(plates) > 1,
         "embedded_printer": embedded_presets["printer"],
         "embedded_process": embedded_presets["process"],
+        **preview_metadata,
     }
 
 

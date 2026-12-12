@@ -5,6 +5,10 @@ from sqlalchemy import text
 
 async def migrate_print_run_columns(conn, safe_execute):
     await safe_execute(conn, "ALTER TABLE print_archives ADD COLUMN plate_estimates JSON")
+    await safe_execute(conn, "ALTER TABLE print_archives ADD COLUMN slicer_gcode_hash VARCHAR(64)")
+    await safe_execute(
+        conn, "CREATE INDEX IF NOT EXISTS ix_print_archives_slicer_gcode_hash ON print_archives (slicer_gcode_hash)"
+    )
     await safe_execute(
         conn,
         "ALTER TABLE print_archives ADD COLUMN source_library_file_id INTEGER REFERENCES library_files(id) ON DELETE SET NULL",

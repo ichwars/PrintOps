@@ -15,10 +15,13 @@ import os
 import random
 import ssl
 import zipfile
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from pathlib import Path
+from uuid import uuid4
 
+from backend.app.services.virtual_printer.personal_codes import PersonalVPIdentity
 from backend.app.utils.advertised_address import validate_advertised_ip
+from backend.app.utils.safe_path import PathTraversalError, safe_join_under
 
 logger = logging.getLogger(__name__)
 
@@ -62,11 +65,12 @@ class FTPSession:
         upload_dir: Path,
         access_code: str,
         ssl_context: ssl.SSLContext,
-        on_file_received: Callable[[Path, str], None] | None,
+        on_file_received: Callable[..., object] | None,
         passive_port_range: tuple[int, int] = (50000, 50100),
         pasv_address: str = "",
         bind_address: str = "0.0.0.0",  # nosec B104
         vp_name: str = "",
+        authenticate_personal: Callable[[str, str], Awaitable[PersonalVPIdentity | None]] | None = None,
     ):
         self.reader = reader
         self.writer = writer
@@ -74,6 +78,7 @@ class FTPSession:
         self.access_code = access_code
         self.ssl_context = ssl_context
         self.on_file_received = on_file_received
+        self.authenticate_personal = authenticate_personal
         self.passive_port_range = passive_port_range
         self.pasv_address = validate_advertised_ip(pasv_address) or ""
         self.bind_address = bind_address
@@ -81,6 +86,7 @@ class FTPSession:
         self._log_prefix = f"[{vp_name}] " if vp_name else ""
 
         self.authenticated = False
+        self.personal_identity: PersonalVPIdentity | None = None
         self.username: str | None = None
         self.current_dir = upload_dir
         self.transfer_type = "A"  # ASCII by default
@@ -180,6 +186,8 @@ class FTPSession:
 
     async def cmd_USER(self, arg: str) -> None:
         """Handle USER command."""
+        self.authenticated = False
+        self.personal_identity = None
         self.username = arg
         if arg.lower() == "bblp":
             await self.send(331, "Password required")
@@ -188,19 +196,22 @@ class FTPSession:
 
     async def cmd_PASS(self, arg: str) -> None:
         """Handle PASS command."""
-        if self.username and self.username.lower() == "bblp":
-            # ``hmac.compare_digest`` is constant-time — keeps the auth check
-            # from leaking the access code via response timing under network
-            # jitter. LAN-only threat is marginal; this is the standard fix.
-            if hmac.compare_digest(arg, self.access_code):
-                self.authenticated = True
-                await self.send(230, "Login successful")
-                logger.info("%sFTP login from %s", self._log_prefix, self.remote_ip)
-            else:
-                await self.send(530, "Login incorrect")
-                logger.warning("%sFTP failed login from %s (access code mismatch)", self._log_prefix, self.remote_ip)
-        else:
+        self.authenticated = False
+        self.personal_identity = None
+        if not self.username or self.username.lower() != "bblp":
             await self.send(503, "Login with USER first")
+            return
+
+        shared_code_matches = bool(self.access_code) and hmac.compare_digest(arg.encode(), self.access_code.encode())
+        if not shared_code_matches and self.authenticate_personal is not None:
+            self.personal_identity = await self.authenticate_personal(arg, self.remote_ip)
+        self.authenticated = shared_code_matches or self.personal_identity is not None
+        if self.authenticated:
+            await self.send(230, "Login successful")
+            logger.info("%sFTP login from %s", self._log_prefix, self.remote_ip)
+        else:
+            await self.send(530, "Login incorrect")
+            logger.warning("%sFTP failed login from %s (access code mismatch)", self._log_prefix, self.remote_ip)
 
     async def cmd_SYST(self, arg: str) -> None:
         """Handle SYST command."""
@@ -451,6 +462,17 @@ class FTPSession:
             self.upload_dir / filename
         )  # SEC-PATH-OK: filename = Path(arg).name strips every path component above
 
+        personal_path = self.personal_identity is not None
+        if personal_path:
+            if not filename or filename in (".", "..") or "\\" in filename:
+                await self.send(550, "Invalid destination filename")
+                return
+            try:
+                file_path = safe_join_under(self.upload_dir, f"personal-{uuid4().hex}", filename, http=False)
+            except PathTraversalError:
+                await self.send(550, "Invalid destination filename")
+                return
+
         logger.info("FTP receiving file: %s from %s", filename, self.remote_ip)
 
         await self.send(150, f"Opening data connection for {filename}")
@@ -473,6 +495,8 @@ class FTPSession:
         total_received = 0
         write_failed: Exception | None = None
         try:
+            if personal_path:
+                file_path.parent.mkdir(mode=0o700)
             with file_path.open("wb") as f:
                 while True:
                     chunk = await asyncio.wait_for(self._data_reader.read(65536), timeout=60)
@@ -504,6 +528,8 @@ class FTPSession:
             # upload — buffer-then-write never had a partial-file footprint.
             try:
                 file_path.unlink(missing_ok=True)
+                if personal_path:
+                    file_path.parent.rmdir()
             except OSError:
                 pass
             await self.send(426, f"Transfer failed: {write_failed}")
@@ -541,6 +567,8 @@ class FTPSession:
                 )
                 try:
                     file_path.unlink(missing_ok=True)
+                    if personal_path:
+                        file_path.parent.rmdir()
                 except OSError:
                     pass
                 await self.send(426, "Transfer failed: uploaded 3MF is incomplete or corrupt")
@@ -552,7 +580,10 @@ class FTPSession:
 
         if self.on_file_received:
             try:
-                result = self.on_file_received(file_path, self.remote_ip)
+                if self.personal_identity is None:
+                    result = self.on_file_received(file_path, self.remote_ip)
+                else:
+                    result = self.on_file_received(file_path, self.remote_ip, self.personal_identity)
                 if asyncio.iscoroutine(result):
                     await result
             except Exception as e:
@@ -673,12 +704,13 @@ class VirtualPrinterFTPServer:
         cert_path: Path,
         key_path: Path,
         port: int = FTP_PORT,
-        on_file_received: Callable[[Path, str], None] | None = None,
+        on_file_received: Callable[..., object] | None = None,
         bind_address: str = "0.0.0.0",  # nosec B104
         vp_name: str = "",
         passive_port_min: int = PASSIVE_PORT_BASE,
         passive_port_max: int = PASSIVE_PORT_BASE + PASSIVE_SLICE_SIZE - 1,
         advertised_ip: str = "",
+        authenticate_personal: Callable[[str, str], Awaitable[PersonalVPIdentity | None]] | None = None,
     ):
         """Initialize the FTPS server.
 
@@ -705,6 +737,7 @@ class VirtualPrinterFTPServer:
         self.key_path = key_path
         self.port = port
         self.on_file_received = on_file_received
+        self.authenticate_personal = authenticate_personal
         self.bind_address = bind_address
         self.vp_name = vp_name
         self.passive_port_min = passive_port_min
@@ -814,6 +847,7 @@ class VirtualPrinterFTPServer:
             access_code=self.access_code,
             ssl_context=self._ssl_context,
             on_file_received=self.on_file_received,
+            authenticate_personal=self.authenticate_personal,
             passive_port_range=(self.passive_port_min, self.passive_port_max),
             pasv_address=self._pasv_address,
             bind_address=self.bind_address,

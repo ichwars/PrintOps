@@ -118,8 +118,6 @@
     // actual build_volume from /api/v1/archives/{id}/capabilities.
     var DEFAULT_BED = { width: 256, depth: 256, height: 256 };
 
-    var currentBed = Object.assign({}, DEFAULT_BED);
-
     function makeFakeProfileData(bed) {
         return {
             volume: {
@@ -135,7 +133,7 @@
     }
 
     var fakePrinterProfiles = {
-        currentProfileData: ko.observable(makeFakeProfileData(currentBed)),
+        currentProfileData: ko.observable(makeFakeProfileData(DEFAULT_BED)),
     };
 
     var fakeLoginState = {
@@ -208,6 +206,7 @@
             }
         }
 
+        var requestedFile = currentFileId;
         var promise = _originalFetch(resource, init);
 
         // Tee GCode downloads to build the layer map for sync + nozzle animation
@@ -219,6 +218,12 @@
                 }
                 var clone = response.clone();
                 clone.text().then(function (text) {
+                    if (requestedFile !== currentFileId) return;
+                    var bed = readGcodeBed(text);
+                    if (bed) {
+                        hasGcodeBed = true;
+                        showPreviewBed(bed);
+                    }
                     gcodeLayerMap = parseGcodeLayerMap(text);
                     lastFedLayer = -1;
                     console.log('[PrettyGCode] Parsed ' + gcodeLayerMap.layerOffsets.length +
@@ -347,6 +352,7 @@
     // -------------------------------------------------------------------------
     var viewModel = null;
     var currentFileId = null;
+    var hasGcodeBed = false;
     var currentFilename = null;
     var currentFileDate = 0; // stable epoch — only changes when a new file is loaded
     var gcodeLayerMap = null;     // parsed layer data: {layerOffsets, layerCmds, totalBytes}
@@ -428,17 +434,44 @@
             })
             .catch(function () { /* best-effort — filename stays "Archive #N" */ });
 
-        apiFetch('/archives/' + archiveId + '/capabilities', {})
+        loadPreviewBed('/archives/' + archiveId + '/capabilities', currentFileId);
+    }
+
+    function showPreviewBed(bed) {
+        fakePrinterProfiles.currentProfileData(makeFakeProfileData(bed));
+    }
+
+    function readGcodeBed(text) {
+        var area = /^;[ \t]*printable_area[ \t]*=[ \t]*([^\r\n]{1,2048})\r?$/m.exec(text);
+        if (!area) return null;
+        var points = area[1].split(',').map(function (point) {
+            var match = /^\s*(-?\d+(?:\.\d+)?)\s*x\s*(-?\d+(?:\.\d+)?)\s*$/.exec(point);
+            return match ? [Number(match[1]), Number(match[2])] : null;
+        }).filter(function (point) { return point && point.every(Number.isFinite); });
+        if (points.length < 3) return null;
+        var xs = points.map(function (point) { return point[0]; });
+        var ys = points.map(function (point) { return point[1]; });
+        var width = Math.max.apply(null, xs) - Math.min.apply(null, xs);
+        var depth = Math.max.apply(null, ys) - Math.min.apply(null, ys);
+        if (![width, depth].every(function (size) { return Number.isFinite(size) && size > 0; })) return null;
+        var heightMatch = /^;[ \t]*printable_height[ \t]*=[ \t]*(\d+(?:\.\d+)?)[ \t]*\r?$/m.exec(text);
+        var height = heightMatch ? Number(heightMatch[1]) : 0;
+        return { width: width, depth: depth, height: Number.isFinite(height) && height > 0 ? height : DEFAULT_BED.height };
+    }
+
+    function loadPreviewBed(endpoint, requestedFile) {
+        hasGcodeBed = false;
+        showPreviewBed(DEFAULT_BED);
+        apiFetch(endpoint, {})
             .then(function (r) { return r.ok ? r.json() : null; })
-            .then(function (caps) {
-                if (!caps || !caps.build_volume) return;
-                var bv = caps.build_volume;
-                if (bv.x > 0 && bv.y > 0 && bv.z > 0) {
-                    currentBed = { width: bv.x, depth: bv.y, height: bv.z };
-                    fakePrinterProfiles.currentProfileData(makeFakeProfileData(currentBed));
+            .then(function (metadata) {
+                if (requestedFile !== currentFileId || hasGcodeBed || !metadata || !metadata.build_volume) return;
+                var volume = metadata.build_volume;
+                if ([volume.x, volume.y, volume.z].every(function (size) { return Number.isFinite(size) && size > 0; })) {
+                    showPreviewBed({ width: volume.x, depth: volume.y, height: volume.z });
                 }
             })
-            .catch(function () { /* best-effort — default bed stays */ });
+            .catch(function () { /* Keep the default bed when metadata is unavailable. */ });
     }
 
     // -------------------------------------------------------------------------
@@ -478,9 +511,8 @@
             });
         }
 
-        // Fetch metadata for the filename display. There is no
-        // /library/files/<id>/capabilities endpoint, so the bed stays at
-        // whatever the default fakePrinterProfile is set to.
+        loadPreviewBed('/library/files/' + fileId + '/plates', currentFileId);
+        // Fetch the title independently of the plate metadata.
         apiFetch('/library/files/' + fileId, {})
             .then(function (r) { return r.ok ? r.json() : null; })
             .then(function (meta) {

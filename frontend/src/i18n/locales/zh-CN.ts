@@ -3904,6 +3904,8 @@ export default {
       released: '打印已释放到队列',
       startFailed: '开始打印失败',
       reorderFailed: '重新排序队列失败',
+      duplicated: '已复制队列任务',
+      duplicateFailed: '无法复制队列任务',
       historyCleared: '已清除 {{count}} 条历史记录',
       clearHistoryFailed: '清除历史失败',
       updateFailed: '更新项目失败',
@@ -3956,8 +3958,9 @@ export default {
         today: '今天',
       },
       window: {
-        back12h: '后退 12 小时',
-        forward12h: '前进 12 小时',
+        back: '向前查看 {{duration}}',
+        forward: '向后查看 {{duration}}',
+        range: '时间范围',
         now: '现在',
       },
       printerColumnHeader: '打印机',
@@ -8474,6 +8477,18 @@ useEmbedded: '使用文件内置设置',
   },
 
   // Virtual Printer
+  connectSlicer: {
+    title: '连接切片软件',
+    accessCode: '个人访问码',
+    instructions: '请使用 bblp 作为用户名，并在离开此页面前复制访问码。',
+    rotation: '生成新码后，原访问码将失效。',
+    generate: '生成新访问码',
+    noPrinters: '此账号没有可用的虚拟打印机。',
+    authRequired: '请登录以连接切片软件。',
+    loadError: '无法加载切片软件的连接信息。',
+    codeError: '无法生成访问码。',
+  },
+
   virtualPrinter: {
     title: '虚拟打印机',
     running: '运行中',

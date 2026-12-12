@@ -113,4 +113,22 @@ describe('ColorSection — catalog color picker (#1340)', () => {
     expect(calledKeys).not.toContain('extra_colors');
     expect(calledKeys).not.toContain('effect_type');
   });
+
+  it('can sort the searched catalog by swatch colour and restore its original order', () => {
+    renderColorSection({
+      catalogColors: [
+        { manufacturer: 'Bambu Lab', material: 'PLA', color_name: 'Warm White', hex_color: '#FFFFFF' },
+        { manufacturer: 'Bambu Lab', material: 'PLA', color_name: 'Warm Black', hex_color: '#000000' },
+      ],
+    });
+    fireEvent.change(screen.getByPlaceholderText(/search colors/i), { target: { value: 'Warm' } });
+    const sort = screen.getByRole('button', { name: /sort by actual color/i });
+    const firstColor = () => screen.getAllByTitle(/Warm (White|Black)/)[0].getAttribute('title');
+    expect(firstColor()).toMatch(/Warm White/);
+    fireEvent.click(sort);
+    expect(sort).toHaveAttribute('aria-pressed', 'true');
+    expect(firstColor()).toMatch(/Warm Black/);
+    fireEvent.click(sort);
+    expect(firstColor()).toMatch(/Warm White/);
+  });
 });

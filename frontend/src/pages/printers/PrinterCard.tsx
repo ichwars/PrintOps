@@ -2672,10 +2672,10 @@ return (
                 {/* Auto-off */}
                 <button
                   onClick={() => toggleAutoOffMutation.mutate(!smartPlug.auto_off)}
-                  disabled={toggleAutoOffMutation.isPending || smartPlug.auto_off_executed || !hasPermission('smart_plugs:control')}
-                  title={!hasPermission('smart_plugs:control') ? t('printers.permission.noSmartPlugControl') : (smartPlug.auto_off_executed ? t('printers.autoOffExecuted') : t('printers.autoOffAfterPrint'))}
+                  disabled={toggleAutoOffMutation.isPending || smartPlug.auto_off_executed || !hasPermission('smart_plugs:update')}
+                  title={!hasPermission('smart_plugs:update') ? t('printers.permission.noSmartPlugControl') : (smartPlug.auto_off_executed ? t('printers.autoOffExecuted') : t('printers.autoOffAfterPrint'))}
                   className={`flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg text-xs font-bold transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
-                    !hasPermission('smart_plugs:control')
+                    !hasPermission('smart_plugs:update')
                       ? 'bg-bambu-dark-tertiary/50 text-bambu-gray/50'
                       : smartPlug.auto_off || smartPlug.auto_off_executed
                         ? 'bg-bambu-green/20 text-bambu-green hover:bg-bambu-green/30'
@@ -2708,7 +2708,7 @@ return (
             </div>
 
             {/* HA entity buttons row */}
-            {scriptPlugs && scriptPlugs.length > 0 && (
+            {hasPermission('smart_plugs:control') && scriptPlugs && scriptPlugs.length > 0 && (
               <div className="flex items-center gap-2 mt-2">
                 <Home className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 flex-shrink-0" />
                 <span className="text-xs text-bambu-gray">HA:</span>

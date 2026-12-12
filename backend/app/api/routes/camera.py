@@ -15,7 +15,7 @@ import anyio.lowlevel
 import httpx
 import websockets
 import websockets.exceptions
-from fastapi import APIRouter, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy import select
@@ -28,6 +28,7 @@ from backend.app.core.auth import (
     create_camera_stream_token,
 )
 from backend.app.core.auth_camera import StreamOpener, camera_request_access, stream_opener_still_allowed
+from backend.app.core.auth_media import require_camera_stream_token_if_auth_enabled
 from backend.app.core.config import settings
 from backend.app.core.database import DB_SESSION, async_session
 from backend.app.core.logging_filters import redact_url_credentials
@@ -65,6 +66,7 @@ from backend.app.utils.ffmpeg_limits import reap_ffmpeg
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/printers", tags=["camera"])
+_camera_http_access = Depends(require_camera_stream_token_if_auth_enabled(allow_key_header=True))
 
 _LIVE_FRAME_MAX_AGE_SECONDS = 10
 _LIVE_FRAME_PENDING = "The live view has no recent frame yet. Try again in a moment."
@@ -675,7 +677,7 @@ async def camera_stream(
     request: Request,
     fps: int = 10,
     db: AsyncSession = DB_SESSION,
-    _: StreamOpener = RequireCameraStreamTokenIfAuthEnabled,
+    _: StreamOpener = _camera_http_access,
 ):
     """Share one multipart MJPEG upstream among viewers of the printer."""
     printer = await get_printer_or_404(printer_id, db)
@@ -989,13 +991,13 @@ async def _terminate_printer_processes(printer_id: int) -> int:
 async def camera_snapshot(
     printer_id: int,
     db: AsyncSession = DB_SESSION,
-    _: None = RequireCameraStreamTokenIfAuthEnabled,
+    _: StreamOpener = _camera_http_access,
 ):
     """Capture a single frame from the printer camera.
 
     Returns a JPEG image.
 
-    Requires a stream token query param (?token=xxx) when auth is enabled.
+    Accepts a camera stream token or a scoped API-key header when auth is enabled.
     """
     printer = await get_printer_or_404(printer_id, db)
     await db.close()

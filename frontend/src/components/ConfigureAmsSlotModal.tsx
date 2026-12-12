@@ -5,6 +5,7 @@ import { ConfirmModal } from './ConfirmModal';
 import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { catalogColorsForPreset } from '../utils/presetCatalogColors';
 import { X, Loader2, Settings2, CheckCircle2, RotateCcw } from 'lucide-react';
 import { genericFilamentIdForMaterial, genericFilamentMaterialForId } from '../utils/filamentPresets';
 
@@ -751,40 +752,11 @@ export function ConfigureAmsSlotModal({
   // For backwards compatibility with the label
   const selectedMaterial = selectedPresetInfo?.fullName || '';
 
-  // Filter color catalog entries matching the selected preset's brand + material
-  const catalogColors = useMemo(() => {
-    if (!colorCatalog || !selectedPresetInfo) return [];
-
-    const { fullName, brand } = selectedPresetInfo;
-
-    // Try to find colors matching the full preset name (e.g., "PLA Metal")
-    // The catalog uses the variant as part of the material field (e.g., material="PLA Metal")
-    // Extract the full material+variant from the preset name
-    const materialVariant = fullName.replace(/^(Bambu\s*(Lab)?|eSUN|Polymaker|Overture|Sunlu|Hatchbox)\s*/i, '').trim();
-
-    return colorCatalog.filter(entry => {
-      const entryMaterial = (entry.material || '').toUpperCase();
-      const entryManufacturer = entry.manufacturer.toUpperCase();
-
-      // Match material: try full material+variant first, then just material type
-      const materialMatch = entryMaterial === materialVariant.toUpperCase()
-        || entryMaterial.includes(materialVariant.toUpperCase())
-        || materialVariant.toUpperCase().includes(entryMaterial);
-
-      if (!materialMatch) return false;
-
-      // If brand is present, also match manufacturer
-      if (brand) {
-        const upperBrand = brand.toUpperCase();
-        // Fuzzy match: "Bambu" matches "Bambu Lab", etc.
-        if (!entryManufacturer.includes(upperBrand) && !upperBrand.includes(entryManufacturer)) {
-          return false;
-        }
-      }
-
-      return true;
-    });
-  }, [colorCatalog, selectedPresetInfo]);
+  const catalogColors = useMemo(() => (
+    colorCatalog && selectedPresetInfo
+      ? catalogColorsForPreset(colorCatalog, selectedPresetInfo.fullName, selectedPresetInfo.brand)
+      : []
+  ), [colorCatalog, selectedPresetInfo]);
 
   const showProfileHotend = new Set(kprofilesData?.profiles.map(p => p.extruder_id ?? 0)).size > 1;
   const profileLabel = (profile: KProfile) => kProfileOptionLabel(profile, showProfileHotend

@@ -3958,6 +3958,8 @@ export default {
       released: "Afdruk vrijgegeven aan wachtrij",
       startFailed: "Afdruk starten mislukt",
       reorderFailed: "Wachtrij herschikken mislukt",
+      duplicated: 'Wachtrijtaak gedupliceerd',
+      duplicateFailed: 'De wachtrijtaak kon niet worden gedupliceerd',
       historyCleared: "{{count}} geschiedenisitem(s) gewist",
       clearHistoryFailed: "Geschiedenis wissen mislukt",
       updateFailed: "Items bijwerken mislukt",
@@ -4011,8 +4013,9 @@ export default {
       },
       // Rolling-24h Gantt window
       window: {
-        back12h: "12 uur terug",
-        forward12h: "12 uur vooruit",
+        back: '{{duration}} terug',
+        forward: '{{duration}} vooruit',
+        range: 'Tijdsbereik',
         now: "Nu",
       },
       printerColumnHeader: "Printer",
@@ -8574,6 +8577,18 @@ export default {
   },
 
   // Virtual Printer
+  connectSlicer: {
+    title: 'Slicer verbinden',
+    accessCode: 'Persoonlijke toegangscode',
+    instructions: 'Gebruik bblp als gebruikersnaam. Kopieer de code voordat je deze pagina verlaat.',
+    rotation: 'Een nieuwe code vervangt de bestaande code.',
+    generate: 'Nieuwe code genereren',
+    noPrinters: 'Er zijn geen virtuele printers beschikbaar voor dit account.',
+    authRequired: 'Meld je aan om een slicer te verbinden.',
+    loadError: 'De slicerverbinding kon niet worden geladen.',
+    codeError: 'De toegangscode kon niet worden gegenereerd.',
+  },
+
   virtualPrinter: {
     title: "Virtuele printer",
     running: "Actief",

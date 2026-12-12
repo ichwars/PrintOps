@@ -22,6 +22,7 @@ import { CSS } from '@dnd-kit/utilities';
 import { compareQueueOrder } from '../utils/queueOrder';
 import { queueItemDisplayName } from '../utils/queueItemName';
 import { useQueueHistory } from '../hooks/useQueueHistory';
+import { QueueDuplicateButton } from '../components/QueueDuplicateButton';
 import {
   Clock,
   Trash2,
@@ -310,7 +311,6 @@ function TriStateToggle({
   );
 }
 
-// Sortable queue item for drag and drop
 function SortableQueueItem({
   item,
   position,
@@ -356,7 +356,6 @@ function SortableQueueItem({
   t: (key: string, options?: Record<string, unknown>) => string;
 }) {
   const thumbnailUrl = queueItemThumbnailUrl(item);
-  // Fetch printer status every 30 seconds while printing to monitor progress
   const { data: status } = useQuery({
     queryKey: ['printerStatus', item.printer_id],
     queryFn: () => api.getPrinterStatus(item.printer_id!),
@@ -730,6 +729,7 @@ function SortableQueueItem({
                 <StopCircle className="w-4 h-4" />
               </Button>
             )}
+            <QueueDuplicateButton item={item} canCreate={hasPermission('queue:create')} />
             {isPending && (
               <>
                 {item.manual_start && (

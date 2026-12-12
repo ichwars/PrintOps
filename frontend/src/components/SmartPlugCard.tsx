@@ -7,6 +7,7 @@ import type { SmartPlug, SmartPlugUpdate } from '../api/client';
 import { dashboardStyles } from './dashboardStyles';
 import { Button } from './Button';
 import { ConfirmModal } from './ConfirmModal';
+import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import { NumberField, Switch } from './ui';
 
@@ -20,6 +21,10 @@ export function SmartPlugCard({ plug, onEdit }: SmartPlugCardProps) {
   const queryClient = useQueryClient();
   const titleId = useId();
   const { showToast } = useToast();
+  const { hasPermission } = useAuth();
+  const canControl = hasPermission('smart_plugs:control');
+  const canEdit = hasPermission('smart_plugs:update');
+  const canDelete = hasPermission('smart_plugs:delete');
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showPowerOnConfirm, setShowPowerOnConfirm] = useState(false);
   const [showPowerOffConfirm, setShowPowerOffConfirm] = useState(false);
@@ -246,7 +251,7 @@ export function SmartPlugCard({ plug, onEdit }: SmartPlugCardProps) {
           )}
 
           {/* Quick Controls - hidden for MQTT plugs (monitor-only) */}
-          {plug.plug_type !== 'mqtt' && (
+          {canControl && plug.plug_type !== 'mqtt' && (
             <div className="flex flex-wrap gap-2">
               <Button
                 size="sm"
@@ -290,7 +295,7 @@ export function SmartPlugCard({ plug, onEdit }: SmartPlugCardProps) {
           )}
 
           {/* Toggle Settings Panel */}
-          <Button variant="unstyled"
+          {(canEdit || canDelete) && <Button variant="unstyled"
             onClick={() => setIsExpanded(expanded => !expanded)}
             aria-expanded={isExpanded}
             className="flex min-h-[34px] w-full items-center justify-between gap-2 rounded-lg border border-bambu-dark-tertiary px-2.5 py-1.5 text-left text-sm text-table-secondary transition-colors hover:bg-secondary-action-hover hover:text-white max-md:min-h-11"
@@ -300,11 +305,12 @@ export function SmartPlugCard({ plug, onEdit }: SmartPlugCardProps) {
               {plug.plug_type === 'mqtt' ? t('smartPlugs.settings') : t('smartPlugs.automationSettings')}
             </span>
             <span aria-hidden="true">{isExpanded ? '−' : '+'}</span>
-          </Button>
+          </Button>}
 
           {/* Expanded Settings */}
-          {isExpanded && (
+          {isExpanded && (canEdit || canDelete) && (
             <div className="pt-3 border-t border-bambu-dark-tertiary space-y-4">
+              <fieldset hidden={!canEdit} disabled={!canEdit} className="min-w-0 space-y-4">
               {/* Show in Switchbar Toggle */}
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
@@ -486,9 +492,9 @@ export function SmartPlugCard({ plug, onEdit }: SmartPlugCardProps) {
                 </>
               )}
 
-              {/* Action Buttons */}
+              </fieldset>
               <div className="flex gap-2 pt-2">
-                <Button
+                {canEdit && <Button
                   size="sm"
                   variant="secondary"
                   onClick={() => onEdit(plug)}
@@ -496,15 +502,16 @@ export function SmartPlugCard({ plug, onEdit }: SmartPlugCardProps) {
                 >
                   <Edit2 className="w-4 h-4" />
                   {t('smartPlugs.edit')}
-                </Button>
-                <Button
+                </Button>}
+                {canDelete && <Button
                   size="sm"
                   variant="secondary"
+                  aria-label={t('smartPlugs.delete')}
                   onClick={() => setShowDeleteConfirm(true)}
                   className="text-red-600 dark:text-red-400 hover:text-red-700 dark:hover:text-red-300"
                 >
                   <Trash2 className="w-4 h-4" />
-                </Button>
+                </Button>}
               </div>
             </div>
           )}
@@ -512,7 +519,7 @@ export function SmartPlugCard({ plug, onEdit }: SmartPlugCardProps) {
       </article>
 
       {/* Delete Confirmation */}
-      {showDeleteConfirm && (
+      {canDelete && showDeleteConfirm && (
         <ConfirmModal
           title={t('smartPlugs.deleteSmartPlug')}
           message={t('smartPlugs.deleteConfirm', { name: plug.name })}
@@ -527,7 +534,7 @@ export function SmartPlugCard({ plug, onEdit }: SmartPlugCardProps) {
       )}
 
       {/* Power On Confirmation */}
-      {showPowerOnConfirm && (
+      {canControl && showPowerOnConfirm && (
         <ConfirmModal
           title={t('smartPlugs.turnOnSmartPlug')}
           message={t('smartPlugs.turnOnConfirm', { name: plug.name })}
@@ -542,7 +549,7 @@ export function SmartPlugCard({ plug, onEdit }: SmartPlugCardProps) {
       )}
 
       {/* Power Off Confirmation */}
-      {showPowerOffConfirm && (
+      {canControl && showPowerOffConfirm && (
         <ConfirmModal
           title={t('smartPlugs.turnOffSmartPlug')}
           message={t('smartPlugs.turnOffConfirm', { name: plug.name })}

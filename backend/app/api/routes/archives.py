@@ -74,7 +74,12 @@ from backend.app.services.slice_formats import (
     is_server_sliceable_filename,
     unsliceable_detail,
 )
-from backend.app.utils.archive_budget import MAX_TIMELAPSE_UPLOAD_BYTES, ArchiveBudgetError, read_upload_limited
+from backend.app.utils.archive_budget import (
+    MAX_TIMELAPSE_UPLOAD_BYTES,
+    ArchiveBudgetError,
+    read_json_member,
+    read_upload_limited,
+)
 from backend.app.utils.http import build_content_disposition
 from backend.app.utils.local_time import calendar_bounds, parse_calendar_bound
 from backend.app.utils.safe_path import assert_under, safe_join_under
@@ -85,6 +90,7 @@ from backend.app.utils.threemf_tools import (
     extract_source_filament_slots,
     extract_support_filament_slots_from_3mf,
     names_carry_gcode,
+    preview_build_volume,
     slice_filament_is_used,
 )
 
@@ -3071,35 +3077,9 @@ async def get_archive_capabilities(
                 # Extract filament colors from project_settings.config
                 if "Metadata/project_settings.config" in names:
                     try:
-                        config_content = zf.read("Metadata/project_settings.config").decode("utf-8")
-                        config_data = json.loads(config_content)
+                        config_data = read_json_member(zf, "Metadata/project_settings.config")
 
-                        # Parse printable_area: ['0x0', '256x0', '256x256', '0x256']
-                        printable_area = config_data.get("printable_area", [])
-                        if printable_area and len(printable_area) >= 3:
-                            max_x = 0
-                            max_y = 0
-                            for coord in printable_area:
-                                if "x" in coord:
-                                    parts = coord.split("x")
-                                    if len(parts) == 2:
-                                        try:
-                                            x, y = int(parts[0]), int(parts[1])
-                                            max_x = max(max_x, x)
-                                            max_y = max(max_y, y)
-                                        except ValueError:
-                                            pass  # Skip non-numeric printable_area coordinate
-                            if max_x > 0 and max_y > 0:
-                                volume["x"] = max_x
-                                volume["y"] = max_y
-
-                        # Parse printable_height
-                        printable_height = config_data.get("printable_height")
-                        if printable_height:
-                            try:
-                                volume["z"] = int(printable_height)
-                            except (ValueError, TypeError):
-                                pass  # Skip unparseable printable_height value
+                        volume = preview_build_volume(config_data) or volume
 
                         # Extract filament colors
                         raw_colors = config_data.get("filament_colour", [])
@@ -3184,33 +3164,9 @@ async def get_archive_capabilities(
             if build_volume["x"] == 256 and build_volume["y"] == 256:
                 if "Metadata/project_settings.config" in names:
                     try:
-                        config_content = zf.read("Metadata/project_settings.config").decode("utf-8")
-                        config_data = json.loads(config_content)
+                        config_data = read_json_member(zf, "Metadata/project_settings.config")
 
-                        printable_area = config_data.get("printable_area", [])
-                        if printable_area and len(printable_area) >= 3:
-                            max_x = 0
-                            max_y = 0
-                            for coord in printable_area:
-                                if "x" in coord:
-                                    parts = coord.split("x")
-                                    if len(parts) == 2:
-                                        try:
-                                            x, y = int(parts[0]), int(parts[1])
-                                            max_x = max(max_x, x)
-                                            max_y = max(max_y, y)
-                                        except ValueError:
-                                            pass  # Skip non-numeric printable_area coordinate
-                            if max_x > 0 and max_y > 0:
-                                build_volume["x"] = max_x
-                                build_volume["y"] = max_y
-
-                        printable_height = config_data.get("printable_height")
-                        if printable_height:
-                            try:
-                                build_volume["z"] = int(printable_height)
-                            except (ValueError, TypeError):
-                                pass  # Skip unparseable printable_height value
+                        build_volume = preview_build_volume(config_data) or build_volume
 
                         # Fallback colors from project_settings if still empty
                         if not filament_colors:

@@ -503,6 +503,58 @@ def _first_settings_id(value: object) -> str | None:
     return None
 
 
+def preview_build_volume(config: object) -> dict[str, int] | None:
+    """Get usable dimensions from slicer coordinates and printable height."""
+    if not isinstance(config, dict):
+        return None
+
+    points: list[tuple[float, float]] = []
+    area = config.get("printable_area")
+    if isinstance(area, list):
+        for coord in area:
+            if not isinstance(coord, str) or "x" not in coord:
+                continue
+            try:
+                x, y = map(float, coord.split("x"))
+            except ValueError:
+                continue
+            if math.isfinite(x) and math.isfinite(y):
+                points.append((x, y))
+
+    width = depth = 0.0
+    if len(points) >= 3:
+        xs, ys = zip(*points, strict=True)
+        width, depth = max(xs) - min(xs), max(ys) - min(ys)
+    dimensions_known = width > 0 and depth > 0 and math.isfinite(width) and math.isfinite(depth)
+    try:
+        height = float(config.get("printable_height", 0))
+    except (TypeError, ValueError, OverflowError):
+        height = 0.0
+    height_known = height > 0 and math.isfinite(height)
+    if not dimensions_known and not height_known:
+        return None
+    return {
+        "x": math.ceil(width) if dimensions_known else 256,
+        "y": math.ceil(depth) if dimensions_known else 256,
+        "z": math.ceil(height) if height_known else 256,
+    }
+
+
+def preview_metadata_from_3mf(zf: zipfile.ZipFile) -> dict[str, dict[str, int] | list[str] | None]:
+    try:
+        config = read_json_member(zf, "Metadata/project_settings.config")
+    except (KeyError, ValueError, OSError, zipfile.BadZipFile, RecursionError):
+        return {}
+
+    colors = config.get("filament_colour") if isinstance(config, dict) else None
+    return {
+        "build_volume": preview_build_volume(config),
+        "filament_colors": [color if isinstance(color, str) else "" for color in colors]
+        if isinstance(colors, list)
+        else [],
+    }
+
+
 def extract_embedded_presets_from_3mf(zf: zipfile.ZipFile) -> dict[str, str | None]:
     """Read the printer / process preset names a 3MF project was prepared with.
 

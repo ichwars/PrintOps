@@ -3452,7 +3452,7 @@ export function SettingsPage() {
       {activeTab === 'integrations' && integrationSubTab === 'smart-plugs' && (
         <div id="card-plugs" className="min-w-0 space-y-6">
           <div className="flex flex-wrap items-center justify-end gap-2">
-            {smartPlugs && smartPlugs.filter(p => p.enabled).length > 1 && (
+            {hasPermission('smart_plugs:control') && smartPlugs && smartPlugs.filter(p => p.enabled).length > 1 && (
               <>
                 <Button
                   variant="secondary"
@@ -3486,7 +3486,7 @@ export function SettingsPage() {
                 </Button>
               </>
             )}
-            <Button
+            {hasPermission('smart_plugs:create') && <Button
               className="whitespace-nowrap text-black!"
               onClick={() => {
                 setEditingPlug(null);
@@ -3495,7 +3495,7 @@ export function SettingsPage() {
             >
               <Plus className="w-4 h-4" />
               {t('settings.addSmartPlug')}
-            </Button>
+            </Button>}
           </div>
 
           {/* Energy Summary Card */}
@@ -4926,7 +4926,7 @@ export function SettingsPage() {
       )}
 
       {/* Smart Plug Modal */}
-      {showPlugModal && (
+      {showPlugModal && hasPermission(editingPlug ? 'smart_plugs:update' : 'smart_plugs:create') && (
         <AddSmartPlugModal
           plug={editingPlug}
           onClose={() => {
@@ -5026,7 +5026,7 @@ export function SettingsPage() {
       )}
 
       {/* Confirm Modal: Bulk Plug Action */}
-      {showBulkPlugConfirm && (
+      {showBulkPlugConfirm && hasPermission('smart_plugs:control') && (
         <ConfirmModal
           title={t(showBulkPlugConfirm === 'on' ? 'settings.turnAllPlugsOn' : 'settings.turnAllPlugsOff')}
           message={`${t(showBulkPlugConfirm === 'on' ? 'orders.runtimeInterface.bulkPlugOnMessage' : 'orders.runtimeInterface.bulkPlugOffMessage', { count: smartPlugs?.filter(p => p.enabled).length || 0 })} ${showBulkPlugConfirm === 'off' ? t('orders.runtimeInterface.anyRunningPrintersMayBeAffected') : ''}`}
@@ -5262,7 +5262,7 @@ export function SettingsPage() {
                         <Users className="w-5 h-5 text-bambu-green" />
                         {t('settings.users')}
                       </h3>
-                      {hasPermission('users:create') && (
+                      {isAdmin && hasPermission('users:create') && (
                         <Button
                           className="text-black!"
                           size="sm"
@@ -5325,12 +5325,12 @@ export function SettingsPage() {
                               </div>
                             </div>
                             <div className="flex shrink-0 items-center gap-1">
-                              {hasPermission('users:update') && (
+                              {isAdmin && hasPermission('users:update') && (
                                 <Button size="sm" variant="ghost" aria-label={`${t('common.edit')}: ${userItem.username}`} onClick={() => startEditUser(userItem)}>
                                   <Edit2 className="w-4 h-4" />
                                 </Button>
                               )}
-                              {hasPermission('users:delete') && userItem.id !== user?.id && (
+                              {isAdmin && hasPermission('users:delete') && userItem.id !== user?.id && (
                                 <Button size="sm" variant="ghost" aria-label={`${t('common.delete')}: ${userItem.username}`} onClick={() => handleDeleteUserClick(userItem.id)}>
                                   <Trash2 className="w-4 h-4" />
                                 </Button>
@@ -5353,7 +5353,7 @@ export function SettingsPage() {
                         <Shield className="w-5 h-5 text-bambu-green" />
                         {t('settings.groups')}
                       </h3>
-                      {hasPermission('groups:create') && (
+                      {isAdmin && hasPermission('groups:create') && (
                         <Button
                           className="text-black!"
                           size="sm"
@@ -5397,12 +5397,12 @@ export function SettingsPage() {
                                 )}
                               </div>
                               <div className="flex shrink-0 items-center gap-1">
-                                {hasPermission('groups:update') && (
+                                {isAdmin && hasPermission('groups:update') && (
                                   <Button size="sm" variant="ghost" aria-label={`${t('common.edit')}: ${group.name}`} onClick={() => navigate(`/groups/${group.id}/edit`)}>
                                     <Edit2 className="w-4 h-4" />
                                   </Button>
                                 )}
-                                {hasPermission('groups:delete') && !group.is_system && (
+                                {isAdmin && hasPermission('groups:delete') && !group.is_system && (
                                   <Button size="sm" variant="ghost" aria-label={`${t('common.delete')}: ${group.name}`} onClick={() => setDeleteGroupId(group.id)}>
                                     <Trash2 className="w-4 h-4" />
                                   </Button>

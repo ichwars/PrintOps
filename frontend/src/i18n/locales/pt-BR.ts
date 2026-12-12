@@ -3904,6 +3904,8 @@ export default {
       released: 'Impressão liberada para a fila',
       startFailed: 'Falha ao iniciar impressão',
       reorderFailed: 'Falha ao reordenar fila',
+      duplicated: 'Tarefa da fila duplicada',
+      duplicateFailed: 'Não foi possível duplicar a tarefa da fila',
       historyCleared: 'Limpar {{count}} item(s) do histórico',
       clearHistoryFailed: 'Falha ao limpar histórico',
       updateFailed: 'Falha ao atualizar itens',
@@ -3956,8 +3958,9 @@ export default {
         today: 'Hoje',
       },
       window: {
-        back12h: 'Voltar 12 horas',
-        forward12h: 'Avançar 12 horas',
+        back: 'Voltar {{duration}}',
+        forward: 'Avançar {{duration}}',
+        range: 'Período',
         now: 'Agora',
       },
       printerColumnHeader: 'Impressora',
@@ -8474,6 +8477,18 @@ useEmbedded: 'Usar as configurações internas do arquivo',
   },
 
   // Virtual Printer
+  connectSlicer: {
+    title: 'Conectar fatiador',
+    accessCode: 'Código de acesso pessoal',
+    instructions: 'Use bblp como nome de usuário. Copie o código antes de sair desta página.',
+    rotation: 'Um novo código substitui o anterior.',
+    generate: 'Gerar novo código',
+    noPrinters: 'Nenhuma impressora virtual disponível para esta conta.',
+    authRequired: 'Entre para conectar um fatiador.',
+    loadError: 'Não foi possível carregar a conexão do fatiador.',
+    codeError: 'Não foi possível gerar o código de acesso.',
+  },
+
   virtualPrinter: {
     title: 'Impressora Virtual',
     running: 'Em execução',

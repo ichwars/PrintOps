@@ -3910,6 +3910,8 @@ export default {
       released: 'Impresión liberada a la cola',
       startFailed: 'Error al iniciar la impresión',
       reorderFailed: 'Error al reordenar la cola',
+      duplicated: 'Trabajo duplicado',
+      duplicateFailed: 'No se pudo duplicar el trabajo de la cola',
       historyCleared: 'Se borraron {{count}} elemento(s) del historial',
       clearHistoryFailed: 'Error al borrar el historial',
       updateFailed: 'Error al actualizar los elementos',
@@ -3962,8 +3964,9 @@ export default {
         today: 'Hoy',
       },
       window: {
-        back12h: '12 horas atrás',
-        forward12h: '12 horas adelante',
+        back: 'Retroceder {{duration}}',
+        forward: 'Avanzar {{duration}}',
+        range: 'Intervalo de tiempo',
         now: 'Ahora',
       },
       printerColumnHeader: 'Impresora',
@@ -8500,6 +8503,18 @@ useEmbedded: 'Usar los ajustes integrados del archivo',
   },
 
   // Virtual Printer
+  connectSlicer: {
+    title: 'Conectar laminador',
+    accessCode: 'Código de acceso personal',
+    instructions: 'Usa bblp como nombre de usuario. Copia el código antes de salir de esta página.',
+    rotation: 'Un código nuevo sustituye al anterior.',
+    generate: 'Generar código nuevo',
+    noPrinters: 'No hay impresoras virtuales disponibles para esta cuenta.',
+    authRequired: 'Inicia sesión para conectar un laminador.',
+    loadError: 'No se pudo cargar la conexión del laminador.',
+    codeError: 'No se pudo generar el código de acceso.',
+  },
+
   virtualPrinter: {
     title: 'Impresora virtual',
     running: 'En ejecución',

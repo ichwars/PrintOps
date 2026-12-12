@@ -30,6 +30,7 @@ class User(Base):
     connected_identity: Mapped[str | None] = mapped_column(
         String(32), nullable=True, default=lambda: secrets.token_hex(16)
     )
+    personal_vp_code_digest: Mapped[str | None] = mapped_column(String(64), unique=True, index=True)
     username: Mapped[str] = mapped_column(String(100), unique=True, index=True)
     email: Mapped[str | None] = mapped_column(String(255), unique=True, index=True, nullable=True)
     password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)

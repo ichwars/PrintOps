@@ -3941,6 +3941,8 @@ export default {
       released: 'Druck in Warteschlange freigegeben',
       startFailed: 'Druck konnte nicht gestartet werden',
       reorderFailed: 'Warteschlange konnte nicht neu geordnet werden',
+      duplicated: 'Auftrag dupliziert',
+      duplicateFailed: 'Der Auftrag konnte nicht dupliziert werden',
       historyCleared: '{{count}} Verlaufselement(e) gelöscht',
       clearHistoryFailed: 'Verlauf konnte nicht gelöscht werden',
       updateFailed: 'Elemente konnten nicht aktualisiert werden',
@@ -3993,8 +3995,9 @@ export default {
         today: 'Heute',
       },
       window: {
-        back12h: '12 Stunden zurück',
-        forward12h: '12 Stunden vor',
+        back: 'Um {{duration}} zurück',
+        forward: 'Um {{duration}} vor',
+        range: 'Zeitraum',
         now: 'Jetzt',
       },
       printerColumnHeader: 'Drucker',
@@ -8522,6 +8525,18 @@ useEmbedded: 'Datei-eigene Einstellungen verwenden',
   },
 
   // Virtual Printer
+  connectSlicer: {
+    title: 'Slicer verbinden',
+    accessCode: 'Persönlicher Zugangscode',
+    instructions: 'Verwende im Slicer den Benutzernamen bblp. Kopiere den Code, bevor du diese Seite verlässt.',
+    rotation: 'Ein neuer Code ersetzt den bisherigen Zugangscode.',
+    generate: 'Neuen Code erzeugen',
+    noPrinters: 'Für dieses Konto ist kein virtueller Drucker verfügbar.',
+    authRequired: 'Melde dich an, um einen Slicer zu verbinden.',
+    loadError: 'Die Slicer-Verbindung konnte nicht geladen werden.',
+    codeError: 'Der Zugangscode konnte nicht erzeugt werden.',
+  },
+
   virtualPrinter: {
     title: 'Virtueller Drucker',
     running: 'Läuft',

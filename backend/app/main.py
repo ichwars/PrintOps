@@ -3068,52 +3068,46 @@ async def on_print_start(printer_id: int, data: dict):
                 return
 
         try:
-            # Archive the file with status "printing"
-            service = ArchiveService(db)
-            archive = await service.archive_print(
-                printer_id=printer_id,
-                source_file=temp_path,
-                print_data={
-                    **data,
-                    "status": "printing",
-                    **({"_3mf_from_archive": reused_3mf_from} if reused_3mf_from is not None else {}),
-                },
-                subtask_id=subtask_id,
-                started_at=detected_at,
-                original_filename=downloaded_filename,
-            )
+            from backend.app.services.slicer_resend import announce_archive_start, prepare_slicer_resend
 
+            archive = None
+            if not has_expected and printer_manager.get_current_print_user(printer_id) is None:
+                archive = await prepare_slicer_resend(
+                    db,
+                    printer_id,
+                    temp_path,
+                    base_dir=app_settings.base_dir,
+                    started_at=detected_at,
+                    subtask_id=subtask_id,
+                    gcode_file=(data.get("raw_data") or {}).get("gcode_file") or filename,
+                )
+            joined = archive is not None
+            if not joined:
+                service = ArchiveService(db)
+                archive = await service.archive_print(
+                    printer_id=printer_id,
+                    source_file=temp_path,
+                    print_data={
+                        **data,
+                        "status": "printing",
+                        **({"_3mf_from_archive": reused_3mf_from} if reused_3mf_from is not None else {}),
+                    },
+                    subtask_id=subtask_id,
+                    started_at=detected_at,
+                    original_filename=downloaded_filename,
+                )
             if archive:
                 if not await _bind_and_record_print_run(db, printer, archive, filename, subtask_name, logger):
                     return
 
-                logger.info("Created archive %s for %s", archive.id, downloaded_filename)
+                logger.info("%s archive %s for %s", "Reused" if joined else "Created", archive.id, downloaded_filename)
 
                 _maybe_start_layer_timelapse(printer, printer_id, archive.id)
 
                 # Record starting energy from smart plug if available (#941: persisted column)
                 await _record_energy_start(archive, printer_id, db, context="auto-archive")
 
-                await ws_manager.send_archive_created(
-                    {
-                        "id": archive.id,
-                        "printer_id": archive.printer_id,
-                        "filename": archive.filename,
-                        "print_name": archive.print_name,
-                        "status": archive.status,
-                    }
-                )
-
-                # MQTT relay - publish archive created
-                try:
-                    await mqtt_relay.on_archive_created(
-                        archive_id=archive.id,
-                        print_name=archive.print_name,
-                        printer_name=printer.name,
-                        status=archive.status,
-                    )
-                except Exception:
-                    pass  # Don't fail if MQTT fails
+                await announce_archive_start(archive, printer.name, joined, ws_manager, mqtt_relay)
 
                 # Send notification with archive data (new archive created)
                 if not notification_sent:
@@ -3723,6 +3717,15 @@ async def on_print_complete(printer_id: int, data: dict):
         logger.info("[TIMING] %s: %.3fs elapsed", section, elapsed)
 
     logger.info("[CALLBACK] on_print_complete started for printer %s", printer_id)
+    from backend.app.services.print_completion_archive import (
+        completion_lookup_keys,
+        is_recorded_slicer_completion,
+        take_completion_run,
+    )
+
+    async with async_session() as db:
+        if await is_recorded_slicer_completion(db, printer_id, data):
+            return
     completion_session, internal_job = await prepare_print_completion(
         printer_id,
         data,
@@ -3735,45 +3738,9 @@ async def on_print_complete(printer_id: int, data: dict):
     filename = data.get("filename", "")
     subtask_name = data.get("subtask_name", "")
 
-    # Build list of possible keys to try (matching how they were registered in on_print_start)
-    possible_keys = []
-
-    # Try subtask_name variations first (most reliable for matching)
-    if subtask_name:
-        possible_keys.append((printer_id, f"{subtask_name}.3mf"))
-        possible_keys.append((printer_id, f"{subtask_name}.gcode.3mf"))
-        possible_keys.append((printer_id, subtask_name))
-
-    # Try filename variations
-    if filename:
-        # Extract just the filename if it's a path
-        fname = filename.split("/")[-1] if "/" in filename else filename
-
-        if fname.endswith(".3mf"):
-            possible_keys.append((printer_id, fname))
-        elif fname.endswith(".gcode"):
-            base_name = fname.rsplit(".", 1)[0]
-            possible_keys.append((printer_id, f"{base_name}.gcode.3mf"))
-            possible_keys.append((printer_id, f"{base_name}.3mf"))
-            possible_keys.append((printer_id, fname))
-        else:
-            possible_keys.append((printer_id, f"{fname}.gcode.3mf"))
-            possible_keys.append((printer_id, f"{fname}.3mf"))
-            possible_keys.append((printer_id, fname))
-
-        # Also try full path versions
-        if filename.endswith(".3mf"):
-            possible_keys.append((printer_id, filename))
-        elif filename.endswith(".gcode"):
-            base_name = filename.rsplit(".", 1)[0]
-            possible_keys.append((printer_id, f"{base_name}.3mf"))
-            possible_keys.append((printer_id, filename))
-        else:
-            possible_keys.append((printer_id, f"{filename}.3mf"))
-            possible_keys.append((printer_id, filename))
+    possible_keys = completion_lookup_keys(printer_id, filename, subtask_name)
 
     from backend.app.core.database import run_with_retry
-    from backend.app.services.print_completion_archive import take_completion_run
 
     async with async_session() as db:
         archive_id, active_run, previous_run = await take_completion_run(
@@ -5569,11 +5536,9 @@ async def lifespan(app: FastAPI):
     await init_db()
     await _load_notified_hms_faults()
     await check_pool_fits_server()
-    from backend.app.services.archive_plate_estimates import fill_archive_plate_estimates
+    from backend.app.services.slicer_resend import start_archive_indexing
 
-    spawn_background_task(
-        fill_archive_plate_estimates(async_session, app_settings.base_dir), name="archive-plate-estimates"
-    )
+    start_archive_indexing(spawn_background_task, async_session, app_settings.base_dir)
     try:
         async with async_session() as db:
             from backend.app.core.oidc_env import apply_env_oidc_provider

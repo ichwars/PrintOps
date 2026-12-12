@@ -3904,6 +3904,8 @@ export default {
       released: 'Stampa rilasciata in coda',
       startFailed: 'Avvio stampa non riuscito',
       reorderFailed: 'Riordino coda non riuscito',
+      duplicated: 'Lavoro duplicato',
+      duplicateFailed: 'Impossibile duplicare il lavoro in coda',
       historyCleared: 'Cancellati {{count}} elementi cronologia',
       clearHistoryFailed: 'Svuotamento cronologia non riuscito',
       updateFailed: 'Aggiornamento elementi non riuscito',
@@ -3956,8 +3958,9 @@ export default {
         today: 'Oggi',
       },
       window: {
-        back12h: 'Indietro di 12 ore',
-        forward12h: 'Avanti di 12 ore',
+        back: 'Indietro di {{duration}}',
+        forward: 'Avanti di {{duration}}',
+        range: 'Intervallo di tempo',
         now: 'Adesso',
       },
       printerColumnHeader: 'Stampante',
@@ -8474,6 +8477,18 @@ useEmbeddedHint: 'Esegue lo slicing come impostato dal designer (pareti, riempim
   },
 
   // Virtual Printer
+  connectSlicer: {
+    title: 'Collega slicer',
+    accessCode: 'Codice di accesso personale',
+    instructions: 'Usa bblp come nome utente. Copia il codice prima di lasciare questa pagina.',
+    rotation: 'Il nuovo codice sostituisce quello precedente.',
+    generate: 'Genera nuovo codice',
+    noPrinters: 'Nessuna stampante virtuale disponibile per questo account.',
+    authRequired: 'Accedi per collegare uno slicer.',
+    loadError: 'Impossibile caricare la connessione allo slicer.',
+    codeError: 'Impossibile generare il codice di accesso.',
+  },
+
   virtualPrinter: {
     title: 'Stampante virtuale',
     running: 'In esecuzione',

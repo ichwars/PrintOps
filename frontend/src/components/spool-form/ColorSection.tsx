@@ -6,6 +6,7 @@ import { QUICK_COLORS, ALL_COLORS } from './constants';
 import { FilamentSwatch } from '../FilamentSwatch';
 import { buildFilamentBackground, FILAMENT_EFFECT_OPTIONS } from '../filamentSwatchHelpers';
 import { getSwatchStyle } from '../../utils/colors';
+import { compareInventoryColors } from '../../utils/inventoryColorSort';
 import { ColorInput, LegacySelect, TextField } from '../ui';
 
 /** Parse user paste from 3dfilamentprofiles.com etc.: split on commas/whitespace,
@@ -38,6 +39,7 @@ export function ColorSection({
   const { t } = useTranslation();
   const [showAllColors, setShowAllColors] = useState(false);
   const [colorSearch, setColorSearch] = useState('');
+  const [sortByColor, setSortByColor] = useState(false);
 
   // Current rgba in canonical 8-char uppercase form (RRGGBBAA). Used both for
   // preset selection matching and to derive the 6-char hex shown in the
@@ -201,16 +203,19 @@ export function ColorSection({
   }, [catalogColors, formData.brand, formData.material, formData.subtype]);
 
   const catalogSearchResults = useMemo<CatalogDisplayColor[]>(() => {
-    if (!colorSearch) return matchedCatalogColors;
-    if (matchedCatalogColors.length === 0) return [];
-    const q = colorSearch.toLowerCase();
-    const matches = matchedCatalogColors.filter(c =>
+    const q = colorSearch.trim().toLowerCase();
+    const matches = q ? matchedCatalogColors.filter(c =>
       c.name.toLowerCase().includes(q) ||
       (c.manufacturer?.toLowerCase().includes(q) ?? false) ||
       (c.material?.toLowerCase().includes(q) ?? false),
-    );
-    return matches;
-  }, [colorSearch, matchedCatalogColors]);
+    ) : matchedCatalogColors;
+    if (!sortByColor) return matches;
+
+    return matches
+      .map((color, id) => ({ color, id, rgba: color.hex, extra_colors: color.extra_colors ?? null }))
+      .sort(compareInventoryColors)
+      .map(({ color }) => color);
+  }, [colorSearch, matchedCatalogColors, sortByColor]);
 
   // Only show catalog section if there are matched catalog colors
   const showCatalogSection = matchedCatalogColors.length > 0;
@@ -323,13 +328,19 @@ export function ColorSection({
       {showCatalogSection ? (
         /* Catalog colors matching selected brand/material */
         <div className="space-y-1.5">
-          <span className="text-xs text-bambu-gray">
-            {colorSearch ? t('inventory.searchResults') : `${formData.brand}${formData.material ? ` ${formData.material}` : ''}`}
-          </span>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs text-bambu-gray">
+              {colorSearch ? t('inventory.searchResults') : `${formData.brand}${formData.material ? ` ${formData.material}` : ''}`}
+            </span>
+            <button type="button" aria-pressed={sortByColor} onClick={() => setSortByColor(value => !value)}
+              className="min-h-8 max-md:min-h-11 rounded px-2 text-xs text-bambu-gray aria-pressed:text-bambu-green hover:text-white focus-visible:outline-bambu-green">
+              {t('inventory.sortByColor')}
+            </button>
+          </div>
           <div className="flex flex-wrap gap-1.5">
             {catalogSearchResults.map(color => (
               <button
-                key={`${color.hex}-${color.name}-${color.manufacturer ?? ''}`}
+                key={`${color.hex}-${color.name}-${color.manufacturer ?? ''}-${color.material ?? ''}`}
                 type="button"
                 onClick={() => selectColor(color.hex, color.name, color.extra_colors, color.effect_type)}
                 className={`w-6 h-6 rounded border-2 transition-all hover:opacity-80 hover:z-20 relative group ${

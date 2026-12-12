@@ -1,7 +1,8 @@
 """Plate evidence and printer scope are evaluated for each run."""
 
 import logging
-from datetime import datetime, timedelta
+import zipfile
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
@@ -15,6 +16,7 @@ from backend.app.core.auth import generate_api_key
 from backend.app.core.database import _safe_execute
 from backend.app.core.print_run_migrations import migrate_print_run_columns
 from backend.app.models.api_key import APIKey
+from backend.app.models.archive import PrintArchive
 from backend.app.models.print_log import INCLUDE_OPEN_RUNS, PrintLogEntry
 from backend.app.models.print_queue import PrintQueueItem
 from backend.app.models.user import User
@@ -818,3 +820,112 @@ async def test_mqtt_run_energy_survives_midnight_and_restart(
         assert "MQTT meter configuration changed" in caplog.text
     elif scenario == "reset":
         assert "Counter decreased" in caplog.text
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+async def test_slicer_resend_reuses_archive_and_opens_another_run(
+    quiet_start, quiet_completion, db_session, printer_factory, tmp_path, monkeypatch, legacy
+):
+    from backend.app.core.config import settings
+    from backend.app.services import print_start_file
+
+    monkeypatch.setattr(settings, "base_dir", tmp_path)
+    monkeypatch.setattr(settings, "archive_dir", tmp_path / "archives")
+    printer = await printer_factory(auto_archive=True)
+
+    async def send_slice(filename, stamp, subtask_id):
+        file = tmp_path / filename
+        with zipfile.ZipFile(file, "w") as archive:
+            archive.writestr("Metadata/plate_1.gcode", "G1 X10 E1\n")
+            archive.writestr("Metadata/slice_info.config", stamp)
+        monkeypatch.setattr(
+            print_start_file, "find_start_file", AsyncMock(return_value=print_start_file.StartFile(file, filename))
+        )
+        await main.on_print_start(
+            printer.id, {"filename": filename, "subtask_name": filename, "subtask_id": subtask_id}
+        )
+
+    await send_slice("first.gcode.3mf", "first export", "100")
+    first = await db_session.scalar(select(PrintArchive).where(PrintArchive.printer_id == printer.id))
+    runs = (
+        select(PrintLogEntry)
+        .where(PrintLogEntry.printer_id == printer.id)
+        .execution_options(**{INCLUDE_OPEN_RUNS: True})
+    )
+    first_run = await db_session.scalar(runs)
+    assert first is not None and first_run is not None
+    usage_tracker.on_print_complete.side_effect = [[{"weight_used": 7.5}], [{"weight_used": 6.0}]]
+    await main.on_print_complete(
+        printer.id,
+        {"filename": "first.gcode.3mf", "subtask_id": "100", "status": "completed"},
+    )
+    await db_session.refresh(first)
+    await db_session.refresh(first_run)
+    assert first_run.status == "completed" and first_run.filament_used_grams == 7.5
+    if legacy:
+        first.slicer_gcode_hash = None
+    await db_session.commit()
+    if legacy:
+        from backend.app.services.slicer_resend import backfill_slicer_fingerprints
+
+        await backfill_slicer_fingerprints(main.async_session, tmp_path)
+        await db_session.refresh(first)
+        assert first.slicer_gcode_hash
+
+    await send_slice("second.gcode.3mf", "new ZIP wrapper", "101")
+    archived = (await db_session.scalars(select(PrintArchive).where(PrintArchive.printer_id == printer.id))).all()
+    history = (await db_session.scalars(runs.order_by(PrintLogEntry.id))).all()
+
+    assert [entry.id for entry in archived] == [first.id]
+    assert [run.archive_id for run in history] == [first.id, first.id]
+    assert history[0].status == "completed" and history[0].filament_used_grams == 7.5
+    assert history[1].subtask_id == "101" and history[1].started_at != history[0].started_at
+    completion = {"filename": "second.gcode.3mf", "subtask_id": "101", "status": "completed"}
+    await main.on_print_complete(printer.id, completion)
+    await main.on_print_complete(printer.id, completion)
+    assert usage_tracker.on_print_complete.await_count == 2
+    await db_session.refresh(history[1])
+    assert history[1].status == "completed" and history[1].filament_used_grams == 6.0
+
+
+async def test_slicer_resend_leaves_other_printers_and_owned_archives_separate(
+    db_session,
+    printer_factory,
+    archive_factory,
+    tmp_path,
+):
+    from backend.app.services.slicer_resend import gcode_fingerprint, prepare_slicer_resend
+
+    printer = await printer_factory()
+    other_printer = await printer_factory()
+    file = tmp_path / "part.gcode.3mf"
+    with zipfile.ZipFile(file, "w") as archive:
+        archive.writestr("Metadata/plate_1.gcode", "G1 X10 E1\n")
+    now = datetime.now(timezone.utc)
+    owner = User(username="archive-owner-fixture")
+    db_session.add(owner)
+    await db_session.flush()
+    for printer_id, owner_id, status in (
+        (printer.id, owner.id, "completed"),
+        (other_printer.id, None, "completed"),
+        (printer.id, None, "printing"),
+    ):
+        await archive_factory(
+            printer_id,
+            file_path=file.name,
+            started_at=now - timedelta(hours=1),
+            slicer_gcode_hash=gcode_fingerprint(file),
+            created_by_id=owner_id,
+            run_status=status,
+            extra_data={"_print_data": {"status": "printing"}},
+        )
+    result = await prepare_slicer_resend(
+        db_session,
+        printer.id,
+        file,
+        base_dir=tmp_path,
+        started_at=now,
+        subtask_id="123",
+        gcode_file="plate_1.gcode",
+    )
+    assert result is None

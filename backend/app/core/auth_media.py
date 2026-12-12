@@ -5,6 +5,7 @@ from typing import Annotated
 
 from fastapi import Depends, Header, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials
+from fastapi.security.utils import get_authorization_scheme_param
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -63,7 +64,7 @@ async def verify_media_token(token: str) -> str | None:
         return user.username if user is not None else None
 
 
-def require_camera_stream_token_if_auth_enabled():
+def require_camera_stream_token_if_auth_enabled(*, allow_key_header: bool = False):
     """Dependency that validates a camera stream token query param when auth is enabled.
 
     Used for camera stream/snapshot endpoints that are loaded via <img> tags
@@ -72,8 +73,15 @@ def require_camera_stream_token_if_auth_enabled():
     Camera routes only; resource media uses the identified media token.
     """
 
-    async def checker(printer_id: int, token: str | None = None) -> StreamOpener:
-        access_status, opener = await camera_request_access(token, printer_id)
+    async def checker(printer_id: int, request: Request, token: str | None = None) -> StreamOpener:
+        api_key = None
+        if allow_key_header and not token:
+            api_key = request.headers.get("X-API-Key")
+            if api_key is None:
+                scheme, bearer = get_authorization_scheme_param(request.headers.get("Authorization"))
+                if scheme.lower() == "bearer" and bearer.startswith("bb_"):
+                    api_key = bearer
+        access_status, opener = await camera_request_access(token, printer_id, api_key_value=api_key)
         if access_status == 403:
             raise HTTPException(status_code=403, detail="Printer access denied.")
         if opener is None:

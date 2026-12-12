@@ -3903,6 +3903,8 @@ export default {
       released: '印刷をキューにリリースしました',
       startFailed: '印刷の開始に失敗しました',
       reorderFailed: 'キューの並べ替えに失敗しました',
+      duplicated: 'キューのジョブを複製しました',
+      duplicateFailed: 'キューのジョブを複製できませんでした',
       historyCleared: '{{count}}件の履歴をクリアしました',
       clearHistoryFailed: '履歴のクリアに失敗しました',
       updateFailed: 'アイテムの更新に失敗しました',
@@ -3955,8 +3957,9 @@ export default {
         today: '今日',
       },
       window: {
-        back12h: '12時間戻る',
-        forward12h: '12時間進む',
+        back: '{{duration}} 戻る',
+        forward: '{{duration}} 進む',
+        range: '表示範囲',
         now: '現在',
       },
       printerColumnHeader: 'プリンター',
@@ -8486,6 +8489,18 @@ useEmbedded: 'ファイル内蔵設定を使用',
   },
 
   // Virtual Printer
+  connectSlicer: {
+    title: 'スライサーを接続',
+    accessCode: '個人用アクセスコード',
+    instructions: 'ユーザー名には bblp を使用します。このページを離れる前にコードをコピーしてください。',
+    rotation: '新しいコードを発行すると既存のコードが無効になります。',
+    generate: '新しいコードを発行',
+    noPrinters: 'このアカウントで利用できる仮想プリンターはありません。',
+    authRequired: 'スライサーを接続するにはログインしてください。',
+    loadError: 'スライサーの接続情報を読み込めませんでした。',
+    codeError: 'アクセスコードを発行できませんでした。',
+  },
+
   virtualPrinter: {
     title: '仮想プリンター',
     running: '稼働中',

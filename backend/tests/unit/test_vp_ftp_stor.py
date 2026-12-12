@@ -208,3 +208,28 @@ def test_max_upload_bytes_is_at_least_4_gib():
     legitimate multi-plate .gcode.3mf uploads (~hundreds of MB) succeed
     without bumping up against it. 4 GiB is the documented floor."""
     assert MAX_UPLOAD_BYTES >= 4 * 1024 * 1024 * 1024
+
+
+@pytest.mark.asyncio
+async def test_personal_stor_sessions_keep_same_filename_separate(tmp_path):
+    from backend.app.services.virtual_printer.personal_codes import PersonalVPIdentity
+
+    payload = _valid_3mf_bytes()
+    callback = AsyncMock()
+    files = []
+    for user_id in (1, 2):
+        identity = PersonalVPIdentity(user_id, f"fixture-{user_id}")
+        session = _make_session(tmp_path, data_chunks=[payload])
+        session.authenticate_personal = AsyncMock(return_value=identity)
+        session.on_file_received = callback
+        await session.cmd_USER("bblp")
+        await session.cmd_PASS("ABCD2345")
+        assert session.authenticated and session.personal_identity == identity
+
+        await session.cmd_STOR("same.gcode.3mf")
+        path, _, actor = callback.await_args.args
+        assert actor == identity and path.name == "same.gcode.3mf" and path.read_bytes() == payload
+        files.append(path)
+
+    assert files[0] != files[1]
+    assert not (tmp_path / "uploads" / "same.gcode.3mf").exists()

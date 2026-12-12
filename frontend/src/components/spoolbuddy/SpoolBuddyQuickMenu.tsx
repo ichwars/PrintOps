@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { useAuth } from '../../contexts/AuthContext';
 import { PowerOff, RotateCw, Monitor, ChevronDown, Loader2 } from 'lucide-react';
 import { api, spoolbuddyApi, type Printer, type SmartPlug, type SmartPlugStatus } from '../../api/client';
 
@@ -26,6 +27,8 @@ interface PlugState {
 
 export function SpoolBuddyQuickMenu({ isOpen, onClose, deviceId, deviceOnline }: SpoolBuddyQuickMenuProps) {
   const { t } = useTranslation();
+  const { hasPermission } = useAuth();
+  const canControlPlug = hasPermission('smart_plugs:control');
   const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm | null>(null);
   const [commandBusy, setCommandBusy] = useState(false);
   const [plugStates, setPlugStates] = useState<Map<number, { loading: boolean; state: string | null }>>(new Map());
@@ -40,7 +43,7 @@ export function SpoolBuddyQuickMenu({ isOpen, onClose, deviceId, deviceOnline }:
   const { data: smartPlugs = [] } = useQuery({
     queryKey: ['smart-plugs'],
     queryFn: () => api.getSmartPlugs(),
-    enabled: isOpen,
+    enabled: isOpen && hasPermission('smart_plugs:read'),
   });
 
   // Build printer-plug pairs (only main power plugs linked to printers)
@@ -173,7 +176,7 @@ export function SpoolBuddyQuickMenu({ isOpen, onClose, deviceId, deviceOnline }:
                     <button
                       key={plug.id}
                       onClick={() => setPendingConfirm({ type: 'plug', plug, printer, currentState: state?.state ?? null })}
-                      disabled={loading}
+                      disabled={loading || !canControlPlug}
                       className="w-full flex items-center gap-2 px-3 py-1.5 rounded-lg bg-bambu-dark-secondary hover:bg-bambu-dark-tertiary transition-colors min-h-[36px]"
                     >
                       <div className={`w-2 h-2 rounded-full shrink-0 ${on ? 'bg-green-500' : 'bg-bambu-dark-tertiary'}`} />
@@ -235,7 +238,7 @@ export function SpoolBuddyQuickMenu({ isOpen, onClose, deviceId, deviceOnline }:
       </div>
 
       {/* Confirmation Dialog */}
-      {pendingConfirm && (
+      {pendingConfirm && (pendingConfirm.type === 'system' || canControlPlug) && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60">
           <div className="bg-bambu-dark-secondary rounded-2xl p-5 mx-4 max-w-sm w-full border border-bambu-dark-tertiary">
             <h3 className="text-lg font-semibold text-white mb-2">

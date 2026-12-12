@@ -3825,6 +3825,8 @@ export default {
       released: '인쇄가 대기열에 릴리스되었습니다',
       startFailed: '인쇄 시작 실패',
       reorderFailed: '대기열 순서 변경 실패',
+      duplicated: '대기열 작업을 복제했습니다',
+      duplicateFailed: '대기열 작업을 복제할 수 없습니다',
       historyCleared: '{{count}}개 기록 항목이 지워졌습니다',
       clearHistoryFailed: '기록 지우기 실패',
       updateFailed: '항목 업데이트 실패',
@@ -3876,8 +3878,9 @@ export default {
         today: '오늘'
       },
       window: {
-        back12h: '12시간 이전',
-        forward12h: '12시간 이후',
+        back: '{{duration}} 뒤로',
+        forward: '{{duration}} 앞으로',
+        range: '시간 범위',
         now: '지금',
       },
       printerColumnHeader: '프린터',
@@ -8222,6 +8225,18 @@ useEmbedded: '파일의 내장 설정 사용',
       noImport: '프로필 가져오기 권한이 없습니다'
     }
   },
+  connectSlicer: {
+    title: '슬라이서 연결',
+    accessCode: '개인 액세스 코드',
+    instructions: '사용자 이름으로 bblp를 사용하세요. 이 페이지를 나가기 전에 코드를 복사하세요.',
+    rotation: '새 코드를 발급하면 기존 코드가 교체됩니다.',
+    generate: '새 코드 발급',
+    noPrinters: '이 계정에서 사용할 수 있는 가상 프린터가 없습니다.',
+    authRequired: '슬라이서를 연결하려면 로그인하세요.',
+    loadError: '슬라이서 연결 정보를 불러오지 못했습니다.',
+    codeError: '액세스 코드를 발급하지 못했습니다.',
+  },
+
   virtualPrinter: {
     title: '가상 프린터',
     running: '실행 중',

@@ -3904,6 +3904,8 @@ export default {
       released: '列印已加入佇列',
       startFailed: '開始列印失敗',
       reorderFailed: '重新排序佇列失敗',
+      duplicated: '已複製佇列工作',
+      duplicateFailed: '無法複製佇列工作',
       historyCleared: '已清除 {{count}} 條歷史紀錄',
       clearHistoryFailed: '清除歷史失敗',
       updateFailed: '更新項目失敗',
@@ -3956,8 +3958,9 @@ export default {
         today: '今天',
       },
       window: {
-        back12h: '後退 12 小時',
-        forward12h: '前進 12 小時',
+        back: '往前查看 {{duration}}',
+        forward: '往後查看 {{duration}}',
+        range: '時間範圍',
         now: '現在',
       },
       printerColumnHeader: '印表機',
@@ -8474,6 +8477,18 @@ useEmbedded: '使用檔案內建設定',
   },
 
   // Virtual Printer
+  connectSlicer: {
+    title: '連接切片軟體',
+    accessCode: '個人存取碼',
+    instructions: '請使用 bblp 作為使用者名稱，並在離開此頁面前複製存取碼。',
+    rotation: '產生新碼後，原存取碼將失效。',
+    generate: '產生新存取碼',
+    noPrinters: '此帳號沒有可用的虛擬印表機。',
+    authRequired: '請登入以連接切片軟體。',
+    loadError: '無法載入切片軟體的連線資訊。',
+    codeError: '無法產生存取碼。',
+  },
+
   virtualPrinter: {
     title: '虛擬印表機',
     running: '執行中',

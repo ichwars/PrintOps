@@ -1,5 +1,6 @@
 """Exercise actual library plate selection through the authenticated API."""
 
+import json
 import zipfile
 
 import pytest
@@ -77,3 +78,41 @@ async def test_archive_default_uses_plate_order_not_zip_order(
     response = await async_client.get(f"/api/v1/archives/{archive.id}/gcode")
     assert response.status_code == 200
     assert response.content == b"first plate"
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+async def test_archive_and_library_preview_use_full_printable_dimensions(
+    async_client, db_session, tmp_path, monkeypatch, printer_factory, archive_factory
+):
+    from backend.app.core.config import settings
+
+    monkeypatch.setattr(settings, "base_dir", tmp_path)
+    path = tmp_path / "wide.gcode.3mf"
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr("Metadata/plate_1.gcode", "G90\nG1 X20 Y50 E1\n")
+        archive.writestr(
+            "Metadata/project_settings.config",
+            json.dumps(
+                {
+                    "printable_area": ["-5x-20", "345x-20", "345x300", "-5x300"],
+                    "printable_height": "325",
+                    "filament_colour": ["#0011AA", "#FF4411"],
+                }
+            ),
+        )
+    lib_file = LibraryFile(
+        filename=path.name, file_path=str(path), file_type="gcode.3mf", file_size=path.stat().st_size
+    )
+    db_session.add(lib_file)
+    await db_session.commit()
+    printer = await printer_factory()
+    print_archive = await archive_factory(printer.id, filename=path.name, file_path=path.name)
+    for endpoint in [
+        f"/api/v1/library/files/{lib_file.id}/plates",
+        f"/api/v1/archives/{print_archive.id}/capabilities",
+    ]:
+        response = await async_client.get(endpoint)
+        assert response.status_code == 200
+        assert response.json()["build_volume"] == {"x": 350, "y": 320, "z": 325}
+        assert response.json()["filament_colors"] == ["#0011AA", "#FF4411"]

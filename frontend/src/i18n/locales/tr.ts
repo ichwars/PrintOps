@@ -3903,6 +3903,8 @@ export default {
       released: 'Baskı kuyruğa bırakıldı',
       startFailed: 'Baskı başlatılamadı',
       reorderFailed: 'Kuyruk yeniden sıralanamadı',
+      duplicated: 'Kuyruk işi çoğaltıldı',
+      duplicateFailed: 'Kuyruk işi çoğaltılamadı',
       historyCleared: '{{count}} geçmiş öğesi temizlendi',
       clearHistoryFailed: 'Geçmiş temizlenemedi',
       updateFailed: 'Öğeler güncellenemedi',
@@ -3955,8 +3957,9 @@ export default {
         today: 'Bugün',
       },
       window: {
-        back12h: '12 saat geri',
-        forward12h: '12 saat ileri',
+        back: '{{duration}} geri',
+        forward: '{{duration}} ileri',
+        range: 'Zaman aralığı',
         now: 'Şimdi',
       },
       printerColumnHeader: 'Yazıcı',
@@ -8449,6 +8452,18 @@ useEmbeddedHint: 'Yukarıdaki profiller yerine tasarımcının ayarlarıyla (duv
   },
 
   // Sanal Yazıcı
+  connectSlicer: {
+    title: 'Dilimleyiciyi bağla',
+    accessCode: 'Kişisel erişim kodu',
+    instructions: 'Kullanıcı adı olarak bblp kullanın. Bu sayfadan ayrılmadan önce kodu kopyalayın.',
+    rotation: 'Yeni kod mevcut kodun yerini alır.',
+    generate: 'Yeni kod oluştur',
+    noPrinters: 'Bu hesap için kullanılabilir sanal yazıcı yok.',
+    authRequired: 'Dilimleyiciyi bağlamak için oturum açın.',
+    loadError: 'Dilimleyici bağlantısı yüklenemedi.',
+    codeError: 'Erişim kodu oluşturulamadı.',
+  },
+
   virtualPrinter: {
     title: 'Sanal Yazıcı',
     running: 'Çalışıyor',

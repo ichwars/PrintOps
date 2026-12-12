@@ -19,6 +19,7 @@ from backend.app.api.queue_validation import (
     require_model_target_scope,
 )
 from backend.app.api.routes.library_variants import normalize_model_name, resolve_variant_model
+from backend.app.api.routes.queue_copy import router as queue_copy_router
 from backend.app.core.auth import (
     OwnershipAccess,
     RequirePermissionIfAuthEnabled,
@@ -104,6 +105,7 @@ from backend.app.utils.threemf_tools import (
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/queue", tags=["queue"])
+router.include_router(queue_copy_router)
 
 
 def _ensure_queue_printer_access(user: User | None, item: PrintQueueItem) -> None:
@@ -190,9 +192,7 @@ def _extract_filament_types_from_3mf(file_path: Path, plate_id: int | None = Non
     return sorted(types)
 
 
-# Local alias kept so existing call sites stay compact; the implementation lives
-# in utils/threemf_tools.py so the notification path (main.py) can reuse it
-# without importing from a routes module (#1785).
+# Keep queue and notification estimates on the shared 3MF parser.
 _extract_print_time_from_3mf = extract_print_time_from_3mf
 
 
