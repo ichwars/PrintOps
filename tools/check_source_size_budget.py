@@ -79,20 +79,20 @@ COMMENT_CHECK_PREFIXES = (
 FILE_ALLOWLIST = {
     "backend/app/api/routes/archives.py": 4663,
     "backend/app/api/routes/inventory.py": 2528,
-    "backend/app/api/routes/library.py": 4782,
+    "backend/app/api/routes/library.py": 4771,
     "backend/app/api/routes/print_queue.py": 1979,
     "backend/app/api/routes/projects.py": 1981,
     "backend/app/api/routes/mfa.py": 2189,
     "backend/app/core/database.py": 3850,
     "backend/app/main.py": 6546,
-    "backend/app/services/bambu_mqtt.py": 5383,
+    "backend/app/services/bambu_mqtt.py": 5377,
     "backend/app/services/notification_service.py": 1925,
-    "backend/app/services/print_scheduler.py": 3375,
+    "backend/app/services/print_scheduler.py": 3244,
     "backend/tests/integration/test_mfa_api.py": 5084,
     "backend/tests/integration/test_printers_api.py": 4021,
     "backend/tests/unit/services/test_bambu_mqtt.py": 6568,
     "backend/tests/unit/test_github_restore.py": 3470,
-    "backend/tests/unit/services/test_virtual_printer.py": 3975,
+    "backend/tests/unit/services/test_virtual_printer.py": 3972,
     "frontend/src/__tests__/pages/SettingsPage.test.tsx": 2102,
     "frontend/src/components/AddSmartPlugModal.tsx": 1641,
     "frontend/src/components/ConfigureAmsSlotModal.tsx": 1641,
@@ -114,7 +114,7 @@ FILE_ALLOWLIST = {
 
 FUNCTION_ALLOWLIST = {
     "backend/app/api/routes/archives.py::get_archive_plates": 302,
-    "backend/app/api/routes/library.py::_run_slicer_with_fallback": 403,
+    "backend/app/api/routes/library.py::_run_slicer_with_fallback": 398,
     "backend/app/api/routes/metrics.py::get_metrics": 370,
     "backend/app/api/routes/mfa.py::oidc_callback": 401,
     "backend/app/api/routes/printers_ams.py::configure_ams_slot": 343,
@@ -128,11 +128,11 @@ FUNCTION_ALLOWLIST = {
     "backend/app/main.py::on_print_complete": 971,
     "backend/app/main.py::on_printer_status_change": 260,
     "backend/app/main.py::on_print_start": 798,
-    "backend/app/services/bambu_mqtt.py::_handle_ams_data": 382,
+    "backend/app/services/bambu_mqtt.py::_handle_ams_data": 375,
     "backend/app/services/bambu_mqtt.py::_update_state": 1078,
     "backend/app/services/printer_manager.py::printer_state_to_dict": 139,
     "backend/app/services/print_scheduler.py::check_queue": 445,
-    "backend/app/services/usage_tracker.py::_track_from_3mf": 490,
+    "backend/app/services/usage_tracker.py::_track_from_3mf": 486,
 }
 
 DECORATIVE_SEPARATOR_RE = re.compile(r"^\s*(?:#|//)\s*[=-]{6,}\s*$")

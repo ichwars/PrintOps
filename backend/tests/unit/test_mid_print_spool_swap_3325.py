@@ -403,7 +403,7 @@ class TestSpoolman:
             await _report_spool_usage_split_by_tray_changes(
                 client,
                 [{"slot_id": 1, "used_g": 50.0}],
-                [(0, 0), (254, 40)],
+                {1: [(0, 0), (254, 40)]},
                 {0: {"tray_type": "PLA"}, 254: {"tray_type": "PLA"}},
                 LAYER_USAGE,
                 {},

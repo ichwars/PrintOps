@@ -103,6 +103,11 @@ def is_ams_ht_id(ams_id: object) -> bool:
     return isinstance(ams_id, int) and not isinstance(ams_id, bool) and ams_id in AMS_HT_IDS
 
 
+def normalize_flat_ams_mapping(mapping: list[int]) -> list[int]:
+    """Convert AMS-HT entries reported as unit ID times four to global tray IDs."""
+    return [tray // 4 if type(tray) is int and tray % 4 == 0 and is_ams_ht_id(tray // 4) else tray for tray in mapping]
+
+
 def unit_ams_type(ams_id: int, info: object = None) -> AmsType:
     """The AMS type of unit ``ams_id``: from ``info``, else the id (128-135 AMS-HT, 32 AMS 3H, else AMS)."""
     if is_ams_ht_id(ams_id):

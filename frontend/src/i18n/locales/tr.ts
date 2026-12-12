@@ -7960,6 +7960,7 @@ useEmbeddedHint: 'Yukarıdaki profiller yerine tasarımcının ayarlarıyla (duv
     insufficientFilamentLinePooled: '{{printer}} - {{slot}}: {{required}}g gerekli, eşleşen makaralarda toplam {{remaining}}g (AMS Filament Backup)',
     printAnyway: 'Yine de yazdır',
     forceColorMatch: 'Renk eşleşmesini zorla',
+    waitsForForcedColor: 'Bu iş gerekli {{color}} rengini bekliyor.',
     staggerPrinterStarts: 'Yazıcı başlangıçlarını kademelendir',
     staggerGroupSize: 'Grup boyutu',
     staggerInterval: 'Aralık (dk)',

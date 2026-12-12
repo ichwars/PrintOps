@@ -916,8 +916,16 @@ class TestCrossClassSliceAllLoop:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
+    @pytest.mark.parametrize("retry_plate", [False, True])
     async def test_loops_per_plate_when_cross_class_with_plate_zero(
-        self, async_client: AsyncClient, db_session, slice_test_setup, printer_factory, archive_factory, monkeypatch
+        self,
+        async_client: AsyncClient,
+        db_session,
+        slice_test_setup,
+        printer_factory,
+        archive_factory,
+        monkeypatch,
+        retry_plate,
     ):
         from backend.app.models.archive import PrintArchive
 
@@ -972,6 +980,8 @@ class TestCrossClassSliceAllLoop:
                     plate = None
             arrange_in_body = b'name="arrange"' in body
             captured_requests.append({"plate": plate, "arrange": arrange_in_body})
+            if retry_plate and plate == 2 and arrange_in_body:
+                return httpx.Response(500, json={"message": "arrange failed: no free position"})
 
             return httpx.Response(
                 status_code=200,
@@ -1002,13 +1012,11 @@ class TestCrossClassSliceAllLoop:
         final = await _wait_for_job(async_client, resp.json()["job_id"], timeout=15.0)
         assert final["status"] == "completed", final
 
-        # Exactly one sidecar call per plate, in plate order. The
-        # ``--arrange 1`` flag travels with every per-plate sub-slice
-        # (it's what fixes the cross-class boundary error).
-        plates_called = [c["plate"] for c in captured_requests]
-        arrange_used = [c["arrange"] for c in captured_requests]
-        assert plates_called == [1, 2, 3], plates_called
-        assert all(arrange_used), arrange_used
+        attempts = [(call["plate"], call["arrange"]) for call in captured_requests]
+        expected = [(1, True), (2, True), (3, True)]
+        if retry_plate:
+            expected.insert(2, (2, False))
+        assert attempts == expected
 
         # The merged archive has plate_1..plate_3.gcode inside its one
         # output 3MF (single PrintOps archive, three plates).
@@ -1232,8 +1240,16 @@ class TestCrossClassSliceAllLoop:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
-    async def test_cross_class_arrange_survives_user_leaving_the_box_unticked(
-        self, async_client: AsyncClient, db_session, slice_test_setup, printer_factory, archive_factory, monkeypatch
+    @pytest.mark.parametrize("arrange_mode", ["normal", "forced", "requested"])
+    async def test_cross_class_arrange_and_layout_fallback(
+        self,
+        async_client: AsyncClient,
+        db_session,
+        slice_test_setup,
+        printer_factory,
+        archive_factory,
+        monkeypatch,
+        arrange_mode,
     ):
         """The user's per-slice choice is a union with #1493's decision, not
         a replacement for it. Arrange is what keeps a class-crossing slice
@@ -1266,12 +1282,20 @@ class TestCrossClassSliceAllLoop:
         await db_session.commit()
         await db_session.refresh(h2d)
 
-        captured: dict = {}
+        arrange_attempts: list[bool] = []
 
         def handler(request: httpx.Request) -> httpx.Response:
             if not _is_slice_post(request):
                 return httpx.Response(404)
-            captured["body"] = bytes(request.content)
+            arrange = b'name="arrange"' in request.content
+            arrange_attempts.append(arrange)
+            if arrange and arrange_mode != "normal":
+                return httpx.Response(
+                    500,
+                    json={
+                        "message": "Slicing failed with error from slicer: An error occurred when auto-arranging object(s)."
+                    },
+                )
             return httpx.Response(
                 status_code=200,
                 content=self._make_single_plate_sliced_output(1),
@@ -1291,14 +1315,17 @@ class TestCrossClassSliceAllLoop:
                 "process_preset": {"source": "local", "id": str(slice_test_setup["process_id"])},
                 "filament_presets": [{"source": "local", "id": str(slice_test_setup["filament_id"])}],
                 "plate": 1,
-                "auto_arrange": False,
+                "auto_arrange": arrange_mode == "requested",
             },
         )
         assert resp.status_code == 202, resp.text
         final = await _wait_for_job(async_client, resp.json()["job_id"], timeout=15.0)
-        assert final["status"] == "completed", final
-
-        assert b'name="arrange"' in captured["body"], "cross-class arrange must survive an explicit auto_arrange=false"
+        if arrange_mode == "requested":
+            assert final["status"] == "failed", final
+            assert "auto-arranging" in json.dumps(final)
+        else:
+            assert final["status"] == "completed", final
+        assert arrange_attempts == ([True, False] if arrange_mode == "forced" else [True])
 
 
 class TestSliceArchiveResliceModel:

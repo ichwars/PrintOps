@@ -92,7 +92,7 @@ export function StreamOverlayPage() {
   const { imageKey } = recovery;
   const baseStreamUrl = `/api/v1/printers/${id}/camera/stream?fps=${config.fps}&t=${imageKey}`;
   const streamUrl = access.token ? `${baseStreamUrl}&token=${encodeURIComponent(access.token)}` : baseStreamUrl;
-  const attachImage = useStreamImgRef(recovery.waiting ? undefined : streamUrl);
+  const attachImage = useStreamImgRef(recovery.waiting ? undefined : streamUrl, recovery.imageRef);
 
   const { data: overlay } = useQuery({
     queryKey: ['overlayStatus', id, token],
@@ -131,6 +131,10 @@ export function StreamOverlayPage() {
   const viewportRef = useRef<HTMLDivElement>(null);
   const rotation = printer?.camera_rotation ?? 0;
   const frameBounds = useCameraViewport(viewportRef, rotation, config.showCamera && !!status);
+  const cameraStyle = frameBounds ? {
+    ...frameBounds, maxWidth: 'none', top: '50%', left: '50%',
+    transform: `translate(-50%, -50%) rotate(${rotation}deg)`,
+  } : rotation ? { transform: `rotate(${rotation}deg)` } : undefined;
   const timeFormat: TimeFormat = (kiosk ? overlay?.time_format : settings?.time_format) || 'system';
 
   // WebSocket for real-time updates
@@ -226,21 +230,27 @@ export function StreamOverlayPage() {
     <div ref={viewportRef} className="min-h-screen bg-black relative overflow-hidden">
       {/* Camera feed - fullscreen background (optional) */}
       {config.showCamera && access.enabled && !recovery.failed && (
-        <img
-          key={imageKey}
-          ref={attachImage}
-          data-camera-token-managed
-          alt={t('streamOverlay.cameraStream')}
-          className="absolute inset-0 w-full h-full object-contain"
-          style={frameBounds ? {
-            ...frameBounds, maxWidth: 'none', top: '50%', left: '50%',
-            transform: `translate(-50%, -50%) rotate(${rotation}deg)`,
-          } : rotation ? { transform: `rotate(${rotation}deg)` } : undefined}
-          onError={(event) => {
-            if (event.currentTarget.getAttribute('src')) recovery.onError();
-          }}
-          onLoad={recovery.onLoad}
-        />
+        <>
+          <img
+            key={imageKey}
+            ref={attachImage}
+            data-camera-token-managed
+            alt={t('streamOverlay.cameraStream')}
+            className="absolute inset-0 w-full h-full object-contain"
+            style={cameraStyle}
+            onError={(event) => {
+              if (event.currentTarget.getAttribute('src')) recovery.onError();
+            }}
+            onLoad={recovery.onLoad}
+          />
+          <canvas
+            ref={recovery.lastFrameRef}
+            hidden
+            aria-hidden="true"
+            className="absolute inset-0 w-full h-full object-contain"
+            style={cameraStyle}
+          />
+        </>
       )}
 
       {/* PrintOps logo - top right */}

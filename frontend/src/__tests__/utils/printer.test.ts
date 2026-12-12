@@ -141,6 +141,18 @@ describe('filterCompatibleQueueItems', () => {
     expect(result).toEqual([]);
   });
 
+  it.each([
+    ['55b687', 'GFA00', true],
+    ['55b670', 'GFA00', false],
+    ['55b687', 'GFA01', false],
+  ])('uses the scheduler tolerance for forced colour %s with variant %s', (color, variant, fits) => {
+    const item = queueItem([{ slot_id: 1, type: 'PLA', color: '#55B688', tray_info_idx: 'GFA00', force_color_match: true }]);
+    const result = filterCompatibleQueueItems(
+      [item], new Set(['PLA']), new Set(['PLA:' + color]), new Set(['PLA:' + color + ':' + variant]),
+    );
+    expect(result).toEqual(fits ? [item] : []);
+  });
+
   it('lets blank loaded variants satisfy force-color fallback', () => {
     const item = queueItem([
       {

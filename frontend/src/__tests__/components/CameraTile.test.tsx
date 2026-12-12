@@ -89,6 +89,32 @@ describe('CameraTile', () => {
     expect(reopened).toHaveAttribute('src', expect.stringContaining('token=kiosk-fixture'));
   });
 
+  it('keeps the previous frame during a renewal and clears it on a stream error', async () => {
+    const drawImage = vi.fn();
+    const context = vi.spyOn(HTMLCanvasElement.prototype, 'getContext')
+      .mockReturnValue({ drawImage } as unknown as CanvasRenderingContext2D);
+    try {
+      const view = render(<CameraTile printerId={42} printerName="X1C-Lab" mode="live"
+        snapshotIntervalMs={5000} cameraToken="kiosk-fixture" connected />);
+      await flushMicrotasks();
+      const first = screen.getByAltText('X1C-Lab');
+      Object.defineProperties(first, { naturalWidth: { value: 160 }, naturalHeight: { value: 90 } });
+      fireEvent.load(first);
+
+      await act(async () => { vi.advanceTimersByTime(60000); });
+      const frozen = view.container.querySelector('canvas')!;
+      expect(drawImage).toHaveBeenCalledWith(first, 0, 0);
+      expect(first).not.toHaveAttribute('src');
+      expect(frozen).toBeVisible();
+
+      fireEvent.error(screen.getByAltText('X1C-Lab'));
+      expect(frozen).not.toBeVisible();
+      expect(frozen.width).toBe(0);
+    } finally {
+      context.mockRestore();
+    }
+  });
+
   it('shows an offline placeholder when not connected', async () => {
     render(
       <CameraTile

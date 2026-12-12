@@ -21,7 +21,15 @@ from backend.app.models.spool_assignment import SpoolAssignment
 from backend.app.models.spool_usage_history import SpoolUsageHistory
 from backend.app.services import spool_swaps
 from backend.app.utils.printer_models import has_ams3h, usage_progress
-from backend.app.utils.tray_ids import EXTERNAL_AMS_ID, TrayLayout, decode_wire_slot, external_slot_index
+from backend.app.utils.threemf_tools import fed_filament_slot_ids
+from backend.app.utils.tray_ids import (
+    EXTERNAL_AMS_ID,
+    TrayLayout,
+    decode_wire_slot,
+    external_slot_index,
+    normalize_flat_ams_mapping,
+)
+from backend.app.utils.tray_split import compute_file_tray_split, mapped_tray_for_slot, tray_changes_by_slot
 
 logger = logging.getLogger(__name__)
 
@@ -433,7 +441,7 @@ async def get_persisted_ams_mapping(db: AsyncSession, printer_id: int) -> list[i
     from backend.app.models.active_print_session import ActivePrintSession
 
     row = await db.get(ActivePrintSession, printer_id)
-    return list(row.ams_mapping) if row is not None and row.ams_mapping is not None else None
+    return normalize_flat_ams_mapping(row.ams_mapping) if row is not None and row.ams_mapping is not None else None
 
 
 async def get_persisted_print_name(db: AsyncSession, printer_id: int) -> str | None:
@@ -461,7 +469,7 @@ def _session_from_row(row) -> PrintSession:
         tray_remain_start=_tray_map_from_json(row.tray_remain_start),
         tray_now_at_start=row.tray_now_at_start,
         spool_assignments=_tray_map_from_json(row.spool_assignments),
-        ams_mapping=list(row.ams_mapping) if row.ams_mapping else None,
+        ams_mapping=normalize_flat_ams_mapping(row.ams_mapping) if row.ams_mapping else None,
         plate_id=row.plate_id,
         spoolman_owns_usage=getattr(row, "spoolman_owns_usage", None),
         spool_change_log=list(row.spool_change_log) if getattr(row, "spool_change_log", None) is not None else None,
@@ -1483,7 +1491,8 @@ async def _track_from_3mf(
     get_model = getattr(printer_manager, "get_model", None)
     reported_model = get_model(printer_id) if callable(get_model) else None
     model = reported_model if isinstance(reported_model, str) else None
-    tray_layout = TrayLayout.from_state(printer_manager.get_status(printer_id), has_ams3h(model))
+    state = printer_manager.get_status(printer_id)
+    tray_layout = TrayLayout.from_state(state, has_ams3h(model))
 
     # --- Resolve slot-to-tray mapping ---
     mapping_source = None
@@ -1537,24 +1546,22 @@ async def _track_from_3mf(
         slot_to_tray = None
         mapping_source = None
 
-    # 5. For single-filament non-queue prints, use tray_now from printer state
-    #    Priority: tray_change_log (multi-tray split) > tray_now_at_start > current tray_now
-    #              > last_loaded_tray > vt_tray check
-    #
-    # tray_change_log evidence wins over slot_to_tray when present: if the
-    # printer fed from multiple trays mid-print (AMS auto-fallback when one
-    # spool runs out, #957), the slicer's mapping captured at print start
-    # is stale and needs to be replaced with per-layer split attribution.
+    # Observed backup switches override the mapping for the affected slot.
+    # A single-filament print with no mapping can use the printer's loaded-tray history.
     nonzero_slots = [u for u in filament_usage if u.get("used_g", 0) > 0]
     tray_now_override: int | None = None
-    tray_changes: list[tuple[int, int]] = []  # [(global_tray_id, layer_num), ...]
-    state = printer_manager.get_status(printer_id) if len(nonzero_slots) == 1 else None
-    if state is not None:
-        tray_changes = getattr(state, "tray_change_log", []) or []
+    tray_changes = list(getattr(state, "tray_change_log", None) or [])
+    fed_slots = fed_filament_slot_ids(filament_usage)
+    changes_by_slot = tray_changes_by_slot(
+        tray_changes,
+        slot_to_tray,
+        fed_slots,
+        getattr(state, "raw_data", None),
+        tray_layout,
+    )
 
-    if len(tray_changes) > 1:
-        # Multi-tray usage detected — splitting takes over regardless of slot_to_tray.
-        logger.info("[UsageTracker] 3MF: tray change log: %s (will split weight)", tray_changes)
+    if changes_by_slot:
+        logger.info("[UsageTracker] 3MF: tray changes by filament slot: %s", changes_by_slot)
     elif not slot_to_tray and len(nonzero_slots) == 1:
         if 0 <= tray_now_at_start <= 254:
             tray_now_override = tray_now_at_start
@@ -1609,7 +1616,6 @@ async def _track_from_3mf(
 
     # Per-layer gcode accuracy for partial prints
     layer_grams: dict[int, float] | None = None
-    layer_gcode_grams: dict[int, float] = {}
     if status != "completed":
         state = printer_manager.get_status(printer_id)
         current_layer = state.layer_num if state else 0
@@ -1637,8 +1643,7 @@ async def _track_from_3mf(
                         props = filament_props.get(slot_id, {})
                         density = props.get("density", 1.24)
                         diameter = props.get("diameter", 1.75)
-                        layer_gcode_grams[slot_id] = mm_to_grams(mm_used, diameter, density)
-                        layer_grams.setdefault(slot_id, layer_gcode_grams[slot_id])
+                        layer_grams.setdefault(slot_id, mm_to_grams(mm_used, diameter, density))
             except Exception:
                 pass  # Fall back to linear scaling
 
@@ -1677,6 +1682,9 @@ async def _track_from_3mf(
         slot_id = usage.get("slot_id", 0)
         used_g = usage.get("used_g", 0)
         if used_g <= 0:
+            mapped_tray = mapped_tray_for_slot(slot_to_tray, slot_id)
+            if used_g == 0 and usage.get("slicer_used") and nonzero_slots and mapped_tray is not None:
+                handled_trays.add(tray_layout.slot_key(mapped_tray))
             continue
         if slot_id in charged_slots:
             continue
@@ -1690,7 +1698,8 @@ async def _track_from_3mf(
         # ``utils.tray_split.compute_tray_split_grams`` (#1793) — both
         # inventory backends must attribute segments identically or a
         # user running dual-mode sees divergent totals.
-        if len(tray_changes) > 1:
+        slot_changes = changes_by_slot.get(slot_id)
+        if slot_changes:
             # Compute total weight for this slot (same logic as normal path)
             if layer_grams and slot_id in layer_grams:
                 total_weight = layer_grams[slot_id]
@@ -1700,33 +1709,28 @@ async def _track_from_3mf(
             if total_weight <= 0:
                 continue
 
-            from backend.app.utils.tray_split import compute_file_tray_split
-
-            split_total = layer_gcode_grams.get(slot_id) or total_weight
+            split_layers = _swap_end if status != "completed" else ((state.total_layers if state else 0) or 0)
             segments = compute_file_tray_split(
                 file_path,
                 plate_id,
-                tray_changes,
-                split_total,
+                slot_changes,
+                total_weight,
                 slot_id,
-                (state.total_layers if state else 0) or 0,
+                split_layers,
                 last_layer_num,
             )
-            segments = [(i, tray, grams * total_weight / split_total) for i, tray, grams in segments]
 
             for seg_idx, tray_global, segment_grams in segments:
-                if segment_grams <= 0:
-                    continue
-
-                # Convert global tray ID to (ams_id, tray_id)
                 seg_ams_id, seg_tray_id = tray_layout.slot_key(tray_global)
-
                 seg_key = (seg_ams_id, seg_tray_id)
                 if seg_key in covered_before:
                     continue
+                if segment_grams <= 0:
+                    handled_trays.add(seg_key)
+                    continue
 
-                seg_start_layer = tray_changes[seg_idx][1]
-                is_last = seg_idx + 1 >= len(tray_changes)
+                seg_start_layer = slot_changes[seg_idx][1]
+                is_last = seg_idx + 1 >= len(slot_changes)
                 logger.info(
                     "[UsageTracker] 3MF split: segment %d tray=%d (AMS%d-T%d) layers %d-%s -> %.1fg",
                     seg_idx,
@@ -1734,7 +1738,7 @@ async def _track_from_3mf(
                     seg_ams_id,
                     seg_tray_id,
                     seg_start_layer,
-                    tray_changes[seg_idx + 1][1] if not is_last else "end",
+                    slot_changes[seg_idx + 1][1] if not is_last else "end",
                     segment_grams,
                 )
 
@@ -1745,7 +1749,7 @@ async def _track_from_3mf(
                     slot_id,
                     segment_grams,
                     seg_start_layer,
-                    None if is_last else tray_changes[seg_idx + 1][1],
+                    None if is_last else slot_changes[seg_idx + 1][1],
                 )
                 seg_spool_id = await _resolve_spool_id_for_tray(
                     printer_id=printer_id,
@@ -1849,6 +1853,17 @@ async def _track_from_3mf(
         if key in covered_before or (tray_is_guessed and key in handled_trays):
             continue
 
+        # Use per-layer grams if available, otherwise linear scale
+        if layer_grams and slot_id in layer_grams:
+            slot_grams = layer_grams[slot_id]
+        else:
+            slot_grams = used_g * scale
+
+        if slot_grams <= 0:
+            if not tray_is_guessed:
+                handled_trays.add(key)  # A measured zero takes precedence over transient AMS remain%.
+            continue
+
         spool_id = await _resolve_spool_id_for_tray(
             printer_id=printer_id,
             ams_id=ams_id,
@@ -1857,21 +1872,10 @@ async def _track_from_3mf(
             spool_assignments_snapshot=spool_assignments,
             print_started_at=print_started_at,
         )
-        # Use per-layer grams if available, otherwise linear scale
-        if layer_grams and slot_id in layer_grams:
-            slot_grams = layer_grams[slot_id]
-        else:
-            slot_grams = used_g * scale
-
         # A spool swapped by hand on this tray mid-print shares it (#3325).
-        shares = _swap_shares(ams_id, tray_id, slot_id, slot_grams) if slot_grams > 0 else None
+        shares = _swap_shares(ams_id, tray_id, slot_id, slot_grams)
         if shares is None and spool_id is None:
             unassigned_global_trays.append(_unassigned_tray(printer_id, ams_id, tray_id, global_tray_id, used_g))
-            continue
-
-        if slot_grams <= 0:
-            if not tray_is_guessed:
-                handled_trays.add(key)  # A measured zero takes precedence over transient AMS remain%.
             continue
 
         for share_spool_id, weight_grams in shares or [(spool_id, slot_grams)]:

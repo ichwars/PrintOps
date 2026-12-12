@@ -272,6 +272,8 @@ export interface FilamentMappingProps {
    *  model-mode and printer-mode dispatch, but the checkbox was previously only
    *  surfaced in FilamentOverride (model mode). #1717. */
   forceColorMatch?: Record<number, boolean>;
+  forceRequirements?: Record<number, FilamentOverrideChoice>;
+  savedMapping?: number[] | null;
   /** Called when a slot's force-color-match checkbox is toggled. */
   onForceColorMatchChange?: (slotId: number, value: boolean) => void;
 }

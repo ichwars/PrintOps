@@ -143,6 +143,7 @@ async def test_sliced_plate_keeps_manifest_usage(async_client: AsyncClient, db_s
             "Metadata/slice_info.config",
             '<config><plate><metadata key="index" value="1"/>'
             '<filament id="2" type="PLA" color="#FFFFFF" used_g="3.5"/>'
+            '<filament id="3" type="PETG" color="#BBBBBB" used_g="0" directly_used="true"/>'
             '<filament id="4" type="ABS" color="#AAAAAA" used_g="0"/></plate></config>',
         )
     file_id = await _library_file(db_session, tmp_path, fixture.getvalue())
@@ -150,6 +151,11 @@ async def test_sliced_plate_keeps_manifest_usage(async_client: AsyncClient, db_s
 
     filaments = await _library_requirements(async_client, tmp_path, file_id, preview)
 
-    assert _enabled(filaments) == [2]
-    assert filaments[0]["used_grams"] == 3.5
+    assert _enabled(filaments) == [2, 3]
+    assert [(row["slot_id"], row["used_grams"]) for row in filaments] == [(2, 3.5), (3, 0.0)]
+    from backend.app.api.routes.print_queue import _extract_filament_types_from_3mf
+
+    sliced = tmp_path / "sliced-types.3mf"
+    sliced.write_bytes(fixture.getvalue())
+    assert _extract_filament_types_from_3mf(sliced, 1) == ["PETG", "PLA"]
     preview.assert_not_awaited()

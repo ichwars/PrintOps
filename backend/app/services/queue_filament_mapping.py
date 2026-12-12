@@ -18,6 +18,7 @@ from backend.app.models.user import User
 from backend.app.services.notification_service import notification_service
 from backend.app.services.queue_dispatch_state import edited_since_loaded
 from backend.app.services.queue_item_printer import drop_printer_resolved
+from backend.app.utils.color_utils import forced_colors_match
 from backend.app.utils.printer_models import is_dual_nozzle_model
 from backend.app.utils.tray_ids import TrayLayout
 
@@ -524,9 +525,9 @@ class QueueFilamentMapping:
             if req.get("force_color_match"):
                 want_idx = req.get("tray_info_idx") or ""
                 have_idx = loaded_tray.get("tray_info_idx") or ""
-                if self._normalize_color_for_compare(req.get("color")) != self._normalize_color_for_compare(
-                    loaded_tray.get("color")
-                ) or (want_idx and have_idx and want_idx != have_idx):
+                if not forced_colors_match(req.get("color"), loaded_tray.get("color")) or (
+                    want_idx and have_idx and want_idx != have_idx
+                ):
                     return (
                         f"slot {slot_id} is forced to {req.get('type')} {req.get('color')} "
                         f"but tray {tray} holds {loaded_tray.get('type')} {loaded_tray.get('color')}"

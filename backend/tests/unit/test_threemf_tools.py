@@ -65,6 +65,26 @@ G1 X30 Y30 E7.0
         assert result[1] == {0: 15.0}
         assert result[2] == {0: 22.0}
 
+    def test_absolute_extrusion_tracks_resets_tool_changes_and_relative_moves(self):
+        gcode = """
+M82
+G1 E30
+M620 S0
+G1 E42
+G1 E40
+G1 E42
+M73 L1
+G92 E0
+G1 E7
+M620 S1
+G1 E9
+M83
+G1 E3
+M82
+G1 E16
+"""
+        assert parse_gcode_layer_filament_usage(gcode) == {0: {0: 12.0}, 1: {0: 19.0, 1: 9.0}}
+
     def test_multi_material(self):
         """Multiple filaments switching via M620."""
         gcode = """
@@ -319,6 +339,27 @@ class TestExtractFilamentUsageFrom3mf:
         assert result[0]["used_g"] == 50.5
         assert result[0]["type"] == "PLA"
         assert result[0]["color"] == "#FF0000"
+
+    @pytest.mark.parametrize("plate_id", [None, 1])
+    def test_support_rounded_to_zero_remains_a_used_slot(self, tmp_path, plate_id):
+        from backend.app.services.filament_requirements import extract_filament_requirements
+
+        mock_3mf = create_mock_3mf("""
+        <config><plate>
+            <metadata key="index" value="1"/>
+            <filament id="1" used_g="50.0" type="PLA"/>
+            <filament id="2" used_g="0.00" type="PETG" used_for_support="true"/>
+            <filament id="3" used_g="0.00" type="ASA"/>
+        </plate></config>
+        """)
+        file_path = tmp_path / "support.3mf"
+        file_path.write_bytes(mock_3mf.read())
+
+        rows = extract_filament_usage_from_3mf(file_path, plate_id=plate_id)
+        assert [row["slot_id"] for row in rows] == [1, 2, 3]
+        assert [row.get("slicer_used", False) for row in rows] == [False, True, False]
+        requirements = extract_filament_requirements(file_path, plate_id=plate_id)
+        assert [(row["slot_id"], row["used_grams"]) for row in requirements] == [(1, 50.0), (2, 0.0)]
 
     def test_extract_multiple_filaments(self, tmp_path):
         """Test extracting multiple filaments."""

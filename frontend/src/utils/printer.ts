@@ -1,3 +1,5 @@
+import { forcedColorsMatch } from './amsHelpers';
+
 export const IDLE_PRINTER_STATES = new Set(['IDLE', 'FINISH', 'FAILED']);
 export const ACTIVE_PRINT_STATES = new Set(['RUNNING', 'PAUSE', 'PREPARE', 'SLICING']);
 
@@ -66,16 +68,18 @@ export function filterCompatibleQueueItems(
       const forceOverrides = item.filament_overrides.filter(o => o.force_color_match === true);
       const prefOverrides = item.filament_overrides.filter(o => o.force_color_match !== true);
 
-      // All force-matched slots must have exact type+color on this printer.
+      // Keep the queue list consistent with the scheduler's forced color tolerance.
       if (forceOverrides.length > 0) {
         const allForceMatch = forceOverrides.every(o => {
-          const oType = (o.type || '').toUpperCase();
-          const oColor = (o.color || '').replace('#', '').toLowerCase().slice(0, 6);
-          const oIdx = o.tray_info_idx || '';
-          if (!oIdx || loadedVariants === undefined) {
-            return loadedFilaments.has(`${oType}:${oColor}`);
+          const requiredType = (o.type || '').toUpperCase();
+          const requiredVariant = o.tray_info_idx || '';
+          const candidates = requiredVariant && loadedVariants !== undefined ? loadedVariants : loadedFilaments;
+          for (const candidate of candidates) {
+            const [type, color, variant] = candidate.split(':');
+            if (type !== requiredType || (requiredVariant && variant && requiredVariant !== variant)) continue;
+            if (forcedColorsMatch(color, o.color)) return true;
           }
-          return loadedVariants.has(`${oType}:${oColor}:${oIdx}`) || loadedVariants.has(`${oType}:${oColor}:`);
+          return false;
         });
         if (!allForceMatch) return false;
       }

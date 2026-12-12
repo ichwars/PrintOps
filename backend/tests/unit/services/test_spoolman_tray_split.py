@@ -225,23 +225,16 @@ class TestReportUsageTraySplit:
         )
 
     @pytest.mark.asyncio
-    async def test_multi_slot_print_does_not_activate_split_even_with_tray_changes(self):
-        """Multi-colour prints normally cycle trays every colour change, so
-        ``tray_change_log`` has many entries — but splitting each slot's
-        grams across all of them would attribute slot 1's usage to segments
-        where slot 2's tray was loaded (and vice versa).
-
-        Mirrors ``usage_tracker.py:1002``'s gate: split only when there's
-        exactly one nonzero slot. Multi-slot prints fall through to the
-        existing single-tray path with its stable ``slot_to_tray`` mapping.
-        """
+    @pytest.mark.parametrize("support_weight", [20.0, 0.0])
+    async def test_regular_filament_changes_do_not_split_usage(self, support_weight):
+        """Each slot keeps its own charge even when the support weight rounds to zero."""
         from backend.app.services.spoolman_tracking import report_usage
 
         # Two nonzero slots — regular multi-colour print
         tracking = SimpleNamespace(
             filament_usage=[
                 {"slot_id": 1, "used_g": 30.0},
-                {"slot_id": 2, "used_g": 20.0},
+                {"slot_id": 2, "used_g": support_weight, "slicer_used": True},
             ],
             ams_trays={
                 0: {"tray_uuid": "AAAA", "tag_uid": "T1TAG", "tray_type": "PLA"},
@@ -279,7 +272,7 @@ class TestReportUsageTraySplit:
                         "id": 0,
                         "tray": [
                             {"id": 0, "tray_uuid": "AAAA", "remain": 87},
-                            {"id": 1, "tray_uuid": "BBBB", "remain": 78},
+                            {"id": 1, "tray_uuid": "BBBB", "remain": 0},
                         ],
                     }
                 ]
@@ -295,16 +288,15 @@ class TestReportUsageTraySplit:
             ),
             patch("backend.app.services.spoolman_tracking._get_printer_serial", AsyncMock(return_value="SERIAL")),
             patch("backend.app.services.printer_manager.printer_manager", printer_manager),
+            patch(
+                "backend.app.services.spoolman_tracking._resolve_spool_id_via_slot_assignment",
+                AsyncMock(return_value=200),
+            ),
         ):
             await report_usage(printer_id=1, archive_id=42)
 
-        # Split path must NOT engage. The single-tray path charges each
-        # slot to its stable slot_to_tray mapping: slot 1 → tray 0 → spool
-        # 100 (30g), slot 2 → tray 1 → spool 200 (20g). Two calls, exact
-        # weights from the 3MF (not split).
-        assert client.use_spool.await_count == 2
         by_spool = {c.args[0]: c.args[1] for c in client.use_spool.await_args_list}
-        assert by_spool == {100: 30.0, 200: 20.0}
+        assert by_spool == ({100: 30.0, 200: support_weight} if support_weight else {100: 30.0})
 
     @pytest.mark.asyncio
     async def test_single_tray_change_entry_uses_normal_path(self):

@@ -3,10 +3,12 @@ import hashlib
 import html
 import json
 import logging
+import math
 import os
 import re
 import shutil
 import zipfile
+from collections.abc import Sequence
 from datetime import date, datetime, timezone
 from pathlib import Path
 from uuid import uuid4
@@ -21,6 +23,7 @@ from backend.app.core.tasks import spawn_background_task
 from backend.app.models.archive import PrintArchive
 from backend.app.models.printer import Printer
 from backend.app.services.archive_timelapse import ANY_RUN
+from backend.app.utils.archive_budget import MAX_3MF_PLATES
 from backend.app.utils.local_time import calendar_bounds
 from backend.app.utils.safe_path import PathTraversalError, safe_join_under
 from backend.app.utils.threemf_tools import bed_temperature_from_config
@@ -138,6 +141,26 @@ _PLATE_SUFFIX_RE = re.compile(r"^(.*?)(\s*-\s*Plate\s+|_plate_)(\d+)$", re.IGNOR
 _GCODE_SCAN_BYTES = 64 * 1024
 
 
+def _material_total(values: Sequence[str | None]) -> float | None:
+    if not values or None in values:
+        return None
+    try:
+        amounts = [float(value) for value in values if value is not None]
+    except ValueError:
+        return None
+    total = sum(amounts)
+    return total if math.isfinite(total) and all(amount >= 0 for amount in amounts) else None
+
+
+def _header_material_total(header: str, label: str) -> float | None:
+    match = re.search(
+        rf"^[ \t]*;[ \t]*total[ \t]+filament[ \t]+{label}[ \t]*:[ \t]*([^\r\n;]+)",
+        header,
+        re.IGNORECASE | re.MULTILINE,
+    )
+    return _material_total(match[1].split(",")) if match else None
+
+
 def swap_plate_suffix(name: str | None, target_plate: int) -> str | None:
     """Return ``name`` with its trailing plate number replaced, or None.
 
@@ -169,9 +192,11 @@ class ThreeMFParser:
         """Extract metadata from 3MF file."""
         try:
             with zipfile.ZipFile(self.file_path, "r") as zf:
-                self._parse_slice_info(zf)  # Now sets self.plate_number from slice_info
+                partial_grams = self._parse_slice_info(zf)
                 self._parse_project_settings(zf)
                 self._parse_gcode_header(zf)
+                if partial_grams is not None:
+                    self.metadata.setdefault("filament_used_grams", partial_grams)
                 self._parse_3dmodel(zf)
                 self._extract_thumbnail(zf)  # Uses correct plate_number for thumbnail
 
@@ -207,8 +232,9 @@ class ThreeMFParser:
             )
         return self.metadata
 
-    def _parse_slice_info(self, zf: zipfile.ZipFile):
-        """Parse slice_info.config for print settings and printable objects."""
+    def _parse_slice_info(self, zf: zipfile.ZipFile) -> float | None:
+        """Parse the slice manifest and return a partial weight for legacy exports."""
+        partial_grams = None
         try:
             if "Metadata/slice_info.config" in zf.namelist():
                 content = zf.read("Metadata/slice_info.config").decode()
@@ -236,9 +262,8 @@ class ThreeMFParser:
                 # the dedicated `/plates` endpoint.
                 plates = root.findall(".//plate")
                 summed_time = 0
-                summed_grams = 0.0
+                plate_weights: list[float] = []
                 any_time_seen = False
-                any_grams_seen = False
 
                 for plate in plates:
                     # Plate-level fields that only make sense at the file
@@ -250,6 +275,7 @@ class ThreeMFParser:
                     # as a best-effort default for the archive metadata.
                     plate_index_value: int | None = None
                     plate_bed_type: str | None = None
+                    plate_weight: float | None = None
                     for meta in plate.findall("metadata"):
                         key = meta.get("key")
                         value = meta.get("value")
@@ -265,13 +291,16 @@ class ThreeMFParser:
                             except ValueError:
                                 pass
                         elif key == "weight" and value:
-                            try:
-                                summed_grams += float(value)
-                                any_grams_seen = True
-                            except ValueError:
-                                pass
+                            plate_weight = _material_total([value])
                         elif key == "curr_bed_type" and value:
                             plate_bed_type = value
+
+                    if plate_weight is None:
+                        plate_weight = _material_total(
+                            [filament.get("used_g") for filament in plate.findall("filament")]
+                        )
+                    if plate_weight is not None:
+                        plate_weights.append(plate_weight)
 
                     if plate_bed_type and (len(plates) == 1 or plate_index_value == self.plate_number):
                         self.metadata["bed_type"] = plate_bed_type
@@ -301,8 +330,12 @@ class ThreeMFParser:
 
                 if any_time_seen:
                     self.metadata["print_time_seconds"] = summed_time
-                if any_grams_seen:
-                    self.metadata["filament_used_grams"] = round(summed_grams, 2)
+                if plate_weights:
+                    weight_grams = round(sum(plate_weights), 2)
+                    if len(plate_weights) == len(plates):
+                        self.metadata["filament_used_grams"] = weight_grams
+                    else:
+                        partial_grams = weight_grams
 
                 # Get filament info from filaments ACTUALLY USED in the print
                 # slice_info has <filament id="1" type="PLA" color="#FFFFFF" used_g="100" />
@@ -383,6 +416,7 @@ class ThreeMFParser:
                         self.metadata["filament_slots"] = filament_slots
         except Exception:
             pass  # Skip unparseable slice_info metadata
+        return partial_grams
 
     def _parse_project_settings(self, zf: zipfile.ZipFile):
         """Parse project settings for print configuration."""
@@ -413,6 +447,34 @@ class ThreeMFParser:
 
         return min(gcode_files, key=lambda name: (plate_index(name), gcode_files.index(name)))
 
+    def _read_gcode_material_totals(
+        self, zf: zipfile.ZipFile, gcode_files: list[str], selected: str, selected_header: str
+    ) -> None:
+        labels = {
+            "filament_used_grams": r"weight[ \t]*\[g\]",
+            "filament_used_mm": r"length[ \t]*\[mm\]",
+        }
+        missing = {key: label for key, label in labels.items() if key not in self.metadata}
+        if not missing:
+            return
+
+        plate_files = [name for name in gcode_files if re.fullmatch(r"Metadata/plate_[0-9]+\.gcode", name)]
+        if len(plate_files) > MAX_3MF_PLATES:
+            return
+
+        totals: dict[str, list[float | None]] = {key: [] for key in missing}
+        for name in plate_files or [selected]:
+            if name == selected:
+                header = selected_header
+            else:
+                with zf.open(name) as stream:
+                    header = stream.read(_GCODE_SCAN_BYTES).decode("utf-8", errors="ignore")
+            for key, label in missing.items():
+                totals[key].append(_header_material_total(header, label))
+        for key, values in totals.items():
+            if values and all(value is not None for value in values):
+                self.metadata[key] = round(sum(value for value in values if value is not None), 2)
+
     def _parse_gcode_header(self, zf: zipfile.ZipFile):
         """Parse G-code file header for total layer count and printer model."""
         try:
@@ -436,19 +498,7 @@ class ThreeMFParser:
             if match:
                 self.metadata["layer_height"] = float(match.group(1))
 
-            # Total filament usage. The slicer writes the print's totals into
-            # the G-code header ("; total filament weight [g] : 126.26"). Only
-            # a fallback — slice_info.config is more authoritative when present
-            # — but it covers sliced outputs whose slice_info lacks per-filament
-            # used_g, and it's the slicer's own figure regardless.
-            if "filament_used_grams" not in self.metadata:
-                match = re.search(r";\s*total\s+filament\s+weight\s*\[g\]\s*:\s*([\d.]+)", header, re.IGNORECASE)
-                if match:
-                    self.metadata["filament_used_grams"] = float(match.group(1))
-            if "filament_used_mm" not in self.metadata:
-                match = re.search(r";\s*total\s+filament\s+length\s*\[mm\]\s*:\s*([\d.]+)", header, re.IGNORECASE)
-                if match:
-                    self.metadata["filament_used_mm"] = float(match.group(1))
+            self._read_gcode_material_totals(zf, gcode_files, gcode_path, header)
 
             # Look for printer_model in gcode header (fallback if not found in slice_info)
             # Format: "; printer_model = Bambu Lab X1 Carbon" or "; printer_model = X1C"

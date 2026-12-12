@@ -172,7 +172,15 @@ def read_xml_member(
     *,
     budget: ArchiveBudget = DEFAULT_ARCHIVE_BUDGET,
 ):
-    root = ET.fromstring(read_zip_member(archive, member, budget=budget, max_bytes=budget.max_metadata_bytes))
+    return parse_xml_payload(
+        read_zip_member(archive, member, budget=budget, max_bytes=budget.max_metadata_bytes), budget
+    )
+
+
+def parse_xml_payload(data: bytes, budget: ArchiveBudget = DEFAULT_ARCHIVE_BUDGET):
+    if len(data) > budget.max_metadata_bytes:
+        raise ArchiveBudgetError("XML exceeds maximum metadata size")
+    root = ET.fromstring(data)
     stack = [(root, 1)]
     nodes = 0
     while stack:
