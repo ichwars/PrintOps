@@ -933,7 +933,7 @@ export function PrintersPage() {
       </button>
 
       {/* Power dropdown for offline printers with smart plugs */}
-      {hideDisconnected && Object.keys(smartPlugByPrinter).length > 0 && (
+      {hasPermission('smart_plugs:control') && hideDisconnected && Object.keys(smartPlugByPrinter).length > 0 && (
         <div className={`relative ${inMenu ? 'w-full' : ''}`}>
           <button
             onClick={() => setShowPowerDropdown(!showPowerDropdown)}
