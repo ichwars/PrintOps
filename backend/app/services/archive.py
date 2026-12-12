@@ -1504,6 +1504,10 @@ class ArchiveService:
             await self.db.refresh(recovery_archive)
             return recovery_archive
 
+        # Index automatic imports for later slicer resends.
+        from backend.app.services.slicer_resend import gcode_fingerprint
+
+        slicer_hash = await asyncio.to_thread(gcode_fingerprint, dest_file) if status == "printing" else None
         # Create archive record
         archive = PrintArchive(
             printer_id=printer_id,
@@ -1511,6 +1515,7 @@ class ArchiveService:
             file_path=str(dest_file.relative_to(settings.base_dir)),
             file_size=dest_file.stat().st_size,
             content_hash=content_hash,
+            slicer_gcode_hash=slicer_hash or ("" if status == "printing" else None),
             thumbnail_path=thumbnail_path,
             print_name=display_stem if prefer_filename_for_name else (metadata.get("print_name") or display_stem),
             print_time_seconds=metadata.get("print_time_seconds"),
