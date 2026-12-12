@@ -4,6 +4,7 @@ import { settingIdToFilamentId } from './filamentIds';
  * These functions handle color normalization, slot labeling, and tray ID calculations
  * for AMS, AMS-HT, and external spool configurations.
  */
+import { colorDistance } from './colorDistance';
 import { parseUTCDate } from './date';
 import {
   AmsType,
@@ -42,6 +43,14 @@ export function normalizeColor(color: string | null | undefined): string {
 export function normalizeColorForCompare(color: string | undefined): string {
   if (!color) return '';
   return color.replace('#', '').toLowerCase().substring(0, 6);
+}
+
+export function forcedColorsMatch(a: string | undefined, b: string | undefined): boolean {
+  const left = normalizeColorForCompare(a);
+  const right = normalizeColorForCompare(b);
+  if (!left || !right) return false;
+  if (left === right) return /^[a-f0-9]{6}$/.test(left);
+  return (colorDistance(left, right) ?? Infinity) < 1;
 }
 
 const AMS3H_LABEL = 'AMS 3H';

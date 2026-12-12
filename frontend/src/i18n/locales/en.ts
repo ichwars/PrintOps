@@ -8064,6 +8064,7 @@ export default {
     insufficientFilamentLinePooled: '{{printer}} - {{slot}}: needs {{required}}g, {{remaining}}g available across matching spools (AMS Filament Backup)',
     printAnyway: 'Print anyway',
     forceColorMatch: 'Force color match',
+    waitsForForcedColor: 'This job waits for the required colour {{color}}.',
     staggerPrinterStarts: 'Stagger printer starts',
     staggerGroupSize: 'Group size',
     staggerInterval: 'Interval (min)',

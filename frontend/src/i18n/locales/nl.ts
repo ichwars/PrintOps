@@ -8066,6 +8066,7 @@ export default {
     insufficientFilamentLinePooled: "{{printer}} - {{slot}}: vereist {{required}}g, {{remaining}}g beschikbaar over overeenkomende spoelen (AMS Filament Backup)",
     printAnyway: "Toch afdrukken",
     forceColorMatch: "Kleurmatch afdwingen",
+    waitsForForcedColor: 'Deze taak wacht op de vereiste kleur {{color}}.',
     staggerPrinterStarts: "Printerstarts spreiden",
     staggerGroupSize: "Groepsgrootte",
     staggerInterval: "Interval (min)",

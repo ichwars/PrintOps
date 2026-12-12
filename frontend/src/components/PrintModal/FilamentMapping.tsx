@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Circle, Check, AlertTriangle, RefreshCw, ChevronDown, ChevronUp, Palette } from 'lucide-react';
 import { api } from '../../api/client';
 import { useFilamentMapping } from '../../hooks/useFilamentMapping';
-import { effectivePreferLowest } from '../../utils/amsHelpers';
+import { effectivePreferLowest, filamentTypesCompatible, forcedColorsMatch } from '../../utils/amsHelpers';
 import { getColorName } from '../../utils/colors';
 import { useFilamentLabels } from './useFilamentLabels';
 import type { FilamentMappingProps } from './types';
@@ -23,6 +23,8 @@ export function FilamentMapping({
   defaultCostPerKg,
   defaultExpanded = false,
   forceColorMatch,
+  forceRequirements,
+  savedMapping,
   onForceColorMatchChange,
 }: FilamentMappingProps & { defaultExpanded?: boolean }) {
   const { t: translateInterface } = useTranslation();
@@ -207,6 +209,13 @@ export function FilamentMapping({
             // array shape; defensive fallback covers the empty-reqs render
             // path that shouldn't reach here anyway.
             const { resolvedName, colorLabel } = filamentLabels[idx] ?? { resolvedName: item.type, colorLabel: getColorName(item.color) };
+            const forced = forceRequirements?.[slotId] ?? item;
+            const pickedDifferentTray = item.isManual && savedMapping?.[slotId - 1] !== item.loaded?.globalTrayId;
+            const waitsForColor = Boolean(forceColorMatch?.[slotId] && item.loaded && !pickedDifferentTray && (
+              !filamentTypesCompatible(item.loaded.type, forced.type)
+              || !forcedColorsMatch(item.loaded.color, forced.color)
+              || (forced.tray_info_idx && item.loaded.trayInfoIdx && forced.tray_info_idx !== item.loaded.trayInfoIdx)
+            ));
             return (
             <div key={idx} className="space-y-1">
               <div
@@ -308,6 +317,11 @@ export function FilamentMapping({
                   <Palette className="w-3 h-3" />
                   {t('printModal.forceColorMatch')}
                 </label>
+              )}
+              {canForceMatch && waitsForColor && (
+                <p className="pl-5 text-xs text-yellow-700 dark:text-yellow-400">
+                  {t('printModal.waitsForForcedColor', { color: getColorName(forced.color, undefined, forced.tray_info_idx) })}
+                </p>
               )}
             </div>
             );

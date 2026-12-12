@@ -7972,6 +7972,7 @@ useEmbeddedHint: 'Découpe comme le concepteur l\'a configuré (parois, rempliss
     insufficientFilamentLinePooled: '{{printer}} - {{slot}} : nécessite {{required}}g, {{remaining}}g disponibles sur les bobines correspondantes (AMS Filament Backup)',
     printAnyway: 'Imprimer quand même',
     forceColorMatch: 'Forcer correspondance des couleurs',
+    waitsForForcedColor: 'Cette tâche attend la couleur requise {{color}}.',
     staggerPrinterStarts: 'Échelonner démarrages',
     staggerGroupSize: 'Taille du groupe',
     staggerInterval: 'Intervalle (min)',

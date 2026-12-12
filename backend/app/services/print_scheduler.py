@@ -110,6 +110,7 @@ from backend.app.services.smart_plug_selection import (
 )
 from backend.app.services.spoolman_sku_reconciliation import SpoolmanSkuReconciler
 from backend.app.services.stock_alert_monitor import StockAlertMonitor
+from backend.app.utils.color_utils import forced_colors_match, perceptual_color_distance
 from backend.app.utils.filename import InvalidFilenameError, derive_remote_filename, validate_print_filename
 from backend.app.utils.printer_models import is_gcode_compatible, normalize_printer_model, normalize_printer_model_id
 
@@ -1286,7 +1287,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
 
         Each entry in ``force_overrides`` must have ``type`` and ``color`` fields and is expected
         to carry ``force_color_match: True``.  The printer must have **every** such slot loaded
-        with an exact type+color match.
+        with the requested type and a perceptually equivalent color.
 
         When both the override and a candidate tray carry a ``tray_info_idx``, they must also
         match on it: Bambu reports every PLA variant as ``tray_type == "PLA"``, so the
@@ -1336,7 +1337,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
                 for i, (t_type, t_color, t_idx) in enumerate(loaded)
                 if i not in taken
                 and t_type == o_type
-                and t_color == o_color
+                and forced_colors_match(t_color, o_color)
                 and (not o_idx or not t_idx or o_idx == t_idx)
             ]
             pick = next((i for i in fits if o_idx and loaded[i][2] == o_idx), fits[0] if fits else None)
@@ -1774,204 +1775,68 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
         inventory_remain_overrides: dict[int, float] | None = None,
         fts_installed: bool = False,
     ) -> list[int] | None:
-        """Match required filaments to loaded filaments and build AMS mapping.
-
-        Priority: unique tray_info_idx match > exact color match > similar color match > type-only match
-
-        The tray_info_idx is a filament type identifier stored in the 3MF file when the user
-        slices (e.g., "GFA00" for generic PLA, "P4d64437" for custom presets). If the same
-        tray_info_idx appears in only ONE available tray, we use that tray. If multiple trays
-        have the same tray_info_idx (e.g., two spools of generic PLA), we fall back to color
-        matching among those trays.
-
-        Args:
-            required: List of required filaments with slot_id, type, color, tray_info_idx
-            loaded: List of loaded filaments with type, color, tray_info_idx, global_tray_id
-
-        Returns:
-            AMS mapping array (position = slot_id - 1, value = global_tray_id or -1)
-        """
+        """Assign compatible color matches before borrowing trays for fallback colors."""
         if not required:
             return None
 
-        # Track used trays to avoid duplicate assignment
         used_tray_ids: set[int] = set()
         comparisons = []
-
-        for req in sorted(
-            required,
-            key=lambda r: (
-                not r.get("force_color_match"),
-                bool(r.get("force_color_match")) and not r.get("tray_info_idx"),
-            ),
-        ):
-            req_type = (req.get("type") or "").upper()
-            req_color = req.get("color", "")
-            req_tray_info_idx = req.get("tray_info_idx", "")
-
-            # Find best match: unique tray_info_idx > exact color > similar color > type-only
-            idx_match = None
-            exact_match = None
-            similar_match = None
-            type_only_match = None
-
-            # Get available trays (not already used)
-            available = [f for f in loaded if f["global_tray_id"] not in used_tray_ids]
-
-            # Nozzle-aware filtering: restrict to trays on the correct nozzle.
-            # Hard filter — cross-nozzle assignment causes print failures
-            # ("position of left hotend is abnormal"), so never fall back.
-            # Skipped when an FTS is installed: it routes any AMS slot to either
-            # extruder, so restricting to one nozzle would wrongly exclude the
-            # correct spool sitting in the other nozzle's AMS (#2186).
-            req_nozzle_id = req.get("nozzle_id")
-            if req_nozzle_id is not None and not fts_installed:
-                available = [f for f in available if f.get("extruder_id") == req_nozzle_id]
-
-            # Sort by remaining filament (ascending) so lowest-remain spool wins .find().
-            # Inventory-tracked spools sort before MQTT-only ones (#1508); see
-            # _prefer_lowest_sort_key for the full rationale.
+        pending = [
+            (requirement, False)
+            for requirement in sorted(
+                required, key=lambda r: (not r.get("force_color_match"), bool(r.get("force_color_match")) and not r.get("tray_info_idx"))
+            )
+        ]
+        for requirement, fallback_pass in pending:
+            required_type = _canonical_filament_type(requirement.get("type") or "")
+            color = requirement.get("color")
+            preset = requirement.get("tray_info_idx")
+            nozzle = requirement.get("nozzle_id")
+            forced = bool(requirement.get("force_color_match"))
+            available = [
+                tray
+                for tray in loaded
+                if tray["global_tray_id"] not in used_tray_ids
+                and _canonical_filament_type(tray.get("type") or "") == required_type
+                and (nozzle is None or fts_installed or tray.get("extruder_id") == nozzle)
+            ]
             if prefer_lowest:
-                available.sort(key=lambda f: self._prefer_lowest_sort_key(f, inventory_remain_overrides))
-                # INFO-level decision trace for "Prefer Lowest Filament" #1766.
-                # One line per filament req so a bug report can be diagnosed
-                # without enabling debug logging: shows what the matcher saw
-                # (req shape + sorted candidate trays with their remain values
-                # and any inventory override that was applied). Mirrored by
-                # the picked-match log at the bottom of the loop.
-                logger.info(
-                    "[prefer-lowest] req slot=%s type=%r color=%r tii=%r nozzle=%s; available (sorted lowest-first): %s",
-                    req.get("slot_id"),
-                    req_type,
-                    req_color,
-                    req_tray_info_idx,
-                    req_nozzle_id,
-                    [
-                        {
-                            "gtid": f.get("global_tray_id"),
-                            "type": f.get("type"),
-                            "color": f.get("color"),
-                            "tii": f.get("tray_info_idx"),
-                            "remain": f.get("remain"),
-                            "inv_g": (
-                                inventory_remain_overrides.get(f.get("global_tray_id"))
-                                if inventory_remain_overrides
-                                else None
-                            ),
-                        }
-                        for f in available
-                    ],
-                )
+                available.sort(key=lambda tray: self._prefer_lowest_sort_key(tray, inventory_remain_overrides))
 
-            # A forced slot takes only what `_get_missing_force_color_slots`
-            # accepts: same type, exact colour, and the same variant when both
-            # sides name one -- preferring the tray that does. Nothing looser:
-            # the model-based path holds a job the printer cannot satisfy this
-            # way, and a printer-pinned job fell through to type_only and
-            # printed in whatever colour came first (#3280).
-            forced = bool(req.get("force_color_match"))
-            if forced:
-                want_type = _canonical_filament_type(req_type)
-                want_color = self._normalize_color_for_compare(req_color)
-                candidates = [
-                    f
-                    for f in available
-                    if _canonical_filament_type((f.get("type") or "").upper()) == want_type
-                    and self._normalize_color_for_compare(f.get("color", "")) == want_color
-                    and (
-                        not req_tray_info_idx
-                        or not f.get("tray_info_idx")
-                        or f.get("tray_info_idx") == req_tray_info_idx
-                    )
-                ]
-                exact_match = next(
-                    (f for f in candidates if req_tray_info_idx and f.get("tray_info_idx") == req_tray_info_idx),
-                    candidates[0] if candidates else None,
-                )
-
-            # Check if tray_info_idx is unique among available trays
-            if req_tray_info_idx and not forced:
-                idx_matches = [f for f in available if f.get("tray_info_idx") == req_tray_info_idx]
-                if len(idx_matches) == 1:
-                    # Unique tray_info_idx - use it as definitive match
-                    idx_match = idx_matches[0]
-                    logger.debug(
-                        f"Matched filament slot {req.get('slot_id')} by unique tray_info_idx={req_tray_info_idx} "
-                        f"-> tray {idx_match['global_tray_id']}"
-                    )
-                elif len(idx_matches) > 1:
-                    # Multiple trays with same tray_info_idx - use color matching among them
-                    logger.debug(
-                        f"Non-unique tray_info_idx={req_tray_info_idx} found in {len(idx_matches)} trays, "
-                        f"using color matching among trays: {[f['global_tray_id'] for f in idx_matches]}"
-                    )
-                    if prefer_lowest:
-                        idx_matches.sort(key=lambda f: self._prefer_lowest_sort_key(f, inventory_remain_overrides))
-                    # Use color matching within this subset
-                    for f in idx_matches:
-                        f_color = f.get("color", "")
-                        if self._normalize_color_for_compare(f_color) == self._normalize_color_for_compare(req_color):
-                            if not exact_match:
-                                exact_match = f
-                        elif self._colors_are_similar(f_color, req_color):
-                            if not similar_match:
-                                similar_match = f
-                        elif not type_only_match:
-                            type_only_match = f
-
-            # If no idx_match yet, do standard type/color matching on all available trays
-            if not forced and not idx_match and not exact_match and not similar_match and not type_only_match:
-                for f in available:
-                    f_type = (f.get("type") or "").upper()
-                    if _canonical_filament_type(f_type) != _canonical_filament_type(req_type):
+            ranked: list[tuple[int, float, dict]] = []
+            for tray in available:
+                tray_color = tray.get("color")
+                tray_preset = tray.get("tray_info_idx")
+                preset_matches = bool(preset and preset == tray_preset)
+                exact = self._normalize_color_for_compare(color) == self._normalize_color_for_compare(tray_color)
+                distance = perceptual_color_distance(color, tray_color)
+                if forced:
+                    if (preset and tray_preset and not preset_matches) or not forced_colors_match(color, tray_color):
                         continue
-
-                    # Type matches - check color
-                    f_color = f.get("color", "")
-                    if self._normalize_color_for_compare(f_color) == self._normalize_color_for_compare(req_color):
-                        if not exact_match:
-                            exact_match = f
-                    elif self._colors_are_similar(f_color, req_color):
-                        if not similar_match:
-                            similar_match = f
-                    elif not type_only_match:
-                        type_only_match = f
-
-            match = idx_match or exact_match or similar_match or type_only_match
-            if match:
-                used_tray_ids.add(match["global_tray_id"])
-                comparisons.append({"slot_id": req.get("slot_id", 0), "global_tray_id": match["global_tray_id"]})
-            else:
-                comparisons.append({"slot_id": req.get("slot_id", 0), "global_tray_id": -1})
-            if prefer_lowest:
-                # Pair with the "available (sorted)" log above so the reporter
-                # bundle shows BOTH what the matcher saw AND which match bucket
-                # won — fast triage when "Prefer Lowest Filament" picks the
-                # wrong slot (#1766).
-                if match:
-                    bucket = (
-                        "idx"
-                        if idx_match is not None
-                        else "exact_color"
-                        if exact_match is not None
-                        else "similar_color"
-                        if similar_match is not None
-                        else "type_only"
-                    )
-                    logger.info(
-                        "[prefer-lowest] picked gtid=%s via %s for req slot=%s",
-                        match["global_tray_id"],
-                        bucket,
-                        req.get("slot_id"),
-                    )
+                    priority = 0 if preset_matches else 1
+                elif preset_matches and (not color or exact or self._colors_are_similar(color, tray_color)):
+                    priority = 0
+                elif exact:
+                    priority = 1
+                elif self._colors_are_similar(color, tray_color):
+                    priority = 2
                 else:
-                    logger.info(
-                        "[prefer-lowest] NO MATCH for req slot=%s (type=%r color=%r tii=%r)",
-                        req.get("slot_id"),
-                        req_type,
-                        req_color,
-                        req_tray_info_idx,
-                    )
+                    priority = 3 if preset_matches else 4
+                ranked.append((priority, distance if distance is not None else float("inf"), tray))
+
+            choice = min(ranked, key=lambda entry: (entry[0], entry[1]), default=None)
+            if choice is not None and choice[0] >= 3 and not fallback_pass:
+                pending.append((requirement, True))
+                continue
+
+            slot_id = requirement.get("slot_id", 0)
+            tray_id = -1
+            if choice is not None:
+                tray_id = choice[2]["global_tray_id"]
+                used_tray_ids.add(tray_id)
+            comparisons.append({"slot_id": slot_id, "global_tray_id": tray_id})
+            if prefer_lowest:
+                logger.info("[prefer-lowest] slot=%s candidates=%s picked=%s", slot_id, available, tray_id)
 
         # Build mapping array
         if not comparisons:
