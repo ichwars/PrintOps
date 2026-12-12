@@ -5669,7 +5669,7 @@ export default {
     "completionRules": "Completion Rules",
     "filamentPriority": "Filament önceliği",
     "queueLoadedFilamentFirst": "Takılı filamenti tercih et",
-    "queueLoadedFilamentFirstDescription": "Aynı yazıcıya atanmış ardışık otomatik işlerden takılı filamente uygun olanlara öncelik verir.",
+    "queueLoadedFilamentFirstDescription": "Aynı yazıcıya atanmış veya seçilebilen tek bir etkin yazıcısı bulunan desteklenen bir modeli hedefleyen ardışık otomatik işlerde, takılı filamentle eşleşen işlere öncelik verir.",
     "queueMaxWaitHours": "Normal kuyruk sırasına dönmeden önceki en uzun bekleme (saat)",
     "concurrentUploadsTitle": "Concurrent Uploads",
     "concurrentUploadsDescription": "How many printers the queue may send files to at the same time. Higher values help larger farms avoid waiting for one slow FTP transfer at a time; lower values reduce load on weaker hosts or networks.",

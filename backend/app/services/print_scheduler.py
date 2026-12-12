@@ -101,6 +101,7 @@ from backend.app.services.queue_model_candidates import (
     h3c_mapping_nozzle_error,
     h3c_preflight_nozzle_error,
     known_nozzle_mismatch,
+    scoped_model_printer_query,
 )
 from backend.app.services.queue_print_attribution import QueuePrintAttribution
 from backend.app.services.queue_printer_power import power_on_and_wait
@@ -615,7 +616,9 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
 
             inactive_pinned = await inactive_pinned_printer_ids(db, items)
             unavailable = busy_printers | interlocked.keys() | upload_held.keys() | drying_held | inactive_pinned
-            items = await order_loaded_filament(self, db, printer_manager, items, unavailable, require_plate_clear)
+            items = await order_loaded_filament(
+                self, db, printer_manager, items, unavailable, require_plate_clear, shortest_first=sjf_enabled
+            )
 
             model_wake_attempted = False
             for item in items:
@@ -1090,19 +1093,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
         """
         # Normalize model name and use case-insensitive matching
         normalized_model = normalize_printer_model(model) or model
-        query = (
-            select(Printer)
-            .where(func.lower(Printer.model) == normalized_model.lower())
-            .where(Printer.is_active == True)  # noqa: E712
-        )
-
-        # Add location filter if specified
-        if target_location:
-            query = query.where(Printer.location == target_location)
-
-        if allowed_printer_ids is not None:
-            query = query.where(Printer.id.in_(allowed_printer_ids))
-
+        query = scoped_model_printer_query(normalized_model, target_location, allowed_printer_ids)
         result = await db.execute(query)
         printers = sorted(result.scalars().all(), key=_wear_order)
 

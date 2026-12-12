@@ -5703,7 +5703,7 @@ export default {
     "completionRules": "Abschlussregeln",
     "filamentPriority": "Filamentpriorität",
     "queueLoadedFilamentFirst": "Geladenes Filament bevorzugen",
-    "queueLoadedFilamentFirstDescription": "Bevorzugt bei benachbarten automatischen Aufträgen für denselben fest zugewiesenen Drucker die Aufträge mit passendem geladenem Filament.",
+    "queueLoadedFilamentFirstDescription": "Bevorzugt bei aufeinanderfolgenden automatischen Aufträgen passendes geladenes Filament. Das gilt bei einem gemeinsamen zugewiesenen Drucker oder einem unterstützten Modell mit genau einem aktiven Drucker zur Auswahl.",
     "queueMaxWaitHours": "Maximale Wartezeit bis zur regulären Reihenfolge (Stunden)",
     "concurrentUploadsTitle": "Gleichzeitige Uploads",
     "concurrentUploadsDescription": "An wie viele Drucker die Warteschlange gleichzeitig Dateien senden darf. Höhere Werte vermeiden bei größeren Druckerfarmen das Warten auf jeweils eine langsame FTP-Übertragung; niedrigere Werte verringern die Last auf schwächeren Hosts oder Netzwerken.",

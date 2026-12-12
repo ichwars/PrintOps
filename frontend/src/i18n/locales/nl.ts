@@ -5734,7 +5734,7 @@ export default {
     "completionRules": "Voltooiingsregels",
     "filamentPriority": "Filamentprioriteit",
     "queueLoadedFilamentFirst": "Geef geladen filament voorrang",
-    "queueLoadedFilamentFirstDescription": "Geeft bij opeenvolgende automatische taken voor dezelfde toegewezen printer voorrang aan taken die bij het geladen filament passen.",
+    "queueLoadedFilamentFirstDescription": "Geeft voorrang aan passend geladen filament bij opeenvolgende automatische taken voor dezelfde toegewezen printer of een ondersteund model met slechts één actieve printer om uit te kiezen.",
     "queueMaxWaitHours": "Maximale wachttijd tot de normale wachtrijvolgorde (uren)",
     "concurrentUploadsTitle": "Gelijktijdige uploads",
     "concurrentUploadsDescription": "Naar hoeveel printers de wachtrij tegelijk bestanden mag verzenden. Hogere waarden voorkomen bij grotere printerparken dat één trage FTP-overdracht alles ophoudt; lagere waarden verminderen de belasting van minder krachtige hosts of netwerken.",

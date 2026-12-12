@@ -5666,7 +5666,7 @@ export default {
     "completionRules": "Completion Rules",
     "filamentPriority": "フィラメントの優先設定",
     "queueLoadedFilamentFirst": "装填済みフィラメントを優先",
-    "queueLoadedFilamentFirstDescription": "同じプリンターに割り当てられた連続する自動ジョブのうち、装填済みフィラメントに合うジョブを優先します。",
+    "queueLoadedFilamentFirstDescription": "同じ割り当て先のプリンター、または選択可能な有効なプリンターが1台だけの対応機種を対象とする連続した自動ジョブでは、装填済みフィラメントに合うジョブを優先します。",
     "queueMaxWaitHours": "通常のキュー順に戻るまでの最大待ち時間（時間）",
     "concurrentUploadsTitle": "Concurrent Uploads",
     "concurrentUploadsDescription": "How many printers the queue may send files to at the same time. Higher values help larger farms avoid waiting for one slow FTP transfer at a time; lower values reduce load on weaker hosts or networks.",

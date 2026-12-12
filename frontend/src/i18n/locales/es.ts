@@ -5675,7 +5675,7 @@ export default {
     "completionRules": "Completion Rules",
     "filamentPriority": "Prioridad de filamento",
     "queueLoadedFilamentFirst": "Priorizar el filamento cargado",
-    "queueLoadedFilamentFirstDescription": "Entre trabajos automáticos consecutivos asignados a la misma impresora, prioriza los que coinciden con el filamento cargado.",
+    "queueLoadedFilamentFirstDescription": "Da prioridad al filamento cargado que coincida en trabajos automáticos consecutivos para la misma impresora asignada o para un modelo compatible con una sola impresora activa entre las opciones.",
     "queueMaxWaitHours": "Espera máxima hasta recuperar el orden normal (horas)",
     "concurrentUploadsTitle": "Concurrent Uploads",
     "concurrentUploadsDescription": "How many printers the queue may send files to at the same time. Higher values help larger farms avoid waiting for one slow FTP transfer at a time; lower values reduce load on weaker hosts or networks.",

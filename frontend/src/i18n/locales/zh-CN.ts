@@ -5654,7 +5654,7 @@ export default {
     "completionRules": "Completion Rules",
     "filamentPriority": "耗材优先级",
     "queueLoadedFilamentFirst": "优先使用已装载的耗材",
-    "queueLoadedFilamentFirstDescription": "对于分配到同一台打印机的相邻自动任务，优先执行与已装载耗材匹配的任务。",
+    "queueLoadedFilamentFirstDescription": "连续的自动任务指定了同一台打印机，或以仅有一台已启用打印机可供选择的受支持机型为目标时，优先执行与已装载耗材匹配的任务。",
     "queueMaxWaitHours": "恢复常规队列顺序前的最长等待时间（小时）",
     "concurrentUploadsTitle": "Concurrent Uploads",
     "concurrentUploadsDescription": "How many printers the queue may send files to at the same time. Higher values help larger farms avoid waiting for one slow FTP transfer at a time; lower values reduce load on weaker hosts or networks.",
