@@ -661,6 +661,13 @@ class SmartPlugManager:
         )
         self._pending_off[plug.id] = task
 
+    @staticmethod
+    def _max_nozzle_temperature(temperatures: dict[str, float] | None) -> float:
+        temperatures = temperatures or {}
+        primary = temperatures.get("nozzle", 999)
+        secondary = temperatures.get("nozzle_2")
+        return max(primary, secondary) if secondary is not None else primary
+
     async def _temp_based_off(
         self,
         plug_id: int,
@@ -696,10 +703,8 @@ class SmartPlugManager:
                     # Check second nozzle for dual-extruder printers (H2 series)
                     nozzle_2_temp = temps.get("nozzle_2")
 
-                    # Get the maximum temperature across all nozzles
-                    max_nozzle_temp = nozzle_temp
+                    max_nozzle_temp = self._max_nozzle_temperature(temps)
                     if nozzle_2_temp is not None:
-                        max_nozzle_temp = max(nozzle_temp, nozzle_2_temp)
                         logger.info(
                             f"Temp check plug {plug_id}: nozzle1={nozzle_temp}°C, "
                             f"nozzle2={nozzle_2_temp}°C, max={max_nozzle_temp}°C, "
@@ -756,7 +761,10 @@ class SmartPlugManager:
 
                         plug_info = PlugInfo()
                         service = await self.get_service_for_plug(plug_info)
-                        if self._power_off_blocked(printer_id):
+                        # Drying and resolving the switch may outlast the first temperature sample.
+                        status = printer_manager.get_status(printer_id)
+                        max_nozzle_temp = self._max_nozzle_temperature(status.temperatures if status else None)
+                        if max_nozzle_temp >= temp_threshold or self._power_off_blocked(printer_id):
                             await asyncio.sleep(check_interval)
                             elapsed += check_interval
                             continue
@@ -878,6 +886,9 @@ class SmartPlugManager:
                 pending_plugs = result.scalars().all()
 
                 for plug in pending_plugs:
+                    printer_id = plug.printer_id
+                    if printer_id is None:
+                        continue
                     if plug.plug_type == "mqtt":
                         plug.auto_off_pending = False
                         plug.auto_off_pending_since = None
@@ -899,20 +910,18 @@ class SmartPlugManager:
                             await db.commit()
                             continue
 
-                    logger.info("Resuming pending auto-off for plug '%s' (printer %s)", plug.name, plug.printer_id)
+                    logger.info("Resuming pending auto-off for plug '%s' (printer %s)", plug.name, printer_id)
 
                     # #1890: never resume a power-off onto a live print. If the
                     # printer started a new print during the downtime, the stale
                     # pending off must be dropped, not executed — same guard the
                     # live off-executors use.
-                    if preheat_ownership.blocks_power_off(plug.printer_id) or printer_manager.is_print_active(
-                        plug.printer_id
-                    ):
+                    if preheat_ownership.blocks_power_off(printer_id) or printer_manager.is_print_active(printer_id):
                         logger.info(
                             "Not resuming auto-off for plug '%s': printer %s is printing or has preheat ownership (state=%s); clearing pending",
                             plug.name,
-                            plug.printer_id,
-                            getattr(printer_manager.get_status(plug.printer_id), "state", "unknown"),
+                            printer_id,
+                            getattr(printer_manager.get_status(printer_id), "state", "unknown"),
                         )
                         plug.auto_off_pending = False
                         plug.auto_off_pending_since = None
@@ -921,28 +930,28 @@ class SmartPlugManager:
 
                     # Resume the appropriate off mode
                     if plug.off_delay_mode == "temperature":
-                        self._schedule_temp_based_off(plug, plug.printer_id, plug.off_temp_threshold)
+                        self._schedule_temp_based_off(plug, printer_id, plug.off_temp_threshold)
                     elif plug.controls_printer_power and printer_has_active_drying(
-                        printer_manager.get_status(plug.printer_id)
+                        printer_manager.get_status(printer_id)
                     ):
-                        self._schedule_delayed_off(plug, plug.printer_id, plug.off_delay_minutes * 60)
+                        self._schedule_delayed_off(plug, printer_id, plug.off_delay_minutes * 60)
                     else:
                         # For time mode, just turn off immediately since delay already passed
                         logger.info("Time-based auto-off was pending, turning off plug '%s' now", plug.name)
 
                         service = await self.get_service_for_plug(plug, db)
-                        if self._power_off_blocked(plug.printer_id):
+                        if self._power_off_blocked(printer_id):
                             plug.auto_off_pending = False
                             plug.auto_off_pending_since = None
                             await db.commit()
                             continue
                         success = await self._turn_off_if_safe(
-                            service, plug, plug.printer_id, plug.controls_printer_power, db
+                            service, plug, printer_id, plug.controls_printer_power, db
                         )
                         if success:
                             await self._mark_auto_off_executed(plug.id)
                             if plug.controls_printer_power:
-                                printer_manager.mark_printer_offline(plug.printer_id)
+                                printer_manager.mark_printer_offline(printer_id)
 
                 if pending_plugs:
                     logger.info("Resumed %s pending auto-off(s)", len(pending_plugs))
