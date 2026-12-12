@@ -79,6 +79,7 @@ import { FolderTreeItem } from './file-manager/FolderTreeItem';
 import { MoveFolderDialog } from './file-manager/MoveFolderDialog';
 import { useFolderMove } from './file-manager/useFolderMove';
 import { useLibraryFileHighlight } from './file-manager/useLibraryFileHighlight';
+import { useLibraryVisibleRows } from './file-manager/useLibraryVisibleRows';
 import { FileCard } from './file-manager/FileCard';
 import { usePageFileDrop } from '../hooks/usePageFileDrop';
 import { useAuth } from '../contexts/AuthContext';
@@ -831,7 +832,9 @@ export function FileManagerPage() {
     },
   });
 
-  // Check if disk space is low
+  const filterKey = JSON.stringify([selectedFolderId, topLevelView, searchQuery, tagFilterKey, filterType, filterUsername, sortField, sortDirection]);
+  const { visibleRows, hasMore, showMore, moreRef } = useLibraryVisibleRows(filteredAndSortedFiles, filterKey, highlightedFileId);
+
   const isDiskSpaceLow = useMemo(() => {
     if (!stats || !settings) return false;
     const thresholdBytes = (settings.library_disk_warning_gb || 5) * 1024 * 1024 * 1024;
@@ -1917,10 +1920,11 @@ export function FileManagerPage() {
                 {t('fileManager.clearFilters')}
               </Button>
             </div>
-          ) : viewMode === 'grid' ? (
+          ) : (
             <div className="flex-1 lg:overflow-y-auto">
+              {viewMode === 'grid' ? (
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-4">
-                {filteredAndSortedFiles.map((file) => (
+                {visibleRows.map((file) => (
                   <FileCard
                     key={file.id}
                     file={file}
@@ -1959,21 +1963,9 @@ export function FileManagerPage() {
                   />
                 ))}
               </div>
-            </div>
-          ) : (
-            <div className="flex-1 lg:overflow-y-auto">
-              {/* The wrapper has overflow-x-auto so a narrow viewport scrolls
-                  horizontally instead of clipping the actions column off the
-                  right edge. The previous `overflow-hidden` was there for the
-                  rounded corners but also swallowed any content the actions
-                  column couldn't fit (#1325 follow-up reported in chat). */}
+              ) : (
               <div className="bg-bambu-dark-secondary rounded-lg border border-bambu-dark-tertiary overflow-x-auto">
-                {/* List header - hidden on mobile, show simplified on small screens.
-                    Trailing actions column is fixed at 220px (sliced 3MF = 7 icons
-                    ~220px). It used to be `min-content`, but header + body are sibling
-                    grids that compute `min-content` independently — the header's empty
-                    trailing div resolved to 0px, leaving body columns shifted left of
-                    their headers. Fixed width keeps header and body in lockstep. */}
+                {/* Match the header and row tracks. Narrow screens can scroll the actions into view. */}
                 <div className={`hidden sm:grid ${fileListColumns(authEnabled)} min-w-min gap-4 px-4 py-2 bg-bambu-dark-secondary border-b border-bambu-dark-tertiary text-xs text-bambu-gray font-medium`}>
                   <div className="w-6" />
                   <div>{t('common.name')}</div>
@@ -1985,7 +1977,7 @@ export function FileManagerPage() {
                   <div />
                 </div>
                 {/* List rows */}
-                {filteredAndSortedFiles.map((file) => (
+                {visibleRows.map((file) => (
                   <div
                     key={file.id}
                     data-library-file-id={file.id}
@@ -2238,6 +2230,12 @@ export function FileManagerPage() {
                   </div>
                 ))}
               </div>
+              )}
+              {hasMore && (
+                <div className="flex justify-center py-4">
+                  <Button ref={moreRef} variant="secondary" onClick={showMore}>{t('fileManager.showMore')}</Button>
+                </div>
+              )}
             </div>
           )}
         </div>

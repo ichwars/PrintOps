@@ -6600,6 +6600,7 @@ export default {
     hideModified: '수정 날짜 숨기기',
     lastModified: '마지막 수정',
     resultsCount: '전체 {{total}}개 중 {{showing}}개',
+    showMore: '더 보기',
     selectAll: '모두 선택',
     deselectAll: '모두 선택 해제',
     selected: '{{count}}개 선택됨',

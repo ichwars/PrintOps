@@ -6777,6 +6777,7 @@ export default {
     hideModified: 'Ocultar datas de modificação',
     lastModified: 'Última modificação',
     resultsCount: '{{showing}} de {{total}} arquivos',
+    showMore: 'Mostrar mais',
     selectAll: 'Selecionar tudo',
     deselectAll: 'Desmarcar tudo',
     selected: '{{count}} selecionado(s)',

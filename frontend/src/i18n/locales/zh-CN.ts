@@ -6777,6 +6777,7 @@ export default {
     hideModified: '隐藏修改日期',
     lastModified: '最后修改',
     resultsCount: '{{showing}} / {{total}} 个文件',
+    showMore: '显示更多',
     selectAll: '全选',
     deselectAll: '取消全选',
     selected: '已选择 {{count}} 个',

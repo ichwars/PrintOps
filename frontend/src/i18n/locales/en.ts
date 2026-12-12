@@ -6855,6 +6855,7 @@ export default {
     hideModified: 'Hide modified dates',
     lastModified: 'Last modified',
     resultsCount: '{{showing}} of {{total}} files',
+    showMore: 'Show more',
     selectAll: 'Select All',
     deselectAll: 'Deselect All',
     selected: '{{count}} selected',

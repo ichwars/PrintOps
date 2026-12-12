@@ -6857,6 +6857,7 @@ export default {
     hideModified: "Wijzigingsdatums verbergen",
     lastModified: "Laatst gewijzigd",
     resultsCount: "{{showing}} van {{total}} bestanden",
+    showMore: "Meer tonen",
     selectAll: "Alles selecteren",
     deselectAll: "Alles deselecteren",
     selected: "{{count}} geselecteerd",

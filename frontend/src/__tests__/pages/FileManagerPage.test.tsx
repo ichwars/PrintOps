@@ -333,6 +333,47 @@ describe('FileManagerPage', () => {
   });
 
   describe('file display', () => {
+    it('renders a bounded page in both modes while keeping selection and filtering across all files', async () => {
+      const fixture = Array.from({ length: 205 }, (_, i) => ({
+        ...mockFiles[1], id: i + 1, filename: `part-${String(i + 1).padStart(3, '0')}.stl`,
+      }));
+      server.use(http.get('/api/v1/library/files', () => HttpResponse.json(fixture)));
+      const { container } = render(<FileManagerPage />);
+      const rows = () => container.querySelectorAll('[data-library-file-id]');
+      await screen.findByText('part-001.stl');
+      expect(rows()).toHaveLength(200);
+      expect(screen.queryByText('part-205.stl')).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByText('Select All'));
+      expect(screen.getByText(/205 selected/)).toBeInTheDocument();
+      fireEvent.click(screen.getByTitle('List view'));
+      expect(rows()).toHaveLength(200);
+      fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+      expect(rows()).toHaveLength(205);
+
+      fireEvent.change(screen.getByPlaceholderText('Search files...'), { target: { value: 'part-205' } });
+      expect(rows()).toHaveLength(1);
+      expect(screen.getByText('part-205.stl')).toBeInTheDocument();
+    });
+
+    it('reveals a deep-linked file outside the initial page', async () => {
+      const files = Array.from({ length: 205 }, (_, i) => ({
+        ...mockFiles[1], id: i + 1, filename: `part-${String(i + 1).padStart(3, '0')}.stl`,
+      }));
+      server.use(
+        http.get('/api/v1/library/files', () => HttpResponse.json(files)),
+        http.get('/api/v1/library/files/205', () => HttpResponse.json(files[204])),
+      );
+      window.history.pushState({}, '', '/files?highlight=205');
+      try {
+        const { container } = render(<FileManagerPage />);
+        const row = () => container.querySelector('[data-library-file-id="205"]');
+        await waitFor(() => expect(row()).toHaveAttribute('data-highlighted', 'true'));
+      } finally {
+        window.history.replaceState({}, '', '/');
+      }
+    });
+
     it('opens and highlights a linked file in its current folder', async () => {
       const fetchedFolders: string[] = [];
       const linked = { ...mockFiles[0], id: 92, folder_id: 2, filename: 'linked.gcode.3mf', print_name: 'Linked print' };

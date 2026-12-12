@@ -6826,6 +6826,7 @@ export default {
     hideModified: 'Änderungsdatum ausblenden',
     lastModified: 'Zuletzt geändert',
     resultsCount: '{{showing}} von {{total}} Dateien',
+    showMore: 'Mehr anzeigen',
     selectAll: 'Alle auswählen',
     deselectAll: 'Auswahl aufheben',
     selected: '{{count}} ausgewählt',

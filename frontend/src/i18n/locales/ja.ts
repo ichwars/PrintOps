@@ -6789,6 +6789,7 @@ export default {
     hideModified: '更新日時を非表示',
     lastModified: '最終更新',
     resultsCount: '{{total}}件中{{showing}}件',
+    showMore: 'さらに表示',
     selectAll: 'すべて選択',
     deselectAll: 'すべて選択解除',
     selected: '{{count}}件選択中',

@@ -101,7 +101,7 @@ FILE_ALLOWLIST = {
     "frontend/src/lib/orderMasterDataValidation.ts": 1733,
     "frontend/src/pages/ArchivesPage.tsx": 4304,
     "frontend/src/pages/BusinessDashboardPage.tsx": 2941,
-    "frontend/src/pages/FileManagerPage.tsx": 2475,
+    "frontend/src/pages/FileManagerPage.tsx": 2473,
     "frontend/src/pages/InventoryPage.tsx": 2567,
     "frontend/src/pages/ProjectDetailPage.tsx": 1525,
     "frontend/src/pages/printers/PrinterCard.tsx": 2802,

@@ -6784,6 +6784,7 @@ export default {
     hideModified: 'Değiştirme tarihlerini gizle',
     lastModified: 'Son değiştirme',
     resultsCount: '{{total}} dosyadan {{showing}} tanesi',
+    showMore: 'Daha fazla göster',
     selectAll: 'Tümünü Seç',
     deselectAll: 'Seçimi Kaldır',
     selected: '{{count}} seçildi',
