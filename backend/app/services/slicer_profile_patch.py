@@ -69,14 +69,22 @@ def patch_filament_profiles(
     colours: list[str],
     model_bytes: bytes,
     temperatures: Sequence[int | None] = (),
+    *,
+    initial_layer_temperatures: Sequence[int | None] = (),
+    flow_ratios: Sequence[float | None] = (),
 ) -> list[str]:
-    """Apply per-slot colour and temperature to the resolved filament profiles.
+    """Apply per-slot colour, temperatures and flow ratio to resolved filament profiles.
 
     Priority is the caller's explicit colour, then the preset default, then
     the source project's colour. Invalid profile JSON remains untouched so
     the slicer can report the original profile error itself.
     """
     source_colours = _source_plate_colours(model_bytes) if filament_jsons else []
+    overrides = (
+        ("nozzle_temperature", temperatures),
+        ("nozzle_temperature_initial_layer", initial_layer_temperatures),
+        ("filament_flow_ratio", flow_ratios),
+    )
     patched: list[str] = []
     for index, raw in enumerate(filament_jsons):
         try:
@@ -93,16 +101,20 @@ def patch_filament_profiles(
             or _preset_default_colour(profile)
             or (source_colours[index].strip() if index < len(source_colours) and source_colours[index] else "")
         )
-        temperature = temperatures[index] if index < len(temperatures) else None
+        changed = bool(colour)
         if colour:
             profile["filament_colour"] = [colour]
-        if temperature is not None:
+        for key, values in overrides:
+            value = values[index] if index < len(values) else None
+            if value is None:
+                continue
             # Keep the array shape expected by nozzle variants. Bundled
             # preset stubs omit the variant count and take a single value.
-            entries = profile.get("nozzle_temperature")
+            entries = profile.get(key)
             if not isinstance(entries, list) or not entries:
                 entries = profile.get("filament_extruder_variant")
             count = len(entries) if isinstance(entries, list) and entries else 1
-            profile["nozzle_temperature"] = [str(temperature)] * count
-        patched.append(json.dumps(profile) if colour or temperature is not None else raw)
+            profile[key] = [str(value)] * count
+            changed = True
+        patched.append(json.dumps(profile) if changed else raw)
     return patched

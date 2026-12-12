@@ -37,11 +37,13 @@ import {
   Printer,
   ExternalLink,
   History,
+  Download,
   Hash,
 } from 'lucide-react';
 import { api } from '../api/client';
 import type { MaintenanceIntervalType, MaintenanceStatus, PrinterMaintenanceOverview, MaintenanceType, Permission } from '../api/client';
 import { getMaintenanceWikiUrl } from '../utils/maintenanceWikiUrls';
+import { downloadBlob } from '../utils/clipboard';
 import { Card, CardContent } from '../components/Card';
 import { Button } from '../components/Button';
 import { Toggle } from '../components/Toggle';
@@ -1133,6 +1135,12 @@ export function MaintenancePage() {
     queryFn: api.getMaintenanceTypes,
   });
 
+  const exportHistory = useMutation({
+    mutationFn: api.getMaintenanceHistoryCsv,
+    onSuccess: csv => downloadBlob(csv, 'maintenance-history.csv'),
+    onError: (error: Error) => showToast(error.message, 'error'),
+  });
+
   const performMutation = useMutation({
     mutationFn: ({ id, notes }: { id: number; notes?: string }) =>
       api.performMaintenance(id, notes),
@@ -1307,6 +1315,17 @@ export function MaintenancePage() {
       {/* Tab content */}
       {activeTab === 'status' ? (
         <div className="space-y-6">
+          {!!overview?.length && hasPermission('maintenance:read') && (
+            <Button
+              variant="secondary"
+              className="max-[768px]:min-h-[44px]!"
+              onClick={() => exportHistory.mutate()}
+              loading={exportHistory.isPending}
+            >
+              {!exportHistory.isPending && <Download className="h-4 w-4" aria-hidden="true" />}
+              {t('maintenance.fleetHistoryCsv')}
+            </Button>
+          )}
           {overview && overview.length > 0 ? (
             [...overview].sort((a, b) => {
               // Sort printers with issues first

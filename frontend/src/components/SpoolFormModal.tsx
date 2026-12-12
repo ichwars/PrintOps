@@ -15,7 +15,7 @@ import { Button } from './Button';
 import { parseUTCDate, toDateTimeLocalValue } from '../utils/date';
 import { formatSpoolDryingDetails } from '../utils/spoolDrying';
 import { useToast } from '../contexts/ToastContext';
-import type { SpoolFormData, PrinterWithCalibrations, ColorPreset } from './spool-form/types';
+import type { SpoolFormData, PrinterWithCalibrations, ColorPreset, PresetIdentitySources } from './spool-form/types';
 import { defaultFormData, validateForm, SPOOLMAN_LINKED_FIELDS } from './spool-form/types';
 import { buildFilamentOptions, extractBrandsFromPresets, fetchPrinterCalibrations, findPresetOption, loadRecentColors, parsePresetName, repairLegacyBambuFilamentId, saveRecentColor } from './spool-form/utils';
 import { MATERIALS } from './spool-form/constants';
@@ -131,6 +131,7 @@ export function SpoolFormModal({
   const [nozzleError, setNozzleError] = useState(false);
   const authSession = useSyncExternalStore(subscribeAuthSession, getAuthSessionId);
   const [formData, setFormData] = useState<SpoolFormData>(defaultFormData);
+  const presetIdentitySources = useRef<PresetIdentitySources>({});
   const [errors, setErrors] = useState<Partial<Record<keyof SpoolFormData, string>>>({});
   const [activeTab, setActiveTab] = useState<TabId>('filament');
   const [weightTouched, setWeightTouched] = useState(false);
@@ -446,6 +447,7 @@ export function SpoolFormModal({
   // Reset form when modal opens/closes or spool changes
   useEffect(() => {
     if (isOpen) {
+      presetIdentitySources.current = {};
       if (spool) {
         // Legacy rows may carry a malformed rgba (e.g. the 7-char 'FFFFFFF'
         // from #1055 before the create/update pattern was enforced). The
@@ -1122,7 +1124,7 @@ export function SpoolFormModal({
                   availableMaterials={availableMaterials}
                   quickAdd={quickAdd}
                   showQuantity={showQuantity}
-                  splitPresetProductLine={mode === 'create' && !spoolmanMode}
+                  presetIdentitySources={mode === 'create' && !spoolmanMode ? presetIdentitySources : undefined}
                   quantity={quantity}
                   onQuantityChange={setQuantity}
                   errors={errors}

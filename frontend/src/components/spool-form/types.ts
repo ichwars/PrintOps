@@ -106,6 +106,9 @@ export interface SectionProps {
   updateField: <K extends keyof SpoolFormData>(key: K, value: SpoolFormData[K]) => void;
 }
 
+export type FilamentIdentityField = 'material' | 'brand' | 'subtype';
+export type PresetIdentitySources = Partial<Record<FilamentIdentityField, 'preset' | 'product-line'>>;
+
 // Filament section props
 export interface FilamentSectionProps extends SectionProps {
   cloudAuthenticated: boolean;
@@ -117,7 +120,7 @@ export interface FilamentSectionProps extends SectionProps {
   availableMaterials: string[];
   quickAdd: boolean;
   showQuantity?: boolean;
-  splitPresetProductLine?: boolean;
+  presetIdentitySources?: { current: PresetIdentitySources };
   quantity: number;
   onQuantityChange: (value: number) => void;
   errors?: Partial<Record<keyof SpoolFormData, string>>;

@@ -73,6 +73,8 @@ VIRTUAL_PRINTER_MODELS = {
     "O1C": "H2C",  # H2C
     "O1C2": "H2C",  # H2C (dual nozzle variant)
     "O1S": "H2S",  # H2S
+    # H3 Series
+    "N10": "H3C",
 }
 
 # Serial number prefixes for each model (based on Bambu Lab serial number format)
@@ -107,6 +109,8 @@ MODEL_SERIAL_PREFIXES = {
     "O1C": "09400A",  # H2C
     "O1C2": "09400A",  # H2C (dual nozzle variant)
     "O1S": "09400A",  # H2S
+    # H3 Series
+    "N10": "32X99B",  # H3C
 }
 
 # Reverse mapping: display name → SSDP model code (for auto-inheriting from printer model)

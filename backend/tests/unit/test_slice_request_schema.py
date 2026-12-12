@@ -187,13 +187,28 @@ class TestLayoutFlags:
 
 
 @pytest.mark.parametrize("value", [[164], [361], [230.5], ["230"], [True], [None, 250], [None] * 17])
-def test_invalid_nozzle_temperatures_are_rejected(value):
-    with pytest.raises(ValidationError, match="nozzle_temperatures"):
+@pytest.mark.parametrize("field", ["nozzle_temperatures", "initial_layer_nozzle_temperatures"])
+def test_invalid_nozzle_temperatures_are_rejected(value, field):
+    with pytest.raises(ValidationError, match=field):
         SliceRequest.model_validate(
-            {"printer_preset_id": 1, "process_preset_id": 2, "filament_preset_id": 3, "nozzle_temperatures": value}
+            {"printer_preset_id": 1, "process_preset_id": 2, "filament_preset_id": 3, field: value}
         )
 
 
-def test_nozzle_temperature_is_incompatible_with_embedded_settings():
-    with pytest.raises(ValidationError, match="nozzle_temperatures"):
-        SliceRequest.model_validate({"use_embedded_settings": True, "nozzle_temperatures": [230]})
+@pytest.mark.parametrize(
+    "value", [[0], [-0.1], [2.01], [float("inf")], [float("nan")], ["0.98"], [True], [None, 0.98], [None] * 17]
+)
+def test_invalid_filament_flow_ratios_are_rejected(value):
+    with pytest.raises(ValidationError, match="filament_flow_ratios"):
+        SliceRequest.model_validate(
+            {"printer_preset_id": 1, "process_preset_id": 2, "filament_preset_id": 3, "filament_flow_ratios": value}
+        )
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [("nozzle_temperatures", 230), ("initial_layer_nozzle_temperatures", 235), ("filament_flow_ratios", 0.94)],
+)
+def test_filament_override_is_incompatible_with_embedded_settings(field, value):
+    with pytest.raises(ValidationError, match=field):
+        SliceRequest.model_validate({"use_embedded_settings": True, field: [value]})

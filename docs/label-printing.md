@@ -47,23 +47,31 @@ print. Use **Save changes** to update the shared template.
 
 ## Projektetiketten / Project labels
 
-Öffne ein Projekt und wähle **Projektetikett**. Wähle eine Standardgröße und
-lade das PDF herunter. Das Etikett enthält den Projektnamen und einen QR-Code
-zur Projektseite. Bei Avery wird das erste Etikett auf einem Bogen verwendet.
-Drucke das PDF in tatsächlicher Größe (100 %).
+Öffne ein Projekt und wähle **Projektetikett**. Wähle eine Standardgröße oder
+**Eigener Etikettenbogen**, gib die gewünschte Etikettenanzahl ein und lade
+das PDF herunter. Bei Avery und benutzerdefinierten Bögen legst du die erste
+freie Position fest. Das Etikett enthält den Projektnamen und einen QR-Code
+zur Projektseite. Drucke das PDF in tatsächlicher Größe (100 %).
 
-Projektnamen werden auf bis zu drei Zeilen verteilt. Die eingebettete Schrift
-deckt unter anderem lateinische, griechische und kyrillische Buchstaben ab.
-Enthält der Name Zeichen außerhalb des Zeichenvorrats, meldet PrintOps den
-Fehler vor dem PDF-Export.
+Projektnamen werden auf bis zu drei Zeilen verteilt. Die Schriften für
+lateinische, griechische, kyrillische, chinesische, japanische und koreanische
+Zeichen sind im PDF eingebettet. Enthält der Name Zeichen außerhalb des
+Zeichenvorrats, meldet PrintOps den Fehler vor dem Export.
 
-Open a project, choose **Project label**, select a standard size and download
-the PDF. The label contains the project name and a QR code for its project page.
-Avery sheets use the first label position. Print the PDF at actual size (100%).
+Open a project, choose **Project label**, select a standard size or **Custom
+sheet**, enter the number of copies and download the PDF. For Avery and custom
+sheets, set the first unused position. The label contains the project name
+and a QR code for its project page. Print the PDF at actual size (100%).
 
-Project names wrap across up to three lines. The embedded font includes Latin,
-Greek and Cyrillic letters. PrintOps reports unsupported characters before
-generating the PDF.
+Project names wrap across up to three lines. Fonts for Latin, Greek, Cyrillic,
+Chinese, Japanese and Korean characters are embedded in the PDF. PrintOps
+reports unsupported characters before generating it.
+
+The offline CJK fallback files ship with PrintOps. The Apache 2.0 Droid Sans
+Fallback file adds 4,033,420 bytes, and the SIL OFL Noto Sans KR Hangul file adds
+2,407,160 bytes. PDFs embed the font subsets used for the printed names. The
+font files and accompanying licence texts are taken from the pinned
+[Bambuddy font commit](https://github.com/maziggy/bambuddy/commit/c19a90ff391dc6bad352691b7183e09911022f37).
 
 ## Scan and assign spools
 

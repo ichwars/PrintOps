@@ -15,11 +15,16 @@ class _Report:
     generation: int = -1
     at: float = 0.0
     materials: dict[tuple[int, int], str] = field(default_factory=dict)
+    colors: dict[tuple[int, int], str] = field(default_factory=dict)
+
+    def _is_current(self, generation: int) -> bool:
+        return self.generation == generation and time.monotonic() - self.at <= REPORT_MAX_AGE
 
     def get(self, generation: int, unit_id: int, tray_id: int) -> str | None:
-        if self.generation == generation and time.monotonic() - self.at <= REPORT_MAX_AGE:
-            return self.materials.get((unit_id, tray_id))
-        return None
+        return self.materials.get((unit_id, tray_id)) if self._is_current(generation) else None
+
+    def get_color(self, generation: int, unit_id: int, tray_id: int) -> str | None:
+        return self.colors.get((unit_id, tray_id)) if self._is_current(generation) else None
 
 
 @dataclass
@@ -30,7 +35,8 @@ class MaterialFeedEvidence:
     def observe_ams(self, frame: object, generation: int) -> None:
         if isinstance(frame, dict) and not {"ams", "tray_exist_bits", "ams_exist_bits"} & frame.keys():
             return
-        self.ams = _Report(generation, time.monotonic(), _ams_materials(frame))
+        materials, colors = _ams_feeds(frame)
+        self.ams = _Report(generation, time.monotonic(), materials, colors)
 
     def observe_external(self, frame: dict, generation: int) -> None:
         if "vir_slot" not in frame and "vt_tray" not in frame:
@@ -59,9 +65,9 @@ def _unique(entries: list[tuple[tuple[int, int], str]]) -> dict[tuple[int, int],
     return materials if len(materials) == len(entries) else {}
 
 
-def _ams_materials(frame: object) -> dict[tuple[int, int], str]:
+def _ams_feeds(frame: object) -> tuple[dict[tuple[int, int], str], dict[tuple[int, int], str]]:
     if not isinstance(frame, dict) or not isinstance(units := frame.get("ams"), list):
-        return {}
+        return {}, {}
     value = frame.get("tray_exist_bits")
     if type(value) is int:
         bits = value
@@ -69,12 +75,13 @@ def _ams_materials(frame: object) -> dict[tuple[int, int], str]:
         try:
             bits = int(value, 16)
         except ValueError:
-            return {}
+            return {}, {}
     else:
-        return {}
+        return {}, {}
     if bits <= 0:
-        return {}
+        return {}, {}
     entries = []
+    colors = {}
     for unit in units:
         if not isinstance(unit, dict) or not isinstance(trays := unit.get("tray"), list):
             continue
@@ -89,5 +96,9 @@ def _ams_materials(frame: object) -> dict[tuple[int, int], str]:
             if bit is None or bit < 0 or not (bits >> bit & 1):
                 continue
             if isinstance(material := tray.get("tray_type"), str) and material.strip():
-                entries.append(((unit_id, tray_id), material))
-    return _unique(entries)
+                slot = (unit_id, tray_id)
+                entries.append((slot, material))
+                if isinstance(color := tray.get("tray_color"), str):
+                    colors[slot] = color
+    materials = _unique(entries)
+    return materials, colors if materials else {}

@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useRef } from 'react';
+import { useState, useMemo, useEffect, useRef, useId } from 'react';
 import { Search, Clock, ChevronDown, ChevronUp, Sparkles } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { ColorSectionProps, CatalogDisplayColor } from './types';
@@ -29,6 +29,21 @@ function normalizeExtraColorsInput(raw: string): { value: string; invalid: strin
   return { value: valid.join(','), invalid };
 }
 
+function displayCatalogColor(entry: ColorSectionProps['catalogColors'][number]): CatalogDisplayColor {
+  return {
+    name: entry.color_name,
+    hex: entry.hex_color.replace('#', '').substring(0, 6),
+    manufacturer: entry.manufacturer,
+    material: entry.material ?? undefined,
+    extra_colors: entry.extra_colors ?? null,
+    effect_type: entry.effect_type ?? null,
+  };
+}
+
+function catalogColorKey(color: CatalogDisplayColor) {
+  return `${color.hex}-${color.name}-${color.manufacturer ?? ''}-${color.material ?? ''}`;
+}
+
 export function ColorSection({
   formData,
   updateField,
@@ -40,6 +55,9 @@ export function ColorSection({
   const [showAllColors, setShowAllColors] = useState(false);
   const [colorSearch, setColorSearch] = useState('');
   const [sortByColor, setSortByColor] = useState(false);
+  const [expandedCatalogBrand, setExpandedCatalogBrand] = useState<string | null>(null);
+  const catalogPaletteId = useId();
+  const showAllCatalogColors = expandedCatalogBrand === formData.brand;
 
   // Current rgba in canonical 8-char uppercase form (RRGGBBAA). Used both for
   // preset selection matching and to derive the 6-char hex shown in the
@@ -133,14 +151,7 @@ export function ColorSection({
     if (brand && !material) {
       const byBrand = catalogColors.filter(c => brandMatches(c.manufacturer));
       if (byBrand.length > 0) {
-        return byBrand.map(c => ({
-          name: c.color_name,
-          hex: c.hex_color.replace('#', '').substring(0, 6),
-          manufacturer: c.manufacturer,
-          material: typeof c.material === 'string' ? c.material : undefined,
-          extra_colors: c.extra_colors ?? null,
-          effect_type: c.effect_type ?? null,
-        }));
+        return byBrand.map(displayCatalogColor);
       }
     }
 
@@ -154,14 +165,7 @@ export function ColorSection({
         c.material?.toLowerCase() === fullMaterial,
       );
       if (exact.length > 0) {
-        return exact.map(c => ({
-          name: c.color_name,
-          hex: c.hex_color.replace('#', '').substring(0, 6),
-          manufacturer: c.manufacturer,
-          material: typeof c.material === 'string' ? c.material : undefined,
-          extra_colors: c.extra_colors ?? null,
-          effect_type: c.effect_type ?? null,
-        }));
+        return exact.map(displayCatalogColor);
       }
       // Try without trailing "+" (e.g. "PLA Silk+" -> "PLA Silk")
       const normalized = fullMaterial.replace(/\+$/, '');
@@ -171,12 +175,7 @@ export function ColorSection({
           c.material?.toLowerCase() === normalized,
         );
         if (normMatch.length > 0) {
-          return normMatch.map(c => ({
-            name: c.color_name,
-            hex: c.hex_color.replace('#', '').substring(0, 6),
-            manufacturer: c.manufacturer,
-            material: typeof c.material === 'string' ? c.material : undefined,
-          }));
+          return normMatch.map(displayCatalogColor);
         }
       }
     }
@@ -188,34 +187,47 @@ export function ColorSection({
         (!c.material || c.material.toLowerCase().startsWith(material)),
       );
       if (byMaterial.length > 0) {
-        return byMaterial.map(c => ({
-          name: c.color_name,
-          hex: c.hex_color.replace('#', '').substring(0, 6),
-          manufacturer: c.manufacturer,
-          material: typeof c.material === 'string' ? c.material : undefined,
-          extra_colors: c.extra_colors ?? null,
-          effect_type: c.effect_type ?? null,
-        }));
+        return byMaterial.map(displayCatalogColor);
       }
     }
 
     return [];
   }, [catalogColors, formData.brand, formData.material, formData.subtype]);
 
-  const catalogSearchResults = useMemo<CatalogDisplayColor[]>(() => {
-    const q = colorSearch.trim().toLowerCase();
-    const matches = q ? matchedCatalogColors.filter(c =>
-      c.name.toLowerCase().includes(q) ||
-      (c.manufacturer?.toLowerCase().includes(q) ?? false) ||
-      (c.material?.toLowerCase().includes(q) ?? false),
-    ) : matchedCatalogColors;
-    if (!sortByColor) return matches;
+  const otherCatalogColors = useMemo(() => {
+    if (!formData.brand.trim() || !matchedCatalogColors.length) return [];
+    const manufacturers = new Set(matchedCatalogColors.map(color => color.manufacturer));
+    const seen = new Set(matchedCatalogColors.map(catalogColorKey));
+    const colors: CatalogDisplayColor[] = [];
+    for (const entry of catalogColors) {
+      if (!manufacturers.has(entry.manufacturer)) continue;
+      const color = displayCatalogColor(entry);
+      const key = catalogColorKey(color);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      colors.push(color);
+    }
+    return colors;
+  }, [catalogColors, formData.brand, matchedCatalogColors]);
 
-    return matches
-      .map((color, id) => ({ color, id, rgba: color.hex, extra_colors: color.extra_colors ?? null }))
-      .sort(compareInventoryColors)
-      .map(({ color }) => color);
-  }, [colorSearch, matchedCatalogColors, sortByColor]);
+  const catalogSearchResults = useMemo(() => {
+    const query = colorSearch.trim().toLowerCase();
+    const prepareColors = (colors: CatalogDisplayColor[]) => {
+      const matches = query ? colors.filter(color =>
+        color.name.toLowerCase().includes(query) ||
+        color.manufacturer?.toLowerCase().includes(query) ||
+        color.material?.toLowerCase().includes(query),
+      ) : colors;
+      if (!sortByColor) return matches;
+
+      return matches
+        .map((color, id) => ({ color, id, rgba: color.hex, extra_colors: color.extra_colors ?? null }))
+        .sort(compareInventoryColors)
+        .map(({ color }) => color);
+    };
+    const preferred = prepareColors(matchedCatalogColors);
+    return showAllCatalogColors ? [...preferred, ...prepareColors(otherCatalogColors)] : preferred;
+  }, [colorSearch, matchedCatalogColors, otherCatalogColors, showAllCatalogColors, sortByColor]);
 
   // Only show catalog section if there are matched catalog colors
   const showCatalogSection = matchedCatalogColors.length > 0;
@@ -332,15 +344,24 @@ export function ColorSection({
             <span className="text-xs text-bambu-gray">
               {colorSearch ? t('inventory.searchResults') : `${formData.brand}${formData.material ? ` ${formData.material}` : ''}`}
             </span>
-            <button type="button" aria-pressed={sortByColor} onClick={() => setSortByColor(value => !value)}
-              className="min-h-8 max-md:min-h-11 rounded px-2 text-xs text-bambu-gray aria-pressed:text-bambu-green hover:text-white focus-visible:outline-bambu-green">
-              {t('inventory.sortByColor')}
-            </button>
+            <div className="flex flex-wrap gap-2">
+              {otherCatalogColors.length > 0 && (
+                <button type="button" aria-expanded={showAllCatalogColors} aria-controls={catalogPaletteId}
+                  onClick={() => setExpandedCatalogBrand(showAllCatalogColors ? null : formData.brand)}
+                  className="min-h-8 max-md:min-h-11 rounded px-2 text-xs text-bambu-gray hover:text-white focus-visible:outline-bambu-green">
+                  {t(showAllCatalogColors ? 'inventory.showLess' : 'inventory.showAll')}
+                </button>
+              )}
+              <button type="button" aria-pressed={sortByColor} onClick={() => setSortByColor(value => !value)}
+                className="min-h-8 max-md:min-h-11 rounded px-2 text-xs text-bambu-gray aria-pressed:text-bambu-green hover:text-white focus-visible:outline-bambu-green">
+                {t('inventory.sortByColor')}
+              </button>
+            </div>
           </div>
-          <div className="flex flex-wrap gap-1.5">
+          <div id={catalogPaletteId} className="flex flex-wrap gap-1.5">
             {catalogSearchResults.map(color => (
               <button
-                key={`${color.hex}-${color.name}-${color.manufacturer ?? ''}-${color.material ?? ''}`}
+                key={catalogColorKey(color)}
                 type="button"
                 onClick={() => selectColor(color.hex, color.name, color.extra_colors, color.effect_type)}
                 className={`w-6 h-6 rounded border-2 transition-all hover:opacity-80 hover:z-20 relative group ${

@@ -18,6 +18,7 @@ import logging
 import zipfile
 from datetime import datetime
 from typing import Annotated, Literal
+from unicodedata import normalize
 
 from fastapi import APIRouter, HTTPException, Path as ApiPath, Request
 from fastapi.responses import StreamingResponse
@@ -67,15 +68,9 @@ MAX_LABELS_PER_REQUEST = 500
 MAX_PNG_SHEET_PAGES_X_DPI = 15_000
 
 
-class LabelRenderOptions(BaseModel):
+class LabelGeometryOptions(BaseModel):
     template: TemplateName | Literal["custom"]
     layout: SheetLayoutSpec | None = None
-    # Black-and-white thermal printers: drop the colour swatch (prints as a
-    # muddy grey block) and widen the text column instead (#1870).
-    monochrome: bool = False
-    fields: list[LabelField] | None = Field(default=None, max_length=12)
-    format: Literal["pdf", "png"] = "pdf"
-    dpi: Literal[203, 300, 600] = 300
     start_position: int = Field(default=1, ge=1, strict=True)
 
     @model_validator(mode="after")
@@ -86,9 +81,20 @@ class LabelRenderOptions(BaseModel):
         return self
 
     def resolved_layout(self) -> LabelLayout:
-        if self.layout is not None:
+        if self.template == "custom":
+            if self.layout is None:
+                raise ValueError("A custom sheet needs a layout")
             return self.layout.to_layout()
         return self.template
+
+
+class LabelRenderOptions(LabelGeometryOptions):
+    # Black-and-white thermal printers: drop the colour swatch (prints as a
+    # muddy grey block) and widen the text column instead (#1870).
+    monochrome: bool = False
+    fields: list[LabelField] | None = Field(default=None, max_length=12)
+    format: Literal["pdf", "png"] = "pdf"
+    dpi: Literal[203, 300, 600] = 300
 
 
 class LabelRequest(LabelRenderOptions):
@@ -99,8 +105,8 @@ class SmallPartLabelRequest(LabelRenderOptions):
     small_part_ids: list[int] = Field(..., min_length=1, max_length=MAX_LABELS_PER_REQUEST)
 
 
-class ProjectLabelRequest(BaseModel):
-    template: TemplateName
+class ProjectLabelRequest(LabelGeometryOptions):
+    copies: int = Field(default=1, ge=1, le=MAX_LABELS_PER_REQUEST, strict=True)
 
 
 def _split_extra_colors(raw: str | None) -> list[str] | None:
@@ -332,13 +338,20 @@ async def render_project_label(
     name = await db.scalar(select(Project.name).where(Project.id == project_id))
     if name is None:
         raise HTTPException(404, "Project not found")
+    name = normalize("NFC", name)
     if not supports_project_label_name(name):
         raise HTTPException(422, "The project label font does not support all characters in this project name")
 
     base = await _resolve_deeplink_base(request, db)
     data = LabelData(project_id, name, "", deeplink_url=f"{base}/projects/{project_id}", name_font=PROJECT_LABEL_FONT)
-    options = LabelRenderOptions(template=body.template, monochrome=True, fields=["name", "qr"])
-    return await _label_response(options, [data], request, "printops-project-label")
+    options = LabelRenderOptions(
+        template=body.template,
+        layout=body.layout,
+        start_position=body.start_position,
+        monochrome=True,
+        fields=["name", "qr"],
+    )
+    return await _label_response(options, [data] * body.copies, request, "printops-project-label")
 
 
 @router.post("/spoolman/labels/preview")

@@ -190,6 +190,33 @@ describe('MaintenancePage', () => {
     }
   });
 
+  it('downloads the fleet reset history only when requested', async () => {
+    let completeReport!: () => void;
+    const reportReady = new Promise<void>(resolve => { completeReport = resolve; });
+    const report = vi.fn(async () => {
+      await reportReady;
+      return new HttpResponse('printer_id,notes\r\n1,Done\r\n', {
+        headers: { 'Content-Type': 'text/csv; charset=utf-8' },
+      });
+    });
+    server.use(http.get('/api/v1/maintenance/history/export', report));
+    const download = vi.spyOn(downloads, 'downloadBlob').mockImplementation(() => undefined);
+    try {
+      render(<MaintenancePage />);
+      const button = await screen.findByRole('button', { name: 'Download maintenance history CSV' });
+      expect(report).not.toHaveBeenCalled();
+      fireEvent.click(button);
+      await waitFor(() => expect(button).toHaveAttribute('aria-busy', 'true'));
+      expect(button).toBeDisabled();
+      completeReport();
+      await waitFor(() => expect(download).toHaveBeenCalledWith(expect.anything(), 'maintenance-history.csv'));
+      expect(report).toHaveBeenCalledTimes(1);
+    } finally {
+      completeReport();
+      download.mockRestore();
+    }
+  });
+
   it('keeps the history available in a read-only account', async () => {
     setAuthToken('maintenance-reader-fixture');
     server.use(

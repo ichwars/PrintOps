@@ -22,6 +22,11 @@ from backend.app.models.notification_template import DEFAULT_TEMPLATES, Notifica
 from backend.app.services.notification_delivery import NotificationDelivery
 from backend.app.services.notification_digests import NotificationDigests
 from backend.app.services.notification_discord import send_discord
+from backend.app.services.notification_ha_action import (
+    HA_ACTION_EVENTS,
+    is_homeassistant_action,
+    run_homeassistant_script,
+)
 from backend.app.services.notification_photos import provider_allows_photo, provider_photo_payload
 from backend.app.services.notification_plain_text import escape_markdown, send_parts, slack_app_payloads, split_text
 from backend.app.services.notification_provider_response import (
@@ -29,7 +34,7 @@ from backend.app.services.notification_provider_response import (
 )
 from backend.app.services.notification_quality import NotificationQualityEvents
 from backend.app.services.notification_queue_events import NotificationQueueEvents
-from backend.app.services.notification_submitter import print_submitter_name
+from backend.app.services.notification_submitter import is_generic_webhook, print_submitter_email, print_submitter_name
 from backend.app.services.notification_telegram import send_telegram
 from backend.app.utils.tray_ids import EXTERNAL_AMS_ID, is_ams_ht_id, unit_label
 
@@ -651,8 +656,12 @@ class NotificationService(NotificationQueueEvents, NotificationQualityEvents, No
                 response = await client.post(webhook_url, json=payload, headers=headers)
                 if response.status_code in (200, 201, 202, 204):
                     return True, "Webhook delivered successfully"
+                if "submitted_by_email" in payload:
+                    return False, f"HTTP {response.status_code} from the configured webhook endpoint"
                 return False, _opaque_http_failure(response, label="webhook endpoint")
             except Exception as e:
+                if "submitted_by_email" in payload:
+                    return False, "Webhook delivery failed"
                 return False, f"Webhook error: {str(e)}"
 
         if payload_format == "slack" and event_type == "app_message":
@@ -758,12 +767,19 @@ class NotificationService(NotificationQueueEvents, NotificationQualityEvents, No
         variables: dict | None = None,
         *,
         bypass_quiet_hours: bool = False,
+        submitter_email: str | None = None,
+        allow_homeassistant_action: bool = False,
     ) -> tuple[bool, str]:
         """Send notification to a specific provider."""
         # Check quiet hours
         if not bypass_quiet_hours and self._is_in_quiet_hours(provider):
             logger.info("Skipping notification to %s - quiet hours active", provider.name)
             return True, "Skipped - quiet hours"
+
+        if is_homeassistant_action(provider):
+            if not allow_homeassistant_action or event_type not in HA_ACTION_EVENTS or db is None:
+                return False, "Home Assistant scripts run only for selected print events"
+            return await run_homeassistant_script(db, provider, await self._get_client())
 
         title, message, variables = provider_photo_payload(provider, event_type, title, message, variables)
         config = json.loads(provider.config) if isinstance(provider.config, str) else provider.config
@@ -831,6 +847,12 @@ class NotificationService(NotificationQueueEvents, NotificationQualityEvents, No
                     config, title, message, image_data=image_data, **({"plain_text": True} if plain_text else {})
                 )
             elif provider.provider_type == "webhook":
+                if (
+                    submitter_email
+                    and provider.webhook_include_submitter_email is True
+                    and is_generic_webhook(provider.provider_type, config)
+                ):
+                    variables = {**(variables or {}), "submitted_by_email": submitter_email}
                 return await self._send_webhook(
                     config,
                     title,
@@ -934,18 +956,24 @@ class NotificationService(NotificationQueueEvents, NotificationQualityEvents, No
         image_data: bytes | None = None,
         variables: dict | None = None,
         skip_digest_provider_ids: set[int] | None = None,
+        *,
+        submitter_email: str | None = None,
+        allow_homeassistant_action: bool = False,
     ) -> dict[int, NotificationDelivery]:
         """Send notification to multiple providers and log the results.
 
         All notifications are always sent immediately. If digest mode is enabled,
         the notification is ALSO queued for the daily digest summary.
         """
+        if not allow_homeassistant_action:
+            providers = [provider for provider in providers if not is_homeassistant_action(provider)]
         variables = dict(variables or {})
         if (
             image_data
             and not variables.get("_notification_photo_url")
             and any(
                 provider.provider_type in {"homeassistant", "bark", "webhook"}
+                and not is_homeassistant_action(provider)
                 and provider_allows_photo(provider, event_type)
                 for provider in providers
             )
@@ -977,6 +1005,8 @@ class NotificationService(NotificationQueueEvents, NotificationQualityEvents, No
                     image_data=image_data,
                     event_type=event_type,
                     variables=provider_variables,
+                    submitter_email=submitter_email,
+                    allow_homeassistant_action=allow_homeassistant_action,
                 )
 
                 status = (
@@ -986,8 +1016,10 @@ class NotificationService(NotificationQueueEvents, NotificationQualityEvents, No
 
                 # Also queue for digest if enabled (digest is a summary, not a queue)
                 if (
-                    provider.daily_digest_enabled
-                    and provider.daily_digest_time
+                    provider.daily_digest_enabled is True
+                    and not is_homeassistant_action(provider)
+                    and isinstance(provider.daily_digest_time, str)
+                    and bool(provider.daily_digest_time)
                     and provider.id not in (skip_digest_provider_ids or set())
                 ):
                     digest_queued = await self._queue_for_digest(
@@ -1032,6 +1064,20 @@ class NotificationService(NotificationQueueEvents, NotificationQualityEvents, No
                     printer_name=printer_name,
                 )
         return outcomes
+
+    async def _resolve_webhook_submitter_email(
+        self, db: AsyncSession, providers: list[NotificationProvider], archive_data: dict | None
+    ) -> str | None:
+        if archive_data is None or not any(
+            provider.provider_type == "webhook" and provider.webhook_include_submitter_email is True
+            for provider in providers
+        ):
+            return None
+        from backend.app.core.auth import is_auth_enabled
+
+        if not await is_auth_enabled(db):
+            return None
+        return await print_submitter_email(db, archive_data)
 
     async def on_print_start(
         self,
@@ -1117,6 +1163,8 @@ class NotificationService(NotificationQueueEvents, NotificationQualityEvents, No
             printer_name,
             image_data=image_data,
             variables=variables,
+            submitter_email=await self._resolve_webhook_submitter_email(db, providers, archive_data),
+            allow_homeassistant_action=True,
         )
 
     async def on_print_complete(
@@ -1229,6 +1277,8 @@ class NotificationService(NotificationQueueEvents, NotificationQualityEvents, No
             printer_name,
             image_data=image_data,
             variables=variables,
+            submitter_email=await self._resolve_webhook_submitter_email(db, providers, archive_data),
+            allow_homeassistant_action=status in {"completed", "failed", "aborted", "stopped", "cancelled"},
         )
 
     async def on_print_progress(

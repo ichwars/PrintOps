@@ -15,12 +15,25 @@ from typing import Any
 
 import paho.mqtt.client as mqtt
 
-from backend.app.schemas.printer import hms_error_responses
+from backend.app.schemas.printer import AMSTray, AMSUnit, hms_error_responses
 from backend.app.services.bambu_state import PrinterState
 from backend.app.services.mqtt_discovery import MQTTDiscoveryService
 from backend.app.utils.paho_teardown import retire_paho_client
 
 logger = logging.getLogger(__name__)
+
+
+def _status_tray_payload(tray: AMSTray) -> dict[str, Any]:
+    return {
+        "id": tray.id,
+        "type": tray.tray_type,
+        "color": tray.tray_color,
+        "remain": tray.remain,
+        "brand": tray.tray_sub_brands,
+        "name": tray.tray_id_name,
+        "exists": tray.exists,
+        "state": tray.state,
+    }
 
 
 class MQTTRelayService:
@@ -296,18 +309,27 @@ class MQTTRelayService:
 
         # Build status payload from PrinterState
         raw_data = state.raw_data or {}
-        ams_units = []
+        ams_units: list[AMSUnit] = []
+        virtual_trays: list[AMSTray] = []
         ams_snapshot = raw_data.get("ams")
         if isinstance(ams_snapshot, dict):
             ams_snapshot = ams_snapshot.get("ams")
         has_ams_snapshot = state.connected and isinstance(ams_snapshot, list)
         try:
-            from backend.app.services.printer_status_ams import build_ams_units
+            from backend.app.services.printer_status_ams import serialize_ams_state
 
-            ams_units, _ = build_ams_units(raw_data, state, {}, model)
+            serialized_units, serialized_virtual_trays = serialize_ams_state(state, model, {}, raw_data)
+            ams_units = [AMSUnit(**unit) for unit in serialized_units]
         except Exception:
             has_ams_snapshot = False
             logger.debug("Could not build AMS units for relay payload", exc_info=True)
+        else:
+            if state.connected:
+                for tray in serialized_virtual_trays:
+                    try:
+                        virtual_trays.append(AMSTray(**tray))
+                    except ValueError:
+                        logger.debug("Could not normalize an external tray for relay payload", exc_info=True)
         ams_payload = [
             {
                 "id": unit.id,
@@ -319,19 +341,7 @@ class MQTTRelayService:
                 "sw_ver": unit.sw_ver,
                 "is_ams_ht": unit.is_ams_ht,
                 "module_type": unit.module_type,
-                "trays": [
-                    {
-                        "id": tray.id,
-                        "type": tray.tray_type,
-                        "color": tray.tray_color,
-                        "remain": tray.remain,
-                        "brand": tray.tray_sub_brands,
-                        "name": tray.tray_id_name,
-                        "exists": tray.exists,
-                        "state": tray.state,
-                    }
-                    for tray in unit.tray
-                ],
+                "trays": [_status_tray_payload(tray) for tray in unit.tray],
             }
             for unit in ams_units
         ]
@@ -363,6 +373,7 @@ class MQTTRelayService:
             "big_fan2_speed": state.big_fan2_speed,
             "heatbreak_fan_speed": state.heatbreak_fan_speed,
             "ams": ams_payload,
+            "vt_tray": [_status_tray_payload(tray) for tray in virtual_trays],
         }
 
         if self._publish(f"{self.topic_prefix}/printers/{printer_serial}/status", payload, retain=True):

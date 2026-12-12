@@ -15,6 +15,7 @@ export type NotificationPhotoEvent =
   | 'app_message';
 
 export interface NotificationProvider {
+  homeassistant_action_enabled?: boolean;
   id: number;
   name: string;
   provider_type: ProviderType;
@@ -24,6 +25,7 @@ export interface NotificationProvider {
   on_print_start: boolean;
   on_print_confirm_request?: boolean;
   attach_photo?: boolean;
+  webhook_include_submitter_email?: boolean;
   photo_skip_events?: NotificationPhotoEvent[];
   on_print_complete: boolean;
   on_print_failed: boolean;
@@ -83,6 +85,7 @@ export interface NotificationProvider {
 }
 
 export interface NotificationProviderCreate {
+  homeassistant_action_enabled?: boolean;
   name: string;
   provider_type: ProviderType;
   enabled?: boolean;
@@ -91,6 +94,7 @@ export interface NotificationProviderCreate {
   on_print_start?: boolean;
   on_print_confirm_request?: boolean;
   attach_photo?: boolean;
+  webhook_include_submitter_email?: boolean;
   photo_skip_events?: NotificationPhotoEvent[];
   on_print_complete?: boolean;
   on_print_failed?: boolean;
@@ -143,6 +147,7 @@ export interface NotificationProviderCreate {
 }
 
 export interface NotificationProviderUpdate {
+  homeassistant_action_enabled?: boolean;
   name?: string;
   provider_type?: ProviderType;
   enabled?: boolean;
@@ -151,6 +156,7 @@ export interface NotificationProviderUpdate {
   on_print_start?: boolean;
   on_print_confirm_request?: boolean;
   attach_photo?: boolean;
+  webhook_include_submitter_email?: boolean;
   photo_skip_events?: NotificationPhotoEvent[];
   on_print_complete?: boolean;
   on_print_failed?: boolean;
@@ -424,6 +430,7 @@ export interface GitHubBackupTriggerResponse {
 }
 
 export interface NotificationTestRequest {
+  homeassistant_action_enabled?: boolean;
   provider_id?: number;
   provider_type: ProviderType;
   config: Record<string, unknown>;

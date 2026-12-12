@@ -3113,7 +3113,12 @@ async def _run_slicer_with_fallback(
             assert ref is not None, "schema validator guarantees filament list is non-None"
             filament_jsons.append(await resolve_preset_ref(db, user, ref, "filament"))
         filament_jsons = _patch_filament_profiles(
-            filament_jsons, request.filament_colours, model_bytes, request.nozzle_temperatures
+            filament_jsons,
+            request.filament_colours,
+            model_bytes,
+            request.nozzle_temperatures,
+            initial_layer_temperatures=request.initial_layer_nozzle_temperatures,
+            flow_ratios=request.filament_flow_ratios,
         )
 
     # Keep the picked baseline to record process changes on export (#3497).
@@ -3393,7 +3398,7 @@ async def _run_slicer_with_fallback(
                 # (e.g. re-slicing an H2D model for an X1C: the object is off
                 # the smaller bed). Surface the slicer's reason instead.
                 raise HTTPException(status_code=400, detail=rejection) from exc
-            if not is_3mf or embedded_mode or any(request.nozzle_temperatures):
+            if not is_3mf or embedded_mode or request.has_filament_overrides:
                 raise
             if high_flow:
                 raise

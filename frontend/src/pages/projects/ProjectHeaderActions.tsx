@@ -3,12 +3,17 @@ import { useMutation } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Download, Edit3, Tag } from 'lucide-react';
 
-import { api } from '../../api/client';
+import { api, type SpoolLabelTemplate } from '../../api/client';
+import type { ProjectLabelOptions } from '../../api/client/business-projects';
 import { Button } from '../../components/Button';
-import { Modal, Select } from '../../components/ui';
+import { LabelSheetLayoutEditor } from '../../components/LabelSheetLayoutEditor';
+import { Modal, NumberField, Select } from '../../components/ui';
 import { useToast } from '../../contexts/ToastContext';
 import { downloadBlob } from '../../utils/clipboard';
-import { LABEL_TEMPLATE_OPTIONS, type ProjectLabelTemplate } from '../../utils/labelTemplates';
+import { DEFAULT_SHEET_DRAFT, parseSheetDraft } from '../../utils/labelSheetLayout';
+import { LABEL_SHEET_CAPACITY, LABEL_TEMPLATE_OPTIONS } from '../../utils/labelTemplates';
+
+const MAX_LABEL_COPIES = 500;
 
 export function ProjectHeaderActions({ projectId, canRead, canEdit, onExport, onEdit }: {
   projectId: number;
@@ -20,15 +25,33 @@ export function ProjectHeaderActions({ projectId, canRead, canEdit, onExport, on
   const { t } = useTranslation();
   const { showToast } = useToast();
   const [labelOpen, setLabelOpen] = useState(false);
-  const [template, setTemplate] = useState<ProjectLabelTemplate>('box_40x30');
+  const [template, setTemplate] = useState<SpoolLabelTemplate>('box_40x30');
+  const [copies, setCopies] = useState('1');
+  const [start, setStart] = useState('1');
+  const [sheetDraft, setSheetDraft] = useState(DEFAULT_SHEET_DRAFT);
+  const copyCount = Number(copies);
+  const validCopies = Number.isInteger(copyCount) && copyCount >= 1 && copyCount <= MAX_LABEL_COPIES;
+  const position = Number(start);
+  const sheetLayout = template === 'custom' ? parseSheetDraft(sheetDraft) : null;
+  const capacity = sheetLayout ? sheetLayout.cols * sheetLayout.rows : LABEL_SHEET_CAPACITY[template];
+  const validPosition = !capacity || (Number.isInteger(position) && position >= 1 && position <= capacity);
   const label = useMutation({
-    mutationFn: (selected: ProjectLabelTemplate) => api.downloadProjectLabel(projectId, selected),
-    onSuccess: (pdf, selected) => {
-      downloadBlob(pdf, `printops-project-label-${projectId}-${selected}.pdf`);
+    mutationFn: (options: ProjectLabelOptions) => api.downloadProjectLabel(projectId, options),
+    onSuccess: (pdf, options) => {
+      downloadBlob(pdf, `printops-project-label-${projectId}-${options.template}.pdf`);
       setLabelOpen(false);
     },
     onError: (error) => showToast(t('inventory.labels.error', { msg: error.message }), 'error'),
   });
+  const downloadLabel = () => {
+    const options = { copies: copyCount, start_position: capacity ? position : 1 };
+    if (template !== 'custom') {
+      label.mutate({ ...options, template });
+    } else if (sheetLayout) {
+      label.mutate({ ...options, template, layout: sheetLayout });
+    }
+  };
+  const canDownload = canRead && validCopies && validPosition && (template !== 'custom' || sheetLayout !== null);
   const denied = canRead ? undefined : t('projectDetail.noExportPermission');
   const closeLabel = () => {
     if (!label.isPending) setLabelOpen(false);
@@ -53,28 +76,67 @@ export function ProjectHeaderActions({ projectId, canRead, canEdit, onExport, on
         onClose={closeLabel}
         closeDisabled={label.isPending}
         closeLabel={t('common.close')}
-        className="max-w-md"
+        className={template === 'custom' ? 'max-w-3xl' : 'max-w-md'}
         title={t('projectDetail.label')}
         footer={
           <>
             <Button variant="secondary" disabled={label.isPending} onClick={closeLabel}>
               {t('common.cancel')}
             </Button>
-            <Button disabled={!canRead || label.isPending} onClick={() => label.mutate(template)}>
+            <Button disabled={!canDownload || label.isPending} onClick={downloadLabel}>
               {t('projectDetail.downloadLabelPdf')}
             </Button>
           </>
         }
       >
-        <Select
-          label={t('inventory.labels.template')}
-          value={template}
-          onValueChange={setTemplate}
-          disabled={label.isPending}
-          options={LABEL_TEMPLATE_OPTIONS.map(({ value, i18nKey, fallbackLabel }) => ({
-            value, label: t(`inventory.labels.templates.${i18nKey}.label`, fallbackLabel),
-          }))}
-        />
+        <div className="space-y-3">
+          <Select
+            label={t('inventory.labels.template')}
+            value={template}
+            onValueChange={(selected: SpoolLabelTemplate) => { setTemplate(selected); setStart('1'); }}
+            disabled={label.isPending}
+            options={[
+              ...LABEL_TEMPLATE_OPTIONS.map(({ value, i18nKey, fallbackLabel }) => ({
+                value, label: t(`inventory.labels.templates.${i18nKey}.label`, fallbackLabel),
+              })),
+              { value: 'custom', label: t('inventory.labels.custom.option') },
+            ]}
+          />
+          <NumberField
+            label={t('projectDetail.labelCopies')}
+            value={copies}
+            onValueChange={setCopies}
+            min={1}
+            max={MAX_LABEL_COPIES}
+            step={1}
+            disabled={label.isPending}
+            error={validCopies ? undefined : t('inventory.labels.startPositionError', { max: MAX_LABEL_COPIES })}
+          />
+          {template !== 'custom' && capacity && (
+            <NumberField
+              label={t('inventory.labels.startPosition')}
+              value={start}
+              onValueChange={setStart}
+              min={1}
+              max={capacity}
+              step={1}
+              disabled={label.isPending}
+              helperText={t('inventory.labels.startPositionHint', { max: capacity })}
+              error={validPosition ? undefined : t('inventory.labels.startPositionError', { max: capacity })}
+            />
+          )}
+          {template === 'custom' && (
+            <LabelSheetLayoutEditor
+              draft={sheetDraft}
+              onChange={setSheetDraft}
+              layout={sheetLayout}
+              labelCount={validCopies ? copyCount : 0}
+              printing={label.isPending || !canRead}
+              showSavedTemplates={false}
+              startPosition={{ value: start, onChange: setStart }}
+            />
+          )}
+        </div>
       </Modal>
     </div>
   );
