@@ -3234,7 +3234,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
                     item.error_message = (
                         "Printer refused control commands. Enable Developer Mode on the printer and retry."
                     )
-                else:
+                elif start_refusal is not None:
                     item.error_message = start_refusal[1] or "Printer rejected the print start."
                 item.completed_at = datetime.now(timezone.utc)
                 await db.commit()
