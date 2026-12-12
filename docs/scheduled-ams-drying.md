@@ -56,6 +56,8 @@ Ein ausdrücklich leer gemeldeter Slot bleibt außen vor. Ein belegter Slot mit
 unbekanntem Material, eine widersprüchliche Vorgabe oder ein Wert außerhalb des
 zulässigen Bereichs blockiert den automatischen Start der AMS-Einheit. Bei der
 nächsten Prüfung werden die aktuelle Belegung und die Vorgaben neu ausgewertet.
+Während eines Drucks wartet die Automatik auch dann, wenn die vorhandene
+Temperaturuntergrenze über der ausgewählten Materialvorgabe liegt.
 
 ## Letzte Trocknung im Spulenbestand
 

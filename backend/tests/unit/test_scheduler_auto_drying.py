@@ -1209,9 +1209,15 @@ class TestMidPrintDrying(_DryingTestBase):
         return state
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("preset_temperature", "start_temperature"),
+        [(45, 40), (35, None)],
+    )
     @patch("backend.app.services.print_scheduler.printer_manager")
-    async def test_running_printer_dries_when_enabled_and_capable(self, mock_pm, scheduler):
-        """Toggle ON + capable hardware: running printer dries at capped temp."""
+    async def test_running_printer_dries_when_enabled_and_capable(
+        self, mock_pm, scheduler, preset_temperature, start_temperature
+    ):
+        """During-print drying can only use the floor if the preset permits it."""
         mock_pm.get_status.return_value = self._state("01.03.00.00")
         mock_pm.is_connected.return_value = True
         mock_pm.get_model.return_value = "H2D"
@@ -1226,17 +1232,20 @@ class TestMidPrintDrying(_DryingTestBase):
             "print_drying_enabled": self._make_setting("true"),
             "ams_humidity_fair": self._make_setting("60"),
             "queue_drying_block": self._make_setting("false"),
-            "drying_presets": None,
+            "drying_presets": self._make_setting(f'{{"PLA":{{"n3f":{preset_temperature}}}}}'),
         }
         db.execute = AsyncMock(side_effect=self._make_db_side_effect(settings_returns))
 
         # Printer 1 is in busy_printers — would normally be skipped
         await scheduler._check_auto_drying(db, [], {1})
 
-        # PLA preset is 45 degC for n3f; mid-print cap is max(40, 45-5) = 40
-        mock_pm.send_drying_command.assert_called_once_with(1, 0, 40, 12, mode=1, filament="PLA")
+        if start_temperature is None:
+            mock_pm.send_drying_command.assert_not_called()
+            assert (1, 0) not in scheduler._drying_pending
+        else:
+            mock_pm.send_drying_command.assert_called_once_with(1, 0, start_temperature, 12, mode=1, filament="PLA")
+            assert (1, 0) in scheduler._drying_pending
         assert scheduler._drying_in_progress == {}
-        assert (1, 0) in scheduler._drying_pending
 
     @pytest.mark.asyncio
     @patch("backend.app.services.print_scheduler.printer_manager")

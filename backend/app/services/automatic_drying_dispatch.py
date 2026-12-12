@@ -280,7 +280,10 @@ async def check_auto_drying(
             # for Print While Drying). Floor at 40 degC — below that the dryer is
             # ineffective and firmware will reject anyway.
             if mid_print:
-                temp = max(40, temp - 5)
+                mid_print_temp = max(40, temp - 5)
+                if mid_print_temp > temp:
+                    continue
+                temp = mid_print_temp
 
             # Start drying
             logger.info(
