@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { isValidNozzleTemperature, MAX_NOZZLE_TEMPERATURE, MIN_NOZZLE_TEMPERATURE } from '../utils/sliceNozzleTemperature';
-import { TextField } from './ui';
+import { NumberField } from './ui';
 
 interface Props {
   slotLabel: string;
@@ -19,12 +19,12 @@ export function SliceNozzleTemperature({ slotLabel, value, disabled, onChange }:
       <summary className={`cursor-pointer py-1 max-[768px]:py-3 ${invalid ? 'text-red-500' : 'text-bambu-gray hover:text-white'}`}>
         {title}{value && ` · ${value} °C`}
       </summary>
-      <TextField
+      <NumberField
         aria-label={`${slotLabel} · ${title}`}
-        type="number"
         min={MIN_NOZZLE_TEMPERATURE}
         max={MAX_NOZZLE_TEMPERATURE}
         step={1}
+        stepperTabIndex={-1}
         value={value}
         disabled={disabled}
         onValueChange={onChange}
