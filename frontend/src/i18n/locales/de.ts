@@ -7301,6 +7301,8 @@ export default {
     filament: 'Filament-Profil',
     filamentColour: 'Filamentfarbe',
     filamentColourAuto: 'Automatisch',
+    nozzleTemperature: 'Düsentemperatur',
+    nozzleTemperatureHint: 'Normale Schichten in ganzen °C ({{min}}–{{max}}). Leer übernimmt den Profilwert.',
     filamentSlot: 'Filament {{index}} – {{type}}',
     selectPreset: '— Profil auswählen —',
     loadingPresets: 'Profile werden geladen…',

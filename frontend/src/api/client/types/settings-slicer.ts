@@ -416,6 +416,8 @@ export interface SliceRequest {
   // Per-slot colours aligned with filament_presets. Empty entries let the
   // backend use the preset default or source-project colour.
   filament_colours?: string[];
+  // Whole °C for normal layers, aligned with filament_presets. Null inherits.
+  nozzle_temperatures?: (number | null)[];
   plate?: number;
   export_3mf?: boolean;
   // Build-plate override (#1337). When omitted, the slicer uses the process

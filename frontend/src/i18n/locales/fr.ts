@@ -7253,6 +7253,8 @@ export default {
     filament: 'Profil de filament',
     filamentColour: 'couleur du filament',
     filamentColourAuto: 'Auto',
+    nozzleTemperature: 'Température de la buse',
+    nozzleTemperatureHint: 'Couches normales en °C entiers ({{min}}–{{max}}). Laissez vide pour utiliser le profil.',
     filamentSlot: 'Filament {{index}} – {{type}}',
     selectPreset: '— Sélectionner un préréglage —',
     loadingPresets: 'Chargement des préréglages…',

@@ -7253,6 +7253,8 @@ export default {
     filament: 'Filament profili',
     filamentColour: 'filament rengi',
     filamentColourAuto: 'Otomatik',
+    nozzleTemperature: 'Nozul sıcaklığı',
+    nozzleTemperatureHint: 'Normal katmanlar için tam sayı °C ({{min}}–{{max}}). Profili kullanmak için boş bırakın.',
     filamentSlot: 'Filament {{index}} ({{type}})',
     selectPreset: '— Bir ön ayar seçin —',
     loadingPresets: 'Ön ayarlar yükleniyor…',

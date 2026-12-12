@@ -1,9 +1,11 @@
 """Pydantic schemas for slice requests."""
 
 import re
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
+
+NozzleTemperature = Annotated[int, Field(strict=True, ge=165, le=360)]
 
 _HEX_COLOUR = re.compile(r"#[0-9A-Fa-f]{6}(?:[0-9A-Fa-f]{2})?")
 
@@ -110,6 +112,15 @@ class SliceRequest(BaseModel):
         ),
     )
 
+    nozzle_temperatures: list[NozzleTemperature | None] = Field(
+        default_factory=list,
+        max_length=16,
+        description=(
+            "Per-slot nozzle temperatures for normal layers, aligned with filament_presets. "
+            "Whole degrees Celsius, 165 to 360; null inherits the selected profile."
+        ),
+    )
+
     plate: int | None = Field(
         default=None,
         ge=0,
@@ -177,6 +188,8 @@ class SliceRequest(BaseModel):
         empty list falls back to the singular fields, which then promote
         into a one-element list.
         """
+        if any(self.nozzle_temperatures) and self.use_embedded_settings:
+            raise ValueError("nozzle_temperatures require picked profiles, not embedded settings")
         for slot, ref_attr, legacy_attr in (
             ("printer", "printer_preset", "printer_preset_id"),
             ("process", "process_preset", "process_preset_id"),
@@ -216,6 +229,8 @@ class SliceRequest(BaseModel):
             # so callers that still read the legacy field see a stable value.
             self.filament_preset = self.filament_presets[0]
 
+        if len(self.nozzle_temperatures) > len(self.filament_presets):
+            raise ValueError("nozzle_temperatures must align with filament_presets")
         normalised_colours: list[str] = []
         for index, colour in enumerate(self.filament_colours):
             value = (colour or "").strip()

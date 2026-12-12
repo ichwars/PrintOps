@@ -184,3 +184,16 @@ class TestLayoutFlags:
         )
         assert req.auto_orient is True
         assert req.auto_arrange is False
+
+
+@pytest.mark.parametrize("value", [[164], [361], [230.5], ["230"], [True], [None, 250], [None] * 17])
+def test_invalid_nozzle_temperatures_are_rejected(value):
+    with pytest.raises(ValidationError, match="nozzle_temperatures"):
+        SliceRequest.model_validate(
+            {"printer_preset_id": 1, "process_preset_id": 2, "filament_preset_id": 3, "nozzle_temperatures": value}
+        )
+
+
+def test_nozzle_temperature_is_incompatible_with_embedded_settings():
+    with pytest.raises(ValidationError, match="nozzle_temperatures"):
+        SliceRequest.model_validate({"use_embedded_settings": True, "nozzle_temperatures": [230]})

@@ -7252,6 +7252,8 @@ export default {
     filament: '耗材設定檔',
     filamentColour: '耗材顏色',
     filamentColourAuto: '自動',
+    nozzleTemperature: '噴嘴溫度',
+    nozzleTemperatureHint: '一般層使用整數溫度（{{min}}–{{max}} °C）。留空則使用預設。',
     filamentSlot: '耗材 {{index}}（{{type}}）',
     selectPreset: '— 選擇預設 —',
     loadingPresets: '載入預設中…',

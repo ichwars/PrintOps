@@ -7264,6 +7264,8 @@ export default {
     filament: 'フィラメントプロファイル',
     filamentColour: 'フィラメント色',
     filamentColourAuto: '自動',
+    nozzleTemperature: 'ノズル温度',
+    nozzleTemperatureHint: '通常レイヤーの温度を整数の °C（{{min}}～{{max}}）で入力します。空欄の場合はプリセットの値を使います。',
     filamentSlot: 'フィラメント {{index}}（{{type}}）',
     selectPreset: '— プリセットを選択 —',
     loadingPresets: 'プリセットを読み込み中…',

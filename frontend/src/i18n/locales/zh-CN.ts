@@ -7252,6 +7252,8 @@ export default {
     filament: '耗材配置',
     filamentColour: '耗材颜色',
     filamentColourAuto: '自动',
+    nozzleTemperature: '喷嘴温度',
+    nozzleTemperatureHint: '普通层使用整数温度（{{min}}–{{max}} °C）。留空则使用预设。',
     filamentSlot: '耗材 {{index}}（{{type}}）',
     selectPreset: '— 选择预设 —',
     loadingPresets: '加载预设中…',

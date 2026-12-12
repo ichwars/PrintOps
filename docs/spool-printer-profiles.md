@@ -39,6 +39,22 @@ available and the spool has no stored values. An unrelated edit preserves the
 stored range. A copy carries over the stored values. Each field can be cleared
 independently.
 
+Im Slice-Dialog kann jeder auf der Platte verwendete Filamentslot unter
+**Düsentemperatur** einen Wert für die normalen Schichten erhalten. Erlaubt
+sind ganze Grad Celsius von 165 bis 360. Ein leeres Feld verwendet den
+Profilwert. Die Temperatur gilt nur für den aktuellen Slice-Auftrag und
+wird zusammen mit dem gewählten Profil an den Sidecar gesendet. Die Quelldatei
+und das gespeicherte Profil bleiben erhalten. Mit eigener Temperatur verwendet
+der Auftrag durchgehend die gewählten Profile. Scheitert der Slice, bleibt
+der Fehler sichtbar.
+
+In the Slice dialog, open **Nozzle temperature** on a filament slot used by
+the plate. Enter a whole number from 165 to 360 °C for normal layers, or leave
+it blank to use the preset. The value applies to the current slice job. The
+source file and saved profile are preserved. A job with an explicit
+temperature keeps the selected profiles throughout. If slicing fails,
+PrintOps shows the error.
+
 If the separate model-map save fails, the editor retains the draft and saved
 spool IDs. Retrying saves the profiles without repeating a successful spool
 create or update; bulk retries reuse every created ID. The editor reports success

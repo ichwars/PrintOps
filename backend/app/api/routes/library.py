@@ -109,7 +109,7 @@ from backend.app.services.slicer_3mf_convert import (
     sanitize_project_settings_sentinels as _sanitize_project_settings_sentinels,
 )
 from backend.app.services.slicer_profile_patch import (
-    patch_filament_colours as _patch_filament_colours,
+    patch_filament_profiles as _patch_filament_profiles,
     patch_process_support_settings as _patch_process_support_settings,
 )
 from backend.app.services.spoolman_costs import without_spoolman_actual_cost
@@ -3096,11 +3096,9 @@ async def _run_slicer_with_fallback(
         user = await db.get(User, current_user_id)
 
     if not embedded_mode:
-        # Resolve each slot via the source-aware resolver. The schema
-        # validator has already normalised legacy `*_preset_id: int`
-        # fields into `PresetRef(source='local', id=str(int))`, so all
-        # three are guaranteed non-None here unless embedded settings were
-        # requested, which bypasses profile loading entirely.
+        # The schema normalizes legacy IDs to source-aware refs. Let the
+        # resolver load bundled, local or cloud profiles with its existing
+        # permissions. Embedded mode bypasses profile resolution entirely.
         refs = {
             "printer": request.printer_preset,
             "process": request.process_preset,
@@ -3114,7 +3112,9 @@ async def _run_slicer_with_fallback(
         for ref in request.filament_presets:
             assert ref is not None, "schema validator guarantees filament list is non-None"
             filament_jsons.append(await resolve_preset_ref(db, user, ref, "filament"))
-        filament_jsons = _patch_filament_colours(filament_jsons, request.filament_colours, model_bytes)
+        filament_jsons = _patch_filament_profiles(
+            filament_jsons, request.filament_colours, model_bytes, request.nozzle_temperatures
+        )
 
     # The process JSON before PrintOps layers its own settings on the picked
     # preset, to tell which keys the output 3MF has to list as changed (#3497).
@@ -3393,7 +3393,7 @@ async def _run_slicer_with_fallback(
                 # (e.g. re-slicing an H2D model for an X1C: the object is off
                 # the smaller bed). Surface the slicer's reason instead.
                 raise HTTPException(status_code=400, detail=rejection) from exc
-            if not is_3mf or embedded_mode:
+            if not is_3mf or embedded_mode or any(request.nozzle_temperatures):
                 raise
             # Slice-all arrange needs the per-plate loop. Embedded settings
             # also require a known source that matches the requested printer.

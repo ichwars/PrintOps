@@ -7252,6 +7252,8 @@ export default {
     filament: 'Profilo filamento',
     filamentColour: 'colore del filamento',
     filamentColourAuto: 'Automatico',
+    nozzleTemperature: 'Temperatura dell’ugello',
+    nozzleTemperatureHint: 'Strati normali in °C interi ({{min}}–{{max}}). Lascia vuoto per usare il profilo.',
     filamentSlot: 'Filamento {{index}} ({{type}})',
     selectPreset: '— Seleziona un preset —',
     loadingPresets: 'Caricamento preset…',

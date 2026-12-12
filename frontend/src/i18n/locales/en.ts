@@ -7335,6 +7335,8 @@ export default {
     filament: 'Filament profile',
     filamentColour: 'filament colour',
     filamentColourAuto: 'Auto',
+    nozzleTemperature: 'Nozzle temperature',
+    nozzleTemperatureHint: 'Normal layers in whole °C ({{min}}–{{max}}). Leave blank to use the preset.',
     filamentSlot: 'Filament {{index}} ({{type}})',
     selectPreset: '— Select a preset —',
     loadingPresets: 'Loading presets…',

@@ -7053,6 +7053,8 @@ export default {
     filament: '필라멘트 프로필',
     filamentColour: '필라멘트 색상',
     filamentColourAuto: '자동',
+    nozzleTemperature: '노즐 온도',
+    nozzleTemperatureHint: '일반 레이어의 온도를 정수 °C({{min}}~{{max}})로 입력하세요. 비워 두면 프리셋을 사용합니다.',
     filamentSlot: '필라멘트 {{index}} ({{type}})',
     selectPreset: '— 프리셋 선택 —',
     loadingPresets: '프리셋 불러오는 중…',

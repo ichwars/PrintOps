@@ -7252,6 +7252,8 @@ export default {
     filament: 'Perfil de filamento',
     filamentColour: 'cor do filamento',
     filamentColourAuto: 'Automático',
+    nozzleTemperature: 'Temperatura do bico',
+    nozzleTemperatureHint: 'Camadas normais em °C inteiros ({{min}}–{{max}}). Deixe em branco para usar o perfil.',
     filamentSlot: 'Filamento {{index}} ({{type}})',
     selectPreset: '— Selecione uma predefinição —',
     loadingPresets: 'Carregando predefinições…',

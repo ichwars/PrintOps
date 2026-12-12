@@ -7337,6 +7337,8 @@ export default {
     filament: "Filamentprofiel",
     filamentColour: "filamentkleur",
     filamentColourAuto: "Auto",
+    nozzleTemperature: "Nozzletemperatuur",
+    nozzleTemperatureHint: "Normale lagen in hele °C ({{min}}–{{max}}). Laat leeg om het profiel te gebruiken.",
     filamentSlot: "Filament {{index}} ({{type}})",
     selectPreset: "— Selecteer een preset —",
     loadingPresets: "Presets laden…",

@@ -7273,6 +7273,8 @@ export default {
     filament: 'Perfil de filamento',
     filamentColour: 'color del filamento',
     filamentColourAuto: 'Automático',
+    nozzleTemperature: 'Temperatura de la boquilla',
+    nozzleTemperatureHint: 'Capas normales en °C enteros ({{min}}–{{max}}). Déjalo vacío para usar el perfil.',
     filamentSlot: 'Filamento {{index}} ({{type}})',
     selectPreset: '— Seleccione un preajuste —',
     loadingPresets: 'Cargando preajustes…',
