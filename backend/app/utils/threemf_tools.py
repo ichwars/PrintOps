@@ -658,13 +658,12 @@ def extract_nozzle_mapping_from_3mf(zf: zipfile.ZipFile, plate_id: int | None = 
                     except (ValueError, TypeError):
                         pass
 
-        # Single-active shortcut: only safe when the slice actually uses one
-        # group. extruder_nozzle_stats can under-report a second installed
-        # nozzle when its volume-type differs from the profile's enumerated
-        # types (HT-AMS / High-Flow asymmetry on H2D, #1825); without this
-        # guard the shortcut collapses a real multi-extruder slice onto one
-        # nozzle and the group_id mapping below is skipped.
-        if sum(active_extruders) == 1 and len(distinct_group_ids) <= 1:
+        # A single-active shortcut needs stats for every physical extruder.
+        # Inherited profiles can carry a shorter list. Stats can also
+        # under-report a second High-Flow nozzle (#1825), so a slice
+        # showing two groups keeps its own assignments.
+        single_active = len(active_extruders) == len(physical_extruder_map) and sum(active_extruders) == 1
+        if single_active and len(distinct_group_ids) <= 1:
             nozzle_mapping: dict[int, int] = {}
             active_idx = active_extruders.index(1)
             target_extruder = int(physical_extruder_map[active_idx])
