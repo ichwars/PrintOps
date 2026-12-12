@@ -4127,6 +4127,11 @@ export default {
     performMaintenance: 'Realizar Manutenção',
     history: 'Histórico',
     noHistory: 'Nenhum histórico de manutenção',
+    historyForTask: "Histórico: {{task}}",
+    historyCsv: "Baixar CSV",
+    historyPrintHours: "{{hours}} horas de impressão",
+    resetDescription: "Redefinir o contador de manutenção de “{{task}}”?",
+    resetNote: "Nota opcional",
     editPrintHours: 'Editar Horas de Impressão',
     currentHours: 'Horas Atuais',
     // Tabs

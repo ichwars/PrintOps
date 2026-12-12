@@ -4127,6 +4127,11 @@ export default {
     performMaintenance: '执行维护',
     history: '历史',
     noHistory: '无维护历史',
+    historyForTask: "历史记录：{{task}}",
+    historyCsv: "下载 CSV",
+    historyPrintHours: "打印 {{hours}} 小时",
+    resetDescription: "重置“{{task}}”的维护计数器？",
+    resetNote: "可选备注",
     editPrintHours: '编辑打印时间',
     currentHours: '当前小时数',
     // Tabs

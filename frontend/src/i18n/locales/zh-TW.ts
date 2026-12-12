@@ -4127,6 +4127,11 @@ export default {
     performMaintenance: '執行維護',
     history: '歷史',
     noHistory: '無維護歷史',
+    historyForTask: "歷史記錄：{{task}}",
+    historyCsv: "下載 CSV",
+    historyPrintHours: "列印 {{hours}} 小時",
+    resetDescription: "重設「{{task}}」的維護計數器？",
+    resetNote: "選填備註",
     editPrintHours: '編輯列印時間',
     currentHours: '目前小時數',
     // Tabs

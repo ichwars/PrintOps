@@ -36,6 +36,7 @@ import {
   CircleDot,
   Printer,
   ExternalLink,
+  History,
 } from 'lucide-react';
 import { api } from '../api/client';
 import type { MaintenanceStatus, PrinterMaintenanceOverview, MaintenanceType, Permission } from '../api/client';
@@ -44,6 +45,7 @@ import { Card, CardContent } from '../components/Card';
 import { Button } from '../components/Button';
 import { Toggle } from '../components/Toggle';
 import { ConfirmModal } from '../components/ConfirmModal';
+import { MaintenanceHistoryModal, MaintenanceResetModal } from '../components/MaintenanceHistoryModal';
 import { useToast } from '../contexts/ToastContext';
 import { useAuth } from '../contexts/AuthContext';
 
@@ -137,11 +139,13 @@ function MaintenanceCard({
   t,
 }: {
   item: MaintenanceStatus;
-  onPerform: (id: number) => void;
+  onPerform: (item: MaintenanceStatus) => void;
   onToggle: (id: number, enabled: boolean) => void;
   hasPermission: (permission: Permission) => boolean;
   t: TFunction;
 }) {
+  const [showHistory, setShowHistory] = useState(false);
+  const canReadHistory = hasPermission('maintenance:read');
   const Icon = getIcon(item.maintenance_type_icon);
   const intervalType = item.interval_type || 'hours';
 
@@ -269,10 +273,22 @@ function MaintenanceCard({
               disabled={!hasPermission('maintenance:update')}
             />
           </span>
+          {canReadHistory && (
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-label={t('maintenance.historyForTask', { task: item.maintenance_type_name })}
+              title={t('maintenance.history')}
+              onClick={() => setShowHistory(true)}
+              className="min-h-11 min-w-11 !px-2 sm:min-h-8 sm:min-w-8"
+            >
+              <History className="w-4 h-4" aria-hidden="true" />
+            </Button>
+          )}
           <Button
             size="sm"
             variant={item.is_due ? 'primary' : 'secondary'}
-            onClick={() => onPerform(item.id)}
+            onClick={() => onPerform(item)}
             disabled={!item.enabled || !hasPermission('maintenance:update')}
             title={!hasPermission('maintenance:update') ? t('maintenance.noPermissionPerform') : undefined}
             className="!px-3"
@@ -282,6 +298,7 @@ function MaintenanceCard({
           </Button>
         </div>
       </div>
+      {showHistory && canReadHistory && <MaintenanceHistoryModal item={item} onClose={() => setShowHistory(false)} />}
     </div>
   );
 }
@@ -296,7 +313,7 @@ function PrinterSection({
   t,
 }: {
   overview: PrinterMaintenanceOverview;
-  onPerform: (id: number) => void;
+  onPerform: (item: MaintenanceStatus) => void;
   onToggle: (id: number, enabled: boolean) => void;
   onSetHours: (printerId: number, hours: number) => void;
   hasPermission: (permission: Permission) => boolean;
@@ -1088,6 +1105,7 @@ export function MaintenancePage() {
   const { showToast } = useToast();
   const { hasPermission } = useAuth();
   const [activeTab, setActiveTab] = useState<TabType>('status');
+  const [pendingReset, setPendingReset] = useState<MaintenanceStatus | null>(null);
 
   const { data: overview, isLoading } = useQuery({
     queryKey: ['maintenanceOverview'],
@@ -1102,9 +1120,11 @@ export function MaintenancePage() {
   const performMutation = useMutation({
     mutationFn: ({ id, notes }: { id: number; notes?: string }) =>
       api.performMaintenance(id, notes),
-    onSuccess: () => {
+    onSuccess: (_, { id }) => {
       queryClient.invalidateQueries({ queryKey: ['maintenanceOverview'] });
       queryClient.invalidateQueries({ queryKey: ['maintenanceSummary'] });
+      queryClient.invalidateQueries({ queryKey: ['maintenanceHistory', id] });
+      setPendingReset(null);
       showToast(t('maintenance.maintenanceComplete'));
     },
     onError: (error: Error) => {
@@ -1203,10 +1223,6 @@ export function MaintenancePage() {
     },
   });
 
-  const handlePerform = (id: number) => {
-    performMutation.mutate({ id });
-  };
-
   const handleToggle = (id: number, enabled: boolean) => {
     updateMutation.mutate({ id, data: { enabled } });
   };
@@ -1286,7 +1302,7 @@ export function MaintenancePage() {
               <PrinterSection
                 key={printerOverview.printer_id}
                 overview={printerOverview}
-                onPerform={handlePerform}
+                onPerform={setPendingReset}
                 onToggle={handleToggle}
                 onSetHours={handleSetHours}
                 hasPermission={hasPermission}
@@ -1329,6 +1345,14 @@ export function MaintenancePage() {
           onRemoveItem={(itemId) => removeItemMutation.mutate(itemId)}
           hasPermission={hasPermission}
           t={t}
+        />
+      )}
+      {pendingReset && hasPermission('maintenance:update') && (
+        <MaintenanceResetModal
+          item={pendingReset}
+          isPending={performMutation.isPending}
+          onClose={() => setPendingReset(null)}
+          onConfirm={(notes) => performMutation.mutate({ id: pendingReset.id, notes })}
         />
       )}
     </div>

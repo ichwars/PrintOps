@@ -4183,6 +4183,11 @@ export default {
     performMaintenance: "Onderhoud uitvoeren",
     history: "Geschiedenis",
     noHistory: "Geen onderhoudsgeschiedenis",
+    historyForTask: "Geschiedenis: {{task}}",
+    historyCsv: "CSV downloaden",
+    historyPrintHours: "{{hours}} printuren",
+    resetDescription: "De onderhoudsteller voor ‘{{task}}’ terugzetten?",
+    resetNote: "Optionele notitie",
     editPrintHours: "Afdrukuren bewerken",
     currentHours: "Huidige uren",
     // Tabs

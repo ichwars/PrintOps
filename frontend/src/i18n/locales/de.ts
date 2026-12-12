@@ -4164,6 +4164,11 @@ export default {
     performMaintenance: 'Wartung durchführen',
     history: 'Verlauf',
     noHistory: 'Kein Wartungsverlauf',
+    historyForTask: "Verlauf: {{task}}",
+    historyCsv: "CSV herunterladen",
+    historyPrintHours: "{{hours}} Druckstunden",
+    resetDescription: "Wartungszähler für „{{task}}“ zurücksetzen?",
+    resetNote: "Optionale Notiz",
     editPrintHours: 'Druckstunden bearbeiten',
     currentHours: 'Aktuelle Stunden',
     // Tabs

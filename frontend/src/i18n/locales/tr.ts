@@ -4128,6 +4128,11 @@ export default {
     performMaintenance: 'Bakım Gerçekleştir',
     history: 'Geçmiş',
     noHistory: 'Bakım geçmişi yok',
+    historyForTask: "Geçmiş: {{task}}",
+    historyCsv: "CSV indir",
+    historyPrintHours: "{{hours}} saat baskı",
+    resetDescription: "“{{task}}” için bakım sayacı sıfırlansın mı?",
+    resetNote: "İsteğe bağlı not",
     editPrintHours: 'Baskı Saatlerini Düzenle',
     currentHours: 'Mevcut Saat',
     // Sekmeler

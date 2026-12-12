@@ -4126,6 +4126,11 @@ export default {
     performMaintenance: 'メンテナンスを実施',
     history: '履歴',
     noHistory: 'メンテナンス履歴がありません',
+    historyForTask: "履歴: {{task}}",
+    historyCsv: "CSVをダウンロード",
+    historyPrintHours: "印刷時間: {{hours}} 時間",
+    resetDescription: "「{{task}}」のメンテナンスカウンターをリセットしますか？",
+    resetNote: "メモ（任意）",
     editPrintHours: '印刷時間を編集',
     currentHours: '現在の時間',
     // Tabs

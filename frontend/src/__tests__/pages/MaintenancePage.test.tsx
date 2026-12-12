@@ -3,11 +3,13 @@
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { render } from '../utils';
 import { MaintenancePage } from '../../pages/MaintenancePage';
 import { http, HttpResponse } from 'msw';
 import { server } from '../mocks/server';
+import { setAuthToken } from '../../api/client';
+import * as downloads from '../../utils/clipboard';
 
 const mockPrinters = [
   {
@@ -87,6 +89,8 @@ describe('MaintenancePage', () => {
               {
                 id: 1,
                 maintenance_type_id: 1,
+                printer_name: 'X1 Carbon',
+                enabled: true,
                 maintenance_type_name: 'Clean Nozzle',
                 interval_hours: 50,
                 hours_since_last: 45,
@@ -97,6 +101,8 @@ describe('MaintenancePage', () => {
               {
                 id: 2,
                 maintenance_type_id: 2,
+                printer_name: 'X1 Carbon',
+                enabled: true,
                 maintenance_type_name: 'Lubricate Rods',
                 interval_hours: 200,
                 hours_since_last: 250,
@@ -147,6 +153,90 @@ describe('MaintenancePage', () => {
     } finally {
       confirm.mockRestore();
     }
+  });
+
+  it('loads one task history on demand and exports its spreadsheet-safe rows', async () => {
+    const history = vi.fn(() => HttpResponse.json([
+      {
+        id: 8, printer_maintenance_id: 1, performed_at: '2026-03-15T10:20:00',
+        hours_at_maintenance: 112.5, notes: '=example,"quoted"\nsecond line',
+      },
+      {
+        id: 7, printer_maintenance_id: 1, performed_at: '2026-03-12T10:20:00',
+        hours_at_maintenance: 101, notes: null,
+      },
+    ]));
+    server.use(http.get('/api/v1/maintenance/items/1/history', history));
+    const download = vi.spyOn(downloads, 'downloadTextFile').mockImplementation(() => undefined);
+    try {
+      render(<MaintenancePage />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Expand' }));
+      expect(history).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: 'History: Clean Nozzle' }));
+      const dialog = await screen.findByRole('dialog', { name: 'History' });
+      expect(within(dialog).getByText('X1 Carbon · Clean Nozzle')).toBeInTheDocument();
+      expect(await within(dialog).findByText(/second line/)).toBeInTheDocument();
+      expect(history).toHaveBeenCalledTimes(1);
+
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Download CSV' }));
+      expect(download).toHaveBeenCalledWith(
+        expect.stringContaining('"2026-03-15T10:20:00.000Z","112.5","\'=example,""quoted""\nsecond line"'),
+        'maintenance-history-1.csv',
+        'text/csv;charset=utf-8',
+      );
+      expect(download.mock.calls[0][0]).toContain('"2026-03-12T10:20:00.000Z","101",""');
+    } finally {
+      download.mockRestore();
+    }
+  });
+
+  it('keeps the history available in a read-only account', async () => {
+    setAuthToken('maintenance-reader-fixture');
+    server.use(
+      http.get('/api/v1/auth/status', () => HttpResponse.json({ auth_enabled: true, requires_setup: false })),
+      http.get('/api/v1/auth/me', () => HttpResponse.json({
+        id: 2, username: 'viewer', is_admin: false, is_active: true, role: 'user',
+        groups: [], permissions: ['maintenance:read'],
+      })),
+      http.get('/api/v1/maintenance/items/1/history', () => HttpResponse.json([])),
+    );
+    try {
+      render(<MaintenancePage />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Expand' }));
+      await waitFor(() => expect(screen.getAllByRole('button', { name: 'Reset' })[0]).toBeDisabled());
+      fireEvent.click(await screen.findByRole('button', { name: 'History: Clean Nozzle' }));
+      const dialog = await screen.findByRole('dialog', { name: 'History' });
+      expect(await within(dialog).findByText('No maintenance history')).toBeInTheDocument();
+      expect(within(dialog).getByRole('button', { name: 'Download CSV' })).toBeDisabled();
+    } finally {
+      setAuthToken(null);
+    }
+  });
+
+  it('records an optional note only when reset is confirmed', async () => {
+    const perform = vi.fn(async ({ request }: { request: Request }) => {
+      expect(await request.json()).toEqual({ notes: 'Replaced nozzle' });
+      return HttpResponse.json({ id: 1 });
+    });
+    server.use(http.post('/api/v1/maintenance/items/1/perform', perform));
+    render(<MaintenancePage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Expand' }));
+    const card = screen.getByRole('heading', { name: 'Clean Nozzle' }).closest('.rounded-xl') as HTMLElement;
+    const reset = within(card).getByRole('button', { name: 'Reset' });
+    await waitFor(() => expect(reset).toBeEnabled());
+    fireEvent.click(reset);
+    let dialog = await screen.findByRole('dialog', { name: 'Reset' });
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Optional note' }), { target: { value: 'Discarded' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(perform).not.toHaveBeenCalled();
+    fireEvent.click(reset);
+    dialog = await screen.findByRole('dialog', { name: 'Reset' });
+    const input = within(dialog).getByRole('textbox', { name: 'Optional note' });
+    expect(input).toHaveValue('');
+    fireEvent.change(input, { target: { value: '  Replaced nozzle  ' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Reset' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Reset' })).not.toBeInTheDocument());
+    expect(perform).toHaveBeenCalledTimes(1);
   });
 
   describe('printer tabs', () => {
