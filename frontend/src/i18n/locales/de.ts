@@ -9017,6 +9017,7 @@ useEmbedded: 'Datei-eigene Einstellungen verwenden',
   notifications: {
     attachPhoto: 'Kamerafoto anhängen',
     attachPhotoHint: 'Verfügbare Aufnahmen einschließen. Geteilte Bildlinks verfallen nach 3 Tagen.',
+    attachPhotoEvents: 'Foto anhängen bei',
     // Provider types
     providerTypes: {
       callmebot: 'CallMeBot/WhatsApp',
@@ -9189,6 +9190,9 @@ useEmbedded: 'Datei-eigene Einstellungen verwenden',
     priority: 'Priorität',
     pushoverRetry: 'Notfall-Wiederholung (s)',
     pushoverExpire: 'Notfall-Ablauf (s)',
+    pushoverSound: 'Benachrichtigungston',
+    pushoverSoundPlaceholder: 'Gerätestandard',
+    pushoverSoundHelp: 'Wähle einen integrierten Ton oder gib den Namen eines eigenen Tons aus deinem Pushover-Konto ein und prüfe ihn mit „Konfiguration testen“. Leere das Feld, um alle integrierten Töne zu sehen. Leer lassen, um den Standardton des Geräts zu verwenden.',
     botToken: 'Bot-Token',
     chatId: 'Chat-ID',
     telegramThreadId: 'Forum-Topic-ID',

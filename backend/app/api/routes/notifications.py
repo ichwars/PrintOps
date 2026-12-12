@@ -55,6 +55,7 @@ def _provider_to_dict(provider: NotificationProvider) -> dict:
         "provider_type": provider.provider_type,
         "enabled": provider.enabled,
         "attach_photo": provider.attach_photo is not False,
+        "photo_skip_events": provider.photo_skip_events or [],
         "config": mask_notification_config(_stored_provider_config(provider)),
         # Print lifecycle events
         "on_print_start": provider.on_print_start,
@@ -189,6 +190,7 @@ async def create_notification_provider(
         provider_type=provider_data.provider_type.value,
         enabled=provider_data.enabled,
         attach_photo=provider_data.attach_photo,
+        photo_skip_events=provider_data.photo_skip_events,
         config=json.dumps(provider_data.config),
         # Print lifecycle events
         on_print_start=provider_data.on_print_start,

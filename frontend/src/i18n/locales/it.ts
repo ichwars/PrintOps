@@ -8969,6 +8969,7 @@ useEmbeddedHint: 'Esegue lo slicing come impostato dal designer (pareti, riempim
   notifications: {
     attachPhoto: 'Allega foto della fotocamera',
     attachPhotoHint: 'Includi le istantanee disponibili. I link condivisi scadono dopo 3 giorni.',
+    attachPhotoEvents: 'Allega la foto per',
     // Provider types
     providerTypes: {
       callmebot: 'CallMeBot/WhatsApp',
@@ -9141,6 +9142,9 @@ useEmbeddedHint: 'Esegue lo slicing come impostato dal designer (pareti, riempim
     priority: 'Priorità',
     pushoverRetry: 'Ripetizione emergenza (s)',
     pushoverExpire: 'Scadenza emergenza (s)',
+    pushoverSound: 'Suono di notifica',
+    pushoverSoundPlaceholder: 'Predefinito del dispositivo',
+    pushoverSoundHelp: 'Scegli un suono integrato o digita il nome di un suono personalizzato del tuo account Pushover, poi verificalo con «Testa configurazione». Svuota il campo per vedere tutti i suoni integrati. Lascia vuoto per usare il suono predefinito del dispositivo.',
     botToken: 'Token del bot',
     chatId: 'ID chat',
     telegramThreadId: 'ID argomento del forum',

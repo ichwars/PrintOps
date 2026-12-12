@@ -8969,6 +8969,7 @@ useEmbedded: 'Usar as configurações internas do arquivo',
   notifications: {
     attachPhoto: 'Anexar foto da câmera',
     attachPhotoHint: 'Incluir capturas disponíveis. Os links compartilhados expiram após 3 dias.',
+    attachPhotoEvents: 'Anexar a foto em',
     // Provider types
     providerTypes: {
       callmebot: 'CallMeBot/WhatsApp',
@@ -9141,6 +9142,9 @@ useEmbedded: 'Usar as configurações internas do arquivo',
     priority: 'Prioridade',
     pushoverRetry: 'Repetição de emergência (s)',
     pushoverExpire: 'Expiração de emergência (s)',
+    pushoverSound: 'Som da notificação',
+    pushoverSoundPlaceholder: 'Padrão do dispositivo',
+    pushoverSoundHelp: 'Escolha um som integrado ou digite o nome de um som personalizado da sua conta Pushover e confira com "Testar Configuração". Limpe o campo para ver todos os sons integrados. Deixe vazio para usar o som padrão do dispositivo.',
     botToken: 'Token do Bot',
     chatId: 'ID do Chat',
     telegramThreadId: 'ID do tópico do fórum',

@@ -8942,6 +8942,7 @@ useEmbeddedHint: 'Yukarıdaki profiller yerine tasarımcının ayarlarıyla (duv
   notifications: {
     attachPhoto: 'Kamera fotoğrafı ekle',
     attachPhotoHint: 'Mevcut görüntüleri ekleyin. Paylaşılan resim bağlantıları 3 gün sonra sona erer.',
+    attachPhotoEvents: 'Fotoğrafın ekleneceği olaylar',
     providerTypes: {
       callmebot: 'CallMeBot/WhatsApp',
       ntfy: 'ntfy',
@@ -9100,6 +9101,9 @@ useEmbeddedHint: 'Yukarıdaki profiller yerine tasarımcının ayarlarıyla (duv
     priority: 'Öncelik',
     pushoverRetry: 'Acil tekrar (sn)',
     pushoverExpire: 'Acil süre sonu (sn)',
+    pushoverSound: 'Bildirim sesi',
+    pushoverSoundPlaceholder: 'Cihaz varsayılanı',
+    pushoverSoundHelp: 'Yerleşik bir ses seçin veya Pushover hesabınızdaki özel bir sesin adını yazın, ardından "Yapılandırmayı Test Et" ile kontrol edin. Tüm yerleşik sesleri görmek için alanı temizleyin. Cihazın varsayılan sesini kullanmak için boş bırakın.',
     botToken: 'Bot Belirteci',
     chatId: 'Sohbet ID',
     telegramThreadId: 'Forum konu ID',

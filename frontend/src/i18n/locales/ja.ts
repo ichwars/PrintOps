@@ -8981,6 +8981,7 @@ useEmbedded: 'ファイル内蔵設定を使用',
   notifications: {
     attachPhoto: 'カメラ写真を添付',
     attachPhotoHint: '利用可能なスナップショットを含めます。共有画像リンクは3日後に期限切れになります。',
+    attachPhotoEvents: '写真を添付するイベント',
     // Provider types
     providerTypes: {
       callmebot: 'CallMeBot/WhatsApp',
@@ -9153,6 +9154,9 @@ useEmbedded: 'ファイル内蔵設定を使用',
     priority: '優先度',
     pushoverRetry: '緊急再通知 (秒)',
     pushoverExpire: '緊急期限 (秒)',
+    pushoverSound: '通知音',
+    pushoverSoundPlaceholder: 'デバイスのデフォルト',
+    pushoverSoundHelp: '組み込みのサウンドを選ぶか、Pushover アカウントのカスタムサウンド名を入力し、「設定をテスト」で確認してください。欄を空にするとすべての組み込みサウンドが表示されます。空欄の場合はデバイスのデフォルトのサウンドが使われます。',
     botToken: 'ボットトークン',
     chatId: 'チャットID',
     telegramThreadId: 'フォーラムトピックID',

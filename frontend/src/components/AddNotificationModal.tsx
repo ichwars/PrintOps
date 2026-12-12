@@ -3,7 +3,7 @@ import { useMutation, useQueryClient, useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Save, Loader2, Send, CheckCircle, XCircle } from 'lucide-react';
 import { api } from '../api/client';
-import type { NotificationProvider, NotificationProviderCreate, NotificationProviderUpdate, ProviderType } from '../api/client';
+import type { NotificationPhotoEvent, NotificationProvider, NotificationProviderCreate, NotificationProviderUpdate, ProviderType } from '../api/client';
 import { Button } from './Button';
 import { Checkbox, LegacySelect, Modal, NumberField, TextField, TimeField } from './ui';
 import { Toggle } from './Toggle';
@@ -15,6 +15,27 @@ interface AddNotificationModalProps {
 }
 
 const PROVIDER_VALUES: ProviderType[] = ['email', 'telegram', 'bark', 'discord', 'ntfy', 'pushover', 'callmebot', 'webhook', 'homeassistant'];
+
+// https://pushover.net/api#sounds
+const PUSHOVER_SOUNDS = [
+  'pushover', 'bike', 'bugle', 'cashregister', 'classical', 'cosmic', 'falling', 'gamelan',
+  'incoming', 'intermission', 'magic', 'mechanical', 'pianobar', 'siren', 'spacealarm',
+  'tugboat', 'alien', 'climb', 'persistent', 'echo', 'updown', 'vibrate', 'none',
+];
+
+const PHOTO_EVENT_LABELS = {
+  print_start: 'notifications.eventTypes.print_start',
+  print_progress: 'notifications.eventTypes.print_progress',
+  first_layer_complete: 'notifications.firstLayerCompleteLabel',
+  print_complete: 'notifications.eventTypes.print_complete',
+  print_failed: 'notifications.eventTypes.print_failed',
+  print_stopped: 'notifications.eventTypes.print_stopped',
+  print_pause_scripted: 'notifications.eventTypes.print_pause_scripted',
+  printer_error: 'notifications.eventTypes.printer_error',
+  ai_failure_detection: 'notifications.aiFailureDetection',
+  plate_not_empty: 'notifications.plateNotEmpty',
+  app_message: 'appNotifications.label',
+} satisfies Record<NotificationPhotoEvent, string>;
 
 export function AddNotificationModal({ provider, onClose }: AddNotificationModalProps) {
   const { t } = useTranslation();
@@ -34,6 +55,7 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
   const [dailyDigestTime, setDailyDigestTime] = useState(provider?.daily_digest_time || '08:00');
 
   const [attachPhoto, setAttachPhoto] = useState(provider?.attach_photo ?? true);
+  const [photoSkipEvents, setPhotoSkipEvents] = useState(provider?.photo_skip_events ?? []);
 
   // Event toggles
   const [onPrintStart, setOnPrintStart] = useState(provider?.on_print_start ?? false);
@@ -164,6 +186,7 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
       config: finalConfig,
       printer_id: printerId,
       attach_photo: attachPhoto,
+      photo_skip_events: photoSkipEvents,
       quiet_hours_enabled: quietHoursEnabled,
       quiet_hours_start: quietHoursEnabled ? quietHoursStart : null,
       quiet_hours_end: quietHoursEnabled ? quietHoursEnd : null,
@@ -426,6 +449,24 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
                 )}
               </div>
             ))}
+            {providerType === 'pushover' && (
+              <>
+                <TextField
+                  label={t('notifications.pushoverSound')}
+                  helperText={t('notifications.pushoverSoundHelp')}
+                  placeholder={t('notifications.pushoverSoundPlaceholder')}
+                  list={`${formId}-pushover-sounds`}
+                  value={config.sound ?? ''}
+                  onValueChange={(sound) => {
+                    setConfig({ ...config, sound });
+                    setTestResult(null);
+                  }}
+                />
+                <datalist id={`${formId}-pushover-sounds`}>
+                  {PUSHOVER_SOUNDS.map((sound) => <option key={sound} value={sound} />)}
+                </datalist>
+              </>
+            )}
           </div>
 
           {/* Test Button */}
@@ -533,6 +574,24 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
             </div>
           )}
 
+          {providerType !== 'callmebot' && attachPhoto && (
+            <fieldset className="space-y-2 border-t border-bambu-dark-tertiary pt-2">
+              <legend className="text-sm text-white">{t('notifications.attachPhotoEvents')}</legend>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {(Object.keys(PHOTO_EVENT_LABELS) as NotificationPhotoEvent[]).map((event) => (
+                  <Checkbox
+                    key={event}
+                    label={t(PHOTO_EVENT_LABELS[event])}
+                    checked={!photoSkipEvents.includes(event)}
+                    onCheckedChange={(checked) => setPhotoSkipEvents((events) =>
+                      checked ? events.filter((value) => value !== event) : [...events, event]
+                    )}
+                  />
+                ))}
+              </div>
+            </fieldset>
+          )}
+
           {/* Daily Digest */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
@@ -633,7 +692,7 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-sm text-white">{t('notifications.aiFailureDetection')}</span>
-                  <Toggle checked={onAiFailureDetection} onChange={setOnAiFailureDetection} />
+                  <Toggle ariaLabel={t('notifications.aiFailureDetection')} checked={onAiFailureDetection} onChange={setOnAiFailureDetection} />
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-sm text-white">{t('notifications.lowFilament')}</span>

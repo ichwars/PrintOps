@@ -8,6 +8,7 @@ async def migrate_notification_options(conn, safe_execute):
         conn, "ALTER TABLE notification_providers ADD COLUMN on_app_message BOOLEAN NOT NULL DEFAULT FALSE"
     )
     await safe_execute(conn, "ALTER TABLE notification_providers ADD COLUMN attach_photo BOOLEAN NOT NULL DEFAULT TRUE")
+    await safe_execute(conn, "ALTER TABLE notification_providers ADD COLUMN photo_skip_events JSON")
     await safe_execute(
         conn, "ALTER TABLE notification_providers ADD COLUMN on_ams_drying_complete BOOLEAN NOT NULL DEFAULT FALSE"
     )

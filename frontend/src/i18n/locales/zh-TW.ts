@@ -8969,6 +8969,7 @@ useEmbedded: '使用檔案內建設定',
   notifications: {
     attachPhoto: '附加攝影機照片',
     attachPhotoHint: '包含可用快照。共享圖片連結將在3天後到期。',
+    attachPhotoEvents: '附加照片的事件',
     // Provider types
     providerTypes: {
       callmebot: 'CallMeBot/WhatsApp',
@@ -9141,6 +9142,9 @@ useEmbedded: '使用檔案內建設定',
     priority: '優先順序',
     pushoverRetry: '緊急重試（秒）',
     pushoverExpire: '緊急到期（秒）',
+    pushoverSound: '通知音效',
+    pushoverSoundPlaceholder: '裝置預設',
+    pushoverSoundHelp: '選擇內建音效，或輸入你 Pushover 帳戶中自訂音效的名稱，然後用「測試設定」確認。清空此欄可查看全部內建音效。留空則使用裝置的預設音效。',
     botToken: '機器人權杖',
     chatId: '聊天 ID',
     telegramThreadId: '論壇主題 ID',

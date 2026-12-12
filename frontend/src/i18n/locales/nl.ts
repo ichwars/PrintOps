@@ -9069,6 +9069,7 @@ export default {
   notifications: {
     attachPhoto: 'Camerafoto bijvoegen',
     attachPhotoHint: 'Beschikbare opnamen toevoegen. Gedeelde afbeeldingslinks verlopen na 3 dagen.',
+    attachPhotoEvents: 'Foto meesturen bij',
     // Provider types
     providerTypes: {
       callmebot: "CallMeBot/WhatsApp",
@@ -9241,6 +9242,9 @@ export default {
     priority: "Prioriteit",
     pushoverRetry: "Noodherhaling (s)",
     pushoverExpire: "Noodverval (s)",
+    pushoverSound: 'Meldingsgeluid',
+    pushoverSoundPlaceholder: 'Standaard van apparaat',
+    pushoverSoundHelp: 'Kies een ingebouwd geluid of typ de naam van een eigen geluid uit je Pushover-account en controleer het met \'Configuratie testen\'. Maak het veld leeg om alle ingebouwde geluiden te zien. Laat leeg om het standaardgeluid van het apparaat te gebruiken.',
     botToken: "Bottoken",
     chatId: "Chat-ID",
     telegramThreadId: "Forumtopic-ID",

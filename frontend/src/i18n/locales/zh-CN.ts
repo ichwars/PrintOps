@@ -8969,6 +8969,7 @@ useEmbedded: '使用文件内置设置',
   notifications: {
     attachPhoto: '附加摄像头照片',
     attachPhotoHint: '包含可用快照。共享图片链接将在3天后过期。',
+    attachPhotoEvents: '附加照片的事件',
     // Provider types
     providerTypes: {
       callmebot: 'CallMeBot/WhatsApp',
@@ -9141,6 +9142,9 @@ useEmbedded: '使用文件内置设置',
     priority: '优先级',
     pushoverRetry: '紧急重试（秒）',
     pushoverExpire: '紧急过期（秒）',
+    pushoverSound: '通知提示音',
+    pushoverSoundPlaceholder: '设备默认',
+    pushoverSoundHelp: '选择内置提示音，或输入你 Pushover 账户中自定义提示音的名称，然后用“测试配置”检查。清空此栏可查看全部内置提示音。留空则使用设备的默认提示音。',
     botToken: '机器人令牌',
     chatId: '聊天 ID',
     telegramThreadId: '论坛主题 ID',

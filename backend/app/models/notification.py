@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, String, Text, false, true
+from sqlalchemy import JSON, Boolean, Column, DateTime, ForeignKey, Integer, String, Text, false, true
 from sqlalchemy.orm import relationship
 
 from backend.app.core.database import Base
@@ -57,6 +57,7 @@ class NotificationProvider(Base):
     enabled = Column(Boolean, default=True)
     # Preserve attachments already sent by existing providers.
     attach_photo = Column(Boolean, nullable=False, default=True, server_default=true())
+    photo_skip_events = Column(JSON, nullable=True)
 
     # Provider-specific configuration stored as JSON string
     config = Column(Text, nullable=False)

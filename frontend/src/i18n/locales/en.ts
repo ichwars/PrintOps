@@ -9067,6 +9067,7 @@ export default {
   notifications: {
     attachPhoto: 'Attach camera photo',
     attachPhotoHint: 'Include available snapshots. Shared image links expire after 3 days.',
+    attachPhotoEvents: 'Attach the photo to',
     // Provider types
     providerTypes: {
       callmebot: 'CallMeBot/WhatsApp',
@@ -9239,6 +9240,9 @@ export default {
     priority: 'Priority',
     pushoverRetry: 'Emergency Retry (s)',
     pushoverExpire: 'Emergency Expire (s)',
+    pushoverSound: 'Notification Sound',
+    pushoverSoundPlaceholder: 'Device default',
+    pushoverSoundHelp: 'Pick a built-in sound or type the name of a custom sound from your Pushover account, then use Test Configuration to check it. Clear the field to see every built-in sound. Leave empty to use the device\'s default sound.',
     botToken: 'Bot Token',
     chatId: 'Chat ID',
     telegramThreadId: 'Forum Topic ID',

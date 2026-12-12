@@ -8970,6 +8970,7 @@ useEmbeddedHint: 'Découpe comme le concepteur l\'a configuré (parois, rempliss
   notifications: {
     attachPhoto: 'Joindre une photo de la caméra',
     attachPhotoHint: 'Inclure les captures disponibles. Les liens partagés expirent après 3 jours.',
+    attachPhotoEvents: 'Joindre la photo pour',
     // Provider types
     providerTypes: {
       callmebot: 'CallMeBot/WhatsApp',
@@ -9142,6 +9143,9 @@ useEmbeddedHint: 'Découpe comme le concepteur l\'a configuré (parois, rempliss
     priority: 'Priorité',
     pushoverRetry: 'Rappel d\'urgence (s)',
     pushoverExpire: 'Expiration d\'urgence (s)',
+    pushoverSound: 'Son de notification',
+    pushoverSoundPlaceholder: 'Par défaut de l\'appareil',
+    pushoverSoundHelp: 'Choisissez un son intégré ou saisissez le nom d\'un son personnalisé de votre compte Pushover, puis vérifiez-le avec « Tester la configuration ». Videz le champ pour voir tous les sons intégrés. Laissez vide pour utiliser le son par défaut de l\'appareil.',
     botToken: 'Jeton du bot',
     chatId: 'ID du chat',
     telegramThreadId: 'ID du sujet du forum',
