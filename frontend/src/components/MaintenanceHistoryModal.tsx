@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { api, type MaintenanceStatus } from '../api/client';
 import { downloadTextFile } from '../utils/clipboard';
 import { formatDateTime, parseUTCDate } from '../utils/date';
+import { maintenanceStatusLabel } from '../utils/maintenanceFormatting';
 import { formatSpreadsheetCsvCell } from '../utils/spreadsheetCsv';
 import { Button } from './Button';
 import { Modal, TextArea } from './ui';
@@ -39,7 +40,7 @@ export function MaintenanceHistoryModal({ item, onClose }: MaintenanceModalProps
     <Modal
       open
       title={t('maintenance.history')}
-      description={`${item.printer_name} · ${item.maintenance_type_name}`}
+      description={`${item.printer_name} · ${maintenanceStatusLabel(item, t)}`}
       closeLabel={t('common.close')}
       onClose={onClose}
       footer={
@@ -93,7 +94,7 @@ export function MaintenanceResetModal({ item, isPending, onClose, onConfirm }: M
     <Modal
       open
       title={t('common.reset')}
-      description={t('maintenance.resetDescription', { task: item.maintenance_type_name })}
+      description={t('maintenance.resetDescription', { task: maintenanceStatusLabel(item, t) })}
       closeLabel={t('common.close')}
       closeDisabled={isPending}
       onClose={isPending ? () => undefined : onClose}

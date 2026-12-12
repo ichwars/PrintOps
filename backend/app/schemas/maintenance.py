@@ -106,6 +106,7 @@ class MaintenanceStatus(BaseModel):
     printer_model: str | None  # For model-specific documentation links
     maintenance_type_id: int
     maintenance_type_name: str
+    maintenance_type_is_system: bool
     maintenance_type_icon: str | None
     maintenance_type_wiki_url: str | None  # Custom wiki URL for the type
     enabled: bool

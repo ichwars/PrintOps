@@ -3,13 +3,14 @@
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { render } from '../utils';
 import { MaintenancePage } from '../../pages/MaintenancePage';
 import { http, HttpResponse } from 'msw';
 import { server } from '../mocks/server';
 import { setAuthToken } from '../../api/client';
 import * as downloads from '../../utils/clipboard';
+import i18n from '../../i18n';
 
 const mockPrinters = [
   {
@@ -122,6 +123,68 @@ describe('MaintenancePage', () => {
         return HttpResponse.json({ success: true });
       })
     );
+  });
+
+  it('localizes system tasks and durations across the overview, dialogs and settings', async () => {
+    const name = 'Lubricate Steel Rods';
+    const types = [
+      { id: 1, name, is_system: true, interval_type: 'hours', default_interval_hours: 50.5 },
+      { id: 2, name, is_system: false, interval_type: 'hours', default_interval_hours: 100 },
+      { id: 3, name: 'AMS 3H: Check Desiccant', is_system: true, interval_type: 'days', default_interval_hours: 30 },
+    ];
+    server.use(
+      http.get('/api/v1/maintenance/types', () => HttpResponse.json(types)),
+      http.get('/api/v1/maintenance/overview', () => HttpResponse.json([{
+        printer_id: 1, printer_name: 'P2S', printer_model: 'P2S', due_count: 2, warning_count: 0, total_print_hours: 723,
+        maintenance_items: types.map(type => ({
+          id: type.id, maintenance_type_id: type.id, printer_name: 'P2S', printer_model: 'P2S', enabled: true,
+          maintenance_type_name: type.name, maintenance_type_is_system: type.is_system,
+          interval_hours: type.default_interval_hours, interval_type: type.interval_type,
+          hours_until_due: type.id === 1 ? -218 : 28.5, days_until_due: -30,
+          is_due: type.id !== 2, is_warning: false,
+        })),
+      }])),
+      http.get('/api/v1/maintenance/items/1/history', () => HttpResponse.json([])),
+    );
+
+    await i18n.changeLanguage('de');
+    try {
+      render(<MaintenancePage />);
+      expect(await screen.findByText('Stahlstangen schmieren')).toBeInTheDocument();
+      expect(screen.getByText('2 Aufgaben fällig')).toBeInTheDocument();
+      fireEvent.click(await screen.findByRole('button', { name: 'Ausklappen' }));
+      expect(screen.getByText('Lubricate Steel Rods')).toBeInTheDocument();
+      expect(screen.getByText('AMS 3H: Trockenmittel prüfen')).toBeInTheDocument();
+      expect(screen.getByText(/Überfällig um 1,3/)).toHaveTextContent('Wo.');
+      expect(screen.getByText(/1,2.*verbleibend/)).toHaveTextContent('Tg.');
+      expect(screen.getAllByRole('link', { name: 'Dokumentation anzeigen' }).some(link =>
+        link.getAttribute('href')?.includes('/p2s/'),
+      )).toBe(true);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Verlauf: Stahlstangen schmieren' }));
+      let dialog = await screen.findByRole('dialog');
+      expect(within(dialog).getByText('P2S · Stahlstangen schmieren')).toBeInTheDocument();
+      fireEvent.keyDown(dialog, { key: 'Escape' });
+      await waitFor(() => expect(dialog).not.toBeInTheDocument());
+
+      fireEvent.click(screen.getAllByRole('button', { name: 'Zurücksetzen' })[0]);
+      dialog = await screen.findByRole('dialog');
+      expect(within(dialog).getByText(/„Stahlstangen schmieren“/)).toBeInTheDocument();
+      fireEvent.keyDown(dialog, { key: 'Escape' });
+      await waitFor(() => expect(dialog).not.toBeInTheDocument());
+
+      fireEvent.click(screen.getByText('Einstellungen'));
+      expect(await screen.findAllByText('Stahlstangen schmieren')).toHaveLength(2);
+      expect(screen.getAllByText(/50,5.*Std\./)).toHaveLength(2);
+      fireEvent.click(screen.getByRole('button', { name: '"Stahlstangen schmieren" löschen?' }));
+      dialog = await screen.findByRole('dialog');
+      expect(within(dialog).getByText(/"Stahlstangen schmieren"/)).toBeInTheDocument();
+
+      await act(async () => { await i18n.changeLanguage('en'); });
+      expect(within(dialog).getByText(/"Lubricate Steel Rods"/)).toBeInTheDocument();
+    } finally {
+      await act(async () => { await i18n.changeLanguage('en'); });
+    }
   });
 
   describe('rendering', () => {

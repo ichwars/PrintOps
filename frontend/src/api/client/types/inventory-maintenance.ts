@@ -333,6 +333,7 @@ export interface MaintenanceStatus {
   printer_model: string | null;
   maintenance_type_id: number;
   maintenance_type_name: string;
+  maintenance_type_is_system?: boolean;
   maintenance_type_icon: string | null;
   maintenance_type_wiki_url: string | null;  // Custom wiki URL from type
   enabled: boolean;

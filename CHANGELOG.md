@@ -2,6 +2,12 @@
 
 All notable changes to PrintOps will be documented in this file.
 
+## [Unreleased]
+
+### Fixed
+
+- Built-in maintenance tasks, durations, and summary counts follow the selected interface language in the status view, settings and dialogs. Custom task names are preserved. [#502](https://github.com/ichwars/PrintOps/issues/502)
+
 ## [1.2.8.7] - 2026-12-12
 
 ### Security and reliability
