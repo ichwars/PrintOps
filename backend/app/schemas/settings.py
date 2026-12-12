@@ -11,6 +11,11 @@ MAX_PAUSE_WARNING_MINUTES = 120
 LAN_SERVICE_URL_SETTINGS = ("ha_url", "obico_ml_url", "orcaslicer_api_url", "bambu_studio_api_url")
 
 
+QUEUE_MAX_WAIT_HOURS_DEFAULT = 48
+QUEUE_MAX_WAIT_HOURS_MIN = 1
+QUEUE_MAX_WAIT_HOURS_MAX = 8760
+
+
 class AppSettings(BaseModel):
     """Application settings schema."""
 
@@ -360,6 +365,16 @@ class AppSettings(BaseModel):
         default=False,
         description="Shortest Job First — scheduler prioritizes shorter print jobs over longer ones",
     )
+    queue_loaded_filament_first: bool = Field(
+        default=False,
+        description="Prefer confirmed loaded filament for adjacent automatic jobs on the same assigned printer.",
+    )
+    queue_max_wait_hours: int = Field(
+        default=QUEUE_MAX_WAIT_HOURS_DEFAULT,
+        ge=QUEUE_MAX_WAIT_HOURS_MIN,
+        le=QUEUE_MAX_WAIT_HOURS_MAX,
+        description="After this wait a job keeps its regular queue order, regardless of loaded filament.",
+    )
     queue_max_concurrent_uploads: int = Field(
         default=4,
         ge=1,
@@ -628,6 +643,8 @@ class AppSettingsUpdate(BaseModel):
     stagger_interval_minutes: int | None = Field(default=None, ge=1, le=60)
     require_plate_clear: bool | None = None
     queue_shortest_first: bool | None = None
+    queue_loaded_filament_first: bool | None = None
+    queue_max_wait_hours: int | None = Field(default=None, ge=QUEUE_MAX_WAIT_HOURS_MIN, le=QUEUE_MAX_WAIT_HOURS_MAX)
     queue_max_concurrent_uploads: int | None = Field(default=None, ge=1, le=16)
     queue_keep_bed_warm: bool | None = None
     queue_keep_warm_max_minutes: int | None = Field(default=None, ge=1, le=30)

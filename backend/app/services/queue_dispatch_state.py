@@ -87,6 +87,7 @@ DISPATCH_INPUTS = (
     "target_model",
     "target_location",
     "manual_start",
+    "manual_start_approved",
     "scheduled_time",
     "nozzle_mapping",
     "archive_id",

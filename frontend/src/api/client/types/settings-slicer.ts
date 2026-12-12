@@ -131,6 +131,8 @@ export interface AppSettings {
   require_plate_clear: boolean;
   // Shortest job first scheduling
   queue_shortest_first: boolean;
+  queue_loaded_filament_first: boolean;
+  queue_max_wait_hours: number;
   // Queue upload concurrency
   queue_max_concurrent_uploads: number;
   // Preheat / heat-soak before queued prints (#1468). Master toggle is the

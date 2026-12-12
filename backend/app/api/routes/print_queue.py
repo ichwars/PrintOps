@@ -1947,7 +1947,7 @@ async def start_queue_item(
 
         await check_missing_start_filament(db, item)
 
-    # Print Anyway / no deficit: clear the flags and let the scheduler dispatch.
+    item.manual_start_approved = True
     item.manual_start = False
     item.filament_short = False
     # Persist the user's "Print Anyway" decision so the scheduler does not

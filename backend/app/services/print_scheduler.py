@@ -82,6 +82,7 @@ from backend.app.services.queue_filament_mapping import (
 )
 from backend.app.services.queue_item_printer import drop_printer_resolved
 from backend.app.services.queue_keep_warm import QueueKeepWarm
+from backend.app.services.queue_loaded_filament import order_loaded_filament
 from backend.app.services.queue_model_candidates import (
     LibraryRowClaims as LibraryRowClaims,
     _candidates_for as _candidates_for,
@@ -578,12 +579,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
 
             upload_held = await active_upload_holds(self, db)
 
-            # Printers held by a Home Assistant sensor interlock (#1148) — an
-            # enclosure door left open, say. The fixed-printer branch turns
-            # this into a waiting_reason the user can act on; the model-based
-            # branch hides these printers from the matcher so an "Any <model>"
-            # job runs on a sibling instead of queueing behind the held one.
-            #
+            # Exclude Home Assistant sensor holds from dispatch (#1148).
             # Deliberately NOT merged into busy_printers, even though that set
             # already means "unavailable this pass". _check_auto_drying reads
             # it as "is currently printing" and would put an idle-but-held
@@ -609,6 +605,8 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
             library_rows = LibraryRowClaims()
 
             inactive_pinned = await inactive_pinned_printer_ids(db, items)
+            unavailable = busy_printers | interlocked.keys() | upload_held.keys() | drying_held | inactive_pinned
+            items = await order_loaded_filament(self, db, printer_manager, items, unavailable, require_plate_clear)
 
             model_wake_attempted = False
             for item in items:
