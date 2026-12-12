@@ -3,10 +3,11 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render } from '../utils';
 import { LoginPage } from '../../pages/LoginPage';
+import i18n from '../../i18n';
 import lightWordmark from '../../assets/printops-logo.svg';
 import darkWordmark from '../../assets/printops-logo-dark.svg';
 import { http, HttpResponse } from 'msw';
@@ -22,6 +23,19 @@ describe('LoginPage', () => {
   });
 
   describe('rendering', () => {
+    it('can choose a language before signing in', async () => {
+      render(<LoginPage />);
+      const select = await screen.findByRole('combobox', { name: 'Language' });
+      try {
+        fireEvent.change(select, { target: { value: 'de' } });
+        await waitFor(() => expect(i18n.resolvedLanguage).toBe('de'));
+        expect(document.documentElement.lang).toBe('de');
+        expect(select).toHaveValue('de');
+      } finally {
+        await act(() => i18n.changeLanguage('en'));
+      }
+    });
+
     it.each([
       { mode: 'dark', systemDark: false, asset: darkWordmark },
       { mode: 'light', systemDark: true, asset: lightWordmark },

@@ -83,7 +83,7 @@ import { OIDCProviderSettings } from '../components/OIDCProviderSettings';
 import { SecurityStatusCard } from '../components/SecurityStatusCard';
 import { APIBrowser } from '../components/APIBrowser';
 import { defaultNavItems, getDefaultView, setDefaultView } from '../components/Layout';
-import { availableLanguages } from '../i18n';
+import { availableLanguages, changeInterfaceLanguage } from '../i18n';
 import { useToast } from '../contexts/ToastContext';
 import { useAutosaveDraft } from '../hooks/useAutosaveDraft';
 import { adoptConfirmedSettingsSecrets, selectPlaceholderOnFocus, settingsSecretsToReenter } from '../utils/secrets';
@@ -3003,7 +3003,7 @@ export function SettingsPage() {
                     showToast(t('settings.toast.noPermissionUpdate'), 'error');
                     return;
                   }
-                  i18n.changeLanguage(newLang);
+                  void changeInterfaceLanguage(newLang);
                   immediateSettingsMutation.mutate({ language: newLang });
                 }}
                 options={availableLanguages.map((lang) => ({

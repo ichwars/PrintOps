@@ -4,6 +4,7 @@
 
 ### Einstellungen
 
+- Das Sprachsymbol in der Seitenleiste und die Sprachauswahl auf der Anmeldeseite ändern die Oberfläche für den aktuellen Browser. Die Auswahl ist für alle Konten verfügbar und gilt auch nach dem Neuladen.
 - **Bevorzugter Slicer** bestimmt die Materialtypen im Filamentprofil-Editor. Bambu Studio bietet beispielsweise `TPU-AMS`, OrcaSlicer unter anderem `SBS`, `PA11` und `PA12`. Ein vorhandener benutzerdefinierter oder importierter Typ bleibt im Profil sichtbar und gespeichert, wenn du den bevorzugten Slicer wechselst.
 - Unter **Geräteverwaltung → Druckprozess → Temperatur- und Lüfter-Vorgaben** enthält jede Reihe drei Schnellwahlwerte. Mit Tab gelangt man von links nach rechts durch die Felder und zum Zurücksetzen-Symbol. Enter und Leertaste setzen die fokussierte Reihe auf ihre Standardwerte und lassen den Fokus auf der Aktion. Die sichtbare Bestätigung nennt die Reihe und erscheint nach jeder Aktion für wenige Sekunden. Bei mehreren Aktionen zeigt sie die zuletzt zurückgesetzte Reihe. Der Screenreader liest bei schnellen Resets jede Bestätigung in Auslösereihenfolge vor. Beim Wechsel in einen anderen Bereich endet die Anzeige und noch ausstehende Bestätigungen werden verworfen.
 - **Lagerverwaltung** öffnet mit **Nummernkreise**. Eine andere Auswahl gilt für den aktuellen Besuch. Ein Direktlink kann weiterhin einen konkreten Unterbereich öffnen.
@@ -20,6 +21,7 @@
 
 ### Settings
 
+- Use the language icon in the sidebar or the selector on the sign-in page to set the interface language for the current browser. Any account can make this choice, and it persists after reload.
 - **Preferred Slicer** controls the material types offered in the filament profile editor. Bambu Studio includes `TPU-AMS`, while OrcaSlicer includes `SBS`, `PA11` and `PA12`. An existing custom or imported type stays visible and saved in its profile when you change the preferred slicer.
 - Each row in **Device management → Print process → Temperature and fan presets** contains three quick-select values. Tab moves through the inputs from left to right and then to Reset. Enter or Space restores the default values for the focused row and keeps focus on its Reset control. The visible confirmation identifies the row and appears briefly after every reset. When reset actions occur in quick succession, it shows the latest row. On quick resets, the screen reader reads each confirmation in trigger order. Leaving the section clears the visible confirmation and discards pending announcements.
 - **Warehouse management** opens on **Number sequences**. A different selection applies for the current visit. A direct link can still open a specific section.

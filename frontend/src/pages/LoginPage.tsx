@@ -3,6 +3,7 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { PrintOpsWordmark } from '../components/PrintOpsWordmark';
+import { LanguagePicker } from '../components/LanguagePicker';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import { X, Mail, Shield, Smartphone, Key } from 'lucide-react';
@@ -769,6 +770,10 @@ export function LoginPage() {
           </div>
         </form>
         )}
+
+        <div className="flex justify-center">
+          <LanguagePicker />
+        </div>
 
         {/* OIDC provider buttons */}
         {oidcProviders && oidcProviders.length > 0 && (
