@@ -174,3 +174,8 @@ sudo python3 spoolbuddy/scale_diag.py
 
 The diagnostic reads 10 samples at 10 SPS and shows raw ADC values, average,
 and spread. Typical idle readings are around ~500k with a spread under 20k.
+
+The kiosk reports when the scale settles, including after a change of less
+than two grams. After reconnecting, it sends the latest buffered scale and
+tag state for each device. Inventory records gross scale weight in whole
+grams and uses the original reading to calculate filament remaining.
