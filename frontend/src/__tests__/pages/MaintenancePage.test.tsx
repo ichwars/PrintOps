@@ -239,6 +239,33 @@ describe('MaintenancePage', () => {
     expect(perform).toHaveBeenCalledTimes(1);
   });
 
+  it('shows remaining confirmed prints for a print-count interval', async () => {
+    server.use(http.get('/api/v1/maintenance/overview', () => HttpResponse.json([{
+      printer_id: 1, printer_name: 'X1 Carbon', due_count: 0, warning_count: 0, total_print_hours: 100,
+      maintenance_items: [{
+        id: 1, printer_id: 1, maintenance_type_id: 1, maintenance_type_name: 'Clean Nozzle',
+        enabled: true, interval_hours: 5, interval_type: 'prints', hours_since_maintenance: 45,
+        hours_until_due: 0, prints_since_maintenance: 2, prints_until_due: 3, is_due: false, is_warning: false,
+      }],
+    }])));
+    render(<MaintenancePage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Expand' }));
+    expect(await screen.findByText('3 prints left')).toBeInTheDocument();
+  });
+
+  it('offers print count alongside the existing hour and day intervals', async () => {
+    render(<MaintenancePage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Settings' }));
+    const add = await screen.findByRole('button', { name: 'Add Custom Type' });
+    await waitFor(() => expect(add).toBeEnabled());
+    fireEvent.click(add);
+    fireEvent.click(screen.getByRole('combobox'));
+    expect(screen.getByRole('option', { name: 'Print Hours' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Calendar Days' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('option', { name: 'Confirmed Prints' }));
+    expect(screen.getByRole('combobox')).toHaveTextContent('Confirmed Prints');
+  });
+
   describe('printer tabs', () => {
     it('shows printer tabs when printers exist', async () => {
       render(<MaintenancePage />);

@@ -414,7 +414,7 @@ async def delete_printer(
     from backend.app.models.active_print_session import ActivePrintSession
     from backend.app.models.active_print_spoolman import ActivePrintSpoolman
     from backend.app.models.archive import PrintArchive
-    from backend.app.models.maintenance import MaintenanceHistory, PrinterMaintenance
+    from backend.app.models.maintenance import MaintenanceHistory, PrinterMaintenance, PrinterMaintenancePrint
     from backend.app.models.notification import NotificationProvider
     from backend.app.models.pipeline_run import PipelineJob
     from backend.app.models.slicer_pipeline import SlicerPipeline
@@ -481,8 +481,8 @@ async def delete_printer(
     # Delete slot assignments for this printer (SQLite doesn't enforce FK cascades)
     await db.execute(sql_delete(SpoolmanSlotAssignment).where(SpoolmanSlotAssignment.printer_id == printer_id))
 
-    # Delete maintenance history and items for this printer
-    # (SQLite doesn't enforce FK cascades, so do it explicitly)
+    # SQLite does not enforce FK cascades for maintenance.
+    await db.execute(sql_delete(PrinterMaintenancePrint).where(PrinterMaintenancePrint.printer_id == printer_id))
     maintenance_ids = (
         (await db.execute(select(PrinterMaintenance.id).where(PrinterMaintenance.printer_id == printer_id)))
         .scalars()

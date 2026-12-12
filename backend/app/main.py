@@ -4121,6 +4121,8 @@ async def on_print_complete(printer_id: int, data: dict):
         from backend.app.services.print_log import write_log_entry
         from backend.app.services.print_log_run import entry_of_run, project_latest_finished_run
 
+        # Printer deletion takes the printer lock before touching its archives.
+        event_printer = await db.get(Printer, printer_id, with_for_update={"read": True, "key_share": True})
         archive = await db.get(PrintArchive, archive_id, with_for_update=True)
         if archive:
             # Back-fill created_by_id on reprint (#730): reprint reuses the
@@ -4128,8 +4130,7 @@ async def on_print_complete(printer_id: int, data: dict):
             # archive that was auto-created from a printer-initiated
             # print (created_by_id=NULL) would otherwise stay unattributed
             # forever. When we have a print-session user AND the archive
-            # has no attribution yet, credit the current user. Never
-            # overwrite the original uploader.
+            # has no attribution yet, credit the current user and retain any existing uploader.
             _print_user_id = await existing_print_owner_id(db, (_print_user_info or {}).get("user_id"))
             if archive.created_by_id is None and _print_user_id is not None:
                 archive.created_by_id = _print_user_id
@@ -4195,9 +4196,8 @@ async def on_print_complete(printer_id: int, data: dict):
                 duration_unmeasured=bool(data.get("_reconciled")),
             )
             archive_status = await project_latest_finished_run(db, archive)
-            event_printer = await db.get(Printer, printer_id) if announce_run else None
             await db.commit()
-            return run, archive_status, event_printer
+            return run, archive_status, event_printer if announce_run else None
         return None, None, None
 
     completed_run_id = None

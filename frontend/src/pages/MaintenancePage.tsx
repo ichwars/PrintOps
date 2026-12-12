@@ -37,9 +37,10 @@ import {
   Printer,
   ExternalLink,
   History,
+  Hash,
 } from 'lucide-react';
 import { api } from '../api/client';
-import type { MaintenanceStatus, PrinterMaintenanceOverview, MaintenanceType, Permission } from '../api/client';
+import type { MaintenanceIntervalType, MaintenanceStatus, PrinterMaintenanceOverview, MaintenanceType, Permission } from '../api/client';
 import { getMaintenanceWikiUrl } from '../utils/maintenanceWikiUrls';
 import { Card, CardContent } from '../components/Card';
 import { Button } from '../components/Button';
@@ -81,7 +82,27 @@ function getIcon(iconName: string | null) {
 
 type TFunction = (key: string, options?: Record<string, unknown>) => string;
 
-function formatDuration(value: number, type: 'hours' | 'days', t?: TFunction): string {
+const maintenanceUnitLabel = {
+  hours: 'maintenance.printHours',
+  days: 'maintenance.calendarDays',
+  prints: 'maintenance.confirmedPrints',
+} satisfies Record<MaintenanceIntervalType, string>;
+
+function maintenanceIntervalOptions(t: TFunction) {
+  return (
+    <>
+      <option value="hours">{t(maintenanceUnitLabel.hours)}</option>
+      <option value="days">{t(maintenanceUnitLabel.days)}</option>
+      <option value="prints">{t(maintenanceUnitLabel.prints)}</option>
+    </>
+  );
+}
+
+function formatDuration(value: number, type: MaintenanceIntervalType, t?: TFunction): string {
+  if (type === 'prints') {
+    const count = Math.ceil(value);
+    return t ? t(count === 1 ? 'maintenance.onePrint' : 'maintenance.printCount', { count }) : `${count}`;
+  }
   if (type === 'days') {
     if (value < 1) return t ? t('common.today') : 'Today';
     if (value === 1) return t ? t('maintenance.day') : '1 day';
@@ -114,7 +135,8 @@ function formatDuration(value: number, type: 'hours' | 'days', t?: TFunction): s
   }
 }
 
-function formatIntervalLabel(value: number, type: 'hours' | 'days', t?: TFunction): string {
+function formatIntervalLabel(value: number, type: MaintenanceIntervalType, t?: TFunction): string {
+  if (type === 'prints') return formatDuration(value, type, t);
   if (type === 'days') {
     if (value === 1) return t ? t('maintenance.day') : '1 day';
     if (value === 7) return t ? t('maintenance.week') : '1 week';
@@ -149,18 +171,16 @@ function MaintenanceCard({
   const Icon = getIcon(item.maintenance_type_icon);
   const intervalType = item.interval_type || 'hours';
 
-  // Calculate progress based on interval type
-  const getProgress = () => {
-    if (intervalType === 'days') {
-      const daysSince = item.days_since_maintenance ?? 0;
-      return Math.max(0, Math.min(100, (daysSince / item.interval_hours) * 100));
-    }
-    return Math.max(0, Math.min(100,
-      ((item.interval_hours - item.hours_until_due) / item.interval_hours) * 100
-    ));
-  };
-
-  const progressPercent = getProgress();
+  let used = item.interval_hours - item.hours_until_due;
+  let remaining = item.hours_until_due;
+  if (intervalType === 'days') {
+    used = item.days_since_maintenance ?? 0;
+    remaining = item.days_until_due ?? 0;
+  } else if (intervalType === 'prints') {
+    used = item.prints_since_maintenance ?? 0;
+    remaining = item.prints_until_due ?? item.interval_hours;
+  }
+  const progressPercent = Math.max(0, Math.min(100, (used / item.interval_hours) * 100));
 
   const getStatusColor = () => {
     if (!item.enabled) return 'text-bambu-gray';
@@ -186,16 +206,10 @@ function MaintenanceCard({
   const getStatusText = () => {
     if (!item.enabled) return t('common.disabled');
 
-    if (intervalType === 'days') {
-      const daysUntil = item.days_until_due ?? 0;
-      if (item.is_due) return t('maintenance.overdueBy', { duration: formatDuration(Math.abs(daysUntil), 'days', t) });
-      if (item.is_warning) return t('maintenance.dueIn', { duration: formatDuration(daysUntil, 'days', t) });
-      return t('maintenance.timeLeft', { duration: formatDuration(daysUntil, 'days', t) });
-    } else {
-      if (item.is_due) return t('maintenance.overdueBy', { duration: formatDuration(Math.abs(item.hours_until_due), 'hours', t) });
-      if (item.is_warning) return t('maintenance.dueIn', { duration: formatDuration(item.hours_until_due, 'hours', t) });
-      return t('maintenance.timeLeft', { duration: formatDuration(item.hours_until_due, 'hours', t) });
-    }
+    const duration = formatDuration(Math.abs(remaining), intervalType, t);
+    if (item.is_due) return t('maintenance.overdueBy', { duration });
+    if (item.is_warning) return t('maintenance.dueIn', { duration });
+    return t('maintenance.timeLeft', { duration });
   };
 
   return (
@@ -224,6 +238,11 @@ function MaintenanceCard({
             {intervalType === 'days' && (
               <span title={t('maintenance.timeBasedInterval')}>
                 <Calendar className="w-3.5 h-3.5 text-bambu-gray shrink-0" />
+              </span>
+            )}
+            {intervalType === 'prints' && (
+              <span title={t('maintenance.confirmedPrintsHelp')}>
+                <Hash className="w-3.5 h-3.5 text-bambu-gray shrink-0" />
               </span>
             )}
             {/* Wiki link - next to name */}
@@ -488,9 +507,9 @@ function SettingsSection({
 }: {
   overview: PrinterMaintenanceOverview[] | undefined;
   types: MaintenanceType[];
-  onUpdateInterval: (id: number, data: { custom_interval_hours?: number | null; custom_interval_type?: 'hours' | 'days' | null }) => void;
-  onAddType: (data: { name: string; description?: string; default_interval_hours: number; interval_type: 'hours' | 'days'; icon?: string; wiki_url?: string | null }, printerIds: number[]) => void;
-  onUpdateType: (id: number, data: { name?: string; default_interval_hours?: number; interval_type?: 'hours' | 'days'; icon?: string; wiki_url?: string | null }) => void;
+  onUpdateInterval: (id: number, data: { custom_interval_hours?: number | null; custom_interval_type?: MaintenanceIntervalType | null }) => void;
+  onAddType: (data: { name: string; description?: string; default_interval_hours: number; interval_type: MaintenanceIntervalType; icon?: string; wiki_url?: string | null }, printerIds: number[]) => void;
+  onUpdateType: (id: number, data: { name?: string; default_interval_hours?: number; interval_type?: MaintenanceIntervalType; icon?: string; wiki_url?: string | null }) => void;
   onDeleteType: (id: number) => void;
   onRestoreDefaults: () => void;
   isRestoringDefaults: boolean;
@@ -501,11 +520,11 @@ function SettingsSection({
 }) {
   const [editingInterval, setEditingInterval] = useState<number | null>(null);
   const [intervalInput, setIntervalInput] = useState('');
-  const [intervalTypeInput, setIntervalTypeInput] = useState<'hours' | 'days'>('hours');
+  const [intervalTypeInput, setIntervalTypeInput] = useState<MaintenanceIntervalType>('hours');
   const [showAddType, setShowAddType] = useState(false);
   const [newTypeName, setNewTypeName] = useState('');
   const [newTypeInterval, setNewTypeInterval] = useState('100');
-  const [newTypeIntervalType, setNewTypeIntervalType] = useState<'hours' | 'days'>('hours');
+  const [newTypeIntervalType, setNewTypeIntervalType] = useState<MaintenanceIntervalType>('hours');
   const [newTypeIcon, setNewTypeIcon] = useState('Wrench');
   const [newTypeWikiUrl, setNewTypeWikiUrl] = useState('');
   const [selectedPrinters, setSelectedPrinters] = useState<Set<number>>(new Set());
@@ -541,7 +560,7 @@ function SettingsSection({
   const [editingType, setEditingType] = useState<MaintenanceType | null>(null);
   const [editTypeName, setEditTypeName] = useState('');
   const [editTypeInterval, setEditTypeInterval] = useState('');
-  const [editTypeIntervalType, setEditTypeIntervalType] = useState<'hours' | 'days'>('hours');
+  const [editTypeIntervalType, setEditTypeIntervalType] = useState<MaintenanceIntervalType>('hours');
   const [editTypeIcon, setEditTypeIcon] = useState('Wrench');
   const [editTypeWikiUrl, setEditTypeWikiUrl] = useState('');
 
@@ -567,7 +586,7 @@ function SettingsSection({
     }
   };
 
-  const handleSaveInterval = (itemId: number, defaultInterval: number, defaultIntervalType: 'hours' | 'days') => {
+  const handleSaveInterval = (itemId: number, defaultInterval: number, defaultIntervalType: MaintenanceIntervalType) => {
     const newInterval = parseFloat(intervalInput);
     if (!isNaN(newInterval) && newInterval > 0) {
       const customInterval = Math.abs(newInterval - defaultInterval) < 0.01 ? null : newInterval;
@@ -670,24 +689,21 @@ function SettingsSection({
                     <label className="block text-xs text-bambu-gray mb-1.5">{t('maintenance.intervalType')}</label>
                     <LegacySelect
                       value={newTypeIntervalType}
+                      aria-label={t('maintenance.intervalType')}
                       onChange={(e) => {
-                        setNewTypeIntervalType(e.target.value as 'hours' | 'days');
-                        // Set sensible default based on type
-                        if (e.target.value === 'days') {
-                          setNewTypeInterval('30');
-                        } else {
-                          setNewTypeInterval('100');
-                        }
+                        setNewTypeIntervalType(e.target.value as MaintenanceIntervalType);
+                        const defaults = { days: '30', hours: '100', prints: '25' };
+                        setNewTypeInterval(defaults[e.target.value as MaintenanceIntervalType]);
                       }}
                       className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white text-sm focus:border-bambu-green focus:outline-none"
                     >
-                      <option value="hours">{t('maintenance.printHours')}</option>
-                      <option value="days">{t('maintenance.calendarDays')}</option>
+                      {maintenanceIntervalOptions(t)}
                     </LegacySelect>
+                    {newTypeIntervalType === 'prints' && <p className="mt-1 text-xs text-bambu-gray">{t('maintenance.confirmedPrintsHelp')}</p>}
                   </div>
                   <div>
                     <label className="block text-xs text-bambu-gray mb-1.5">
-                      {t('maintenance.intervalValue', { type: newTypeIntervalType === 'days' ? t('maintenance.calendarDays').toLowerCase() : t('common.hours') })}
+                      {t('maintenance.intervalValue', { type: t(maintenanceUnitLabel[newTypeIntervalType]).toLowerCase() })}
                     </label>
                     <NumberField
                       value={newTypeInterval}
@@ -823,11 +839,11 @@ function SettingsSection({
                     <div className="flex gap-2">
                       <LegacySelect
                         value={editTypeIntervalType}
-                        onChange={(e) => setEditTypeIntervalType(e.target.value as 'hours' | 'days')}
+                        aria-label={t('maintenance.intervalType')}
+                        onChange={(e) => setEditTypeIntervalType(e.target.value as MaintenanceIntervalType)}
                         className="flex-1 px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white text-sm focus:border-bambu-green focus:outline-none"
                       >
-                        <option value="hours">{t('maintenance.printHours')}</option>
-                        <option value="days">{t('maintenance.calendarDays')}</option>
+                        {maintenanceIntervalOptions(t)}
                       </LegacySelect>
                       <NumberField
                         value={editTypeInterval}
@@ -1019,11 +1035,11 @@ function SettingsSection({
                               )}
                               <LegacySelect
                                 value={intervalTypeInput}
-                                onChange={(e) => setIntervalTypeInput(e.target.value as 'hours' | 'days')}
+                                aria-label={t('maintenance.intervalType')}
+                                onChange={(e) => setIntervalTypeInput(e.target.value as MaintenanceIntervalType)}
                                 className="px-1.5 py-1 bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded text-white text-xs"
                               >
-                                <option value="hours">{t('maintenance.printHours')}</option>
-                                <option value="days">{t('maintenance.calendarDays')}</option>
+                                {maintenanceIntervalOptions(t)}
                               </LegacySelect>
                               <NumberField
                                 value={intervalInput}
@@ -1133,7 +1149,7 @@ export function MaintenancePage() {
   });
 
   const updateMutation = useMutation({
-    mutationFn: ({ id, data }: { id: number; data: { custom_interval_hours?: number | null; custom_interval_type?: 'hours' | 'days' | null; enabled?: boolean } }) =>
+    mutationFn: ({ id, data }: { id: number; data: { custom_interval_hours?: number | null; custom_interval_type?: MaintenanceIntervalType | null; enabled?: boolean } }) =>
       api.updateMaintenanceItem(id, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['maintenanceOverview'] });
@@ -1151,7 +1167,7 @@ export function MaintenancePage() {
     // correctly at runtime (the api helper takes `Partial<MaintenanceTypeCreate>`),
     // but the inline shape on this mutation used to omit it — making the
     // type lie about what the payload carries (#1596 nit).
-    mutationFn: ({ id, data }: { id: number; data: Partial<{ name: string; default_interval_hours: number; interval_type: 'hours' | 'days'; icon: string; wiki_url: string | null }> }) =>
+    mutationFn: ({ id, data }: { id: number; data: Partial<{ name: string; default_interval_hours: number; interval_type: MaintenanceIntervalType; icon: string; wiki_url: string | null }> }) =>
       api.updateMaintenanceType(id, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['maintenanceTypes'] });

@@ -12,8 +12,7 @@ class MaintenanceTypeBase(BaseModel):
     name: str = Field(..., min_length=1, max_length=100)
     description: str | None = None
     default_interval_hours: float = Field(default=100.0, ge=1.0)
-    # "hours" = print hours, "days" = calendar days
-    interval_type: str = Field(default="hours", pattern="^(hours|days)$")
+    interval_type: str = Field(default="hours", pattern="^(hours|days|prints)$")
     icon: str | None = None
     wiki_url: str | None = None  # Documentation link for custom types
 
@@ -28,7 +27,7 @@ class MaintenanceTypeUpdate(IgnoresNullForRequiredColumns):
     name: str | None = None
     description: str | None = None
     default_interval_hours: float | None = Field(default=None, ge=1.0)
-    interval_type: str | None = Field(default=None, pattern="^(hours|days)$")
+    interval_type: str | None = Field(default=None, pattern="^(hours|days|prints)$")
     icon: str | None = None
     wiki_url: str | None = None
 
@@ -58,7 +57,7 @@ class PrinterMaintenanceUpdate(IgnoresNullForRequiredColumns):
     __orm_table__ = "printer_maintenance"
 
     custom_interval_hours: float | None = None
-    custom_interval_type: str | None = Field(default=None, pattern="^(hours|days)$")
+    custom_interval_type: str | None = Field(default=None, pattern="^(hours|days|prints)$")
     enabled: bool | None = None
 
 
@@ -112,7 +111,7 @@ class MaintenanceStatus(BaseModel):
     enabled: bool
     # Interval configuration
     interval_hours: float  # custom or default (hours for print-based, days for time-based)
-    interval_type: str  # "hours" or "days"
+    interval_type: str  # "hours", "days", or "prints"
     # For print-hour based maintenance
     current_hours: float  # total print hours for printer
     hours_since_maintenance: float  # current - last_performed
@@ -120,6 +119,8 @@ class MaintenanceStatus(BaseModel):
     # For time-based maintenance
     days_since_maintenance: float | None  # days since last performed
     days_until_due: float | None  # for days type
+    prints_since_maintenance: int | None = None
+    prints_until_due: float | None = None
     # Status flags
     is_due: bool  # hours_until_due <= 0 OR days_until_due <= 0
     is_warning: bool  # within 10% of interval

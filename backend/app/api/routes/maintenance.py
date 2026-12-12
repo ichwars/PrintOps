@@ -4,7 +4,7 @@ import logging
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, HTTPException
-from sqlalchemy import select, text
+from sqlalchemy import or_, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -26,6 +26,7 @@ from backend.app.schemas.maintenance import (
     PrinterMaintenanceResponse,
     PrinterMaintenanceUpdate,
 )
+from backend.app.services.maintenance_print_counter import confirmed_prints_count, get_confirmed_prints
 from backend.app.services.notification_service import notification_service
 from backend.app.utils.printer_models import get_rod_type, normalize_printer_model_id
 
@@ -420,6 +421,16 @@ async def update_maintenance_type(
         raise HTTPException(status_code=404, detail="Maintenance type not found")
 
     update_data = data.model_dump(exclude_unset=True)
+    if update_data.get("interval_type") == "prints" and maint_type.interval_type != "prints":
+        inherited_count = confirmed_prints_count(PrinterMaintenance.printer_id).correlate(PrinterMaintenance)
+        await db.execute(
+            update(PrinterMaintenance)
+            .where(
+                PrinterMaintenance.maintenance_type_id == maint_type.id,
+                or_(PrinterMaintenance.custom_interval_type.is_(None), PrinterMaintenance.custom_interval_type == ""),
+            )
+            .values(last_performed_prints=inherited_count.scalar_subquery())
+        )
     for key, value in update_data.items():
         setattr(maint_type, key, value)
 
@@ -472,13 +483,14 @@ async def restore_default_maintenance_types(
 
 
 async def _get_or_create_maintenance_item(
-    db: AsyncSession, printer_id: int, type_id: int
+    db: AsyncSession, printer_id: int, type_id: int, *, initial_prints: int = 0
 ) -> tuple[PrinterMaintenance, bool]:
     item = PrinterMaintenance(
         printer_id=printer_id,
         maintenance_type_id=type_id,
         enabled=True,
         last_performed_hours=0.0,
+        last_performed_prints=initial_prints,
     )
     try:
         async with db.begin_nested():
@@ -535,6 +547,12 @@ async def _get_printer_maintenance_internal(
     )
     existing_items = {item.maintenance_type_id: item for item in result.scalars().all()}
 
+    has_print_intervals = any(
+        (item.custom_interval_type or item.maintenance_type.interval_type) == "prints"
+        for item in existing_items.values()
+    ) or any(maint_type.is_system and maint_type.interval_type == "prints" for maint_type in all_types)
+    total_prints = await get_confirmed_prints(db, printer_id) if has_print_intervals else 0
+
     maintenance_items = []
     due_count = 0
     warning_count = 0
@@ -553,7 +571,10 @@ async def _get_printer_maintenance_internal(
         if item is None:
             if not maint_type.is_system:
                 continue
-            item, _ = await _get_or_create_maintenance_item(db, printer_id, maint_type.id)
+            initial_prints = total_prints if default_interval_type == "prints" else 0
+            item, _ = await _get_or_create_maintenance_item(
+                db, printer_id, maint_type.id, initial_prints=initial_prints
+            )
 
         _start_model_task_clock(item, maint_type, printer, now)
         interval = item.custom_interval_hours or maint_type.default_interval_hours
@@ -563,40 +584,25 @@ async def _get_printer_maintenance_internal(
         last_performed_at = item.last_performed_at
         item_id = item.id
 
-        # Calculate status based on interval type
-        if interval_type == "days":
-            # Time-based: calculate days since last performed
-            if last_performed_at:
-                # DB stores naive datetimes; treat as UTC for comparison
-                if last_performed_at.tzinfo is None:
-                    last_performed_at = last_performed_at.replace(tzinfo=timezone.utc)
-                days_since = (now - last_performed_at).total_seconds() / 86400.0
-            else:
-                # Never performed - consider it due
-                days_since = interval + 1
+        hours_since = total_hours - last_performed_hours
+        hours_until = 0.0
+        days_since = days_until = None
+        prints_since = prints_until = None
 
-            days_until = interval - days_since
-            is_due = days_until <= 0
-            is_warning = days_until <= (interval * 0.1) and not is_due
+        if last_performed_at and last_performed_at.tzinfo is None:
+            last_performed_at = last_performed_at.replace(tzinfo=timezone.utc)
 
-            # For compatibility, also set hours values (but they won't be primary)
-            hours_since = total_hours - last_performed_hours
-            hours_until = 0  # Not applicable for time-based
+        if interval_type == "prints":
+            prints_since = max(0, total_prints - item.last_performed_prints)
+            prints_until = remaining = interval - prints_since
+        elif interval_type == "days":
+            days_since = (now - last_performed_at).total_seconds() / 86400.0 if last_performed_at else interval + 1
+            days_until = remaining = interval - days_since
         else:
-            # Print-hours based (default)
-            hours_since = total_hours - last_performed_hours
-            hours_until = interval - hours_since
-            is_due = hours_until <= 0
-            is_warning = hours_until <= (interval * 0.1) and not is_due
+            hours_until = remaining = interval - hours_since
 
-            # Calculate days for reference
-            if last_performed_at:
-                if last_performed_at.tzinfo is None:
-                    last_performed_at = last_performed_at.replace(tzinfo=timezone.utc)
-                days_since = (now - last_performed_at).total_seconds() / 86400.0
-            else:
-                days_since = None
-            days_until = None
+        is_due = remaining <= 0
+        is_warning = not is_due and remaining <= interval * 0.1
 
         if enabled:
             if is_due:
@@ -620,8 +626,10 @@ async def _get_printer_maintenance_internal(
                 current_hours=total_hours,
                 hours_since_maintenance=hours_since,
                 hours_until_due=hours_until,
-                days_since_maintenance=days_since if interval_type == "days" else None,
-                days_until_due=days_until if interval_type == "days" else None,
+                days_since_maintenance=days_since,
+                days_until_due=days_until,
+                prints_since_maintenance=prints_since,
+                prints_until_due=prints_until,
                 is_due=is_due,
                 is_warning=is_warning,
                 last_performed_at=last_performed_at,
@@ -693,6 +701,10 @@ async def update_printer_maintenance(
         raise HTTPException(status_code=404, detail="Maintenance item not found")
 
     update_data = data.model_dump(exclude_unset=True)
+    current_unit = item.custom_interval_type or item.maintenance_type.interval_type
+    new_unit = update_data.get("custom_interval_type", item.custom_interval_type) or item.maintenance_type.interval_type
+    if current_unit != "prints" and new_unit == "prints":
+        item.last_performed_prints = await get_confirmed_prints(db, item.printer_id)
     for key, value in update_data.items():
         setattr(item, key, value)
 
@@ -721,7 +733,8 @@ async def assign_maintenance_type(
     if not maint_type:
         raise HTTPException(status_code=404, detail="Maintenance type not found")
 
-    item, created = await _get_or_create_maintenance_item(db, printer_id, type_id)
+    initial_prints = await get_confirmed_prints(db, printer_id) if maint_type.interval_type == "prints" else 0
+    item, created = await _get_or_create_maintenance_item(db, printer_id, type_id, initial_prints=initial_prints)
     if not created:
         raise HTTPException(status_code=400, detail="Maintenance type already assigned to this printer")
     await db.commit()
@@ -800,6 +813,9 @@ async def perform_maintenance(
     # Update item
     item.last_performed_at = datetime.now(timezone.utc)
     item.last_performed_hours = current_hours
+    interval_type = item.custom_interval_type or item.maintenance_type.interval_type or "hours"
+    if interval_type == "prints":
+        item.last_performed_prints = await get_confirmed_prints(db, item.printer_id)
 
     await db.commit()
 
@@ -817,7 +833,6 @@ async def perform_maintenance(
 
     # Calculate status
     interval = item.custom_interval_hours or item.maintenance_type.default_interval_hours
-    interval_type = item.custom_interval_type or item.maintenance_type.interval_type or "hours"
     hours_since = current_hours - item.last_performed_hours
     hours_until = interval - hours_since
 
@@ -838,6 +853,8 @@ async def perform_maintenance(
         hours_until_due=hours_until if interval_type == "hours" else 0,
         days_since_maintenance=0 if interval_type == "days" else None,
         days_until_due=interval if interval_type == "days" else None,
+        prints_since_maintenance=0 if interval_type == "prints" else None,
+        prints_until_due=interval if interval_type == "prints" else None,
         is_due=False,
         is_warning=False,
         last_performed_at=item.last_performed_at,
