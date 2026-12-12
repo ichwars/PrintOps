@@ -9,21 +9,33 @@ from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.models.print_queue import PrintQueueItem
+from backend.app.models.printer import Printer
 from backend.app.services.notification_service import notification_service
 
 logger = logging.getLogger(__name__)
 MODEL_GATE_WAIT_REASON = "The last print failed on every free matching printer"
 
 
+async def inactive_pinned_printer_ids(db: AsyncSession, items: list[PrintQueueItem]) -> set[int]:
+    pinned_ids = {item.printer_id for item in items if item.printer_id is not None}
+    if not pinned_ids:
+        return set()
+    return set(await db.scalars(select(Printer.id).where(Printer.id.in_(pinned_ids), Printer.is_active.is_(False))))
+
+
 async def mark_printing_for_dispatch(
     db: AsyncSession, item: PrintQueueItem, color_substitutions: str | None
 ) -> datetime | None:
-    """Persist before MQTT and let a concurrent cancellation win."""
+    """Persist before MQTT only while this job and printer remain dispatchable."""
     started_at = datetime.now(timezone.utc)
     result = await db.execute(
         update(PrintQueueItem)
         .where(PrintQueueItem.id == item.id)
         .where(PrintQueueItem.status == "pending", PrintQueueItem.manual_start == item.manual_start)
+        .where(
+            PrintQueueItem.printer_id == item.printer_id,
+            select(Printer.id).where(Printer.id == PrintQueueItem.printer_id, Printer.is_active.is_(True)).exists(),
+        )
         .values(status="printing", started_at=started_at, color_substitutions=color_substitutions)
     )
     await db.commit()

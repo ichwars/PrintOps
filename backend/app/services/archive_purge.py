@@ -1,9 +1,7 @@
 """Archive auto-purge service (#1008 follow-up).
 
-Age-based hard-delete of print archives. Unlike the library trash flow there is
-no soft-delete intermediate — archives are historical print records, so the
-"undo" window the library bin provides doesn't apply here. A user who wants to
-keep an archive should download or favourite it before the purge window elapses.
+Age-based cleanup of print archives. Archive files are removed from disk.
+Soft cleanup preserves their statistics. Favourites are excluded from both modes.
 
 The sweeper runs on the same 15-minute cadence as the library trash sweeper but
 throttles actual purge runs to once per 24h. Admins can also trigger a manual
@@ -16,7 +14,7 @@ import asyncio
 import logging
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -204,7 +202,7 @@ class ArchivePurgeService:
         now = datetime.now(timezone.utc)
         cutoff = _age_cutoff(now, older_than_days)
         last_activity = _last_activity_expr()
-        clause = last_activity < cutoff
+        clause = and_(last_activity < cutoff, PrintArchive.is_favorite.is_not(True))
 
         count_stmt = select(func.count(PrintArchive.id)).where(clause, *visible)
         size_stmt = select(func.coalesce(func.sum(PrintArchive.file_size), 0)).where(clause, *visible)
@@ -265,7 +263,9 @@ class ArchivePurgeService:
         # a repeat sweeper run keeps re-touching the same rows. Hard-delete
         # mode doesn't filter — already-soft-deleted rows are eligible for
         # promotion to hard-delete when the user opts in.
-        select_stmt = select(PrintArchive.id).where(_last_activity_expr() < cutoff, *visible)
+        select_stmt = select(PrintArchive.id).where(
+            _last_activity_expr() < cutoff, PrintArchive.is_favorite.is_not(True), *visible
+        )
         if not purge_stats:
             select_stmt = select_stmt.where(PrintArchive.deleted_at.is_(None))
         id_result = await db.execute(select_stmt)
@@ -276,15 +276,18 @@ class ArchivePurgeService:
         deleted = 0
         for archive_id in ids:
             async with _database.async_session() as delete_db:
+                if await lock_archive_queue_for_deletion(delete_db, PrintArchive.id == archive_id):
+                    continue
                 if (
-                    visible
-                    and await delete_db.scalar(select(PrintArchive.id).where(PrintArchive.id == archive_id, *visible))
+                    await delete_db.scalar(
+                        select(PrintArchive.id).where(
+                            PrintArchive.id == archive_id, PrintArchive.is_favorite.is_not(True), *visible
+                        )
+                    )
                     is None
                 ):
                     continue
                 service = ArchiveService(delete_db)
-                if await lock_archive_queue_for_deletion(delete_db, PrintArchive.id == archive_id):
-                    continue
                 if purge_stats:
                     removed = await service.delete_archive(archive_id, purge_stats=True)
                 else:

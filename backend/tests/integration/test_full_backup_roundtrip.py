@@ -33,6 +33,9 @@ async def test_full_backup_roundtrips_wal_and_custom_archive_off_event_loop(tmp_
     data_dir.mkdir()
     archive = tmp_path / "separate-archive"
     (archive / "library").mkdir(parents=True)
+    (archive / "empty-subfolder").mkdir()
+    icons = data_dir / "icons"
+    icons.mkdir()
     fixture = archive / "library" / "sample.3mf"
     fixture.write_bytes(bytes(range(256)) * 8192)
     with fixture.open("rb") as file:
@@ -76,9 +79,16 @@ async def test_full_backup_roundtrips_wal_and_custom_archive_off_event_loop(tmp_
         await engine.dispose()
         source.unlink()
         fixture.unlink()
+        (icons / "added-after-backup.png").write_bytes(b"fixture")
+        missing_in_backup = data_dir / "projects"
+        missing_in_backup.mkdir()
+        (missing_in_backup / "preserve.txt").write_text("fixture")
         with backup_path.open("rb") as backup:
             restored = await restore_backup(file=UploadFile(backup, filename=backup_path.name))
         assert restored["success"] is True
+        assert not list(icons.iterdir())
+        assert (archive / "empty-subfolder").is_dir()
+        assert (missing_in_backup / "preserve.txt").read_text() == "fixture"
         with fixture.open("rb") as file:
             assert hashlib.file_digest(file, "sha256").hexdigest() == digest
         with closing(sqlite3.connect(source)) as restored_db:
