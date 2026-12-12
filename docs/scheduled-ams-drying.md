@@ -45,6 +45,20 @@ Trockner wird durch diese Funktion weder gesteuert noch als AMS ausgegeben.
 Mit nicht erreichbaren Geräten bleibt eine Aktivierung gesperrt. Die Softwaretests
 ersetzen keine Prüfung der realen Trocknung auf der jeweiligen Hardware.
 
+## Materialvorgaben für automatische Trocknung
+
+Die Feuchtigkeits- und Warteschlangensteuerung verwendet die vorhandenen
+Materialvorgaben für AMS 2 Pro und AMS HT. Fehlende Einzelwerte eines bekannten
+Materials stammen aus dessen hinterlegter Basisvorgabe. Eine passende
+Variantenvorgabe kann die Temperatur senken und die Dauer festlegen. Bei
+gemischter Belegung gilt die niedrigste Temperatur und die längste Dauer.
+Ein ausdrücklich leer gemeldeter Slot bleibt außen vor. Ein belegter Slot mit
+unbekanntem Material, eine widersprüchliche Vorgabe oder ein Wert außerhalb des
+zulässigen Bereichs blockiert den automatischen Start der AMS-Einheit. Bei der
+nächsten Prüfung werden die aktuelle Belegung und die Vorgaben neu ausgewertet.
+Während eines Drucks wartet die Automatik auch dann, wenn die vorhandene
+Temperaturuntergrenze über der ausgewählten Materialvorgabe liegt.
+
 ## Letzte Trocknung im Spulenbestand
 
 Die Spaltenansicht und die Spulenkarte zeigen **Zuletzt getrocknet**. PrintOps

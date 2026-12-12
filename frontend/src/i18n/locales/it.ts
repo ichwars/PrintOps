@@ -3632,6 +3632,11 @@ export default {
 
   // Queue page
   queue: {
+    preheatProgress: {
+      preheating: 'Preriscaldamento',
+      heatSoak: 'Stabilizzazione termica',
+      timedOut: 'Tempo di attesa massimo raggiunto',
+    },
     tasks: {
       title: "Attività",
       empty: "Nessun lavoro in coda richiede attenzione.",
@@ -5646,6 +5651,10 @@ export default {
     "renderDocumentsDescription": "Read layouts and immutable evidence, render PDFs, export artifacts and inspect the render audit.",
     "documentsBadge": "Documents",
     "completionRules": "Completion Rules",
+    "filamentPriority": "Priorità del filamento",
+    "queueLoadedFilamentFirst": "Dai priorità al filamento caricato",
+    "queueLoadedFilamentFirstDescription": "Tra i lavori automatici consecutivi assegnati alla stessa stampante, privilegia quelli compatibili con il filamento caricato.",
+    "queueMaxWaitHours": "Attesa massima prima del normale ordine di coda (ore)",
     "concurrentUploadsTitle": "Concurrent Uploads",
     "concurrentUploadsDescription": "How many printers the queue may send files to at the same time. Higher values help larger farms avoid waiting for one slow FTP transfer at a time; lower values reduce load on weaker hosts or networks.",
     "concurrentUploadsLabel": "Printers uploaded to at once",
@@ -7243,6 +7252,8 @@ export default {
     filament: 'Profilo filamento',
     filamentColour: 'colore del filamento',
     filamentColourAuto: 'Automatico',
+    nozzleTemperature: 'Temperatura dell’ugello',
+    nozzleTemperatureHint: 'Strati normali in °C interi ({{min}}–{{max}}). Lascia vuoto per usare il profilo.',
     filamentSlot: 'Filamento {{index}} ({{type}})',
     selectPreset: '— Seleziona un preset —',
     loadingPresets: 'Caricamento preset…',
@@ -7619,6 +7630,7 @@ useEmbeddedHint: 'Esegue lo slicing come impostato dal designer (pareti, riempim
     addSpool: 'Aggiungi Bobina',
     editSpool: 'Modifica Bobina',
     copySpool: 'Copia Bobina',
+    copySpools: "Copia {{count}} bobine",
     material: 'Materiale',
     selectMaterial: 'Seleziona materiale...',
     subtype: 'Sottotipo',

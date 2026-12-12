@@ -131,6 +131,8 @@ export interface AppSettings {
   require_plate_clear: boolean;
   // Shortest job first scheduling
   queue_shortest_first: boolean;
+  queue_loaded_filament_first: boolean;
+  queue_max_wait_hours: number;
   // Queue upload concurrency
   queue_max_concurrent_uploads: number;
   // Preheat / heat-soak before queued prints (#1468). Master toggle is the
@@ -414,6 +416,8 @@ export interface SliceRequest {
   // Per-slot colours aligned with filament_presets. Empty entries let the
   // backend use the preset default or source-project colour.
   filament_colours?: string[];
+  // Whole °C for normal layers, aligned with filament_presets. Null inherits.
+  nozzle_temperatures?: (number | null)[];
   plate?: number;
   export_3mf?: boolean;
   // Build-plate override (#1337). When omitted, the slicer uses the process

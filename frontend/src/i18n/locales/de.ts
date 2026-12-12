@@ -3669,6 +3669,11 @@ export default {
 
   // Queue page
   queue: {
+    preheatProgress: {
+      preheating: 'Vorheizen',
+      heatSoak: 'Durchwärmen',
+      timedOut: 'Wartezeit erreicht',
+    },
     tasks: {
       title: "Aufgaben",
       empty: "Keine Aufträge in der Warteschlange erfordern Aufmerksamkeit.",
@@ -5695,6 +5700,10 @@ export default {
     "renderDocumentsDescription": "Layouts und unveränderliche Nachweise lesen, PDFs rendern, Artefakte exportieren und das Render-Audit prüfen.",
     "documentsBadge": "Dokumente",
     "completionRules": "Abschlussregeln",
+    "filamentPriority": "Filamentpriorität",
+    "queueLoadedFilamentFirst": "Geladenes Filament bevorzugen",
+    "queueLoadedFilamentFirstDescription": "Bevorzugt bei benachbarten automatischen Aufträgen für denselben fest zugewiesenen Drucker die Aufträge mit passendem geladenem Filament.",
+    "queueMaxWaitHours": "Maximale Wartezeit bis zur regulären Reihenfolge (Stunden)",
     "concurrentUploadsTitle": "Gleichzeitige Uploads",
     "concurrentUploadsDescription": "An wie viele Drucker die Warteschlange gleichzeitig Dateien senden darf. Höhere Werte vermeiden bei größeren Druckerfarmen das Warten auf jeweils eine langsame FTP-Übertragung; niedrigere Werte verringern die Last auf schwächeren Hosts oder Netzwerken.",
     "concurrentUploadsLabel": "Gleichzeitig belieferte Drucker",
@@ -7292,6 +7301,8 @@ export default {
     filament: 'Filament-Profil',
     filamentColour: 'Filamentfarbe',
     filamentColourAuto: 'Automatisch',
+    nozzleTemperature: 'Düsentemperatur',
+    nozzleTemperatureHint: 'Normale Schichten in ganzen °C ({{min}}–{{max}}). Leer übernimmt den Profilwert.',
     filamentSlot: 'Filament {{index}} – {{type}}',
     selectPreset: '— Profil auswählen —',
     loadingPresets: 'Profile werden geladen…',
@@ -7667,6 +7678,7 @@ useEmbedded: 'Datei-eigene Einstellungen verwenden',
     },
     addSpool: 'Spule hinzufügen',
     copySpool: 'Spule kopieren',
+    copySpools: "{{count}} Spulen kopieren",
     editSpool: 'Spule bearbeiten',
     material: 'Material',
     selectMaterial: 'Material auswählen...',

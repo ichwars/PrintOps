@@ -106,6 +106,58 @@ class TestConservativeDryingParams:
         result = scheduler._get_conservative_drying_params(trays, "n3f", custom)
         assert result == (50, 6, "PLA")
 
+    def test_partial_preset_uses_known_material_temperature(self, scheduler):
+        configured = {"PLA": {"n3f_hours": 7}}
+        result = scheduler._get_conservative_drying_params([{"tray_type": "PLA"}], "n3f", configured)
+        assert result == (45, 7, "PLA")
+
+    def test_exact_preset_changes_duration_at_conservative_temperature(self, scheduler):
+        configured = {
+            "PLA": {"n3s": 45, "n3s_hours": 12},
+            "pla basic": {"n3s": 55, "n3s_hours": 18},
+        }
+        loaded = [{"tray_type": "ABS"}, {"tray_type": "  PLA   Basic "}]
+        assert scheduler._get_conservative_drying_params(loaded, "n3s", configured) == (45, 18, "PLA")
+
+    @pytest.mark.parametrize(
+        "tray",
+        [
+            {"tray_type": "UNKNOWN"},
+            {"exists": True, "state": 9, "tray_type": ""},
+            {"exists": True, "tray_type": 3},
+        ],
+    )
+    def test_unknown_loaded_tray_blocks_even_with_known_neighbor(self, scheduler, tray):
+        assert (
+            scheduler._get_conservative_drying_params(
+                [{"tray_type": "ABS"}, tray], "n3s", PrintScheduler.DEFAULT_DRYING_PRESETS
+            )
+            is None
+        )
+
+    def test_physical_empty_bit_excludes_a_stale_material(self, scheduler):
+        rows = [{"tray_type": "ABS"}, {"exists": False, "state": 11, "tray_type": "PLA"}]
+        assert scheduler._get_conservative_drying_params(rows, "n3s", PrintScheduler.DEFAULT_DRYING_PRESETS) == (
+            80,
+            8,
+            "ABS",
+        )
+
+    @pytest.mark.parametrize(
+        "configured",
+        [
+            {"PLA": {"n3f": 45}, " pla ": {"n3f": 65}},
+            {"PLA": None},
+            {"PLA": {"n3f": 0, "n3f_hours": 6}},
+            {"PLA": {"n3f": 80, "n3f_hours": 6}},
+            {"PLA": {"n3f_hours": 25}},
+            {"PLA": {"n3f_hours": True}},
+            {"PLA": {"n3f": "45"}},
+        ],
+    )
+    def test_conflicting_or_invalid_explicit_values_prevent_start(self, scheduler, configured):
+        assert scheduler._get_conservative_drying_params([{"tray_type": "PLA"}], "n3f", configured) is None
+
 
 class TestDryingPresets:
     """Test _get_drying_presets — loads user presets from DB or falls back to defaults."""
@@ -139,6 +191,23 @@ class TestDryingPresets:
 
         presets = await scheduler._get_drying_presets(db)
         assert presets["PLA"]["n3f"] == 50
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "raw",
+        [
+            '{"PLA":{"n3f":45},"PLA":{"n3f":65}}',
+            '{"PLA":{"n3f":45,"n3f":65}}',
+        ],
+    )
+    async def test_duplicate_json_values_make_plan_unavailable(self, scheduler, raw):
+        db = AsyncMock()
+        result = MagicMock()
+        result.scalar_one_or_none.return_value = MagicMock(value=raw)
+        db.execute.return_value = result
+
+        presets = await scheduler._get_drying_presets(db)
+        assert scheduler._get_conservative_drying_params([{"tray_type": "PLA"}], "n3f", presets) is None
 
     @pytest.mark.asyncio
     async def test_invalid_json_falls_back(self, scheduler):
@@ -678,6 +747,48 @@ class TestAmbientDrying(_DryingTestBase):
     @pytest.mark.asyncio
     @patch("backend.app.services.print_scheduler.printer_manager")
     @patch("backend.app.services.print_scheduler.supports_drying", return_value=True)
+    async def test_ambient_waits_for_material_and_plans_again_after_replacement(self, mock_sd, mock_pm, scheduler):
+        state = MagicMock()
+        unit = {
+            "id": 128,
+            "module_type": "n3s",
+            "dry_time": 0,
+            "humidity_raw": "75",
+            "dry_sf_reason": [],
+            "tray": [{"exists": True, "tray_type": "ABS"}, {"exists": True, "tray_type": ""}],
+        }
+        state.raw_data = {"ams": [unit]}
+        state.firmware_version = "01.09.00.00"
+        mock_pm.get_status.return_value = state
+        mock_pm.is_connected.return_value = True
+        mock_pm.send_drying_command.return_value = True
+        scheduler._is_printer_idle = MagicMock(return_value=True)
+        db = AsyncMock()
+        db.scalar.return_value = None
+        db.execute = AsyncMock(
+            side_effect=self._make_db_side_effect(
+                {
+                    "queue_drying_enabled": self._make_setting("false"),
+                    "ambient_drying_enabled": self._make_setting("true"),
+                    "ams_humidity_fair": self._make_setting("60"),
+                    "queue_drying_block": self._make_setting("false"),
+                    "drying_presets": self._make_setting(
+                        '{"ABS":{"n3s":80,"n3s_hours":8},"PLA Basic":{"n3s_hours":16}}'
+                    ),
+                }
+            )
+        )
+
+        await scheduler._check_auto_drying(db, [], set())
+        mock_pm.send_drying_command.assert_not_called()
+
+        unit["tray"][1]["tray_type"] = "PLA Basic"
+        await scheduler._check_auto_drying(db, [], set())
+        mock_pm.send_drying_command.assert_called_once_with(1, 128, 45, 16, mode=1, filament="PLA")
+
+    @pytest.mark.asyncio
+    @patch("backend.app.services.print_scheduler.printer_manager")
+    @patch("backend.app.services.print_scheduler.supports_drying", return_value=True)
     async def test_ambient_does_not_dry_below_threshold(self, mock_sd, mock_pm, scheduler):
         """Ambient mode does NOT dry when humidity is below threshold."""
         state = MagicMock()
@@ -1098,9 +1209,15 @@ class TestMidPrintDrying(_DryingTestBase):
         return state
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("preset_temperature", "start_temperature"),
+        [(45, 40), (35, None)],
+    )
     @patch("backend.app.services.print_scheduler.printer_manager")
-    async def test_running_printer_dries_when_enabled_and_capable(self, mock_pm, scheduler):
-        """Toggle ON + capable hardware: running printer dries at capped temp."""
+    async def test_running_printer_dries_when_enabled_and_capable(
+        self, mock_pm, scheduler, preset_temperature, start_temperature
+    ):
+        """During-print drying can only use the floor if the preset permits it."""
         mock_pm.get_status.return_value = self._state("01.03.00.00")
         mock_pm.is_connected.return_value = True
         mock_pm.get_model.return_value = "H2D"
@@ -1115,17 +1232,20 @@ class TestMidPrintDrying(_DryingTestBase):
             "print_drying_enabled": self._make_setting("true"),
             "ams_humidity_fair": self._make_setting("60"),
             "queue_drying_block": self._make_setting("false"),
-            "drying_presets": None,
+            "drying_presets": self._make_setting(f'{{"PLA":{{"n3f":{preset_temperature}}}}}'),
         }
         db.execute = AsyncMock(side_effect=self._make_db_side_effect(settings_returns))
 
         # Printer 1 is in busy_printers — would normally be skipped
         await scheduler._check_auto_drying(db, [], {1})
 
-        # PLA preset is 45 degC for n3f; mid-print cap is max(40, 45-5) = 40
-        mock_pm.send_drying_command.assert_called_once_with(1, 0, 40, 12, mode=1, filament="PLA")
+        if start_temperature is None:
+            mock_pm.send_drying_command.assert_not_called()
+            assert (1, 0) not in scheduler._drying_pending
+        else:
+            mock_pm.send_drying_command.assert_called_once_with(1, 0, start_temperature, 12, mode=1, filament="PLA")
+            assert (1, 0) in scheduler._drying_pending
         assert scheduler._drying_in_progress == {}
-        assert (1, 0) in scheduler._drying_pending
 
     @pytest.mark.asyncio
     @patch("backend.app.services.print_scheduler.printer_manager")

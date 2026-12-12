@@ -3632,6 +3632,11 @@ export default {
 
   // Queue page
   queue: {
+    preheatProgress: {
+      preheating: 'Préchauffage',
+      heatSoak: 'Stabilisation thermique',
+      timedOut: 'Délai maximal atteint',
+    },
     tasks: {
       title: "Tâches",
       empty: "Aucun travail en file d’attente ne nécessite d’intervention.",
@@ -5647,6 +5652,10 @@ export default {
     "renderDocumentsDescription": "Read layouts and immutable evidence, render PDFs, export artifacts and inspect the render audit.",
     "documentsBadge": "Documents",
     "completionRules": "Completion Rules",
+    "filamentPriority": "Priorité du filament",
+    "queueLoadedFilamentFirst": "Privilégier le filament chargé",
+    "queueLoadedFilamentFirstDescription": "Parmi les tâches automatiques consécutives affectées à la même imprimante, privilégie celles qui correspondent au filament chargé.",
+    "queueMaxWaitHours": "Attente maximale avant le retour à l’ordre normal (heures)",
     "concurrentUploadsTitle": "Concurrent Uploads",
     "concurrentUploadsDescription": "How many printers the queue may send files to at the same time. Higher values help larger farms avoid waiting for one slow FTP transfer at a time; lower values reduce load on weaker hosts or networks.",
     "concurrentUploadsLabel": "Printers uploaded to at once",
@@ -7244,6 +7253,8 @@ export default {
     filament: 'Profil de filament',
     filamentColour: 'couleur du filament',
     filamentColourAuto: 'Auto',
+    nozzleTemperature: 'Température de la buse',
+    nozzleTemperatureHint: 'Couches normales en °C entiers ({{min}}–{{max}}). Laissez vide pour utiliser le profil.',
     filamentSlot: 'Filament {{index}} – {{type}}',
     selectPreset: '— Sélectionner un préréglage —',
     loadingPresets: 'Chargement des préréglages…',
@@ -7620,6 +7631,7 @@ useEmbeddedHint: 'Découpe comme le concepteur l\'a configuré (parois, rempliss
     addSpool: 'Ajouter Bobine',
     editSpool: 'Modifier Bobine',
     copySpool: 'Copier Bobine',
+    copySpools: "Copier {{count}} bobines",
     material: 'Matériau',
     selectMaterial: 'Choisir matériau...',
     subtype: 'Sous-type',

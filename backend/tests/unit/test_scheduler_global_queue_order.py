@@ -13,6 +13,7 @@ These run on SQLite, where the "Any" jobs used to win.
 """
 
 from contextlib import ExitStack
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -23,6 +24,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 import backend.app.models  # noqa: F401 - populate Base.metadata
 from backend.app.core.database import Base
 from backend.app.models.library import LibraryFile
+from backend.app.models.print_batch import PrintBatch
 from backend.app.models.print_queue import PrintQueueItem
 from backend.app.models.printer import Printer
 from backend.app.models.settings import Settings
@@ -57,7 +59,7 @@ async def ctx():
         await engine.dispose()
 
 
-async def _add(ctx, *, position, printer_id=None, target_model=None, print_time=None, manual_start=False):
+async def _add(ctx, *, position, printer_id=None, target_model=None, print_time=None, manual_start=False, **fields):
     async with ctx.session_maker() as db:
         lib = LibraryFile(
             filename="job.gcode.3mf",
@@ -76,6 +78,7 @@ async def _add(ctx, *, position, printer_id=None, target_model=None, print_time=
             library_file_id=lib.id,
             print_time_seconds=print_time,
             manual_start=manual_start,
+            **fields,
         )
         db.add(item)
         await db.commit()
@@ -101,7 +104,9 @@ async def _item(ctx, item_id):
         return (await db.execute(select(PrintQueueItem).where(PrintQueueItem.id == item_id))).scalar_one()
 
 
-async def _run(ctx, *, idle_printers):
+async def _run(
+    ctx, *, idle_printers, status=None, requirements=None, plate_held=False, creator_scope=None, short_items=()
+):
     """One check_queue pass; returns {item_id: printer_id} for what went out."""
     scheduler = PrintScheduler()
     launched = MagicMock()
@@ -109,10 +114,10 @@ async def _run(ctx, *, idle_printers):
         patch("backend.app.services.print_scheduler.async_session", ctx.session_maker),
         patch("backend.app.core.database.async_session", ctx.session_maker),
         patch("backend.app.services.print_scheduler.printer_manager.is_connected", MagicMock(return_value=True)),
-        patch("backend.app.services.print_scheduler.printer_manager.get_status", MagicMock(return_value=None)),
+        patch("backend.app.services.print_scheduler.printer_manager.get_status", MagicMock(return_value=status)),
         patch(
             "backend.app.services.print_scheduler.printer_manager.is_awaiting_plate_clear",
-            MagicMock(return_value=False),
+            MagicMock(return_value=plate_held),
         ),
         patch(
             "backend.app.services.print_scheduler.ha_sensor_manager.blocked_printers",
@@ -129,13 +134,28 @@ async def _run(ctx, *, idle_printers):
         patch.object(
             scheduler,
             "_is_printer_idle",
-            MagicMock(side_effect=lambda pid, *_a, **_k: pid in idle_printers),
+            MagicMock(side_effect=lambda pid, clear: pid in idle_printers and not (clear and plate_held)),
         ),
         patch.object(scheduler, "_check_auto_drying", AsyncMock()),
-        patch.object(scheduler, "_ensure_ams_mapping", AsyncMock(return_value=None)),
-        patch.object(scheduler, "_block_on_filament_deficit", AsyncMock(return_value=False)),
+        patch.object(
+            scheduler, "_block_on_filament_deficit", AsyncMock(side_effect=lambda _db, item: item.id in short_items)
+        ),
         patch.object(scheduler, "_launch_uploads", launched),
     ]
+    if requirements is None:
+        patches.append(patch.object(scheduler, "_ensure_ams_mapping", AsyncMock(return_value=None)))
+    else:
+
+        async def read_requirements(_db, item):
+            return [dict(req) for req in requirements.get(item.id, [])]
+
+        patches.append(patch.object(scheduler, "_get_filament_requirements", read_requirements))
+    if creator_scope is not None:
+        patches.append(
+            patch(
+                "backend.app.services.queue_loaded_filament.creator_printer_ids", AsyncMock(return_value=creator_scope)
+            )
+        )
     with ExitStack() as stack:
         for p in patches:
             stack.enter_context(p)
@@ -248,3 +268,140 @@ class TestShortestJobFirstAcrossLanes:
 
         await _run(ctx, idle_printers={1})
         assert (await _item(ctx, other_model)).been_jumped is False
+
+
+@pytest.fixture
+def loaded_status():
+    return SimpleNamespace(
+        state="IDLE",
+        raw_data={"ams": [{"id": "0", "tray": [{"id": "0", "tray_type": "PLA", "tray_color": "FF0000FF"}]}]},
+    )
+
+
+def _filament_pair(first, second, *, wanted_extra=None):
+    return {
+        first: [{"slot_id": 1, "type": "PLA", "color": "#008000"}],
+        second: [{"slot_id": 1, "type": "PLA", "color": "#FF0000", **(wanted_extra or {})}],
+    }
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+async def test_loaded_filament_first_is_opt_in(ctx, loaded_status, enabled):
+    if enabled:
+        await _set(ctx, "queue_loaded_filament_first", "true")
+    first = await _pinned(ctx, 1)
+    second = await _pinned(ctx, 2)
+
+    dispatched = await _run(ctx, idle_printers={1}, status=loaded_status, requirements=_filament_pair(first, second))
+
+    assert dispatched == {(second if enabled else first): 1}
+    assert (await _item(ctx, first)).position == 1
+    assert (await _item(ctx, second)).position == 2
+
+
+async def test_loaded_filament_cannot_keep_jumping_a_job_past_the_configured_wait(ctx, loaded_status):
+    await _set(ctx, "queue_loaded_filament_first", "true")
+    await _set(ctx, "queue_max_wait_hours", "2")
+    old = await _pinned(ctx, 1, created_at=datetime.now(timezone.utc) - timedelta(hours=3))
+    loaded = await _pinned(ctx, 2)
+
+    assert await _run(ctx, idle_printers={1}, status=loaded_status, requirements=_filament_pair(old, loaded)) == {
+        old: 1
+    }
+
+
+@pytest.mark.parametrize(
+    "barrier", ["batch", "staged", "explicit", "previous_success", "scheduled", "model", "anyway", "legacy"]
+)
+async def test_loaded_filament_preserves_queue_barriers(ctx, loaded_status, barrier):
+    await _set(ctx, "queue_loaded_filament_first", "true")
+    earlier = await _pinned(ctx, 1)
+    if barrier == "batch":
+        async with ctx.session_maker() as db:
+            batch = PrintBatch(name="Two ordered plates")
+            db.add(batch)
+            await db.flush()
+            batch_id = batch.id
+            await db.commit()
+        await _pinned(ctx, 2, batch_id=batch_id)
+    elif barrier == "staged":
+        await _pinned(ctx, 2, manual_start=True)
+    elif barrier == "explicit":
+        await _pinned(ctx, 2, manual_start_approved=True)
+    elif barrier == "previous_success":
+        await _pinned(ctx, 2, require_previous_success=True)
+    elif barrier == "scheduled":
+        await _pinned(ctx, 2, scheduled_time=datetime.now(timezone.utc) - timedelta(minutes=5))
+    elif barrier == "model":
+        await _any(ctx, 2)
+    elif barrier == "legacy":
+        row_id = await _pinned(ctx, 2)
+        async with ctx.session_maker() as db:
+            row = await db.get(PrintQueueItem, row_id)
+            row.manual_start_approved = None
+            await db.commit()
+    else:
+        await _pinned(ctx, 2, skip_filament_check=True)
+    loaded = await _pinned(ctx, 3)
+
+    dispatched = await _run(ctx, idle_printers={1}, status=loaded_status, requirements=_filament_pair(earlier, loaded))
+
+    assert dispatched == {earlier: 1}
+
+
+@pytest.mark.parametrize("gate", ["plate", "nozzle", "unknown_telemetry"])
+async def test_loaded_priority_uses_confirmed_usable_filament_and_respects_plate_hold(ctx, loaded_status, gate):
+    await _set(ctx, "queue_loaded_filament_first", "true")
+    first = await _pinned(ctx, 1)
+    loaded = await _pinned(ctx, 2)
+    extra = {"nozzle_id": 1} if gate == "nozzle" else None
+    if gate == "plate":
+        await _set(ctx, "require_plate_clear", "true")
+    if gate == "unknown_telemetry":
+        loaded_status.raw_data["ams"][0]["tray"][0]["tray_color"] = "00000000"
+    dispatched = await _run(
+        ctx,
+        idle_printers={1},
+        status=loaded_status,
+        requirements=_filament_pair(first, loaded, wanted_extra=extra),
+        plate_held=gate == "plate",
+    )
+
+    assert dispatched == ({} if gate == "plate" else {first: 1})
+
+
+async def test_loaded_priority_does_not_promote_item_outside_creator_scope(ctx, loaded_status):
+    await _set(ctx, "queue_loaded_filament_first", "true")
+    first = await _pinned(ctx, 1)
+    loaded = await _pinned(ctx, 2)
+
+    dispatched = await _run(
+        ctx, idle_printers={1}, status=loaded_status, requirements=_filament_pair(first, loaded), creator_scope=set()
+    )
+
+    assert dispatched == {first: 1}
+
+
+async def test_loaded_priority_keeps_the_filament_deficit_gate(ctx, loaded_status):
+    await _set(ctx, "queue_loaded_filament_first", "true")
+    first = await _pinned(ctx, 1)
+    loaded = await _pinned(ctx, 2)
+
+    dispatched = await _run(
+        ctx, idle_printers={1}, status=loaded_status, requirements=_filament_pair(first, loaded), short_items=(loaded,)
+    )
+
+    assert dispatched == {first: 1}
+
+
+async def test_loaded_priority_checks_the_selected_tray(ctx, loaded_status):
+    await _set(ctx, "queue_loaded_filament_first", "true")
+    first = await _pinned(ctx, 1)
+    wrong_mapping = await _pinned(ctx, 2, ams_mapping="[1]")
+    loaded_status.raw_data["ams"][0]["tray"].append({"id": "1", "tray_type": "PLA", "tray_color": "0000FFFF"})
+
+    dispatched = await _run(
+        ctx, idle_printers={1}, status=loaded_status, requirements=_filament_pair(first, wrong_mapping)
+    )
+
+    assert dispatched == {first: 1}

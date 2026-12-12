@@ -118,6 +118,7 @@ async def test_automatic_switch_skips_plug_converted_to_mqtt_during_service_setu
     monkeypatch.setattr(
         plug_module.printer_manager, "get_status", lambda _: SimpleNamespace(state="IDLE", temperatures={"nozzle": 20})
     )
+    monkeypatch.setattr(plug_module.printer_manager, "get_cooldown_nozzle_temperature", lambda _: 20)
     monkeypatch.setattr(plug_module.printer_manager, "mark_printer_offline", Mock())
     manager = plug_module.smart_plug_manager
     pending_args = (plug.id, plug.plug_type, plug.ip_address, plug.ha_entity_id, None, None, printer.id)

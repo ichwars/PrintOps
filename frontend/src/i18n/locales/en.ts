@@ -3678,6 +3678,11 @@ export default {
 
   // Queue page
   queue: {
+    preheatProgress: {
+      preheating: 'Preheating',
+      heatSoak: 'Heat soak',
+      timedOut: 'Wait limit reached',
+    },
     tasks: {
       title: "Tasks",
       empty: "No queued jobs need attention.",
@@ -5724,6 +5729,10 @@ export default {
     "renderDocumentsDescription": "Read layouts and immutable evidence, render PDFs, export artifacts and inspect the render audit.",
     "documentsBadge": "Documents",
     "completionRules": "Completion Rules",
+    "filamentPriority": "Filament priority",
+    "queueLoadedFilamentFirst": "Prefer loaded filament",
+    "queueLoadedFilamentFirstDescription": "For adjacent automatic jobs assigned to the same printer, prefer jobs that match the loaded filament.",
+    "queueMaxWaitHours": "Maximum wait before regular queue order (hours)",
     "concurrentUploadsTitle": "Concurrent Uploads",
     "concurrentUploadsDescription": "How many printers the queue may send files to at the same time. Higher values help larger farms avoid waiting for one slow FTP transfer at a time; lower values reduce load on weaker hosts or networks.",
     "concurrentUploadsLabel": "Printers uploaded to at once",
@@ -7326,6 +7335,8 @@ export default {
     filament: 'Filament profile',
     filamentColour: 'filament colour',
     filamentColourAuto: 'Auto',
+    nozzleTemperature: 'Nozzle temperature',
+    nozzleTemperatureHint: 'Normal layers in whole °C ({{min}}–{{max}}). Leave blank to use the preset.',
     filamentSlot: 'Filament {{index}} ({{type}})',
     selectPreset: '— Select a preset —',
     loadingPresets: 'Loading presets…',
@@ -7703,6 +7714,7 @@ export default {
     addSpool: 'Add Spool',
     editSpool: 'Edit Spool',
     copySpool: 'Copy Spool',
+    copySpools: "Copy {{count}} spools",
     material: 'Material',
     selectMaterial: 'Select material...',
     subtype: 'Subtype',

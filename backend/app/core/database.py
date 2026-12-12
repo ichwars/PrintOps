@@ -1368,12 +1368,9 @@ async def run_migrations(conn):
         except (OperationalError, ProgrammingError):
             pass  # Already applied
 
-    # Migration: dispatch claim column for print_queue. This is added after the
-    # legacy SQLite table-recreate above so that path cannot drop the new column.
-    if is_sqlite():
-        await _safe_execute(conn, "ALTER TABLE print_queue ADD COLUMN dispatching_at DATETIME")
-    else:
-        await _safe_execute(conn, "ALTER TABLE print_queue ADD COLUMN dispatching_at TIMESTAMP")
+    from backend.app.core.print_run_migrations import migrate_queue_dispatch_columns
+
+    await migrate_queue_dispatch_columns(conn, _safe_execute)
 
     # Migration: Add HA energy sensor entity columns to smart_plugs
     await _safe_execute(conn, "ALTER TABLE smart_plugs ADD COLUMN ha_power_entity VARCHAR(100)")

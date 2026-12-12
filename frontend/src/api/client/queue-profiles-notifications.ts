@@ -148,6 +148,8 @@ export const queueProfilesNotificationsMethods = {
     return request<PrintQueueItem>(`/queue/${id}/start${qs}`, { method: 'POST' });
   },
 
+  finishQueuePreheat: (id: number) => request<{ released: boolean }>(`/queue/${id}/start-now`, { method: 'POST' }),
+
   /**
    * Clear the `require_previous_success` gate for a printer after the user
    * resolves the failure. Acknowledges any failed/aborted predecessors and

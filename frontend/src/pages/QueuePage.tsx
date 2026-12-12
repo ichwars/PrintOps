@@ -79,6 +79,8 @@ import { useAuth } from '../contexts/AuthContext';
 import { QueueFailureBanners } from '../components/QueueFailureBanners';
 import { QueueFilamentNotes } from '../components/QueueFilamentNotes';
 import { QueueStatsBar } from '../components/QueueStatsBar';
+import { QueuePreheatBadge } from '../components/QueuePreheatBadge';
+import { QueuePreheatStartButton } from '../components/QueuePreheatStartButton';
 import { QueueTasks } from '../components/QueueTasks';
 import { QueueViewTabs, type QueueViewTab } from '../components/QueueViewTabs';
 import { CompactHistoryRow } from '../components/CompactHistoryRow';
@@ -703,7 +705,6 @@ function SortableQueueItem({
             </p>
           )}
 
-          {/* Error message */}
           {item.error_message && (
             <p className="text-[10px] sm:text-xs text-red-700 dark:text-red-400 mt-1.5 sm:mt-2 flex items-center gap-1">
               <AlertCircle className="w-3 h-3" />
@@ -712,9 +713,8 @@ function SortableQueueItem({
           )}
         </div>
 
-        {/* Status badge + Actions */}
         <div className="flex flex-col sm:flex-row items-end sm:items-center gap-2 sm:gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
-          <StatusBadge status={item.status} waitingReason={item.waiting_reason} printerState={printerState} t={t} />
+          {item.queue_preheat ? <QueuePreheatBadge phase={item.queue_preheat} /> : <StatusBadge status={item.status} waitingReason={item.waiting_reason} printerState={printerState} t={t} />}
 
           <div className="flex items-center gap-0.5 sm:gap-1">
             {isPrinting && (
@@ -732,7 +732,8 @@ function SortableQueueItem({
             <QueueDuplicateButton item={item} canCreate={hasPermission('queue:create')} />
             {isPending && (
               <>
-                {item.manual_start && (
+                {item.queue_preheat && canModify('queue', 'update', item.created_by_id) && <QueuePreheatStartButton itemId={item.id} />}
+                {item.manual_start && !item.queue_preheat && (
                   <Button
                     variant="ghost"
                     size="sm"
@@ -2162,7 +2163,6 @@ export function QueuePage() {
         historyCount={history.total}
       />
 
-      {/* Summary Stats — about the print queue, not pipelines. */}
       {activeTab !== 'pipelines' && activeTab !== 'batches' && <QueueStatsBar
         activeCount={activeItems.length}
         pendingCount={pendingItems.length}

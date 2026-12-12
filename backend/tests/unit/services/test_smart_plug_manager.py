@@ -1060,7 +1060,8 @@ class TestActivePrintGuard:
             patch.object(manager, "get_service_for_plug", new_callable=AsyncMock) as mock_get_svc,
         ):
             # Cool enough to trip the threshold, but a print is active.
-            mock_pm.get_status.return_value = MagicMock(state="PREPARE", temperatures={"nozzle": 30})
+            mock_pm.get_status.return_value = MagicMock(state="PREPARE")
+            mock_pm.get_cooldown_nozzle_temperature.return_value = 30
             mock_pm.is_print_active.return_value = True
             # Break the poll loop after the first deferral so the test terminates.
             mock_sleep.side_effect = asyncio.CancelledError()
@@ -1080,7 +1081,8 @@ class TestActivePrintGuard:
             patch.object(manager, "get_service_for_plug", new_callable=AsyncMock, return_value=mock_service),
             patch.object(manager, "_mark_auto_off_executed", new_callable=AsyncMock),
         ):
-            mock_pm.get_status.return_value = MagicMock(state="FINISH", temperatures={"nozzle": 40})
+            mock_pm.get_status.return_value = MagicMock(state="FINISH")
+            mock_pm.get_cooldown_nozzle_temperature.return_value = 40
             mock_pm.is_print_active.return_value = False
 
             await manager._temp_based_off(1, "tasmota", "1.2.3.4", None, None, None, printer_id=1, temp_threshold=55)
@@ -1088,10 +1090,8 @@ class TestActivePrintGuard:
             mock_service.turn_off.assert_awaited_once()
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("after_drying", [{"nozzle": 100}, {"nozzle": 30, "nozzle_2": 100}, None])
+    @pytest.mark.parametrize("after_drying", [100, None])
     async def test_temp_based_off_rechecks_nozzles_after_drying(self, manager, after_drying):
-        cool = MagicMock(temperatures={"nozzle": 30, "nozzle_2": 35})
-        updated = MagicMock(temperatures=after_drying) if after_drying is not None else None
         with (
             patch("backend.app.services.smart_plug_manager.printer_manager") as printers,
             patch("backend.app.services.smart_plug_manager.asyncio.sleep", new_callable=AsyncMock) as sleep,
@@ -1101,16 +1101,16 @@ class TestActivePrintGuard:
             patch.object(manager, "_turn_off_if_safe", new_callable=AsyncMock, return_value=True) as turn_off,
             patch.object(manager, "_mark_auto_off_executed", new_callable=AsyncMock),
         ):
-            printers.get_status.return_value = cool
+            printers.get_cooldown_nozzle_temperature.return_value = 35
             printers.is_print_active.return_value = False
 
             def finish_drying(*_args):
                 if wait.await_count == 1:
-                    printers.get_status.return_value = updated
+                    printers.get_cooldown_nozzle_temperature.return_value = after_drying
 
             def cool_again(_seconds):
                 turn_off.assert_not_awaited()
-                printers.get_status.return_value = cool
+                printers.get_cooldown_nozzle_temperature.return_value = 35
 
             wait.side_effect = finish_drying
             sleep.side_effect = cool_again

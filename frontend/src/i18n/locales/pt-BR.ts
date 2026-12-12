@@ -3632,6 +3632,11 @@ export default {
 
   // Queue page
   queue: {
+    preheatProgress: {
+      preheating: 'Pré-aquecendo',
+      heatSoak: 'Estabilização térmica',
+      timedOut: 'Limite de espera atingido',
+    },
     tasks: {
       title: "Tarefas",
       empty: "Nenhum trabalho na fila precisa de atenção.",
@@ -5646,6 +5651,10 @@ export default {
     "renderDocumentsDescription": "Read layouts and immutable evidence, render PDFs, export artifacts and inspect the render audit.",
     "documentsBadge": "Documents",
     "completionRules": "Completion Rules",
+    "filamentPriority": "Prioridade de filamento",
+    "queueLoadedFilamentFirst": "Priorizar filamento carregado",
+    "queueLoadedFilamentFirstDescription": "Entre trabalhos automáticos consecutivos atribuídos à mesma impressora, prioriza os que correspondem ao filamento carregado.",
+    "queueMaxWaitHours": "Tempo máximo até retomar a ordem normal da fila (horas)",
     "concurrentUploadsTitle": "Concurrent Uploads",
     "concurrentUploadsDescription": "How many printers the queue may send files to at the same time. Higher values help larger farms avoid waiting for one slow FTP transfer at a time; lower values reduce load on weaker hosts or networks.",
     "concurrentUploadsLabel": "Printers uploaded to at once",
@@ -7243,6 +7252,8 @@ export default {
     filament: 'Perfil de filamento',
     filamentColour: 'cor do filamento',
     filamentColourAuto: 'Automático',
+    nozzleTemperature: 'Temperatura do bico',
+    nozzleTemperatureHint: 'Camadas normais em °C inteiros ({{min}}–{{max}}). Deixe em branco para usar o perfil.',
     filamentSlot: 'Filamento {{index}} ({{type}})',
     selectPreset: '— Selecione uma predefinição —',
     loadingPresets: 'Carregando predefinições…',
@@ -7619,6 +7630,7 @@ useEmbedded: 'Usar as configurações internas do arquivo',
     addSpool: 'Adicionar Carretel',
     editSpool: 'Editar Carretel',
     copySpool: 'Copiar Carretel',
+    copySpools: "Copiar {{count}} bobinas",
     material: 'Material',
     selectMaterial: 'Selecionar material...',
     subtype: 'Subtipo',

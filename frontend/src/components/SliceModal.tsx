@@ -17,6 +17,8 @@ import { useSliceJobTracker } from '../contexts/SliceJobTrackerContext';
 import { useToast } from '../contexts/ToastContext';
 import { useSliceLoadedSpools } from '../hooks/useSliceLoadedSpools';
 import { SliceLoadedSpoolSelect } from './SliceLoadedSpoolSelect';
+import { SliceNozzleTemperature } from './SliceNozzleTemperature';
+import { isValidNozzleTemperature } from '../utils/sliceNozzleTemperature';
 import { PlatePickerModal } from './PlatePickerModal';
 import type { PlateFilament } from '../types/plates';
 import {
@@ -219,6 +221,7 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
   const [filamentPresets, setFilamentPresets] = useState<(PresetRef | null)[]>([]);
   const explicitFilamentSlots = useRef<Set<number>>(new Set());
   const [filamentColours, setFilamentColours] = useState<(string | null)[]>([]);
+  const [temperatureEdits, setTemperatureEdits] = useState<Record<number, { preset: string; value: string }>>({});
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   // null = plate not yet picked (or single-plate / non-3MF — picker is skipped
   // and we'll backfill 1 at submit time). Set to a 1-indexed plate number once
@@ -504,6 +507,14 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
     });
   }, [filamentSlots]);
 
+  const activeTemperatures = filamentSlots.map((slot, index) => {
+    const edit = temperatureEdits[slot.slot_id];
+    const preset = filamentPresets[index];
+    return !useEmbedded && slot.used_in_plate !== false && preset && edit?.preset === toRefValue(preset)
+      ? edit.value
+      : '';
+  });
+
   const enqueueMutation = useMutation({
     mutationFn: async (plate: number | null) => {
       const body = buildSliceBody(plate);
@@ -542,6 +553,9 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
       filament_preset: filamentRefs[0],
       filament_presets: filamentRefs,
       filament_colours: filamentSlots.map((slot, index) => filamentColours[index] ?? slot.color ?? ''),
+      ...(activeTemperatures.some(Boolean) ? {
+        nozzle_temperatures: activeTemperatures.map((value) => value ? Number(value) : null),
+      } : {}),
       ...(plate != null ? { plate } : {}),
       ...(bedType != null ? { bed_type: bedType } : {}),
       ...(useEmbedded && canUseEmbedded ? { use_embedded_settings: true } : {}),
@@ -561,7 +575,8 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
     processPreset != null &&
     filamentReqsQuery.isSuccess &&
     filamentPresets.length > 0 &&
-    filamentPresets.every((r) => r != null);
+    filamentPresets.every((r) => r != null) &&
+    activeTemperatures.every(isValidNozzleTemperature);
   const isEnqueuing = enqueueMutation.isPending;
   const totalPlateCount = platesQuery.data?.plates?.length ?? 0;
   const canSliceAll = isMultiPlate && totalPlateCount > 1 && !needsPlatePicker;
@@ -914,13 +929,14 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
                     setFilamentColours((current) => filamentSlots.map((_, i) => i === idx ? colour : current[i] ?? null));
                   };
                   const disabled = isEnqueuing || !isUsed || useEmbedded;
+                  const preset = filamentPresets[idx] ?? null;
                   return (
                     <div key={`filament-${idx}`}>
                       <PresetDropdown
                         label={label}
                         slot="filament"
                         data={presetsQuery.data}
-                        value={filamentPresets[idx] ?? null}
+                        value={preset}
                         onChange={changeRef}
                         disabled={disabled}
                         swatchColor={filamentColours[idx] ?? slot.color}
@@ -938,6 +954,17 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
                             changeRef(match.ref);
                             if (colour) changeColour(colour);
                           }}
+                        />
+                      )}
+                      {isUsed && !useEmbedded && preset && (
+                        <SliceNozzleTemperature
+                          slotLabel={label}
+                          value={activeTemperatures[idx]}
+                          disabled={isEnqueuing}
+                          onChange={(value) => setTemperatureEdits((current) => ({
+                            ...current,
+                            [slot.slot_id]: { preset: toRefValue(preset), value },
+                          }))}
                         />
                       )}
                     </div>

@@ -32,6 +32,7 @@ export function QueueTasks({
   const groups = new Map<string, TaskGroup>();
 
   for (const item of items) {
+    if (item.queue_preheat) continue;
     if (item.dispatching || (item.scheduled_time && (parseUTCDate(item.scheduled_time)?.getTime() ?? 0) > now)) continue;
 
     const printer = item.printer_id == null ? undefined : printersById.get(item.printer_id);

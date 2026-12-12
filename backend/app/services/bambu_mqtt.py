@@ -87,6 +87,7 @@ from backend.app.services.mqtt_print_provenance import (
     request_topic_probe_rejected,
 )
 from backend.app.services.mqtt_state_fields import update_fan_fields, update_hardware_fields, update_stage_fields
+from backend.app.services.nozzle_cooldown_telemetry import begin_nozzle_report, record_nozzle_report
 from backend.app.services.skip_object_verification import (
     SKIP_CONFIRM_TIMEOUT_S as SKIP_CONFIRM_TIMEOUT_S,
     handle_skip_answer,
@@ -95,7 +96,7 @@ from backend.app.services.skip_object_verification import (
     publish_skip_objects,
 )
 from backend.app.utils.paho_teardown import drop_previous_connection_commands, retire_paho_client
-from backend.app.utils.printer_models import has_ams3h
+from backend.app.utils.printer_models import has_ams3h, is_dual_nozzle_model
 from backend.app.utils.tray_ids import (
     RACK_SLOT_COUNT,
     AmsType,
@@ -691,7 +692,12 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
                         payload=json.loads(raw),
                     )
                 )
-            self._process_message(payload)
+            self._process_message(
+                payload,
+                live_report=client is self._client
+                and msg.topic == self.topic_subscribe
+                and not getattr(msg, "retain", False),
+            )
         except json.JSONDecodeError:
             pass  # Ignore non-JSON MQTT messages (e.g. binary or malformed payloads)
 
@@ -719,8 +725,6 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
         if command == "project_file":
             if "ams_mapping" in print_data:
                 self._captured_mapping_url = print_data.get("url")
-                from backend.app.utils.printer_models import is_dual_nozzle_model
-
                 self._captured_ams_mapping = resolve_external_spools_in_mapping(
                     print_data["ams_mapping"],
                     print_data.get("ams_mapping2"),
@@ -755,7 +759,7 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
                     json.dumps(print_data),
                 )
 
-    def _process_message(self, payload: dict):
+    def _process_message(self, payload: dict, *, live_report: bool = False):
         """Process incoming MQTT message from printer."""
         self._snow_in_frame = False
         # Handle top-level AMS data (comes outside of "print" key)
@@ -1013,7 +1017,7 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
                 self._handle_kprofile_response(print_data)
 
             if print_data.get("command") not in KPROFILE_COMMAND_ANSWERS:
-                self._update_state(print_data)
+                self._update_state(print_data, live_report=live_report)
             self.check_assignment_push(print_data)
 
     def _handle_system_response(self, data: dict):
@@ -1794,7 +1798,7 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
                 temps["nozzle_target"] = 0.0
             temps["nozzle_heating"] = False  # Direct = not heating
 
-    def _update_state(self, data: dict):
+    def _update_state(self, data: dict, *, live_report: bool = False):
         """Update printer state from message data."""
         _previous_state = self.state.state
 
@@ -1859,14 +1863,7 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
 
         # Temperature data
         temps = {}
-        # Log all fields for debugging dual-nozzle temperature discovery (only once)
-        if "bed_temper" in data and not hasattr(self, "_temp_fields_logged"):
-            temp_fields = {k: v for k, v in data.items() if "temp" in k.lower() or "chamber" in k.lower()}
-            logger.debug("[%s] Temperature-related fields: %s", self.serial_number, temp_fields)
-            # Log ALL keys in print data for H2D temperature discovery
-            all_keys = sorted(data.keys())
-            logger.debug("[%s] ALL print data keys (%s): %s", self.serial_number, len(all_keys), all_keys)
-            self._temp_fields_logged = True
+        nozzle_report = live_report and begin_nozzle_report(self.state, data)
 
         update_hardware_fields(self, data, logger, FilaSwitchState)
 
@@ -2130,6 +2127,10 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
             # Merge new temps into existing, preserving valid values when new ones are filtered out
             for key, value in temps.items():
                 self.state.temperatures[key] = value
+
+            if nozzle_report:
+                dual = self._is_dual_nozzle or is_dual_nozzle_model(self.model_code or self.model)
+                record_nozzle_report(self.state, data, temps, dual_nozzle=dual, mounted_tool=mounted_tool_temp)
 
             # Notify bed temperature updates (used by event-driven bed cooldown monitor)
             if "bed" in temps and self.on_bed_temp_update:
@@ -3118,8 +3119,6 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
             # model name for the brief window after connect before push data
             # arrives. _is_dual_nozzle only ever flips False→True, so it's safe
             # as the primary signal.
-            from backend.app.utils.printer_models import is_dual_nozzle_model
-
             is_dual_nozzle = self._is_dual_nozzle or is_dual_nozzle_model(self.model)
 
             # Build ams_mapping2 from ams_mapping (detailed format with ams_id/slot_id)
@@ -4015,8 +4014,6 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
         # Prefer runtime detection from device.extruder.info; fall back to
         # model name. H2S is single-nozzle but shares serial prefix "094" with
         # H2D, so a prefix-only check misclassified it (#1386).
-        from backend.app.utils.printer_models import is_dual_nozzle_model
-
         is_dual_nozzle = self._is_dual_nozzle or is_dual_nozzle_model(self.model)
 
         if is_dual_nozzle:

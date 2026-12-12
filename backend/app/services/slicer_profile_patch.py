@@ -6,6 +6,7 @@ import io
 import json
 import logging
 import zipfile
+from collections.abc import Sequence
 
 from backend.app.utils.archive_budget import ArchiveBudgetError, read_json_member
 from backend.app.utils.slicer_strings import first_slicer_string
@@ -63,8 +64,13 @@ def _preset_default_colour(profile: dict) -> str:
     return first_slicer_string(profile.get("default_filament_colour")) or ""
 
 
-def patch_filament_colours(filament_jsons: list[str], requested: list[str], model_bytes: bytes) -> list[str]:
-    """Write the actual per-slot colour into each resolved filament profile.
+def patch_filament_profiles(
+    filament_jsons: list[str],
+    colours: list[str],
+    model_bytes: bytes,
+    temperatures: Sequence[int | None] = (),
+) -> list[str]:
+    """Apply per-slot colour and temperature to the resolved filament profiles.
 
     Priority is the caller's explicit colour, then the preset default, then
     the source project's colour. Invalid profile JSON remains untouched so
@@ -76,20 +82,27 @@ def patch_filament_colours(filament_jsons: list[str], requested: list[str], mode
         try:
             profile = json.loads(raw)
         except json.JSONDecodeError:
-            logger.warning("Filament colour skipped for slot %d: profile is not valid JSON", index + 1)
+            logger.warning("Filament overrides skipped for slot %d: profile is not valid JSON", index + 1)
             patched.append(raw)
             continue
         if not isinstance(profile, dict):
             patched.append(raw)
             continue
         colour = (
-            (requested[index].strip() if index < len(requested) and requested[index] else "")
+            (colours[index].strip() if index < len(colours) and colours[index] else "")
             or _preset_default_colour(profile)
             or (source_colours[index].strip() if index < len(source_colours) and source_colours[index] else "")
         )
+        temperature = temperatures[index] if index < len(temperatures) else None
         if colour:
             profile["filament_colour"] = [colour]
-            patched.append(json.dumps(profile))
-        else:
-            patched.append(raw)
+        if temperature is not None:
+            # Keep the array shape expected by nozzle variants. Bundled
+            # preset stubs omit the variant count and take a single value.
+            entries = profile.get("nozzle_temperature")
+            if not isinstance(entries, list) or not entries:
+                entries = profile.get("filament_extruder_variant")
+            count = len(entries) if isinstance(entries, list) and entries else 1
+            profile["nozzle_temperature"] = [str(temperature)] * count
+        patched.append(json.dumps(profile) if colour or temperature is not None else raw)
     return patched

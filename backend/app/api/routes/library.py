@@ -103,13 +103,13 @@ from backend.app.services.slice_formats import (
     is_server_sliceable_filename,
     unsliceable_detail,
 )
-from backend.app.services.slice_output_check import slicer_output_error
+from backend.app.services.slice_output_check import imported_high_flow_profile, slicer_output_error
 from backend.app.services.slicer_3mf_convert import (
     PROJECT_SETTINGS_INHERIT_KEYS,
     sanitize_project_settings_sentinels as _sanitize_project_settings_sentinels,
 )
 from backend.app.services.slicer_profile_patch import (
-    patch_filament_colours as _patch_filament_colours,
+    patch_filament_profiles as _patch_filament_profiles,
     patch_process_support_settings as _patch_process_support_settings,
 )
 from backend.app.services.spoolman_costs import without_spoolman_actual_cost
@@ -3096,11 +3096,9 @@ async def _run_slicer_with_fallback(
         user = await db.get(User, current_user_id)
 
     if not embedded_mode:
-        # Resolve each slot via the source-aware resolver. The schema
-        # validator has already normalised legacy `*_preset_id: int`
-        # fields into `PresetRef(source='local', id=str(int))`, so all
-        # three are guaranteed non-None here unless embedded settings were
-        # requested, which bypasses profile loading entirely.
+        # The schema normalizes legacy IDs to source-aware refs. Let the
+        # resolver load bundled, local or cloud profiles with its existing
+        # permissions. Embedded mode bypasses profile resolution entirely.
         refs = {
             "printer": request.printer_preset,
             "process": request.process_preset,
@@ -3114,15 +3112,17 @@ async def _run_slicer_with_fallback(
         for ref in request.filament_presets:
             assert ref is not None, "schema validator guarantees filament list is non-None"
             filament_jsons.append(await resolve_preset_ref(db, user, ref, "filament"))
-        filament_jsons = _patch_filament_colours(filament_jsons, request.filament_colours, model_bytes)
+        filament_jsons = _patch_filament_profiles(
+            filament_jsons, request.filament_colours, model_bytes, request.nozzle_temperatures
+        )
 
-    # The process JSON before PrintOps layers its own settings on the picked
-    # preset, to tell which keys the output 3MF has to list as changed (#3497).
+    # Keep the picked baseline to record process changes on export (#3497).
     process_as_picked = presets.get("process", "")
     # Patch the selected bed onto the resolved process profile (#1337).
     if request.bed_type and not embedded_mode:
         presets["process"] = _patch_process_bed_type(presets["process"], request.bed_type)
 
+    high_flow = preferred == "orcaslicer" and imported_high_flow_profile(request.printer_preset, presets.get("printer"))
     api_url = await require_slicer_api_url(db, preferred)
 
     # Keep plate definitions and embedded defaults in the source 3MF. Stripping
@@ -3393,10 +3393,10 @@ async def _run_slicer_with_fallback(
                 # (e.g. re-slicing an H2D model for an X1C: the object is off
                 # the smaller bed). Surface the slicer's reason instead.
                 raise HTTPException(status_code=400, detail=rejection) from exc
-            if not is_3mf or embedded_mode:
+            if not is_3mf or embedded_mode or any(request.nozzle_temperatures):
                 raise
-            # Slice-all arrange needs the per-plate loop. Embedded settings
-            # also require a known source that matches the requested printer.
+            if high_flow:
+                raise
             if use_arrange_slice_all or source_model != target_model or source_model not in PRINTER_MODEL_MAP.values():
                 raise
             logger.warning(
@@ -3436,7 +3436,7 @@ async def _run_slicer_with_fallback(
     finally:
         await service.close()
 
-    _raise_for_unsafe_slicer_output(result.content, request, used_embedded_settings)
+    _raise_for_unsafe_slicer_output(result.content, request, used_embedded_settings, require_high_flow=high_flow)
 
     if process_changes and not used_embedded_settings:
         result = result._replace(
@@ -3445,22 +3445,22 @@ async def _run_slicer_with_fallback(
     return result, used_embedded_settings
 
 
-def _raise_for_unsafe_slicer_output(content: bytes, request: SliceRequest, used_embedded_settings: bool) -> None:
+def _raise_for_unsafe_slicer_output(
+    content: bytes, request: SliceRequest, embedded: bool, *, require_high_flow: bool = False
+) -> None:
+    """Validate the result before the library or archive sink saves it.
+
+    Bundled preset checks apply only while the selected profiles are in use.
+    """
+    printer = None if embedded else request.printer_preset
     output_error = slicer_output_error(
         content,
         export_3mf=bool(request.export_3mf),
-        printer_preset_name=(
-            request.printer_preset.id
-            if not used_embedded_settings
-            and request.printer_preset is not None
-            and request.printer_preset.source == "standard"
-            else None
-        ),
-        filament_preset_names=(
-            []
-            if used_embedded_settings
-            else [ref.id if ref.source == "standard" else None for ref in request.filament_presets]
-        ),
+        printer_preset_name=printer.id if printer is not None and printer.source == "standard" else None,
+        filament_preset_names=[]
+        if embedded
+        else [ref.id if ref.source == "standard" else None for ref in request.filament_presets],
+        require_high_flow=require_high_flow,
     )
     if output_error:
         logger.error("Refusing unsafe slicer output: %s", output_error)

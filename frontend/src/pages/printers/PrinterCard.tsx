@@ -24,6 +24,7 @@ import { isBedSlinger } from '../../utils/bedSlinger';
 import { PRINTER_CONTROL_CAPABILITIES, isCloudControlCandidate, isCloudControlUncertain, isPrintOpsCloudControlImplemented, type PrinterControlAction } from '../../utils/printerControlCapabilities';
 import { FilamentSlotCircle } from '../../components/FilamentSlotCircle';
 import { getColorName } from '../../utils/colors';
+import { QueuePreheatBadge } from '../../components/QueuePreheatBadge';
 import { MODELS_WITH_CHAMBER_FAN, getStatusDisplay, mapModelCode } from './printer-status';
 import { CoverImage, DualNozzleHoverCard, HeaterTemperatureReadings, HeaterThermometer, HumidityIndicator, NozzleBadge, NozzleIcon, NozzleRackCard, NozzleSlotHoverCard, PrinterConnectionIndicator, PrinterPauseDetails, TemperatureIndicator } from './printer-card-visuals';
 import { IndicatorControlPopover, NozzleTemperatureControlBox } from './printer-toolbar';
@@ -508,8 +509,6 @@ return (
           </div>
         )}
 
-        {/* Status — see the equivalent defensive `=== false` check on the
-            header pill above for why this is not `!printer.is_active`. */}
         {printer.is_active === false ? (
           // Maintenance mode (#1476) — replaces the cover/progress container
           // so the card keeps the same height. Renders for both compact and
@@ -556,8 +555,9 @@ return (
           </>
         ) : status?.connected && (
           <>
-            {/* Compact: Simple status bar */}
-            {viewMode === 'compact' ? (
+            {status.queue_preheat && status.state !== 'RUNNING' && status.state !== 'PAUSE' && status.state !== 'FAILED' ? (
+              <QueuePreheatBadge className="mt-2" phase={status.queue_preheat} />
+            ) : viewMode === 'compact' ? (
               (() => {
                 const hmsErrors = status.hms_errors ? filterKnownHMSErrors(status.hms_errors) : [];
                 const hasProblem = status.state === 'FAILED' || hmsErrors.length > 0;

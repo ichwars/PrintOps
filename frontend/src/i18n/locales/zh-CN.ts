@@ -3632,6 +3632,11 @@ export default {
 
   // Queue page
   queue: {
+    preheatProgress: {
+      preheating: '预热中',
+      heatSoak: '热浸',
+      timedOut: '已达到等待时间上限',
+    },
     tasks: {
       title: "待办事项",
       empty: "队列中没有需要处理的任务。",
@@ -5646,6 +5651,10 @@ export default {
     "renderDocumentsDescription": "Read layouts and immutable evidence, render PDFs, export artifacts and inspect the render audit.",
     "documentsBadge": "Documents",
     "completionRules": "Completion Rules",
+    "filamentPriority": "耗材优先级",
+    "queueLoadedFilamentFirst": "优先使用已装载的耗材",
+    "queueLoadedFilamentFirstDescription": "对于分配到同一台打印机的相邻自动任务，优先执行与已装载耗材匹配的任务。",
+    "queueMaxWaitHours": "恢复常规队列顺序前的最长等待时间（小时）",
     "concurrentUploadsTitle": "Concurrent Uploads",
     "concurrentUploadsDescription": "How many printers the queue may send files to at the same time. Higher values help larger farms avoid waiting for one slow FTP transfer at a time; lower values reduce load on weaker hosts or networks.",
     "concurrentUploadsLabel": "Printers uploaded to at once",
@@ -7243,6 +7252,8 @@ export default {
     filament: '耗材配置',
     filamentColour: '耗材颜色',
     filamentColourAuto: '自动',
+    nozzleTemperature: '喷嘴温度',
+    nozzleTemperatureHint: '普通层使用整数温度（{{min}}–{{max}} °C）。留空则使用预设。',
     filamentSlot: '耗材 {{index}}（{{type}}）',
     selectPreset: '— 选择预设 —',
     loadingPresets: '加载预设中…',
@@ -7619,6 +7630,7 @@ useEmbedded: '使用文件内置设置',
     addSpool: '添加耗材',
     editSpool: '编辑耗材',
     copySpool: '复制耗材',
+    copySpools: "复制 {{count}} 个料卷",
     material: '材料',
     selectMaterial: '选择材料...',
     subtype: '子类型',

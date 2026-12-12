@@ -152,6 +152,41 @@ In the PrintOps UI: **Settings → Slicer**:
 Leaving the URL field blank uses the `SLICER_API_URL` /
 `BAMBU_STUDIO_API_URL` environment defaults from PrintOps's config.
 
+## H2S High Flow als lokales Profil / H2S High Flow as a local profile
+
+Der native OrcaSlicer-2.4.2-Sidecar kann High Flow für das mitgelieferte
+H2S-Maschinenprofil mit 0,4-mm-Düse aus einem lokalen Profil übernehmen.
+Importiere diese JSON-Datei unter **Profile → Lokal** und wähle anschließend
+**H2S 0.4 High Flow** als Druckerprofil im Slice-Dialog.
+
+The native OrcaSlicer 2.4.2 sidecar can select High Flow for the bundled H2S
+0.4 mm machine through a local profile. Import this JSON in **Profiles → Local**
+and choose **H2S 0.4 High Flow** as the printer profile in the Slice dialog.
+
+```json
+{
+  "type": "machine",
+  "name": "H2S 0.4 High Flow",
+  "from": "User",
+  "inherits": "Bambu Lab H2S 0.4 nozzle",
+  "printer_model": "Bambu Lab H2S",
+  "nozzle_volume_type": ["High Flow"]
+}
+```
+
+Für Standard wähle das mitgelieferte **Bambu Lab H2S 0.4 nozzle**. Bei einem
+lokalen Orca-Profil mit explizitem High Flow muss das Ergebnis-3MF die
+Variante bestätigen. Bei fehlender Bestätigung oder einem Slicerfehler zeigt
+PrintOps einen Fehler an. Geprüft wurde die native H2S-0,4-mm-Ausgabe mit
+einem synthetischen Modell. Bambu Studio, weitere Modelle, eingebaute Düsen
+und die Druckfreigabe erfordern eine eigene Abnahme.
+
+For Standard, choose the bundled **Bambu Lab H2S 0.4 nozzle**. With an explicit
+High Flow selection in a local Orca profile, the output 3MF must confirm the
+variant. PrintOps reports an error if confirmation is missing or slicing fails.
+The native H2S 0.4 mm export was verified with a synthetic model. Bambu Studio,
+other models, installed nozzles, and print dispatch need separate verification.
+
 ## Sources and integrity
 
 The unchanged default services reference `ghcr.io/maziggy/orca-slicer-api` and

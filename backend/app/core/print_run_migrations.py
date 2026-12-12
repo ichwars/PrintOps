@@ -3,6 +3,13 @@
 from sqlalchemy import text
 
 
+async def migrate_queue_dispatch_columns(conn, safe_execute) -> None:
+    """Add dispatch columns after the legacy SQLite table rebuild."""
+    time_type = "DATETIME" if conn.dialect.name == "sqlite" else "TIMESTAMP"
+    await safe_execute(conn, f"ALTER TABLE print_queue ADD COLUMN dispatching_at {time_type}")
+    await safe_execute(conn, "ALTER TABLE print_queue ADD COLUMN manual_start_approved BOOLEAN")
+
+
 async def migrate_print_run_columns(conn, safe_execute):
     await safe_execute(conn, "ALTER TABLE print_archives ADD COLUMN plate_estimates JSON")
     await safe_execute(conn, "ALTER TABLE print_archives ADD COLUMN slicer_gcode_hash VARCHAR(64)")

@@ -7,7 +7,7 @@ import { AppNotificationKeyToggle } from '../components/AppNotificationKeyToggle
 import { HaDiscoverySettings } from '../components/HaDiscoverySettings';
 import { APIKeyScopeControl } from '../components/APIKeyScopeControl';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Loader2, Plus, Plug, AlertTriangle, RotateCcw, Bell, Download, RefreshCw, ExternalLink, Globe, Droplets, Thermometer, FileText, Edit2, Send, CheckCircle, XCircle, History, Trash2, Zap, TrendingUp, Calendar, DollarSign, Power, PowerOff, Key, Copy, Database, X, Shield, Printer, Wifi, Home, Video, Users, Lock, Unlock, Save, Mail, Flame, Layers, ListOrdered, Code, Search, Cog, QrCode, Workflow, Info, UploadCloud } from 'lucide-react';
+import { Loader2, Plus, Plug, AlertTriangle, RotateCcw, Bell, Download, RefreshCw, ExternalLink, Globe, Droplets, Thermometer, FileText, Edit2, Send, CheckCircle, XCircle, History, Trash2, Zap, TrendingUp, Calendar, DollarSign, Power, PowerOff, Key, Copy, Database, X, Shield, Printer, Wifi, Home, Video, Users, Lock, Unlock, Save, Mail, Flame, Layers, ListOrdered, Code, Search, Cog, QrCode, Workflow, Info } from 'lucide-react';
 import { Trans, useTranslation } from 'react-i18next';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { api } from '../api/client';
@@ -17,6 +17,7 @@ import { useDisplayCurrency } from '../hooks/useDisplayCurrency';
 import { checkPasswordComplexity } from '../utils/password';
 import { TemperatureFanPresets } from '../components/settings/TemperatureFanPresets';
 import { PreheatSettingsCard } from '../components/PreheatSettingsCard';
+import { QueueDispatchSettings } from '../components/QueueDispatchSettings';
 import type { APIKey, AppSettings, AppSettingsUpdate, PrinterHASensor, SmartPlug, SmartPlugStatus, NotificationProvider, NotificationTemplate, UpdateStatus, UserCreate, UserUpdate, UserResponse, StorageUsageResponse } from '../api/client';
 import { Card, CardContent, CardDensityProvider, CardHeader } from '../components/Card';
 import { SlicerBundlesPanel } from '../components/SlicerBundlesPanel';
@@ -1187,6 +1188,8 @@ export function SettingsPage() {
       (settings.stagger_group_size ?? 2) !== (localSettings.stagger_group_size ?? 2) ||
       (settings.stagger_interval_minutes ?? 5) !== (localSettings.stagger_interval_minutes ?? 5) ||
       (settings.require_plate_clear ?? false) !== (localSettings.require_plate_clear ?? false) ||
+      (settings.queue_loaded_filament_first ?? false) !== (localSettings.queue_loaded_filament_first ?? false) ||
+      (settings.queue_max_wait_hours ?? 48) !== (localSettings.queue_max_wait_hours ?? 48) ||
       (settings.queue_max_concurrent_uploads ?? 4) !== (localSettings.queue_max_concurrent_uploads ?? 4) ||
       (settings.queue_keep_bed_warm ?? false) !== (localSettings.queue_keep_bed_warm ?? false) ||
       (settings.queue_keep_warm_max_minutes ?? 10) !== (localSettings.queue_keep_warm_max_minutes ?? 10) ||
@@ -1273,6 +1276,8 @@ export function SettingsPage() {
         stagger_interval_minutes: localSettings!.stagger_interval_minutes,
         require_plate_clear: localSettings!.require_plate_clear,
         queue_max_concurrent_uploads: localSettings!.queue_max_concurrent_uploads,
+        queue_loaded_filament_first: localSettings!.queue_loaded_filament_first,
+        queue_max_wait_hours: localSettings!.queue_max_wait_hours,
         queue_keep_bed_warm: localSettings!.queue_keep_bed_warm,
         queue_keep_warm_max_minutes: localSettings!.queue_keep_warm_max_minutes,
         preheat_enabled: localSettings!.preheat_enabled,
@@ -4394,34 +4399,7 @@ export function SettingsPage() {
             </CardContent>
           </Card>
 
-          <Card id="card-concurrent-uploads">
-            <CardHeader>
-              <h3 className="text-base font-semibold text-white flex items-center gap-2">
-                <UploadCloud className="w-4 h-4 text-bambu-green" />
-                {t('settings.concurrentUploadsTitle', 'Concurrent Uploads')}
-              </h3>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              <p className="text-xs text-table-secondary">
-                {t('settings.concurrentUploadsDescription', 'How many printers the queue may send files to at the same time. Higher values help larger farms avoid waiting for one slow FTP transfer at a time; lower values reduce load on weaker hosts or networks.')}
-              </p>
-              <div className="w-full sm:w-1/2">
-                <label className="block text-xs text-table-secondary mb-1">
-                  {t('settings.concurrentUploadsLabel', 'Printers uploaded to at once')}
-                </label>
-                <NumberField
-                  min={1}
-                  max={16}
-                  value={localSettings.queue_max_concurrent_uploads ?? 4}
-                  onChange={(e) => updateSetting('queue_max_concurrent_uploads', Math.max(1, Math.min(16, parseInt(e.target.value) || 1)))}
-                  className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white text-sm focus:outline-none focus:border-bambu-green"
-                />
-                <p className="text-xs text-table-secondary mt-1">
-                  {t('settings.concurrentUploadsHelp', 'Default is 4. Set to 1 to send files serially.')}
-                </p>
-              </div>
-            </CardContent>
-          </Card>
+          <QueueDispatchSettings settings={localSettings} onChange={updateSetting} />
 
           <PreheatSettingsCard settings={localSettings} onChange={updateSetting} />
 

@@ -72,6 +72,7 @@ async def test_all_automatic_power_off_executors_honor_durable_drying(reserved, 
     ):
         printers.is_print_active.return_value = False
         printers.get_status.return_value = SimpleNamespace(state="IDLE", temperatures={"nozzle": 20})
+        printers.get_cooldown_nozzle_temperature.return_value = 20
         if executor == "schedule":
             await manager._check_schedules()
         elif executor == "delay":

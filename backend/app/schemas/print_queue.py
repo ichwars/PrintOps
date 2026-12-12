@@ -5,6 +5,7 @@ from pydantic import AfterValidator, BaseModel, Field, PlainSerializer, model_va
 from pydantic.json_schema import SkipJsonSchema
 
 from backend.app.schemas.not_null import IgnoresNullForRequiredColumns
+from backend.app.schemas.preheat_status import QueuePreheatStatus
 from backend.app.utils.local_time import to_naive_utc
 
 
@@ -167,6 +168,7 @@ class PrintQueueItemResponse(BaseModel):
     filament_overrides: list[dict] | None = None  # Filament overrides for model-based assignment
     waiting_reason: str | None = None  # Why a pending job hasn't started yet
     wait_requires_attention: bool = False
+    queue_preheat: QueuePreheatStatus | None = None
     archive_id: int | None  # None if library_file_id is set (archive created at print start)
     library_file_id: int | None  # For queue items from library files
     position: int

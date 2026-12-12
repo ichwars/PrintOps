@@ -12,6 +12,7 @@ AsyncMock so the soak phase doesn't actually wait — assertions are on what
 got scheduled, not wall-clock.
 """
 
+import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -615,3 +616,90 @@ async def test_x1c_no_airduct_flap_never_fires_set_airduct(scheduler, item, arch
         await scheduler._preheat_and_soak(db, item, _make_printer("X1C"), archive)
 
     client.set_airduct_mode.assert_not_called()
+
+
+async def test_visible_phase_transitions_and_cleanup(scheduler, item, archive):
+    from backend.app.services.preheat_display import preheat_for_printer, preheat_for_queue_item
+
+    observed = []
+
+    def broadcast(printer_id):
+        current = preheat_for_printer(printer_id)
+        assert current == preheat_for_queue_item(item.id)
+        assert preheat_for_queue_item(item.id + 1) is None
+        observed.append(current.model_dump() if current else None)
+
+    item.preheat_override = "on"
+    item.preheat_chamber_target_override = 50
+    with (
+        patch.object(scheduler, "_get_int_setting", _ints(preheat_soak_seconds=20)),
+        patch("backend.app.services.print_scheduler.printer_manager") as pm,
+        patch("backend.app.services.preheat_display.broadcast_preheat", side_effect=broadcast),
+        patch("backend.app.services.preheat_stage.asyncio.sleep", new_callable=AsyncMock) as sleep,
+    ):
+        pm.get_client.return_value = _make_client()
+        pm.get_status.return_value = _make_state(bed_temp=60, chamber_temp=50)
+        await scheduler._preheat_and_soak(MagicMock(), item, _make_printer("H2D"), archive)
+
+    assert [entry["stage"] if entry else None for entry in observed] == ["preheat", "soak", None]
+    assert observed[0]["bed_target"] == 60 and observed[0]["chamber_target"] == 50
+    assert observed[1]["timed_out"] is False
+    assert "item_id" not in observed[0]
+    sleep.assert_awaited_once_with(20)
+
+
+async def test_timed_out_soak_is_removed_after_cancellation(scheduler, item, archive):
+    from backend.app.services.preheat_display import preheat_for_printer
+
+    item.preheat_override = "on"
+    item.preheat_chamber_target_override = 50
+    seen = []
+
+    async def cancel_during_soak(seconds):
+        assert seconds == 20
+        seen.append(preheat_for_printer(7))
+        raise asyncio.CancelledError
+
+    with (
+        patch.object(scheduler, "_get_int_setting", _ints(preheat_max_wait_seconds=0, preheat_soak_seconds=20)),
+        patch("backend.app.services.print_scheduler.printer_manager") as pm,
+        patch("backend.app.services.preheat_stage.asyncio.sleep", side_effect=cancel_during_soak),
+    ):
+        pm.get_client.return_value = _make_client()
+        pm.get_status.return_value = _make_state(bed_temp=25, chamber_temp=25)
+        with pytest.raises(asyncio.CancelledError):
+            await scheduler._preheat_and_soak(MagicMock(), item, _make_printer("H2D"), archive)
+
+    assert seen[0].stage == "soak"
+    assert seen[0].timed_out is True
+    assert preheat_for_printer(7) is None
+
+
+async def test_start_now_releases_the_same_scheduler_wait(scheduler, item, archive):
+    from backend.app.services.preheat_display import preheat_for_printer, request_finish_preheat
+
+    item.preheat_override = "on"
+    item.preheat_chamber_target_override = 50
+    observed = []
+
+    def release_when_visible(printer_id):
+        current = preheat_for_printer(printer_id)
+        observed.append(current.stage if current else None)
+        if current:
+            assert request_finish_preheat(printer_id, item.id)
+
+    client = _make_client()
+    with (
+        patch.object(scheduler, "_get_int_setting", _ints(preheat_soak_seconds=20)),
+        patch("backend.app.services.print_scheduler.printer_manager") as pm,
+        patch("backend.app.services.preheat_display.broadcast_preheat", side_effect=release_when_visible),
+        patch("backend.app.services.preheat_stage.asyncio.sleep", new_callable=AsyncMock) as sleep,
+    ):
+        pm.get_client.return_value = client
+        pm.get_status.return_value = _make_state(bed_temp=25, chamber_temp=25)
+        await scheduler._preheat_and_soak(MagicMock(), item, _make_printer("H2D"), archive)
+
+    assert observed == ["preheat", None]
+    sleep.assert_not_awaited()
+    client.set_bed_temperature.assert_called_once_with(60)
+    client.set_chamber_temperature.assert_called_once_with(50)

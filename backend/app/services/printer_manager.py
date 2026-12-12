@@ -421,6 +421,10 @@ class PrinterManager:
             self._schedule_async(self._persist_awaiting_plate_clear(printer_id, awaiting))
             self._schedule_async(self.broadcast_status_change(printer_id))
 
+    def notify_status_update(self, printer_id: int) -> None:
+        if self._loop and self._loop.is_running():
+            self._schedule_async(self.broadcast_status_change(printer_id))
+
     async def broadcast_status_change(self, printer_id: int) -> None:
         """Emit a ``printer_status`` WebSocket update for this printer (#1128).
 
@@ -692,6 +696,12 @@ class PrinterManager:
             client.check_staleness()
             return client.state
         return None
+
+    def get_cooldown_nozzle_temperature(self, printer_id: int) -> float | None:
+        state = self.get_status(printer_id)
+        if state is None or not state.connected or (reading := state.nozzle_cooldown_reading) is None:
+            return None
+        return reading.fresh_temperature(state.connection_generation, BambuMQTTClient.STALE_TIMEOUT)
 
     # Gcode states in which a job is loaded / in progress and cutting power
     # would ruin the print. PAUSE is included on purpose — a paused print is
@@ -1109,6 +1119,7 @@ def printer_state_to_dict(
             (``{ams_id: {"filament": str, "temp": int}}``) sourced from the
             BambuMQTTClient cache so the badge can display "PETG @ 65°C".
     """
+    from backend.app.services.preheat_display import serialized_preheat_for_printer
     from backend.app.services.printer_status_ams import serialize_ams_state
 
     raw_data = state.raw_data or {}
@@ -1118,8 +1129,6 @@ def printer_state_to_dict(
     # Get ams_extruder_map from raw_data (populated by MQTT handler from AMS info field)
     ams_extruder_map = getattr(state, "ams_extruder_map", None) or {}
 
-    # Filter out chamber temp for models that don't have a real sensor
-    # P1P, P1S, A1, A1Mini report meaningless chamber_temper values
     temperatures = state.temperatures
     if not supports_chamber_temp(model):
         temperatures = {
@@ -1135,6 +1144,7 @@ def printer_state_to_dict(
         "progress": state.progress,
         "remaining_time": state.remaining_time,
         "next_pause": next_pause(state),
+        "queue_preheat": serialized_preheat_for_printer(printer_id),
         "layer_num": state.layer_num,
         "total_layers": state.total_layers,
         "temperatures": temperatures,

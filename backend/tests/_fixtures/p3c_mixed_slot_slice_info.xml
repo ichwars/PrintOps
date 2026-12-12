@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<config>
+  <header>
+    <header_item key="X-BBL-Client-Type" value="slicer"/>
+    <header_item key="X-BBL-Client-Version" value="02.09.02.65"/>
+  </header>
+  <plate>
+    <metadata key="index" value="1"/>
+    <metadata key="extruder_type" value="0"/>
+    <metadata key="nozzle_volume_type" value="0"/>
+    <metadata key="printer_model_id" value=""/>
+    <metadata key="nozzle_diameters" value="0.4"/>
+    <metadata key="timelapse_type" value="0"/>
+    <metadata key="prediction" value="1421"/>
+    <metadata key="weight" value="5.79"/>
+    <metadata key="pause_count" value="0"/>
+    <metadata key="first_layer_time" value="0.000000"/>
+    <metadata key="outside" value="false"/>
+    <metadata key="support_used" value="false"/>
+    <metadata key="label_object_enabled" value="false"/>
+    <metadata key="support_material_on_wipe_tower" value="false"/>
+    <metadata key="enable_filament_dynamic_map" value="false"/>
+    <metadata key="has_filament_switcher" value="false"/>
+    <metadata key="multi_nozzle_diameter_mode" value="0"/>
+    <metadata key="filament_maps" value="1 1 1"/>
+    <metadata key="limit_filament_maps" value="0 0 0"/>
+    <object identify_id="15" name="cube.stl" skipped="false" />
+    <filament id="1" tray_info_idx="GFA00" type="PLA" color="#0090DA" used_m="0.78" used_g="2.37" group_id="1" nozzle_diameter="0.40" volume_type="Standard" used_for_object="false" used_for_support="false" directly_used="false" total_load_time="15.00" total_unload_time="0.00"/>
+    <filament id="2" tray_info_idx="GFA00" type="PLA" color="#E24585" used_m="1.13" used_g="3.42" group_id="0" nozzle_diameter="0.40" volume_type="Standard" used_for_object="true" used_for_support="false" directly_used="false" total_load_time="15.00" total_unload_time="28.00"/>
+    <mixed_filament id="3" type="PLA" color="#6F517D" components="1,2"/>
+    <nozzle id="0" extruder_id="1" nozzle_diameter="0.4" volume_type="Standard"/>
+    <nozzle id="1" extruder_id="1" nozzle_diameter="0.4" volume_type="Standard"/>
+    <layer_filament_lists>
+      <layer_filament_list filament_list="0 1" layer_ranges="1 49" />
+      <layer_filament_list filament_list="1" layer_ranges="0 0" />
+    </layer_filament_lists>
+  </plate>
+</config>

@@ -3680,6 +3680,11 @@ export default {
 
   // Queue page
   queue: {
+    preheatProgress: {
+      preheating: 'Voorverwarmen',
+      heatSoak: 'Doorwarmen',
+      timedOut: 'Wachtlimiet bereikt',
+    },
     tasks: {
       title: "Taken",
       empty: "Geen wachtrijtaken vereisen aandacht.",
@@ -5726,6 +5731,10 @@ export default {
     "renderDocumentsDescription": "Lay-outs en onveranderlijke bewijsstukken lezen, PDF's genereren, bestanden exporteren en het generatielogboek bekijken.",
     "documentsBadge": "Documenten",
     "completionRules": "Voltooiingsregels",
+    "filamentPriority": "Filamentprioriteit",
+    "queueLoadedFilamentFirst": "Geef geladen filament voorrang",
+    "queueLoadedFilamentFirstDescription": "Geeft bij opeenvolgende automatische taken voor dezelfde toegewezen printer voorrang aan taken die bij het geladen filament passen.",
+    "queueMaxWaitHours": "Maximale wachttijd tot de normale wachtrijvolgorde (uren)",
     "concurrentUploadsTitle": "Gelijktijdige uploads",
     "concurrentUploadsDescription": "Naar hoeveel printers de wachtrij tegelijk bestanden mag verzenden. Hogere waarden voorkomen bij grotere printerparken dat één trage FTP-overdracht alles ophoudt; lagere waarden verminderen de belasting van minder krachtige hosts of netwerken.",
     "concurrentUploadsLabel": "Printers waarnaar tegelijk wordt geüpload",
@@ -7328,6 +7337,8 @@ export default {
     filament: "Filamentprofiel",
     filamentColour: "filamentkleur",
     filamentColourAuto: "Auto",
+    nozzleTemperature: "Nozzletemperatuur",
+    nozzleTemperatureHint: "Normale lagen in hele °C ({{min}}–{{max}}). Laat leeg om het profiel te gebruiken.",
     filamentSlot: "Filament {{index}} ({{type}})",
     selectPreset: "— Selecteer een preset —",
     loadingPresets: "Presets laden…",
@@ -7705,6 +7716,7 @@ export default {
     addSpool: "Spoel toevoegen",
     editSpool: "Spoel bewerken",
     copySpool: "Spoel kopiëren",
+    copySpools: "{{count}} spoelen kopiëren",
     material: "Materiaal",
     selectMaterial: "Materiaal selecteren...",
     subtype: "Subtype",

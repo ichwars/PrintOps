@@ -17,6 +17,8 @@ import io
 import json
 import zipfile
 from collections.abc import Callable
+from email import policy
+from email.parser import BytesParser
 
 import httpx
 import pytest
@@ -317,6 +319,83 @@ class TestSliceLibraryFile:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
+    @pytest.mark.parametrize("preferred", ["orcaslicer", "bambu_studio"])
+    async def test_nozzle_temperature_reaches_sidecar_in_slot_order(
+        self, async_client: AsyncClient, db_session, slice_test_setup, preferred
+    ):
+        src_path = slice_test_setup["tmp_path"] / "library" / "files" / "two-slots.3mf"
+        source = _make_3mf_with_settings(
+            {"filament_settings_id": ["First", "Second"], "filament_colour": ["#121212", "#EFEFEF"]}
+        )
+        src_path.write_bytes(source)
+        threemf = LibraryFile(
+            filename=src_path.name,
+            file_path=str(src_path.relative_to(slice_test_setup["tmp_path"])),
+            file_type="3mf",
+            file_size=len(source),
+        )
+        db_session.add(threemf)
+        filament = await db_session.get(LocalPreset, slice_test_setup["filament_id"])
+        profile = {
+            "name": "First",
+            "filament_id": "GFL99",
+            "filament_extruder_variant": ["Direct Drive Standard", "Direct Drive High Flow"],
+            "nozzle_temperature": ["205", "212"],
+            "nozzle_temperature_initial_layer": ["219", "220"],
+        }
+        filament.setting = json.dumps(profile)
+        await db_session.execute(
+            update(SettingsModel).where(SettingsModel.key == "preferred_slicer").values(value=preferred)
+        )
+        await db_session.commit()
+        await db_session.refresh(threemf)
+        captured = {}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            if not _is_slice_post(request):
+                return httpx.Response(404)
+            message = BytesParser(policy=policy.default).parsebytes(
+                f"Content-Type: {request.headers['content-type']}\r\n\r\n".encode() + request.content
+            )
+            for part in message.iter_parts():
+                if filename := part.get_filename():
+                    captured[filename] = part.get_payload(decode=True)
+            return httpx.Response(200, content=_make_3mf_with_settings())
+
+        _install_mock_sidecar(handler)
+        temps = [230, None] if preferred == "bambu_studio" else [None, 245]
+        response = await async_client.post(
+            f"/api/v1/library/files/{threemf.id}/slice",
+            json={
+                "printer_preset_id": slice_test_setup["printer_id"],
+                "process_preset_id": slice_test_setup["process_id"],
+                "filament_presets": [
+                    {"source": "local", "id": str(filament.id)},
+                    {"source": "standard", "id": "Generic PLA"},
+                ],
+                "filament_colours": ["#121212", "#EFEFEF"],
+                "nozzle_temperatures": temps,
+                "plate": 0,
+            },
+        )
+        assert response.status_code == 202, response.text
+        final = await _wait_for_job(async_client, response.json()["job_id"])
+        assert final["status"] == "completed", final
+        first, second = [json.loads(captured[f"filament_{index}.json"]) for index in (1, 2)]
+        assert first["nozzle_temperature"] == (["230", "230"] if preferred == "bambu_studio" else ["205", "212"])
+        assert first["filament_id"] == "GFL99"
+        assert first["nozzle_temperature_initial_layer"] == ["219", "220"]
+        assert first["filament_colour"] == ["#121212"]
+        assert second["inherits"] == "Generic PLA"
+        assert second.get("nozzle_temperature") == (["245"] if preferred == "orcaslicer" else None)
+        assert second["filament_colour"] == ["#EFEFEF"]
+        assert captured[src_path.name] == source
+        assert src_path.read_bytes() == source
+        await db_session.refresh(filament)
+        assert json.loads(filament.setting) == profile
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
     @pytest.mark.parametrize(
         ("bed_type", "expected"),
         [("Textured PEI Plate", "Textured PEI Plate"), ("Cool Plate (SuperTack)", "Supertack Plate")],
@@ -577,12 +656,13 @@ class TestSliceLibraryFile:
     @pytest.mark.asyncio
     @pytest.mark.integration
     @pytest.mark.parametrize(
-        ("source_printer", "target_printer", "should_retry"),
+        ("source_printer", "target_printer", "should_retry", "nozzle_temperatures"),
         [
-            ("Bambu Lab X1 Carbon", "X1C", True),
-            ("Bambu Lab P1S", "X1C", False),
-            (None, "X1C", False),
-            ("Unknown model", "Unknown model", False),
+            ("Bambu Lab X1 Carbon", "X1C", True, []),
+            ("Bambu Lab X1 Carbon", "X1C", False, [230]),
+            ("Bambu Lab P1S", "X1C", False, []),
+            (None, "X1C", False, []),
+            ("Unknown model", "Unknown model", False, []),
         ],
     )
     async def test_3mf_falls_back_to_embedded_settings_on_cli_failure(
@@ -594,6 +674,7 @@ class TestSliceLibraryFile:
         source_printer,
         target_printer,
         should_retry,
+        nozzle_temperatures,
     ):
         from backend.app.services import preset_resolver
 
@@ -652,6 +733,7 @@ class TestSliceLibraryFile:
                 "printer_preset_id": slice_test_setup["printer_id"],
                 "process_preset_id": slice_test_setup["process_id"],
                 "filament_preset_id": slice_test_setup["filament_id"],
+                "nozzle_temperatures": nozzle_temperatures,
             },
         )
         assert response.status_code == 202
@@ -666,6 +748,80 @@ class TestSliceLibraryFile:
         assert final["status"] == "completed", final
         assert final["result"]["used_embedded_settings"] is True
         assert call_count["n"] == 2  # primary + fallback retry
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    @pytest.mark.parametrize("flow", ["High Flow", "Standard", None, "sidecar failure"])
+    async def test_imported_orca_high_flow_profile_requires_matching_output(
+        self, async_client: AsyncClient, db_session, slice_test_setup, monkeypatch, flow
+    ):
+        from unittest.mock import AsyncMock
+
+        from backend.app.services import orca_profiles
+
+        monkeypatch.setattr(orca_profiles, "fetch_and_cache_base_profile", AsyncMock(return_value=None))
+        profile = {
+            "type": "machine",
+            "name": "PrintOps H2S High Flow fixture",
+            "from": "User",
+            "inherits": "Bambu Lab H2S 0.4 nozzle",
+            "printer_model": "Bambu Lab H2S",
+            "nozzle_volume_type": ["High Flow"],
+        }
+        result = await orca_profiles.import_orca_file("h2s-hf.json", json.dumps(profile).encode(), db_session)
+        assert result["imported"] == 1, result
+        await db_session.commit()
+        response = await async_client.get("/api/v1/local-presets/")
+        assert response.status_code == 200, response.text
+        preset_id = next(item["id"] for item in response.json()["printer"] if item["name"] == profile["name"])
+        path = slice_test_setup["tmp_path"] / "library" / "files" / "h2s-source.3mf"
+        path.write_bytes(
+            _make_3mf_with_settings({"printer_model": "Bambu Lab H2S", "nozzle_volume_type": ["Standard"]})
+        )
+        source = LibraryFile(
+            filename=path.name,
+            file_path=str(path.relative_to(slice_test_setup["tmp_path"])),
+            file_type="3mf",
+            file_size=path.stat().st_size,
+        )
+        db_session.add(source)
+        await db_session.commit()
+        await db_session.refresh(source)
+        captured = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            if not _is_slice_post(request):
+                return httpx.Response(404)
+            captured.append(request.content)
+            settings = {"printer_model": "Bambu Lab H2S"}
+            if flow == "sidecar failure":
+                if len(captured) == 1:
+                    return httpx.Response(500, json={"message": "Failed to slice the model"})
+                settings["nozzle_volume_type"] = ["Standard"]
+            elif flow is not None:
+                settings["nozzle_volume_type"] = [flow]
+            return httpx.Response(200, content=_make_3mf_with_settings(settings))
+
+        _install_mock_sidecar(handler)
+        response = await async_client.post(
+            f"/api/v1/library/files/{source.id}/slice",
+            json={
+                "printer_preset": {"source": "local", "id": str(preset_id)},
+                "process_preset_id": slice_test_setup["process_id"],
+                "filament_preset_id": slice_test_setup["filament_id"],
+            },
+        )
+        assert response.status_code == 202, response.text
+        final = await _wait_for_job(async_client, response.json()["job_id"])
+        assert len(captured) == 1
+        assert json.dumps(profile).encode() in captured[0]
+        if flow == "High Flow":
+            assert final["status"] == "completed", final
+        else:
+            assert final["status"] == "failed", final
+            assert final["error_status"] == 502
+            message = "Failed to slice the model" if flow == "sidecar failure" else "High Flow"
+            assert message in final["error_detail"]
 
     @pytest.mark.asyncio
     @pytest.mark.integration

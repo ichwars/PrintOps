@@ -50,6 +50,18 @@ colours. In the spool editor, **Sort by actual color** arranges the current
 catalogue search results by their displayed colours. The same control restores
 the original catalogue order.
 
+## Spoolman-Produktnamen / Spoolman product names
+
+PrintOps liest bekannte Oberflächen und Farbnamen aus dem Produktnamen, etwa
+**Matte** und **Scarlet Red** aus **Matte Scarlet Red**. Der Spoolman-Katalog
+übernimmt diese Felder in den Spulendialog. Eine an der Spule gespeicherte
+Farbe hat Vorrang. Beim Bearbeiten einer Notiz bleibt der Produktname erhalten.
+
+PrintOps reads known finishes and colours from product names. For example,
+**Matte Scarlet Red** fills the spool form with **Matte** and **Scarlet Red**.
+A colour saved on the spool takes priority. Editing a note preserves the
+product name.
+
 ## Readable notifications
 
 Ordinary error and warning toasts remain for at least ten seconds. Longer

@@ -3638,6 +3638,11 @@ export default {
 
   // Queue page
   queue: {
+    preheatProgress: {
+      preheating: 'Precalentando',
+      heatSoak: 'Estabilización térmica',
+      timedOut: 'Límite de espera alcanzado',
+    },
     tasks: {
       title: "Tareas",
       empty: "Ningún trabajo en cola requiere atención.",
@@ -5667,6 +5672,10 @@ export default {
     "renderDocumentsDescription": "Read layouts and immutable evidence, render PDFs, export artifacts and inspect the render audit.",
     "documentsBadge": "Documents",
     "completionRules": "Completion Rules",
+    "filamentPriority": "Prioridad de filamento",
+    "queueLoadedFilamentFirst": "Priorizar el filamento cargado",
+    "queueLoadedFilamentFirstDescription": "Entre trabajos automáticos consecutivos asignados a la misma impresora, prioriza los que coinciden con el filamento cargado.",
+    "queueMaxWaitHours": "Espera máxima hasta recuperar el orden normal (horas)",
     "concurrentUploadsTitle": "Concurrent Uploads",
     "concurrentUploadsDescription": "How many printers the queue may send files to at the same time. Higher values help larger farms avoid waiting for one slow FTP transfer at a time; lower values reduce load on weaker hosts or networks.",
     "concurrentUploadsLabel": "Printers uploaded to at once",
@@ -7264,6 +7273,8 @@ export default {
     filament: 'Perfil de filamento',
     filamentColour: 'color del filamento',
     filamentColourAuto: 'Automático',
+    nozzleTemperature: 'Temperatura de la boquilla',
+    nozzleTemperatureHint: 'Capas normales en °C enteros ({{min}}–{{max}}). Déjalo vacío para usar el perfil.',
     filamentSlot: 'Filamento {{index}} ({{type}})',
     selectPreset: '— Seleccione un preajuste —',
     loadingPresets: 'Cargando preajustes…',
@@ -7640,6 +7651,7 @@ useEmbedded: 'Usar los ajustes integrados del archivo',
     addSpool: 'Añadir bobina',
     editSpool: 'Editar bobina',
     copySpool: 'Copiar bobina',
+    copySpools: "Copiar {{count}} bobinas",
     material: 'Material',
     selectMaterial: 'Seleccionar material...',
     subtype: 'Subtipo',

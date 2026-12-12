@@ -3631,6 +3631,11 @@ export default {
 
   // Queue page
   queue: {
+    preheatProgress: {
+      preheating: '予熱中',
+      heatSoak: 'ヒートソーク',
+      timedOut: '待機時間の上限に到達',
+    },
     tasks: {
       title: "タスク",
       empty: "対応が必要なキュージョブはありません。",
@@ -5658,6 +5663,10 @@ export default {
     "renderDocumentsDescription": "Read layouts and immutable evidence, render PDFs, export artifacts and inspect the render audit.",
     "documentsBadge": "Documents",
     "completionRules": "Completion Rules",
+    "filamentPriority": "フィラメントの優先設定",
+    "queueLoadedFilamentFirst": "装填済みフィラメントを優先",
+    "queueLoadedFilamentFirstDescription": "同じプリンターに割り当てられた連続する自動ジョブのうち、装填済みフィラメントに合うジョブを優先します。",
+    "queueMaxWaitHours": "通常のキュー順に戻るまでの最大待ち時間（時間）",
     "concurrentUploadsTitle": "Concurrent Uploads",
     "concurrentUploadsDescription": "How many printers the queue may send files to at the same time. Higher values help larger farms avoid waiting for one slow FTP transfer at a time; lower values reduce load on weaker hosts or networks.",
     "concurrentUploadsLabel": "Printers uploaded to at once",
@@ -7255,6 +7264,8 @@ export default {
     filament: 'フィラメントプロファイル',
     filamentColour: 'フィラメント色',
     filamentColourAuto: '自動',
+    nozzleTemperature: 'ノズル温度',
+    nozzleTemperatureHint: '通常レイヤーの温度を整数の °C（{{min}}～{{max}}）で入力します。空欄の場合はプリセットの値を使います。',
     filamentSlot: 'フィラメント {{index}}（{{type}}）',
     selectPreset: '— プリセットを選択 —',
     loadingPresets: 'プリセットを読み込み中…',
@@ -7631,6 +7642,7 @@ useEmbedded: 'ファイル内蔵設定を使用',
     addSpool: 'スプールを追加',
     editSpool: 'スプールを編集',
     copySpool: 'スプールをコピー',
+    copySpools: "{{count}} 個のスプールをコピー",
     material: '素材',
     selectMaterial: '素材を選択...',
     subtype: 'サブタイプ',

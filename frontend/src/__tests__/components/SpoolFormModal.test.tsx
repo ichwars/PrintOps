@@ -691,10 +691,8 @@ describe('SpoolFormModal weightTouched', () => {
     });
 
     // Enable Quick Add mode so the quantity field appears
-    const quickAddRow = screen.getByText('Quick Add (Stock)').closest('div[class*="justify-between"]');
-    const toggleButton = quickAddRow?.querySelector('button[type="button"]');
-    expect(toggleButton).toBeTruthy();
-    fireEvent.click(toggleButton!);
+    fireEvent.click(screen.getByText('Quick Add (Stock)'));
+    expect(screen.getByRole('switch', { name: 'Quick Add (Stock)' })).toBeChecked();
 
     // Set quantity to 3 (triggers bulkCreateMutation instead of createMutation)
     const quantityContainer = screen.getByText('Quantity').closest('div');
@@ -745,10 +743,8 @@ describe('SpoolFormModal weightTouched', () => {
     });
 
     // Enable Quick Add mode so the quantity field appears
-    const quickAddRow = screen.getByText('Quick Add (Stock)').closest('div[class*="justify-between"]');
-    const toggleButton = quickAddRow?.querySelector('button[type="button"]');
-    expect(toggleButton).toBeTruthy();
-    fireEvent.click(toggleButton!);
+    fireEvent.click(screen.getByText('Quick Add (Stock)'));
+    expect(screen.getByRole('switch', { name: 'Quick Add (Stock)' })).toBeChecked();
 
     // Set quantity to 3
     const quantityContainer = screen.getByText('Quantity').closest('div');
@@ -924,6 +920,15 @@ vi.mock('../../components/spool-form/SpoolmanFilamentPicker', () => ({
         })}>
           Select Filament
         </button>
+        <button data-testid="picker-product-name" onClick={() => onSelect({
+          id: 8,
+          name: 'Matte Scarlet Red',
+          material: 'PLA',
+          subtype: 'Matte',
+          color_hex: 'AA1100',
+          color_name: 'Scarlet Red',
+          weight: 1000,
+        })}>Select product-style filament</button>
       </div>
     );
   },
@@ -983,6 +988,17 @@ describe('SpoolFormModal — SpoolmanFilamentPicker integration (T2)', () => {
     // After selection, the picker should reflect the selected ID
     await waitFor(() => {
       expect(screen.getByTestId('picker-selected-id').textContent).toBe('7');
+    });
+  });
+
+  it('uses the catalog subtype and colour when importing a product-style name', async () => {
+    render(<SpoolFormModal isOpen onClose={vi.fn()} currencySymbol="$" spoolmanMode />);
+    fireEvent.click(await screen.findByTestId('picker-product-name'));
+    fireEvent.click(screen.getByRole('button', { name: /save|add spool/i }));
+    await waitFor(() => {
+      expect(api.createSpoolmanInventorySpool).toHaveBeenCalledWith(expect.objectContaining({
+        spoolman_filament_id: 8, subtype: 'Matte', color_name: 'Scarlet Red',
+      }));
     });
   });
 
@@ -1268,6 +1284,34 @@ describe('SpoolFormModal locationIdTouched', () => {
   });
 });
 
+it('shows a selected preset product line with its subtype once on a new spool', async () => {
+  vi.mocked(api.getBuiltinFilaments).mockResolvedValueOnce([{ filament_id: 'GFA01', name: 'Bambu PLA Matte' }]);
+  render(<SpoolFormModal isOpen onClose={vi.fn()} mode="create" currencySymbol="$" />);
+  const preset = screen.getByPlaceholderText('Search filament presets...');
+  fireEvent.focus(preset);
+  fireEvent.click(await screen.findByRole('button', { name: 'Bambu PLA Matte' }));
+
+  const material = screen.getByPlaceholderText('Select material...');
+  fireEvent.focus(material);
+  fireEvent.change(material, { target: { value: 'PLA Matte' } });
+  fireEvent.click(screen.getByRole('button', { name: /^(Use custom material: )?PLA Matte$/ }));
+  expect(material).toHaveValue('PLA');
+  expect(screen.getByPlaceholderText('Basic, Matte, Silk...')).toHaveValue('Matte');
+});
+
+it('creates one spool if Quick Add quantity was hidden again', async () => {
+  vi.clearAllMocks();
+  render(<SpoolFormModal isOpen onClose={vi.fn()} mode="create" currencySymbol="$" />);
+  const quickAdd = screen.getByRole('switch', { name: 'Quick Add (Stock)' });
+  fireEvent.click(quickAdd);
+  fireEvent.change(screen.getByRole('spinbutton', { name: 'Quantity' }), { target: { value: '4' } });
+  fireEvent.click(quickAdd);
+  expect(screen.queryByRole('spinbutton', { name: 'Quantity' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Add Spool' }));
+  await waitFor(() => expect(api.createSpool).toHaveBeenCalledTimes(1));
+  expect(api.bulkCreateSpools).not.toHaveBeenCalled();
+});
+
 describe('SpoolFormModal copy mode', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -1313,6 +1357,44 @@ describe('SpoolFormModal copy mode', () => {
     await waitFor(() => {
       expect(api.createSpool).toHaveBeenCalledTimes(1);
     });
+    expect(api.updateSpool).not.toHaveBeenCalled();
+  });
+
+  it('resets the copy amount each time the modal opens', () => {
+    const form = (isOpen: boolean) => (
+      <SpoolFormModal isOpen={isOpen} onClose={vi.fn()} mode="copy" spool={existingSpool} currencySymbol="$" />
+    );
+    const { rerender } = render(form(true));
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Quantity' }), { target: { value: '3' } });
+    expect(screen.getByRole('button', { name: 'Copy 3 spools' })).toBeInTheDocument();
+
+    rerender(form(false));
+    rerender(form(true));
+
+    expect(screen.getByRole('spinbutton', { name: 'Quantity' })).toHaveValue(1);
+    expect(screen.getByRole('button', { name: 'Copy Spool' })).toBeInTheDocument();
+  });
+
+  it('creates the selected number of fresh copies and copies every saved model preset', async () => {
+    const map = [{ printer_model: 'P2S', slicer_filament: 'GFA00', slicer_filament_name: 'Bambu PLA Basic' }];
+    const copies = [99, 100].map(id => ({ ...existingSpool, id }));
+    vi.mocked(api.getSpoolFilamentPresets).mockResolvedValueOnce(map);
+    vi.mocked(api.bulkCreateSpools).mockResolvedValueOnce(copies);
+    const onSpoolsCreated = vi.fn();
+    render(<SpoolFormModal isOpen onClose={vi.fn()} mode="copy" spool={existingSpool}
+      currencySymbol="$" onSpoolsCreated={onSpoolsCreated} />);
+    const quantity = screen.getByRole('spinbutton', { name: 'Quantity' });
+    expect(quantity).toHaveValue(1);
+    fireEvent.change(quantity, { target: { value: '2' } });
+    const copy = screen.getByRole('button', { name: 'Copy 2 spools' });
+    await waitFor(() => expect(copy).toBeEnabled());
+    fireEvent.click(copy);
+
+    await waitFor(() => expect(onSpoolsCreated).toHaveBeenCalledWith(copies));
+    expect(api.bulkCreateSpools).toHaveBeenCalledWith(expect.objectContaining({ weight_used: 0 }), 2);
+    expect(api.saveSpoolFilamentPresets).toHaveBeenCalledWith(99, map);
+    expect(api.saveSpoolFilamentPresets).toHaveBeenCalledWith(100, map);
+    expect(api.createSpool).not.toHaveBeenCalled();
     expect(api.updateSpool).not.toHaveBeenCalled();
   });
 
@@ -1511,9 +1593,7 @@ it('saves a model override on every spool created in bulk', async () => {
   fireEvent.click(screen.getByRole('option', { name: 'P2S' }));
   fireEvent.click(screen.getByRole('combobox', { name: 'P2S' }));
   fireEvent.click(screen.getByRole('option', { name: 'Generic material preset' }));
-  const toggle = screen.getAllByRole('button').find(btn => btn.getAttribute('type') === 'button' &&
-    btn.className.includes('rounded-full') && btn.closest('div')?.textContent?.includes('Quick Add'))!;
-  fireEvent.click(toggle);
+  fireEvent.click(screen.getByRole('switch', { name: 'Quick Add (Stock)' }));
   fireEvent.change(screen.getByRole('spinbutton', { name: 'Quantity' }), { target: { value: '2' } });
   fireEvent.click(screen.getByRole('button', { name: 'Add Spool' }));
   await waitFor(() => expect(api.bulkCreateSpools).toHaveBeenCalled());
@@ -1584,9 +1664,7 @@ describe('SpoolFormModal retains saved targets after a model preset failure', ()
     vi.mocked(api.saveSpoolFilamentPresets).mockRejectedValueOnce(new Error('Offline'));
     render(<SpoolFormModal isOpen onClose={onClose} onSpoolsCreated={onSpoolsCreated} mode="create" currencySymbol="$" />);
     await chooseGeneric();
-    const toggle = screen.getAllByRole('button').find(btn => btn.getAttribute('type') === 'button' &&
-      btn.className.includes('rounded-full') && btn.closest('div')?.textContent?.includes('Quick Add'))!;
-    fireEvent.click(toggle);
+    fireEvent.click(screen.getByRole('switch', { name: 'Quick Add (Stock)' }));
     fireEvent.change(screen.getByRole('spinbutton', { name: 'Quantity' }), { target: { value: '2' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add Spool' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Retry saving');

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, Box, Flame, RectangleHorizontal, RefreshCw, VideoOff, WifiOff } from 'lucide-react';
-import { getAuthToken } from '../api/client';
+import { getAuthToken, type QueuePreheatStatus } from '../api/client';
+import { QueuePreheatBadge } from './QueuePreheatBadge';
 import { formatDuration, formatETA, type TimeFormat } from '../utils/date';
 import { useStreamImgRef } from '../hooks/useStreamImgRef';
 import { useCameraViewport } from '../hooks/useCameraViewport';
@@ -33,6 +34,7 @@ interface CameraTileProps {
   // ['printerStatus', id] query. All optional so existing tests don't break.
   statusMode?: CameraTileStatusMode;
   printerState?: string | null;
+  preheat?: QueuePreheatStatus | null;
   progress?: number | null;
   remainingMin?: number | null;
   layerNum?: number | null;
@@ -87,6 +89,7 @@ export function CameraTile({
   disabled = false,
   statusMode = 'off',
   printerState = null,
+  preheat = null,
   progress = null,
   remainingMin = null,
   layerNum = null,
@@ -174,8 +177,9 @@ export function CameraTile({
   const bucket = classifyState(printerState, hmsErrorCount);
   // Hide chip for idle to keep cold walls clean; always show when something
   // is happening (printing/paused/finished/error).
-  const showChip = connected && statusMode !== 'off' && bucket !== 'idle';
   const isPrintingOrPaused = bucket === 'printing' || bucket === 'paused';
+  const activePreheat = !isPrintingOrPaused && bucket !== 'error' && printerState !== 'FAILED' ? preheat : null;
+  const showChip = connected && statusMode !== 'off' && (activePreheat || bucket !== 'idle');
   const showInfoStrip = connected && statusMode === 'full' && isPrintingOrPaused;
   const fileLabel = printName ?? null;
   const progressPct = progress != null ? Math.round(progress) : null;
@@ -260,7 +264,9 @@ export function CameraTile({
       )}
 
       {/* Status chip (top-left) */}
-      {showChip && (
+      {showChip && (activePreheat ? (
+        <QueuePreheatBadge className="absolute left-2 top-2 right-16" phase={activePreheat} />
+      ) : (
         <span
           className={`absolute left-2 top-2 flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${BUCKET_CHIP_CLASS[bucket]}`}
         >
@@ -272,7 +278,7 @@ export function CameraTile({
           )}
           <span>{t(`printers.status.${bucket}`)}</span>
         </span>
-      )}
+      ))}
 
       {/* Mode indicator (top-right) */}
       <span

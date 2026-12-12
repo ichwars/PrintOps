@@ -3631,6 +3631,11 @@ export default {
   },
 
   queue: {
+    preheatProgress: {
+      preheating: 'Ön ısıtılıyor',
+      heatSoak: 'Isı dengeleme',
+      timedOut: 'Bekleme sınırına ulaşıldı',
+    },
     tasks: {
       title: "Görevler",
       empty: "Kuyrukta işlem gerektiren iş yok.",
@@ -5661,6 +5666,10 @@ export default {
     "renderDocumentsDescription": "Read layouts and immutable evidence, render PDFs, export artifacts and inspect the render audit.",
     "documentsBadge": "Documents",
     "completionRules": "Completion Rules",
+    "filamentPriority": "Filament önceliği",
+    "queueLoadedFilamentFirst": "Takılı filamenti tercih et",
+    "queueLoadedFilamentFirstDescription": "Aynı yazıcıya atanmış ardışık otomatik işlerden takılı filamente uygun olanlara öncelik verir.",
+    "queueMaxWaitHours": "Normal kuyruk sırasına dönmeden önceki en uzun bekleme (saat)",
     "concurrentUploadsTitle": "Concurrent Uploads",
     "concurrentUploadsDescription": "How many printers the queue may send files to at the same time. Higher values help larger farms avoid waiting for one slow FTP transfer at a time; lower values reduce load on weaker hosts or networks.",
     "concurrentUploadsLabel": "Printers uploaded to at once",
@@ -7244,6 +7253,8 @@ export default {
     filament: 'Filament profili',
     filamentColour: 'filament rengi',
     filamentColourAuto: 'Otomatik',
+    nozzleTemperature: 'Nozul sıcaklığı',
+    nozzleTemperatureHint: 'Normal katmanlar için tam sayı °C ({{min}}–{{max}}). Profili kullanmak için boş bırakın.',
     filamentSlot: 'Filament {{index}} ({{type}})',
     selectPreset: '— Bir ön ayar seçin —',
     loadingPresets: 'Ön ayarlar yükleniyor…',
@@ -7620,6 +7631,7 @@ useEmbeddedHint: 'Yukarıdaki profiller yerine tasarımcının ayarlarıyla (duv
     addSpool: 'Makara Ekle',
     editSpool: 'Makarayı Düzenle',
     copySpool: 'Makarayı Kopyala',
+    copySpools: "{{count}} makarayı kopyala",
     material: 'Malzeme',
     selectMaterial: 'Malzeme seç...',
     subtype: 'Alt tür',

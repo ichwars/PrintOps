@@ -24,6 +24,28 @@ describe('CameraTile', () => {
     vi.restoreAllMocks();
   });
 
+  it('shows the active queue heat soak instead of the earlier finished print', async () => {
+    const preheat = {
+      stage: 'soak' as const,
+      bed_target: 60,
+      chamber_target: 45,
+      ends_at: new Date(Date.now() + 120_000).toISOString(),
+      timed_out: true,
+    };
+    const props = { printerId: 7, printerName: 'H2D-Lab', snapshotIntervalMs: 1000, connected: true };
+    const view = render(<CameraTile {...props} mode="paused" statusMode="compact" printerState="FINISH" preheat={preheat} />);
+    await flushMicrotasks();
+    expect(screen.getByText('Heat soak')).toBeInTheDocument();
+    expect(screen.getByText('Bed 60 °C')).toBeInTheDocument();
+    expect(screen.getByText('Chamber 45 °C')).toBeInTheDocument();
+    expect(screen.getByText('Wait limit reached')).toBeInTheDocument();
+    expect(screen.queryByText('Finished')).not.toBeInTheDocument();
+
+    view.rerender(<CameraTile {...props} mode="paused" statusMode="compact" printerState="RUNNING" preheat={preheat} />);
+    expect(screen.queryByText('Heat soak')).not.toBeInTheDocument();
+    expect(screen.getByText('Printing')).toBeInTheDocument();
+  });
+
   it('assigns the stream to an attached image and releases it on unmount', async () => {
     const setSrc = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src')!.set!;
     const writes: boolean[] = [];

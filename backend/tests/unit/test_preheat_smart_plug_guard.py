@@ -21,7 +21,8 @@ def plug_guard(tmp_path, monkeypatch):
     manager._mark_auto_off_executed = AsyncMock()
     pm = MagicMock()
     pm.is_print_active.return_value = False
-    pm.get_status.return_value = SimpleNamespace(state="IDLE", temperatures={"nozzle": 20})
+    pm.get_status.return_value = SimpleNamespace(state="IDLE")
+    pm.get_cooldown_nozzle_temperature.return_value = 20
     db = AsyncMock()
     db.scalar.return_value = None
     factory = MagicMock()

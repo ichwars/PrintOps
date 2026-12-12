@@ -630,6 +630,8 @@ class TestQueueStartEndpoint:
         result = response.json()
         assert result["manual_start"] is False
         assert result["status"] == "pending"
+        await db_session.refresh(item)
+        assert item.manual_start_approved is True
 
     @pytest.mark.asyncio
     @pytest.mark.integration

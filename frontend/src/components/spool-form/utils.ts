@@ -167,6 +167,16 @@ export function extractBrandsFromPresets(presets: SlicerSetting[], localPresets?
 // stored slicer_filament code (consumed by normalize_slicer_filament during
 // slicing — kept as preset.filament_type when available so the existing
 // "GFL05"-style normalisation still resolves).
+function localPrinterNames(raw: string | null): string[] | undefined {
+  if (!raw) return undefined;
+  try {
+    const data: unknown = JSON.parse(raw);
+    return Array.isArray(data) ? data.filter((name): name is string => typeof name === 'string' && name.trim() !== '') : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function buildLocalFilamentOptions(localPresets: LocalPreset[]): FilamentOption[] {
   const filamentPresets = localPresets.filter(p => p.preset_type === 'filament');
   if (filamentPresets.length === 0) return [];
@@ -189,6 +199,7 @@ function buildLocalFilamentOptions(localPresets: LocalPreset[]): FilamentOption[
       displayName: preset.name,
       isCustom: false,
       allCodes,
+      compatible_printers: localPrinterNames(preset.compatible_printers),
     };
   });
   return options.sort((a, b) => a.displayName.localeCompare(b.displayName));

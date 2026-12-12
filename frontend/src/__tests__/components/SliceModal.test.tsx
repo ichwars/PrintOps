@@ -1205,7 +1205,7 @@ describe('SliceModal', () => {
     expect(screen.getByText(/not used by this plate/i)).toBeDefined();
   });
 
-  it('still sends both filaments to the backend even when one slot is disabled', async () => {
+  it('sends a bounded temperature only for the used slot while preserving both preset refs', async () => {
     // The auto-pick scoring fills the disabled slot from project
     // metadata — the slicer CLI requires a profile for every project
     // slot, otherwise it silently fills the gap. The disabled UI is
@@ -1265,7 +1265,17 @@ describe('SliceModal', () => {
     await waitForPrinterSelection('X1C');
 
     const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: /^Slice$/ }));
+    const temperatureSections = screen.getAllByText('Nozzle temperature');
+    expect(temperatureSections).toHaveLength(1);
+    await user.click(temperatureSections[0]);
+    const input = screen.getByRole('spinbutton', { name: /Filament 1.*Nozzle temperature/ });
+    const action = screen.getByRole('button', { name: /^Slice$/ });
+    await user.type(input, '361');
+    expect(action).toBeDisabled();
+    await user.clear(input);
+    expect(action).toBeEnabled();
+    await user.type(input, '232');
+    await user.click(action);
 
     await waitFor(() => {
       const [, body] = mockApi.sliceLibraryFile.mock.calls[0];
@@ -1273,6 +1283,7 @@ describe('SliceModal', () => {
       // 2 auto-picked with grey from the colour-match scoring.
       expect(body.filament_presets).toHaveLength(2);
       expect(body.filament_presets[0]).toEqual({ source: 'cloud', id: 'F-WHITE' });
+      expect(body.nozzle_temperatures).toEqual([232, null]);
       expect(body.filament_presets[1]).toEqual({ source: 'cloud', id: 'F-GREY' });
     });
   });
