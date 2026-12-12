@@ -192,9 +192,11 @@ class ThreeMFParser:
         """Extract metadata from 3MF file."""
         try:
             with zipfile.ZipFile(self.file_path, "r") as zf:
-                self._parse_slice_info(zf)  # Now sets self.plate_number from slice_info
+                partial_grams = self._parse_slice_info(zf)
                 self._parse_project_settings(zf)
                 self._parse_gcode_header(zf)
+                if partial_grams is not None:
+                    self.metadata.setdefault("filament_used_grams", partial_grams)
                 self._parse_3dmodel(zf)
                 self._extract_thumbnail(zf)  # Uses correct plate_number for thumbnail
 
@@ -230,8 +232,9 @@ class ThreeMFParser:
             )
         return self.metadata
 
-    def _parse_slice_info(self, zf: zipfile.ZipFile):
-        """Parse slice_info.config for print settings and printable objects."""
+    def _parse_slice_info(self, zf: zipfile.ZipFile) -> float | None:
+        """Parse the slice manifest and return a partial weight for legacy exports."""
+        partial_grams = None
         try:
             if "Metadata/slice_info.config" in zf.namelist():
                 content = zf.read("Metadata/slice_info.config").decode()
@@ -327,8 +330,12 @@ class ThreeMFParser:
 
                 if any_time_seen:
                     self.metadata["print_time_seconds"] = summed_time
-                if plate_weights and len(plate_weights) == len(plates):
-                    self.metadata["filament_used_grams"] = round(sum(plate_weights), 2)
+                if plate_weights:
+                    weight_grams = round(sum(plate_weights), 2)
+                    if len(plate_weights) == len(plates):
+                        self.metadata["filament_used_grams"] = weight_grams
+                    else:
+                        partial_grams = weight_grams
 
                 # Get filament info from filaments ACTUALLY USED in the print
                 # slice_info has <filament id="1" type="PLA" color="#FFFFFF" used_g="100" />
@@ -409,6 +416,7 @@ class ThreeMFParser:
                         self.metadata["filament_slots"] = filament_slots
         except Exception:
             pass  # Skip unparseable slice_info metadata
+        return partial_grams
 
     def _parse_project_settings(self, zf: zipfile.ZipFile):
         """Parse project settings for print configuration."""

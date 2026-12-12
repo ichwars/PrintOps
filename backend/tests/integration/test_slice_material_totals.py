@@ -18,7 +18,7 @@ def data_root(monkeypatch, tmp_path):
     monkeypatch.setattr(settings, "archive_dir", tmp_path / "archive")
 
 
-def _output(*, manifest, second_plate=False):
+def _output(*, manifest, second_plate=False, partial_manifest=False):
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("3D/3dmodel.model", "<model/>")
@@ -36,7 +36,7 @@ def _output(*, manifest, second_plate=False):
                 '<config><plate><metadata key="index" value="1"/>'
                 '<filament id="1" type="PLA" color="#EEEEEE" used_g="15.36"/>'
                 '<filament id="2" type="PLA" color="#1663D3" used_g="8.35"/>'
-                "</plate></config>",
+                "</plate>" + ("<plate/>" if partial_manifest else "") + "</config>",
             )
     return buf.getvalue()
 
@@ -66,11 +66,12 @@ async def test_two_filaments_override_first_filament_sidecar_headers(
     assert result.filament_used_mm == pytest.approx(7950.0)
 
 
-def test_file_totals_sum_all_gcode_headers_across_plates(tmp_path):
+@pytest.mark.parametrize("partial_manifest", [False, True])
+def test_file_totals_sum_all_gcode_headers_across_plates(tmp_path, partial_manifest):
     from backend.app.services.archive import ThreeMFParser
 
     path = tmp_path / "multiple.3mf"
-    path.write_bytes(_output(manifest=False, second_plate=True))
+    path.write_bytes(_output(manifest=partial_manifest, second_plate=True, partial_manifest=partial_manifest))
     parsed = ThreeMFParser(str(path), plate_number=1).parse()
     assert parsed["filament_used_grams"] == pytest.approx(26.91)
     assert parsed["filament_used_mm"] == pytest.approx(8950.0)
