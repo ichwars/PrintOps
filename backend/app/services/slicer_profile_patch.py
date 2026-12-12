@@ -7,10 +7,14 @@ import json
 import logging
 import zipfile
 from collections.abc import Sequence
+from typing import TYPE_CHECKING
 
 from backend.app.utils.archive_budget import ArchiveBudgetError, read_json_member
 from backend.app.utils.slicer_strings import first_slicer_string
 from backend.app.utils.threemf_tools import extract_project_filaments_from_3mf, supports_enabled_in_config
+
+if TYPE_CHECKING:
+    from backend.app.schemas.slicer import SliceRequest
 
 logger = logging.getLogger(__name__)
 
@@ -118,3 +122,16 @@ def patch_filament_profiles(
             changed = True
         patched.append(json.dumps(profile) if changed else raw)
     return patched
+
+
+def patch_requested_filament_profiles(
+    filament_jsons: list[str], model_bytes: bytes, request: SliceRequest
+) -> list[str]:
+    return patch_filament_profiles(
+        filament_jsons,
+        request.filament_colours,
+        model_bytes,
+        request.nozzle_temperatures,
+        initial_layer_temperatures=request.initial_layer_nozzle_temperatures,
+        flow_ratios=request.filament_flow_ratios,
+    )

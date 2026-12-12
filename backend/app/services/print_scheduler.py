@@ -550,6 +550,15 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
 
         return busy_printers
 
+    async def _home_assistant_interlocks(self, db: AsyncSession) -> dict[int, str]:
+        # Hold only printers whose configured Home Assistant sensors reported
+        # an alert. If Home Assistant is down, allow dispatch (#1148).
+        try:
+            return await ha_sensor_manager.blocked_printers(db)
+        except Exception as exc:
+            logger.warning("Home Assistant interlock check failed: %s", exc)
+            return {}
+
     async def check_queue(self) -> bool:
         """Check for prints ready to start.
 
@@ -589,26 +598,9 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
 
             upload_held = await active_upload_holds(self, db)
 
-            # Exclude Home Assistant sensor holds from dispatch (#1148).
-            # Deliberately NOT merged into busy_printers, even though that set
-            # already means "unavailable this pass". _check_auto_drying reads
-            # it as "is currently printing" and would put an idle-but-held
-            # printer down the mid-print drying path, which caps the drying
-            # temperature and skips the queue-only gating. A held printer is
-            # idle; it should dry exactly as it did before.
-            #
-            # Only sensors we actually read and found alerting appear here; see
-            # ha_sensor_manager.blocked_printers. A Home Assistant that is down
-            # holds nothing.
-            interlocked: dict[int, str] = {}
-            try:
-                interlocked = await ha_sensor_manager.blocked_printers(db)
-            except Exception as e:
-                # Never let the interlock stop the queue running. A broken
-                # lookup means no holds, not no dispatches.
-                logger.warning("Home Assistant interlock check failed: %s", e)
-                interlocked = {}
-
+            # Keep sensor holds separate from busy printers because auto-drying
+            # uses busy_printers to determine whether a printer is printing.
+            interlocked = await self._home_assistant_interlocks(db)
             drying_held = await drying_holds(self, db, printer_manager)
             skip_reasons: dict[str, int] = {}
             dispatch_ids: list[int] = []
