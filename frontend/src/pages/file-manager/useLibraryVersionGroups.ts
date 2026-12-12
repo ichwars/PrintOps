@@ -56,4 +56,3 @@ export function useLibraryVersionGroups(files: LibraryFileListItem[], highlighte
 
   return { groupedFiles, disclosureFor };
 }
-

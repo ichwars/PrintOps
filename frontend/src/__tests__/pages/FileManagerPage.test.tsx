@@ -348,7 +348,7 @@ describe('FileManagerPage', () => {
       expect(screen.getByText(/205 selected/)).toBeInTheDocument();
       fireEvent.click(screen.getByTitle('List view'));
       expect(rows()).toHaveLength(200);
-      fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+      fireEvent.click(screen.getByText('Show more', { selector: 'button' }));
       expect(rows()).toHaveLength(205);
 
       fireEvent.change(screen.getByPlaceholderText('Search files...'), { target: { value: 'part-205' } });
