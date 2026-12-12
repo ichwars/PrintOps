@@ -4,7 +4,7 @@
 
 Über **Zurücksetzen** kannst du eine optionale Notiz zum durchgeführten Wartungsschritt erfassen. Der Zähler wird erst nach Bestätigung zurückgesetzt. Die Rolle mit **Wartung lesen** kann den Verlauf öffnen und exportieren. Zum Zurücksetzen ist **Wartung bearbeiten** erforderlich.
 
-Mit **Wartungsverlauf als CSV herunterladen** exportierst du in der Statusansicht die vorhandenen Rücksetzungen aller aktiven Drucker in deinem Druckerzugriff. Die CSV enthält die IDs der Rücksetzung, des Druckers und der Aufgabe, die aktuellen Anzeigenamen sowie Zeitpunkt, Druckstunden und Notiz. Es gelten dieselben sichtbaren Aufgaben wie in der Wartungsübersicht.
+Mit **Wartungsverlauf als CSV herunterladen** exportierst du in der Statusansicht die vorhandenen Rücksetzungen aller aktiven Drucker in deinem Druckerzugriff. Die CSV enthält die IDs der Rücksetzung, des Druckers und der Aufgabe, die gespeicherten Namen sowie Zeitpunkt, Druckstunden und Notiz. Es gelten dieselben sichtbaren Aufgaben wie in der Wartungsübersicht. Die Oberfläche zeigt Standardaufgaben und Zeitangaben in der gewählten Sprache. Benutzerdefinierte Aufgabennamen und Notizen erscheinen so, wie sie eingegeben wurden.
 
 ## Wartungsintervalle nach Druckanzahl
 
@@ -16,7 +16,7 @@ Open **Maintenance → Status**, expand a printer, and select the history icon f
 
 Select **Reset** to enter an optional note about the maintenance performed. The counter resets after confirmation. A role with maintenance read access can view and export the history. Resetting requires maintenance update access.
 
-From the Status tab, **Download maintenance history CSV** exports retained resets across active printers in your printer scope. It includes the reset, printer and task IDs, current display names, timestamp, print hours and note. The same tasks as in the maintenance overview are included.
+From the Status tab, **Download maintenance history CSV** exports retained resets across active printers in your printer scope. It includes the reset, printer and task IDs, stored names, timestamp, print hours and note. The same tasks as in the maintenance overview are included. The interface displays built-in task names and durations in the selected language. Custom task names and notes appear as entered.
 
 ## Maintenance intervals by print count
 

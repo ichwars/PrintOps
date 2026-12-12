@@ -43,6 +43,7 @@ import {
 import { api } from '../api/client';
 import type { MaintenanceIntervalType, MaintenanceStatus, PrinterMaintenanceOverview, MaintenanceType, Permission } from '../api/client';
 import { getMaintenanceWikiUrl } from '../utils/maintenanceWikiUrls';
+import { formatMaintenanceDuration, formatMaintenanceInterval, maintenanceStatusLabel, maintenanceTypeLabel } from '../utils/maintenanceFormatting';
 import { downloadBlob } from '../utils/clipboard';
 import { Card, CardContent } from '../components/Card';
 import { Button } from '../components/Button';
@@ -100,74 +101,20 @@ function maintenanceIntervalOptions(t: TFunction) {
   );
 }
 
-function formatDuration(value: number, type: MaintenanceIntervalType, t?: TFunction): string {
-  if (type === 'prints') {
-    const count = Math.ceil(value);
-    return t ? t(count === 1 ? 'maintenance.onePrint' : 'maintenance.printCount', { count }) : `${count}`;
-  }
-  if (type === 'days') {
-    if (value < 1) return t ? t('common.today') : 'Today';
-    if (value === 1) return t ? t('maintenance.day') : '1 day';
-    if (value < 7) {
-      const days = Math.round(value);
-      return t ? t('maintenance.days', { count: days }) : `${days} days`;
-    }
-    // Show weeks for anything under 6 months for better precision
-    if (value < 180) {
-      const weeks = Math.round(value / 7);
-      if (weeks === 1) return t ? t('maintenance.week') : '1 week';
-      return t ? t('maintenance.weeks', { count: weeks }) : `${weeks} weeks`;
-    }
-    // 6+ months show as months
-    const months = Math.round(value / 30);
-    if (months === 1) return t ? t('maintenance.month') : '1 month';
-    return t ? t('maintenance.months', { count: months }) : `${months} months`;
-  } else {
-    // Print hours - convert to readable units
-    if (value < 1) return `${Math.round(value * 60)}m`;
-    if (value < 24) return `${value < 10 ? value.toFixed(1) : Math.round(value)}h`;
-    // 24+ hours: show as days of print time
-    const days = value / 24;
-    if (days < 7) return `${days < 2 ? days.toFixed(1) : Math.round(days)}d`;
-    // 7+ days: show as weeks of print time
-    const weeks = days / 7;
-    if (weeks < 12) return `${weeks < 2 ? weeks.toFixed(1) : Math.round(weeks)}w`;
-    // 12+ weeks: show as months of print time
-    return `${Math.round(weeks / 4)}mo`;
-  }
-}
-
-function formatIntervalLabel(value: number, type: MaintenanceIntervalType, t?: TFunction): string {
-  if (type === 'prints') return formatDuration(value, type, t);
-  if (type === 'days') {
-    if (value === 1) return t ? t('maintenance.day') : '1 day';
-    if (value === 7) return t ? t('maintenance.week') : '1 week';
-    if (value === 14) return t ? t('maintenance.weeks', { count: 2 }) : '2 weeks';
-    if (value === 30) return t ? t('maintenance.month') : '1 month';
-    if (value === 60) return t ? t('maintenance.months', { count: 2 }) : '2 months';
-    if (value === 90) return t ? t('maintenance.months', { count: 3 }) : '3 months';
-    if (value === 180) return t ? t('maintenance.months', { count: 6 }) : '6 months';
-    if (value === 365) return t ? t('maintenance.year') : '1 year';
-    return t ? t('maintenance.days', { count: value }) : `${value} days`;
-  }
-  return `${value}h`;
-}
-
-
-// Maintenance item card - cleaner, more visual design
+// Maintenance item card
 function MaintenanceCard({
   item,
   onPerform,
   onToggle,
   hasPermission,
-  t,
 }: {
   item: MaintenanceStatus;
   onPerform: (item: MaintenanceStatus) => void;
   onToggle: (id: number, enabled: boolean) => void;
   hasPermission: (permission: Permission) => boolean;
-  t: TFunction;
 }) {
+  const { t, i18n } = useTranslation();
+  const taskName = maintenanceStatusLabel(item, t);
   const [showHistory, setShowHistory] = useState(false);
   const canReadHistory = hasPermission('maintenance:read');
   const Icon = getIcon(item.maintenance_type_icon);
@@ -208,7 +155,7 @@ function MaintenanceCard({
   const getStatusText = () => {
     if (!item.enabled) return t('common.disabled');
 
-    const duration = formatDuration(Math.abs(remaining), intervalType, t);
+    const duration = formatMaintenanceDuration(Math.abs(remaining), intervalType, t, i18n.resolvedLanguage);
     if (item.is_due) return t('maintenance.overdueBy', { duration });
     if (item.is_warning) return t('maintenance.dueIn', { duration });
     return t('maintenance.timeLeft', { duration });
@@ -235,7 +182,7 @@ function MaintenanceCard({
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2">
             <h3 className={`font-medium truncate ${item.enabled ? 'text-white' : 'text-bambu-gray'}`}>
-              {item.maintenance_type_name}
+              {taskName}
             </h3>
             {intervalType === 'days' && (
               <span title={t('maintenance.timeBasedInterval')}>
@@ -298,7 +245,7 @@ function MaintenanceCard({
             <Button
               size="sm"
               variant="ghost"
-              aria-label={t('maintenance.historyForTask', { task: item.maintenance_type_name })}
+              aria-label={t('maintenance.historyForTask', { task: taskName })}
               title={t('maintenance.history')}
               onClick={() => setShowHistory(true)}
               className="min-h-11 min-w-11 !px-2 sm:min-h-8 sm:min-w-8"
@@ -331,15 +278,14 @@ function PrinterSection({
   onToggle,
   onSetHours,
   hasPermission,
-  t,
 }: {
   overview: PrinterMaintenanceOverview;
   onPerform: (item: MaintenanceStatus) => void;
   onToggle: (id: number, enabled: boolean) => void;
   onSetHours: (printerId: number, hours: number) => void;
   hasPermission: (permission: Permission) => boolean;
-  t: TFunction;
 }) {
+  const { t } = useTranslation();
   const [expanded, setExpanded] = useState(false);
   const [editingHours, setEditingHours] = useState(false);
   const [hoursInput, setHoursInput] = useState(overview.total_print_hours.toFixed(1));
@@ -460,7 +406,7 @@ function PrinterSection({
               </div>
               <div>
                 <div className={`text-sm font-medium ${nextTask.is_due ? 'text-red-700 dark:text-red-400' : 'text-amber-700 dark:text-amber-400'}`}>
-                  {nextTask.maintenance_type_name}
+                  {maintenanceStatusLabel(nextTask, t)}
                 </div>
                 <div className={`text-xs ${nextTask.is_due ? 'text-red-700/80 dark:text-red-400/70' : 'text-amber-700/80 dark:text-amber-400/70'}`}>
                   {nextTask.is_due ? t('common.overdue') : t('maintenance.dueSoon')}
@@ -482,7 +428,6 @@ function PrinterSection({
                 onPerform={onPerform}
                 onToggle={onToggle}
                 hasPermission={hasPermission}
-                t={t}
               />
             ))}
           </div>
@@ -505,7 +450,6 @@ function SettingsSection({
   onAssignType,
   onRemoveItem,
   hasPermission,
-  t,
 }: {
   overview: PrinterMaintenanceOverview[] | undefined;
   types: MaintenanceType[];
@@ -518,8 +462,9 @@ function SettingsSection({
   onAssignType: (printerId: number, typeId: number) => void;
   onRemoveItem: (itemId: number) => void;
   hasPermission: (permission: Permission) => boolean;
-  t: TFunction;
 }) {
+  const { t, i18n } = useTranslation();
+  const locale = i18n.resolvedLanguage;
   const [editingInterval, setEditingInterval] = useState<number | null>(null);
   const [intervalInput, setIntervalInput] = useState('');
   const [intervalTypeInput, setIntervalTypeInput] = useState<MaintenanceIntervalType>('hours');
@@ -792,6 +737,7 @@ function SettingsSection({
           {systemTypes.map((type) => {
             const Icon = getIcon(type.icon);
             const intervalType = type.interval_type || 'hours';
+            const taskName = maintenanceTypeLabel(type, t);
             return (
               <div key={type.id} className="bg-bambu-dark-secondary rounded-xl p-4 border border-bambu-dark-tertiary">
                 <div className="flex items-center gap-3">
@@ -799,13 +745,14 @@ function SettingsSection({
                     <Icon className="w-5 h-5 text-bambu-gray" />
                   </div>
                   <div className="flex-1 min-w-0">
-                    <div className="text-sm font-medium text-white truncate">{type.name}</div>
+                    <div className="text-sm font-medium text-white truncate">{taskName}</div>
                     <div className="text-xs text-bambu-gray mt-0.5 flex items-center gap-1">
                       {intervalType === 'days' ? <Calendar className="w-3 h-3" /> : <Timer className="w-3 h-3" />}
-                      {formatIntervalLabel(type.default_interval_hours, intervalType, t)}
+                      {formatMaintenanceInterval(type.default_interval_hours, intervalType, t, locale)}
                     </div>
                   </div>
                   <button
+                    aria-label={t('maintenance.deleteTypeConfirm', { name: taskName })}
                     onClick={() => {
                       if (!hasPermission('maintenance:delete')) return;
                       setPendingSystemDelete(type);
@@ -912,7 +859,7 @@ function SettingsSection({
                     </div>
                     <div className="text-xs text-bambu-gray mt-0.5 flex items-center gap-1">
                       {intervalType === 'days' ? <Calendar className="w-3 h-3" /> : <Timer className="w-3 h-3" />}
-                      {formatIntervalLabel(type.default_interval_hours, intervalType, t)}
+                      {formatMaintenanceInterval(type.default_interval_hours, intervalType, t, locale)}
                     </div>
                   </div>
                   <button
@@ -1026,7 +973,7 @@ function SettingsSection({
                       return (
                         <div key={item.id} className="flex items-center gap-2 p-2.5 bg-bambu-dark rounded-lg">
                           <Icon className="w-4 h-4 text-bambu-gray shrink-0" />
-                          <span className="text-xs text-bambu-gray flex-1 truncate">{item.maintenance_type_name}</span>
+                          <span className="text-xs text-bambu-gray flex-1 truncate">{maintenanceStatusLabel(item, t)}</span>
 
                           {isEditing ? (
                             <div className="flex items-center gap-1">
@@ -1068,7 +1015,7 @@ function SettingsSection({
                               className={`px-2 py-1 bg-bambu-dark-tertiary border border-bambu-dark-tertiary rounded text-xs font-medium text-white transition-colors flex items-center gap-1 ${hasPermission('maintenance:update') ? 'hover:bg-bambu-dark-secondary hover:border-bambu-green' : 'opacity-50 cursor-not-allowed'}`}
                             >
                               {intervalType === 'days' ? <Calendar className="w-3 h-3" /> : <Timer className="w-3 h-3" />}
-                              {formatIntervalLabel(item.interval_hours, intervalType, t)}
+                              {formatMaintenanceInterval(item.interval_hours, intervalType, t, locale)}
                               <Edit3 className="w-3 h-3 text-bambu-gray" />
                             </button>
                           )}
@@ -1098,7 +1045,7 @@ function SettingsSection({
       {pendingSystemDelete && (
         <ConfirmModal
           title={t('maintenance.deleteSystemTypeTitle')}
-          message={t('maintenance.deleteSystemTypeMessage', { name: pendingSystemDelete.name })}
+          message={t('maintenance.deleteSystemTypeMessage', { name: maintenanceTypeLabel(pendingSystemDelete, t) })}
           confirmText={t('common.delete')}
           cancelText={t('common.cancel')}
           variant="danger"
@@ -1277,9 +1224,9 @@ export function MaintenancePage() {
         <p className="text-bambu-gray mt-1">
           {activeTab === 'status' ? (
             <>
-              {totalDue > 0 && <span className="text-red-700 dark:text-red-400">{t('maintenance.dueCount', { count: totalDue })}</span>}
+              {totalDue > 0 && <span className="text-red-700 dark:text-red-400">{t(totalDue === 1 ? 'maintenance.dueCount' : 'maintenance.dueCount_plural', { count: totalDue })}</span>}
               {totalDue > 0 && totalWarning > 0 && ' · '}
-              {totalWarning > 0 && <span className="text-amber-700 dark:text-amber-400">{t('maintenance.warningCount', { count: totalWarning })}</span>}
+              {totalWarning > 0 && <span className="text-amber-700 dark:text-amber-400">{t(totalWarning === 1 ? 'maintenance.warningCount' : 'maintenance.warningCount_plural', { count: totalWarning })}</span>}
               {totalDue === 0 && totalWarning === 0 && <span className="text-bambu-green">{t('maintenance.allOk')}</span>}
             </>
           ) : (
@@ -1341,7 +1288,6 @@ export function MaintenancePage() {
                 onToggle={handleToggle}
                 onSetHours={handleSetHours}
                 hasPermission={hasPermission}
-                t={t}
               />
             ))
           ) : (
@@ -1379,7 +1325,6 @@ export function MaintenancePage() {
           onAssignType={(printerId, typeId) => assignTypeMutation.mutate({ printerId, typeId })}
           onRemoveItem={(itemId) => removeItemMutation.mutate(itemId)}
           hasPermission={hasPermission}
-          t={t}
         />
       )}
       {pendingReset && hasPermission('maintenance:update') && (
