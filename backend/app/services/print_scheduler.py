@@ -84,6 +84,7 @@ from backend.app.services.queue_filament_mapping import (
 from backend.app.services.queue_item_printer import drop_printer_resolved
 from backend.app.services.queue_keep_warm import QueueKeepWarm
 from backend.app.services.queue_loaded_filament import order_loaded_filament
+from backend.app.services.queue_mixed_filament import pad_p3c_mixed_ams_mapping
 from backend.app.services.queue_model_candidates import (
     LibraryRowClaims as LibraryRowClaims,
     _candidates_for as _candidates_for,
@@ -2725,7 +2726,9 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
         item.status = "printing"
         item.started_at = now_utc
         item.color_substitutions = color_substitutions
-
+        wire_ams_mapping = pad_p3c_mixed_ams_mapping(
+            ams_mapping, source_path, effective_plate_id, printer.model, item.use_ams, pre_status
+        )
         cleanup_consumed_library_files(item.id, cleanup_disk_paths)
 
         logger.info("Queue item %s: Status set to 'printing', sending print command...", item.id)
@@ -2744,15 +2747,12 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
         # capture is now driven by the stg_cur=22 transition in bambu_mqtt.py
         # ("Filament unloading", toolhead parked, bed not yet dropped) with a
         # FINISH-state fallback — no need to force a video.
-        # Start with the stored AMS/nozzle mapping and plate options.
-        # nozzle_mapping comes from slicer project_file VP intake (#1780);
-        # the MQTT builder applies it only to dual-nozzle models.
         preheat_ownership.guard_plate_clear(item.printer_id, require_plate_clear, printer_manager)
         started = printer_manager.start_print(
             item.printer_id,
             remote_filename,
             plate_id=effective_plate_id,
-            ams_mapping=ams_mapping,
+            ams_mapping=wire_ams_mapping,
             bed_levelling=item.bed_levelling,
             flow_cali=item.flow_cali,
             vibration_cali=item.vibration_cali,

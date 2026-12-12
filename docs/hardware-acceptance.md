@@ -42,6 +42,19 @@ Rohcode leer, bis der [H2C-Dispatch-Audit](h2c-nozzle-mapping-dispatch-audit.md)
 vollständig erfüllt ist. Für HS/HH und Düsendurchmesser werden die tatsächlich
 gemeldeten Werte festgehalten; Modellnamen ersetzen diese Daten nicht.
 
+## P3C-Mischfilament aus geslicten 3MF-Dateien
+
+Für [#434](https://github.com/ichwars/PrintOps/issues/434) ergänzt die Queue
+beim Start mit AMS den Platzhalter für eindeutig belegte virtuelle Slots am
+Ende der Zuordnung. Maßgeblich sind die Slicer-Metadaten der ausgewählten
+Platte. Die Regression verwendet einen synthetischen P3C-Würfel aus Bambu
+Studio 02.09.02.65 mit zwei physischen PLA-Spulen und einem virtuellen Mix.
+
+Die Geräteabnahme bleibt offen. Sie erfordert einen P3C mit dokumentiertem
+Firmware- und AMS-Stand, einen erfolgreichen Druckstart für diese Platte und
+den Nachweis, dass beide physischen Spulen wie zugeordnet verwendet werden.
+Die Bearbeitung von Mischrezepten in PrintOps bleibt separat.
+
 ## Lesende Erhebung auf der erreichbaren lokalen Installation
 
 Die Erhebung erfolgt auf einem Rechner, der die bestehende PrintOps-Installation
