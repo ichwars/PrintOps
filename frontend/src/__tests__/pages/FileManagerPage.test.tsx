@@ -374,6 +374,27 @@ describe('FileManagerPage', () => {
       }
     });
 
+    it('collapses visible versions in grid and list and exposes only returned files', async () => {
+      server.use(http.get('/api/v1/library/files', () => HttpResponse.json(mockFiles.map(file =>
+        file.id === 1 || file.id === 3 ? { ...file, variant_group_id: 7, variant_count: 3 } : file
+      ))));
+      const { container } = render(<FileManagerPage />);
+      const rows = () => container.querySelectorAll('[data-library-file-id]');
+      const versions = await screen.findByRole('button', { name: /2 versions/ });
+      expect(versions).toHaveAttribute('aria-expanded', 'false');
+      expect(rows()).toHaveLength(2);
+      fireEvent.click(versions);
+      expect(versions).toHaveAttribute('aria-expanded', 'true');
+      expect(rows()).toHaveLength(3);
+      expect(screen.getByText('Benchy')).toBeInTheDocument();
+      expect(screen.getByText('Cube')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByTitle('List view'));
+      expect(rows()).toHaveLength(3);
+      fireEvent.click(screen.getByRole('button', { name: /2 versions/ }));
+      expect(rows()).toHaveLength(2);
+    });
+
     it('opens and highlights a linked file in its current folder', async () => {
       const fetchedFolders: string[] = [];
       const linked = { ...mockFiles[0], id: 92, folder_id: 2, filename: 'linked.gcode.3mf', print_name: 'Linked print' };
@@ -852,8 +873,8 @@ describe('FileManagerPage', () => {
         )
       );
       render(<FileManagerPage />);
-      await waitFor(() => expect(screen.getByText('Benchy')).toBeInTheDocument());
-
+      const versions = await screen.findByRole('button', { name: /2 versions/ });
+      await user.click(versions);
       await user.click(screen.getByText('Benchy').closest('[data-library-file-id]') as HTMLElement);
       await user.click(await screen.findByRole('button', { name: /^Print$/ }));
 

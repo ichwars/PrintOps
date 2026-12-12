@@ -80,6 +80,8 @@ import { MoveFolderDialog } from './file-manager/MoveFolderDialog';
 import { useFolderMove } from './file-manager/useFolderMove';
 import { useLibraryFileHighlight } from './file-manager/useLibraryFileHighlight';
 import { useLibraryVisibleRows } from './file-manager/useLibraryVisibleRows';
+import { LibraryVersionDisclosure } from './file-manager/LibraryVersionDisclosure';
+import { useLibraryVersionGroups } from './file-manager/useLibraryVersionGroups';
 import { FileCard } from './file-manager/FileCard';
 import { usePageFileDrop } from '../hooks/usePageFileDrop';
 import { useAuth } from '../contexts/AuthContext';
@@ -833,8 +835,8 @@ export function FileManagerPage() {
   });
 
   const filterKey = JSON.stringify([selectedFolderId, topLevelView, searchQuery, tagFilterKey, filterType, filterUsername, sortField, sortDirection]);
-  const { visibleRows, hasMore, showMore, moreRef } = useLibraryVisibleRows(filteredAndSortedFiles, filterKey, highlightedFileId);
-
+  const { groupedFiles, disclosureFor } = useLibraryVersionGroups(filteredAndSortedFiles, highlightedFileId);
+  const { visibleRows, hasMore, showMore, moreRef } = useLibraryVisibleRows(groupedFiles, filterKey, highlightedFileId);
   const isDiskSpaceLow = useMemo(() => {
     if (!stats || !settings) return false;
     const thresholdBytes = (settings.library_disk_warning_gb || 5) * 1024 * 1024 * 1024;
@@ -1930,6 +1932,7 @@ export function FileManagerPage() {
                     file={file}
                     isSelected={selectedFiles.includes(file.id)}
                     highlighted={highlightedFileId === file.id}
+                    versionControl={<LibraryVersionDisclosure group={disclosureFor(file)} />}
                     t={t}
                     onSelect={handleFileSelect}
                     onDelete={(id) => setDeleteConfirm({ type: 'file', id })}
@@ -1942,10 +1945,6 @@ export function FileManagerPage() {
                     onPreviewDocument={setDocumentFile}
                     desktopSlicer={desktopSlicer}
                     onPreview3d={(f) => {
-                      // Content-classified sliced files open the same
-                      // full-page gcode viewer the archive card uses, so
-                      // the two paths feel consistent. STL / source 3MF
-                      // continue to use the in-app 3D model viewer modal.
                       if (isSlicedLibraryFile(f)) {
                         navigate(`/gcode-viewer?library_file=${f.id}`);
                       } else {
@@ -2028,6 +2027,7 @@ export function FileManagerPage() {
                       </div>
                       <div className="min-w-0">
                         <div className="text-sm text-white truncate">{file.print_name || file.filename}</div>
+                        <LibraryVersionDisclosure group={disclosureFor(file)} />
                         {/* #2680: last-modified date under the name, toggled from
                             the toolbar. Real on-disk mtime when known, else created_at. */}
                         {showModified && (
