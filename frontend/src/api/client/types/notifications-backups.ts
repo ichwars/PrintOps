@@ -1,6 +1,19 @@
 // Notification Provider types
 export type ProviderType = 'callmebot' | 'ntfy' | 'pushover' | 'telegram' | 'bark' | 'email' | 'discord' | 'webhook' | 'homeassistant';
 
+export type NotificationPhotoEvent =
+  | 'print_start'
+  | 'print_progress'
+  | 'first_layer_complete'
+  | 'print_complete'
+  | 'print_failed'
+  | 'print_stopped'
+  | 'print_pause_scripted'
+  | 'printer_error'
+  | 'ai_failure_detection'
+  | 'plate_not_empty'
+  | 'app_message';
+
 export interface NotificationProvider {
   id: number;
   name: string;
@@ -11,6 +24,7 @@ export interface NotificationProvider {
   on_print_start: boolean;
   on_print_confirm_request?: boolean;
   attach_photo?: boolean;
+  photo_skip_events?: NotificationPhotoEvent[];
   on_print_complete: boolean;
   on_print_failed: boolean;
   on_print_stopped: boolean;
@@ -77,6 +91,7 @@ export interface NotificationProviderCreate {
   on_print_start?: boolean;
   on_print_confirm_request?: boolean;
   attach_photo?: boolean;
+  photo_skip_events?: NotificationPhotoEvent[];
   on_print_complete?: boolean;
   on_print_failed?: boolean;
   on_print_stopped?: boolean;
@@ -136,6 +151,7 @@ export interface NotificationProviderUpdate {
   on_print_start?: boolean;
   on_print_confirm_request?: boolean;
   attach_photo?: boolean;
+  photo_skip_events?: NotificationPhotoEvent[];
   on_print_complete?: boolean;
   on_print_failed?: boolean;
   on_print_stopped?: boolean;

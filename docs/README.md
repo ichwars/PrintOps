@@ -9,6 +9,7 @@ Screenshots gehören nicht in das Repository.
 | Thema | Dokument | Inhalt |
 | --- | --- | --- |
 | Integration | [App-Nachrichten](app-notifications.md) | Eigene API-Schlüssel, freigegebene Kanäle, Druckerbereiche und Zustellgrenzen |
+| Integration | [Inhalt von Benachrichtigungen](notification-content.md) | Optionale Einstellungen für Benachrichtigungskanäle |
 | Integration | [Home Assistant MQTT Discovery](home-assistant-discovery.md) | Drucker und AMS automatisch anmelden, Status und Ereignisse auswerten |
 | Authentifizierung | [Administratorzuordnung](authentication/administrator-membership.md) | Rollen, Gruppenmitgliedschaft und Schutz des letzten aktiven Administrators |
 | Authentifizierung | [Azure Entra ID](authentication/entra-id.md) | Einrichtung der OIDC-Anmeldung mit Microsoft Entra ID |
@@ -26,6 +27,7 @@ Screenshots gehören nicht in das Repository.
 | Lager | [Lagerorte](storage-locations.md) | Datenmodell und Verhalten strukturierter Lagerorte |
 | NFC und Filament | [Mobiler NFC-Ablauf für Fremdspulen](mobile-nfc-spool-workflow.md) | Produktvorschlag für Scan-Link, Smartphone-Tag und AMS-Zuweisung |
 | Netzwerk | [Proxy-Modus](images/proxy-mode-diagram.png) | Architekturdiagramm des Proxy-Modus |
+| Drucker | [Wartungsverlauf](maintenance-history.md) | Zurücksetzen mit Notiz, Verlauf pro Aufgabe und CSV-Export |
 | Sicherheit und Release | [Release-Integrität und wöchentliche Wartung](release-security.md) | Security-Prüfungen, automatische Patch-Releases und Artefaktnachweise |
 | Sicherheit | [Alert-Triage 2026-07-23](security-alert-triage-2026-07-23.md) | Befund und Disposition der bereinigten GitHub-Sicherheitswarnungen |
 | Betrieb | [Druckbetrieb, Spulen und Geräte / Printing, spools and devices](bambuddy-november-2026.md) | Einzelaufträge, SpoolBuddy, AMS 3H, Kamerawand, WLED und Profilvorgaben (DE/EN) |

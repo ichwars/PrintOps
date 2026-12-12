@@ -633,7 +633,7 @@ class MQTTRelayService:
         threshold: float,
         unit: str = "hours",
     ):
-        """Publish maintenance usage and threshold in hours or days."""
+        """Publish maintenance usage and threshold in the configured unit."""
         if not self.enabled or not self.connected:
             return
 

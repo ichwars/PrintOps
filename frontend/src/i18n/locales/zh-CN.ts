@@ -2803,6 +2803,8 @@ export default {
     },
     // Connection status
     connection: {
+      pending: '正在检查状态…',
+      unavailable: '无法获取状态',
       connected: '已连接',
       offline: '离线',
 
@@ -4125,6 +4127,11 @@ export default {
     performMaintenance: '执行维护',
     history: '历史',
     noHistory: '无维护历史',
+    historyForTask: "历史记录：{{task}}",
+    historyCsv: "下载 CSV",
+    historyPrintHours: "打印 {{hours}} 小时",
+    resetDescription: "重置“{{task}}”的维护计数器？",
+    resetNote: "可选备注",
     editPrintHours: '编辑打印时间',
     currentHours: '当前小时数',
     // Tabs
@@ -4161,6 +4168,10 @@ export default {
     custom: '自定义',
     printHours: '打印小时数',
     calendarDays: '日历天数',
+    confirmedPrints: '已确认的打印',
+    confirmedPrintsHelp: '统计启用间隔后成功完成且可从记录中识别的打印。',
+    onePrint: '{{count}} 次打印',
+    printCount: '{{count}} 次打印',
     exampleName: '例如：更换 HEPA 过滤器',
     viewDocumentation: '查看文档',
     timeBasedInterval: '基于时间的间隔',
@@ -6957,6 +6968,8 @@ export default {
 
   // Project detail page
   projectDetail: {
+    label: '项目标签',
+    downloadLabelPdf: '下载 PDF',
     notFound: '未找到项目',
     backToProjects: '返回项目',
     export: '导出',
@@ -7024,6 +7037,7 @@ export default {
       empty: '暂无备注。点击编辑添加备注。',
     },
     files: {
+      rejected: "质检不通过",
       title: '文件',
       linkFolders: '从文件管理器链接文件夹',
       forQuickAccess: '到此项目以便快速访问。',
@@ -8969,6 +8983,7 @@ useEmbedded: '使用文件内置设置',
   notifications: {
     attachPhoto: '附加摄像头照片',
     attachPhotoHint: '包含可用快照。共享图片链接将在3天后过期。',
+    attachPhotoEvents: '附加照片的事件',
     // Provider types
     providerTypes: {
       callmebot: 'CallMeBot/WhatsApp',
@@ -9141,6 +9156,9 @@ useEmbedded: '使用文件内置设置',
     priority: '优先级',
     pushoverRetry: '紧急重试（秒）',
     pushoverExpire: '紧急过期（秒）',
+    pushoverSound: '通知提示音',
+    pushoverSoundPlaceholder: '设备默认',
+    pushoverSoundHelp: '选择内置提示音，或输入你 Pushover 账户中自定义提示音的名称，然后用“测试配置”检查。清空此栏可查看全部内置提示音。留空则使用设备的默认提示音。',
     botToken: '机器人令牌',
     chatId: '聊天 ID',
     telegramThreadId: '论坛主题 ID',

@@ -94,11 +94,7 @@ DEFAULT_LABEL_FIELDS: frozenset[LabelField] = frozenset(
 
 @dataclass
 class LabelData:
-    """Per-spool data needed to render a label.
-
-    Decoupled from the SQLAlchemy model so the same renderer serves the local
-    inventory and the Spoolman-backed inventory.
-    """
+    """Shared contents of a spooled filament, material or project label."""
 
     spool_id: int
     name: str
@@ -115,6 +111,7 @@ class LabelData:
     label_weight: int | None = None  # advertised net weight, grams
     note: str | None = None
     added: date | None = None
+    name_font: str = "Helvetica-Bold"
 
 
 def _temps_text(data: LabelData) -> str:
@@ -273,6 +270,24 @@ def _truncate_to_width(c: rl_canvas.Canvas, text: str, font: str, size: float, m
     while text and c.stringWidth(text + ell, font, size) > max_w:
         text = text[:-1]
     return text + ell if text else ell
+
+
+def _wrap_name_lines(
+    c: rl_canvas.Canvas, name: str, font: str, size: float, width: float, line_count: int
+) -> list[str]:
+    words = name.split()
+    lines = []
+    first = 0
+    while first < len(words) and len(lines) < line_count:
+        if len(lines) == line_count - 1:
+            lines.append(_truncate_to_width(c, " ".join(words[first:]), font, size, width))
+            break
+        last = first + 1
+        while last < len(words) and c.stringWidth(" ".join(words[first : last + 1]), font, size) <= width:
+            last += 1
+        lines.append(_truncate_to_width(c, " ".join(words[first:last]), font, size, width))
+        first = last
+    return lines
 
 
 def _draw_label(
@@ -458,7 +473,7 @@ def _draw_label_roomy(
         # Hex colour code — useful for telling near-identical material+colour
         # spools apart when the swatch is small or the user is colour-blind.
         ("hex", _hex_code_label(data.rgba), "Helvetica", 6.5, 1.2),
-        ("name", name if name not in repeats else "", "Helvetica-Bold", 9, 1.2),
+        ("name", name if name not in repeats else "", data.name_font, 9, 1.2),
         ("location", data.storage_location or "", "Helvetica-Oblique", 6.5, 1.2),
         ("material_number", data.material_number or "", "Helvetica", 6.5, 1.2),
         ("temps", _temps_text(data), "Helvetica", 6.5, 1.2),
@@ -468,15 +483,25 @@ def _draw_label_roomy(
     ]
 
     cursor_y = y + h - pad
-    for field, text, font, size, gap in rows:
-        if field not in fields or not text:
-            continue
+    selected_rows = [
+        (field, text, font, size, gap) for field, text, font, size, gap in rows if field in fields and text
+    ]
+    for index, (field, text, font, size, gap) in enumerate(selected_rows):
         if cursor_y - size < floor_y:
             break
         c.setFont(font, size)
-        cursor_y -= size
-        c.drawString(text_x, cursor_y, _truncate_to_width(c, text, font, size, text_w))
-        cursor_y -= gap
+        if field == "name":
+            next_rows_height = sum(row[3] + row[4] for row in selected_rows[index + 1 :])
+            available = cursor_y - floor_y - next_rows_height
+            line_count = max(1, min(3, int((available + gap) / (size + gap))))
+            lines = _wrap_name_lines(c, text, font, size, text_w, line_count)
+        else:
+            lines = [_truncate_to_width(c, text, font, size, text_w)]
+
+        for line in lines:
+            cursor_y -= size
+            c.drawString(text_x, cursor_y, line)
+            cursor_y -= gap
 
     if show_id:
         c.setFont("Helvetica-Bold", id_size)

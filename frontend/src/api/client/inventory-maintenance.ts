@@ -15,6 +15,7 @@ import type {
   LongLivedCameraToken,
   LongLivedTokenScope,
   MaintenanceHistory,
+  MaintenanceIntervalType,
   MaintenanceStatus,
   MaintenanceSummary,
   MaintenanceType,
@@ -550,7 +551,7 @@ export const inventoryMaintenanceMethods = {
   getPrinterMaintenance: (printerId: number) =>
     request<PrinterMaintenanceOverview>(`/maintenance/printers/${printerId}`),
 
-  updateMaintenanceItem: (itemId: number, data: { custom_interval_hours?: number | null; custom_interval_type?: 'hours' | 'days' | null; enabled?: boolean }) =>
+  updateMaintenanceItem: (itemId: number, data: { custom_interval_hours?: number | null; custom_interval_type?: MaintenanceIntervalType | null; enabled?: boolean }) =>
     request<MaintenanceStatus>(`/maintenance/items/${itemId}`, {
       method: 'PATCH',
       body: JSON.stringify(data),

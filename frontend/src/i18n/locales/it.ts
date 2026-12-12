@@ -2803,6 +2803,8 @@ export default {
     },
     // Connection status
     connection: {
+      pending: 'Verifica dello stato…',
+      unavailable: 'Stato non disponibile',
       connected: 'Connesso',
       offline: 'Offline',
 
@@ -4125,6 +4127,11 @@ export default {
     performMaintenance: 'Esegui manutenzione',
     history: 'Cronologia',
     noHistory: 'Nessuna cronologia manutenzione',
+    historyForTask: "Cronologia: {{task}}",
+    historyCsv: "Scarica CSV",
+    historyPrintHours: "{{hours}} ore di stampa",
+    resetDescription: "Azzerare il contatore di manutenzione per «{{task}}»?",
+    resetNote: "Nota facoltativa",
     editPrintHours: 'Modifica ore stampa',
     currentHours: 'Ore attuali',
     // Tabs
@@ -4161,6 +4168,10 @@ export default {
     custom: 'Personalizzato',
     printHours: 'Ore di stampa',
     calendarDays: 'Giorni calendario',
+    confirmedPrints: 'Stampe confermate',
+    confirmedPrintsHelp: 'Conta le stampe identificate e completate con successo dopo l’attivazione dell’intervallo.',
+    onePrint: '{{count}} stampa',
+    printCount: '{{count}} stampe',
     exampleName: 'es. Sostituisci filtro HEPA',
     viewDocumentation: 'Vedi documentazione',
     timeBasedInterval: 'Intervallo basato sul tempo',
@@ -6957,6 +6968,8 @@ export default {
 
   // Project detail page
   projectDetail: {
+    label: 'Etichetta del progetto',
+    downloadLabelPdf: 'Scarica PDF',
     notFound: 'Progetto non trovato',
     backToProjects: 'Torna a Progetti',
     export: 'Esporta',
@@ -7024,6 +7037,7 @@ export default {
       empty: 'Nessuna nota ancora. Clicca Modifica per aggiungere note.',
     },
     files: {
+      rejected: "Scartato",
       title: 'File',
       linkFolders: 'Collega cartelle dal Gestore file',
       forQuickAccess: 'a questo progetto per accesso rapido.',
@@ -8969,6 +8983,7 @@ useEmbeddedHint: 'Esegue lo slicing come impostato dal designer (pareti, riempim
   notifications: {
     attachPhoto: 'Allega foto della fotocamera',
     attachPhotoHint: 'Includi le istantanee disponibili. I link condivisi scadono dopo 3 giorni.',
+    attachPhotoEvents: 'Allega la foto per',
     // Provider types
     providerTypes: {
       callmebot: 'CallMeBot/WhatsApp',
@@ -9141,6 +9156,9 @@ useEmbeddedHint: 'Esegue lo slicing come impostato dal designer (pareti, riempim
     priority: 'Priorità',
     pushoverRetry: 'Ripetizione emergenza (s)',
     pushoverExpire: 'Scadenza emergenza (s)',
+    pushoverSound: 'Suono di notifica',
+    pushoverSoundPlaceholder: 'Predefinito del dispositivo',
+    pushoverSoundHelp: 'Scegli un suono integrato o digita il nome di un suono personalizzato del tuo account Pushover, poi verificalo con «Testa configurazione». Svuota il campo per vedere tutti i suoni integrati. Lascia vuoto per usare il suono predefinito del dispositivo.',
     botToken: 'Token del bot',
     chatId: 'ID chat',
     telegramThreadId: 'ID argomento del forum',

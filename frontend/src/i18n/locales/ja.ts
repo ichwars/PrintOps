@@ -2802,6 +2802,8 @@ export default {
     },
     // Connection status
     connection: {
+      pending: '状態を確認中…',
+      unavailable: '状態を取得できません',
       connected: '接続中',
       offline: 'オフライン',
 
@@ -4124,6 +4126,11 @@ export default {
     performMaintenance: 'メンテナンスを実施',
     history: '履歴',
     noHistory: 'メンテナンス履歴がありません',
+    historyForTask: "履歴: {{task}}",
+    historyCsv: "CSVをダウンロード",
+    historyPrintHours: "印刷時間: {{hours}} 時間",
+    resetDescription: "「{{task}}」のメンテナンスカウンターをリセットしますか？",
+    resetNote: "メモ（任意）",
     editPrintHours: '印刷時間を編集',
     currentHours: '現在の時間',
     // Tabs
@@ -4160,6 +4167,10 @@ export default {
     custom: 'カスタム',
     printHours: '印刷時間',
     calendarDays: 'カレンダー日数',
+    confirmedPrints: '確認済みの印刷',
+    confirmedPrintsHelp: '間隔を有効にした後に正常終了し、記録で識別できる印刷を数えます。',
+    onePrint: '{{count}} 件の印刷',
+    printCount: '{{count}} 件の印刷',
     exampleName: '例: HEPAフィルター交換',
     viewDocumentation: 'ドキュメントを表示',
     timeBasedInterval: '時間ベースのインターバル',
@@ -6969,6 +6980,8 @@ export default {
 
   // Project detail page
   projectDetail: {
+    label: 'プロジェクトラベル',
+    downloadLabelPdf: 'PDFをダウンロード',
     notFound: '見つかりません',
     backToProjects: 'プロジェクト一覧に戻る',
     export: 'エクスポート',
@@ -7036,6 +7049,7 @@ export default {
       empty: '<空>',
     },
     files: {
+      rejected: "不合格",
       title: 'ファイル',
       linkFolders: 'ファイルマネージャーからフォルダーをリンク',
       forQuickAccess: 'してクイックアクセスできるようにします。',
@@ -8981,6 +8995,7 @@ useEmbedded: 'ファイル内蔵設定を使用',
   notifications: {
     attachPhoto: 'カメラ写真を添付',
     attachPhotoHint: '利用可能なスナップショットを含めます。共有画像リンクは3日後に期限切れになります。',
+    attachPhotoEvents: '写真を添付するイベント',
     // Provider types
     providerTypes: {
       callmebot: 'CallMeBot/WhatsApp',
@@ -9153,6 +9168,9 @@ useEmbedded: 'ファイル内蔵設定を使用',
     priority: '優先度',
     pushoverRetry: '緊急再通知 (秒)',
     pushoverExpire: '緊急期限 (秒)',
+    pushoverSound: '通知音',
+    pushoverSoundPlaceholder: 'デバイスのデフォルト',
+    pushoverSoundHelp: '組み込みのサウンドを選ぶか、Pushover アカウントのカスタムサウンド名を入力し、「設定をテスト」で確認してください。欄を空にするとすべての組み込みサウンドが表示されます。空欄の場合はデバイスのデフォルトのサウンドが使われます。',
     botToken: 'ボットトークン',
     chatId: 'チャットID',
     telegramThreadId: 'フォーラムトピックID',

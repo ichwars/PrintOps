@@ -2840,6 +2840,8 @@ export default {
     },
     // Connection status
     connection: {
+      pending: 'Status wird abgerufen…',
+      unavailable: 'Status nicht verfügbar',
       connected: 'Verbunden',
       offline: 'Offline',
 
@@ -4162,6 +4164,11 @@ export default {
     performMaintenance: 'Wartung durchführen',
     history: 'Verlauf',
     noHistory: 'Kein Wartungsverlauf',
+    historyForTask: "Verlauf: {{task}}",
+    historyCsv: "CSV herunterladen",
+    historyPrintHours: "{{hours}} Druckstunden",
+    resetDescription: "Wartungszähler für „{{task}}“ zurücksetzen?",
+    resetNote: "Optionale Notiz",
     editPrintHours: 'Druckstunden bearbeiten',
     currentHours: 'Aktuelle Stunden',
     // Tabs
@@ -4198,6 +4205,10 @@ export default {
     custom: 'Benutzerdefiniert',
     printHours: 'Druckstunden',
     calendarDays: 'Kalendertage',
+    confirmedPrints: 'Bestätigte Drucke',
+    confirmedPrintsHelp: 'Zählt erfolgreich abgeschlossene und eindeutig protokollierte Drucke ab Aktivierung des Intervalls.',
+    onePrint: '{{count}} Druck',
+    printCount: '{{count}} Drucke',
     exampleName: 'z.B. HEPA-Filter ersetzen',
     viewDocumentation: 'Dokumentation anzeigen',
     timeBasedInterval: 'Zeitbasiertes Intervall',
@@ -7006,6 +7017,8 @@ export default {
 
   // Project detail page
   projectDetail: {
+    label: 'Projektetikett',
+    downloadLabelPdf: 'PDF herunterladen',
     notFound: 'Projekt nicht gefunden',
     backToProjects: 'Zurück zu Projekten',
     export: 'Exportieren',
@@ -7073,6 +7086,7 @@ export default {
       empty: 'Noch keine Notizen. Klicken Sie auf Bearbeiten, um Notizen hinzuzufügen.',
     },
     files: {
+      rejected: "Verworfen",
       title: 'Dateien',
       linkFolders: 'Ordner aus dem Dateimanager verknüpfen',
       forQuickAccess: 'für schnellen Zugriff auf dieses Projekt.',
@@ -7613,15 +7627,15 @@ useEmbedded: 'Datei-eigene Einstellungen verwenden',
           hint: 'Ein Etikett pro Seite; gängige DK/Brother-Rollengröße, ideal für Filament-Beutel und Lager-Etiketten.',
         },
         box: {
-          label: 'Box label (62 × 29 mm)',
+          label: 'Boxetikett (62 × 29 mm)',
           hint: 'Ein Etikett pro Seite; für Brother PT/QL und Dymo-Kleinetiketten dimensioniert.',
         },
         averyL7160: {
-          label: 'Avery L7160 — A4 sheet (38.1 × 63.5 mm × 21)',
+          label: 'Avery L7160 — A4-Bogen (38,1 × 63,5 mm × 21)',
           hint: 'EU-Bogenformat; 21 Etiketten pro A4-Seite.',
         },
         avery5160: {
-          label: 'Avery 5160 — US Letter sheet (25.4 × 66.7 mm × 30)',
+          label: 'Avery 5160 — US-Letter-Bogen (25,4 × 66,7 mm × 30)',
           hint: 'US-Bogenformat; 30 Etiketten pro Letter-Seite.',
         },
       },
@@ -9017,6 +9031,7 @@ useEmbedded: 'Datei-eigene Einstellungen verwenden',
   notifications: {
     attachPhoto: 'Kamerafoto anhängen',
     attachPhotoHint: 'Verfügbare Aufnahmen einschließen. Geteilte Bildlinks verfallen nach 3 Tagen.',
+    attachPhotoEvents: 'Foto anhängen bei',
     // Provider types
     providerTypes: {
       callmebot: 'CallMeBot/WhatsApp',
@@ -9189,6 +9204,9 @@ useEmbedded: 'Datei-eigene Einstellungen verwenden',
     priority: 'Priorität',
     pushoverRetry: 'Notfall-Wiederholung (s)',
     pushoverExpire: 'Notfall-Ablauf (s)',
+    pushoverSound: 'Benachrichtigungston',
+    pushoverSoundPlaceholder: 'Gerätestandard',
+    pushoverSoundHelp: 'Wähle einen integrierten Ton oder gib den Namen eines eigenen Tons aus deinem Pushover-Konto ein und prüfe ihn mit „Konfiguration testen“. Leere das Feld, um alle integrierten Töne zu sehen. Leer lassen, um den Standardton des Geräts zu verwenden.',
     botToken: 'Bot-Token',
     chatId: 'Chat-ID',
     telegramThreadId: 'Forum-Topic-ID',

@@ -30,7 +30,6 @@ import {
   ExternalLink,
   ShoppingCart,
   FolderOpen,
-  Download,
   Pencil,
   FileBox,
 } from 'lucide-react';
@@ -45,8 +44,9 @@ import { RichTextEditor } from '../components/RichTextEditor';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { PrintModal } from '../components/PrintModal';
 
-// Project edit modal (reused from ProjectsPage)
+import { ProjectFileStatusBadges } from '../components/ProjectFileStatusBadges';
 import { ProjectModal } from './ProjectsPage';
+import { ProjectHeaderActions } from './projects/ProjectHeaderActions';
 import { useDisplayCurrency } from '../hooks/useDisplayCurrency';
 import { isSlicedLibraryFile } from '../utils/libraryFiles';
 
@@ -208,6 +208,7 @@ export function ProjectDetailPage() {
     queryKey: ['project', projectId],
     queryFn: () => api.getProject(projectId),
     enabled: projectId > 0,
+    refetchOnWindowFocus: 'always',
   });
 
   const { data: archives, isLoading: archivesLoading } = useQuery({
@@ -246,7 +247,6 @@ export function ProjectDetailPage() {
     enabled: projectId > 0,
   });
 
-  // Group files by folder_id for the section-based render
   const filesByFolder = useMemo(() => {
     const map = new Map<number, LibraryFileListItem[]>();
     for (const file of allProjectFiles ?? []) {
@@ -488,7 +488,7 @@ export function ProjectDetailPage() {
       </div>
 
       {/* Header */}
-      <div className="flex items-start justify-between">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-center gap-4">
           <button
             onClick={() => navigate('/projects')}
@@ -510,25 +510,13 @@ export function ProjectDetailPage() {
           </div>
           <StatusBadge status={project.status} t={t} />
         </div>
-        <div className="flex gap-2">
-          <Button
-            variant="secondary"
-            onClick={handleExportProject}
-            disabled={!hasPermission('projects:read')}
-            title={!hasPermission('projects:read') ? t('projectDetail.noExportPermission') : t('projectDetail.exportProject')}
-          >
-            <Download className="w-4 h-4 mr-2" />
-            {t('projectDetail.export')}
-          </Button>
-          <Button
-            onClick={() => setShowEditModal(true)}
-            disabled={!hasPermission('projects:update')}
-            title={!hasPermission('projects:update') ? t('projectDetail.noEditPermission') : undefined}
-          >
-            <Edit3 className="w-4 h-4 mr-2" />
-            {t('common.edit')}
-          </Button>
-        </div>
+        <ProjectHeaderActions
+          projectId={project.id}
+          canRead={hasPermission('projects:read')}
+          canEdit={hasPermission('projects:update')}
+          onExport={handleExportProject}
+          onEdit={() => setShowEditModal(true)}
+        />
       </div>
 
       {/* Progress bars (if targets set) */}
@@ -1029,7 +1017,6 @@ export function ProjectDetailPage() {
                                 )}
                               </div>
 
-                              {/* Name + type badge */}
                               <div className="flex-1 min-w-0">
                                 <p className="text-sm text-white truncate" title={file.print_name || file.filename}>
                                   {file.print_name || file.filename}
@@ -1041,6 +1028,7 @@ export function ProjectDetailPage() {
                                 }`}>
                                   {file.file_type.toUpperCase()}
                                 </span>
+                                <ProjectFileStatusBadges status={project.file_print_status?.[file.id]} />
                               </div>
 
                               {/* Print actions for sliced files */}
@@ -1505,7 +1493,6 @@ export function ProjectDetailPage() {
         />
       )}
 
-      {/* Print from project */}
       {printFile && (
         <PrintModal
           mode="create"
@@ -1515,6 +1502,7 @@ export function ProjectDetailPage() {
           onClose={() => setPrintFile(null)}
           onSuccess={() => {
             setPrintFile(null);
+            queryClient.invalidateQueries({ queryKey: ['project', projectId] });
             queryClient.invalidateQueries({ queryKey: ['archives'] });
             queryClient.invalidateQueries({ queryKey: ['queue'] });
           }}

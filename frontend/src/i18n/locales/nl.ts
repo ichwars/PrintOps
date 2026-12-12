@@ -2845,6 +2845,8 @@ export default {
     },
     // Connection status
     connection: {
+      pending: 'Status controleren…',
+      unavailable: 'Status niet beschikbaar',
       connected: "Verbonden",
       offline: "Offline",
 
@@ -4181,6 +4183,11 @@ export default {
     performMaintenance: "Onderhoud uitvoeren",
     history: "Geschiedenis",
     noHistory: "Geen onderhoudsgeschiedenis",
+    historyForTask: "Geschiedenis: {{task}}",
+    historyCsv: "CSV downloaden",
+    historyPrintHours: "{{hours}} printuren",
+    resetDescription: "De onderhoudsteller voor ‘{{task}}’ terugzetten?",
+    resetNote: "Optionele notitie",
     editPrintHours: "Afdrukuren bewerken",
     currentHours: "Huidige uren",
     // Tabs
@@ -4217,6 +4224,10 @@ export default {
     custom: "Aangepast",
     printHours: "Afdrukuren",
     calendarDays: "Kalenderdagen",
+    confirmedPrints: 'Bevestigde afdrukken',
+    confirmedPrintsHelp: 'Telt succesvol voltooide en geïdentificeerde afdrukken na het inschakelen van het interval.',
+    onePrint: '{{count}} afdruk',
+    printCount: '{{count}} afdrukken',
     exampleName: "bijv. HEPA-filter vervangen",
     viewDocumentation: "Documentatie bekijken",
     timeBasedInterval: "Tijdsgebaseerd interval",
@@ -7037,6 +7048,8 @@ export default {
 
   // Project detail page
   projectDetail: {
+    label: 'Projectlabel',
+    downloadLabelPdf: 'PDF downloaden',
     notFound: "Project niet gevonden",
     backToProjects: "Terug naar Projecten",
     export: "Exporteren",
@@ -7104,6 +7117,7 @@ export default {
       empty: "Nog geen notities. Klik op Bewerken om notities toe te voegen.",
     },
     files: {
+      rejected: "Afgekeurd",
       title: "Bestanden",
       linkFolders: "Koppel mappen vanuit Bestandsbeheer",
       forQuickAccess: "aan dit project voor snelle toegang.",
@@ -9069,6 +9083,7 @@ export default {
   notifications: {
     attachPhoto: 'Camerafoto bijvoegen',
     attachPhotoHint: 'Beschikbare opnamen toevoegen. Gedeelde afbeeldingslinks verlopen na 3 dagen.',
+    attachPhotoEvents: 'Foto meesturen bij',
     // Provider types
     providerTypes: {
       callmebot: "CallMeBot/WhatsApp",
@@ -9241,6 +9256,9 @@ export default {
     priority: "Prioriteit",
     pushoverRetry: "Noodherhaling (s)",
     pushoverExpire: "Noodverval (s)",
+    pushoverSound: 'Meldingsgeluid',
+    pushoverSoundPlaceholder: 'Standaard van apparaat',
+    pushoverSoundHelp: 'Kies een ingebouwd geluid of typ de naam van een eigen geluid uit je Pushover-account en controleer het met \'Configuratie testen\'. Maak het veld leeg om alle ingebouwde geluiden te zien. Laat leeg om het standaardgeluid van het apparaat te gebruiken.',
     botToken: "Bottoken",
     chatId: "Chat-ID",
     telegramThreadId: "Forumtopic-ID",

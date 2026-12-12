@@ -2776,6 +2776,8 @@ export default {
       connectionFailedNotAdded: '프린터에 연결할 수 없습니다. IP, 시리얼 번호, 액세스 코드를 확인하세요. 프린터가 추가되지 않았습니다.'
     },
     connection: {
+      pending: '상태 확인 중…',
+      unavailable: '상태를 확인할 수 없음',
       connected: '연결됨',
       offline: '오프라인'
     ,
@@ -4052,6 +4054,11 @@ export default {
     performMaintenance: '유지보수 수행',
     history: '기록',
     noHistory: '유지보수 기록 없음',
+    historyForTask: "기록: {{task}}",
+    historyCsv: "CSV 다운로드",
+    historyPrintHours: "인쇄 시간 {{hours}}시간",
+    resetDescription: "“{{task}}”의 유지 관리 카운터를 초기화할까요?",
+    resetNote: "선택 메모",
     editPrintHours: '인쇄 시간 편집',
     currentHours: '현재 시간',
     statusTab: '상태',
@@ -4084,6 +4091,10 @@ export default {
     custom: '사용자 지정',
     printHours: '인쇄 시간',
     calendarDays: '달력 일수',
+    confirmedPrints: '확인된 인쇄',
+    confirmedPrintsHelp: '간격 활성화 후 성공적으로 완료되고 기록에서 식별된 인쇄를 집계합니다.',
+    onePrint: '인쇄 {{count}}회',
+    printCount: '인쇄 {{count}}회',
     exampleName: '예: HEPA 필터 교체',
     viewDocumentation: '문서 보기',
     timeBasedInterval: '시간 기반 간격',
@@ -6769,6 +6780,8 @@ export default {
     }
   },
   projectDetail: {
+    label: '프로젝트 라벨',
+    downloadLabelPdf: 'PDF 다운로드',
     notFound: '프로젝트를 찾을 수 없음',
     backToProjects: '프로젝트로 돌아가기',
     export: '내보내기',
@@ -6836,6 +6849,7 @@ export default {
       empty: '아직 메모가 없습니다. 편집을 클릭하여 메모를 추가하세요.'
     },
     files: {
+      rejected: "불합격",
       title: '파일',
       linkFolders: '파일 관리자에서 폴더 연결',
       forQuickAccess: '빠른 접근을 위해 이 프로젝트에 연결합니다.',
@@ -8706,6 +8720,7 @@ useEmbedded: '파일의 내장 설정 사용',
   notifications: {
     attachPhoto: '카메라 사진 첨부',
     attachPhotoHint: '사용 가능한 사진을 포함합니다. 공유 이미지 링크는 3일 후 만료됩니다.',
+    attachPhotoEvents: '사진을 첨부할 이벤트',
     providerTypes: {
       callmebot: 'CallMeBot/WhatsApp',
       ntfy: 'ntfy',
@@ -8864,6 +8879,9 @@ useEmbedded: '파일의 내장 설정 사용',
     priority: '우선순위',
     pushoverRetry: '긴급 재알림 (초)',
     pushoverExpire: '긴급 만료 (초)',
+    pushoverSound: '알림음',
+    pushoverSoundPlaceholder: '기기 기본값',
+    pushoverSoundHelp: '기본 제공 사운드를 선택하거나 Pushover 계정의 사용자 지정 사운드 이름을 입력한 뒤 \'구성 테스트\'로 확인하세요. 필드를 비우면 모든 기본 제공 사운드가 표시됩니다. 비워 두면 기기의 기본 사운드가 사용됩니다.',
     botToken: '봇 토큰',
     chatId: '채팅 ID',
     telegramThreadId: '포럼 주제 ID',

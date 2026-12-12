@@ -26,6 +26,7 @@ import type {
   ProjectExport,
   ProjectImport,
   ProjectListItem,
+  SpoolLabelTemplate,
   ProjectUpdate,
   TimelineEvent,
   WarehouseNumberSequence,
@@ -319,6 +320,21 @@ export const businessProjectsMethods = {
   // Timeline
   getProjectTimeline: (projectId: number, limit = 50) =>
     request<TimelineEvent[]>(`/projects/${projectId}/timeline?limit=${limit}`),
+
+  downloadProjectLabel: async (projectId: number, template: Exclude<SpoolLabelTemplate, 'custom'>): Promise<Blob> => {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (authToken) headers.Authorization = `Bearer ${authToken}`;
+    const response = await fetch(`${API_BASE}/projects/${projectId}/label`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ template }),
+    });
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({}));
+      throw new ApiError(typeof error.detail === 'string' ? error.detail : `HTTP ${response.status}`, response.status);
+    }
+    return response.blob();
+  },
 
   // Project Export/Import
   exportProjectJson: (projectId: number) =>

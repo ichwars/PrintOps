@@ -109,6 +109,53 @@ it('opts in to AMS drying completion per provider', async () => {
   await waitFor(() => expect(captured).toMatchObject({ on_ams_drying_complete: true }));
 });
 
+it('saves a custom Pushover sound with built-in choices available', async () => {
+  let captured: unknown;
+  server.use(
+    http.patch('*/api/v1/notifications/1', async ({ request }) => {
+      captured = await request.json();
+      return HttpResponse.json({ id: 1 });
+    }),
+  );
+  const user = userEvent.setup();
+  render(
+    <AddNotificationModal
+      provider={buildProvider({ provider_type: 'pushover', config: { user_key: 'fixture', app_token: 'fixture' } })}
+      onClose={() => undefined}
+    />,
+  );
+  const sound = await screen.findByRole('combobox', { name: /notification sound/i });
+  const suggestions = document.getElementById(sound.getAttribute('list') ?? '');
+  expect(suggestions?.querySelector('option[value="siren"]')).toBeInTheDocument();
+  await user.type(sound, 'workshop bell');
+  await user.click(screen.getByRole('button', { name: /^save$/i }));
+  await waitFor(() => expect(captured).toMatchObject({ config: { sound: 'workshop bell' } }));
+});
+
+it('preserves photo attachments for other events when progress images are deselected', async () => {
+  let captured: unknown;
+  server.use(
+    http.patch('*/api/v1/notifications/1', async ({ request }) => {
+      captured = await request.json();
+      return HttpResponse.json({ id: 1 });
+    }),
+  );
+  const user = userEvent.setup();
+  render(<AddNotificationModal provider={buildProvider()} onClose={() => undefined} />);
+  const photos = await screen.findByRole('group', { name: 'Attach the photo to' });
+  const progress = within(photos).getByRole('checkbox', { name: 'Progress' });
+  const complete = within(photos).getByRole('checkbox', { name: 'Print Complete' });
+  expect(progress).toBeChecked();
+  await user.click(progress);
+  expect(progress).not.toBeChecked();
+  expect(complete).toBeChecked();
+  await user.click(screen.getByRole('button', { name: /^save$/i }));
+  await waitFor(() => expect(captured).toMatchObject({
+    attach_photo: true,
+    photo_skip_events: ['print_progress'],
+  }));
+});
+
 describe('AddNotificationModal — ntfy Priority (#990)', () => {
   it('renders the ntfy Priority section listing only enabled events', async () => {
     render(<AddNotificationModal provider={buildProvider()} onClose={() => undefined} />);
@@ -363,7 +410,7 @@ describe('AddNotificationModal — AI Failure Detection toggle (#1794)', () => {
   it('renders the toggle in the Printer Status section', async () => {
     render(<AddNotificationModal provider={buildProvider()} onClose={() => undefined} />);
 
-    expect(await screen.findByText('AI Failure Detection')).toBeInTheDocument();
+    expect(await screen.findByRole('switch', { name: 'AI Failure Detection' })).toBeInTheDocument();
   });
 
   it('persists on_ai_failure_detection on save (and does NOT touch on_printer_error)', async () => {
@@ -379,9 +426,7 @@ describe('AddNotificationModal — AI Failure Detection toggle (#1794)', () => {
     const user = userEvent.setup();
     render(<AddNotificationModal provider={buildProvider()} onClose={onClose} />);
 
-    const label = await screen.findByText('AI Failure Detection');
-    const row = label.closest('div.flex')!;
-    const toggle = within(row).getByRole('switch');
+    const toggle = await screen.findByRole('switch', { name: 'AI Failure Detection' });
     await user.click(toggle);
 
     await user.click(screen.getByRole('button', { name: /^save$/i }));

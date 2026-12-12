@@ -1,11 +1,16 @@
-"""Repair duplicate printer maintenance assignments before enforcing uniqueness."""
+"""Upgrade printer maintenance baselines and repair duplicate assignments."""
 
-from sqlalchemy import text
+from sqlalchemy import inspect, text
 
 
 async def migrate_printer_maintenance(conn) -> None:
     if conn.dialect.name == "postgresql":
         await conn.execute(text("LOCK TABLE printer_maintenance IN SHARE ROW EXCLUSIVE MODE"))
+    columns = await conn.run_sync(lambda sync: inspect(sync).get_columns("printer_maintenance"))
+    if not any(column["name"] == "last_performed_prints" for column in columns):
+        await conn.execute(
+            text("ALTER TABLE printer_maintenance ADD COLUMN last_performed_prints INTEGER NOT NULL DEFAULT 0")
+        )
     rows = (
         await conn.execute(
             text(

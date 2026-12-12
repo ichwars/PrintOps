@@ -75,3 +75,17 @@ async def test_non_emergency_priority_omits_retry_and_expire(service_with_captur
     assert ok
     assert "retry" not in client.last_data
     assert "expire" not in client.last_data
+
+
+@pytest.mark.parametrize(
+    ("sound", "expected"),
+    [("siren", "siren"), (" workshop bell ", "workshop bell"), ("none", "none"), ("  ", None), (None, None)],
+)
+async def test_sound_is_optional_for_pushover(service_with_capture, sound, expected):
+    service, client = service_with_capture
+    ok, _ = await service._send_pushover({**BASE_CONFIG, "sound": sound}, "T", "M")
+    assert ok
+    if expected is None:
+        assert "sound" not in client.last_data
+    else:
+        assert client.last_data["sound"] == expected

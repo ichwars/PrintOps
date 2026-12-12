@@ -2803,6 +2803,8 @@ export default {
     },
     // Connection status
     connection: {
+      pending: '正在檢查狀態…',
+      unavailable: '無法取得狀態',
       connected: '已連線',
       offline: '離線',
 
@@ -4125,6 +4127,11 @@ export default {
     performMaintenance: '執行維護',
     history: '歷史',
     noHistory: '無維護歷史',
+    historyForTask: "歷史記錄：{{task}}",
+    historyCsv: "下載 CSV",
+    historyPrintHours: "列印 {{hours}} 小時",
+    resetDescription: "重設「{{task}}」的維護計數器？",
+    resetNote: "選填備註",
     editPrintHours: '編輯列印時間',
     currentHours: '目前小時數',
     // Tabs
@@ -4161,6 +4168,10 @@ export default {
     custom: '自訂',
     printHours: '列印小時數',
     calendarDays: '日曆天數',
+    confirmedPrints: '已確認的列印',
+    confirmedPrintsHelp: '計算啟用間隔後成功完成且可從記錄中識別的列印。',
+    onePrint: '{{count}} 次列印',
+    printCount: '{{count}} 次列印',
     exampleName: '例如：更換 HEPA 過濾器',
     viewDocumentation: '檢視說明文件',
     timeBasedInterval: '基於時間的間隔',
@@ -6957,6 +6968,8 @@ export default {
 
   // Project detail page
   projectDetail: {
+    label: '專案標籤',
+    downloadLabelPdf: '下載 PDF',
     notFound: '未找到專案',
     backToProjects: '返回專案',
     export: '匯出',
@@ -7024,6 +7037,7 @@ export default {
       empty: '尚無備註。點選編輯新增備註。',
     },
     files: {
+      rejected: "品檢未通過",
       title: '檔案',
       linkFolders: '從檔案管理器連結資料夾',
       forQuickAccess: '到此項目以便快速存取。',
@@ -8969,6 +8983,7 @@ useEmbedded: '使用檔案內建設定',
   notifications: {
     attachPhoto: '附加攝影機照片',
     attachPhotoHint: '包含可用快照。共享圖片連結將在3天後到期。',
+    attachPhotoEvents: '附加照片的事件',
     // Provider types
     providerTypes: {
       callmebot: 'CallMeBot/WhatsApp',
@@ -9141,6 +9156,9 @@ useEmbedded: '使用檔案內建設定',
     priority: '優先順序',
     pushoverRetry: '緊急重試（秒）',
     pushoverExpire: '緊急到期（秒）',
+    pushoverSound: '通知音效',
+    pushoverSoundPlaceholder: '裝置預設',
+    pushoverSoundHelp: '選擇內建音效，或輸入你 Pushover 帳戶中自訂音效的名稱，然後用「測試設定」確認。清空此欄可查看全部內建音效。留空則使用裝置的預設音效。',
     botToken: '機器人權杖',
     chatId: '聊天 ID',
     telegramThreadId: '論壇主題 ID',

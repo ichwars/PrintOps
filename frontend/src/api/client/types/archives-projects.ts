@@ -324,6 +324,14 @@ export interface ProjectProductionDestination {
   location_id: number;
 }
 
+export interface ProjectFilePrintStatus {
+  queued: number;
+  printing: number;
+  completed: number;
+  failed: number;
+  rejected: number;
+}
+
 export interface Project {
   id: number;
   name: string;
@@ -349,6 +357,7 @@ export interface Project {
   updated_at: string;
   stats?: ProjectStats;
   rollup_stats?: ProjectStats | null;
+  file_print_status?: Record<number, ProjectFilePrintStatus>;
   url: string | null;  // External link rendered next to project name on the card (#1155)
   cover_image_filename: string | null;  // Filename within project attachments dir (#1155)
 }

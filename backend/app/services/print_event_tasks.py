@@ -285,13 +285,16 @@ async def check_print_maintenance(
             if items_needing_attention:
                 for item in attention:
                     try:
+                        current_value = item.hours_since_maintenance
+                        if item.interval_type == "days":
+                            current_value = item.days_since_maintenance
+                        elif item.interval_type == "prints":
+                            current_value = item.prints_since_maintenance
                         await mqtt_relay.on_maintenance_alert(
                             printer_id=printer_id,
                             printer_name=printer_name,
                             maintenance_type=item.maintenance_type_name,
-                            current_value=item.days_since_maintenance
-                            if item.interval_type == "days"
-                            else item.hours_since_maintenance,
+                            current_value=current_value,
                             threshold=item.interval_hours,
                             unit=item.interval_type,
                         )

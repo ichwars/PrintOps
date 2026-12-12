@@ -2803,6 +2803,8 @@ export default {
     },
     // Connection status
     connection: {
+      pending: 'Verificando o status…',
+      unavailable: 'Status indisponível',
       connected: 'Conectado',
       offline: 'Offline',
 
@@ -4125,6 +4127,11 @@ export default {
     performMaintenance: 'Realizar Manutenção',
     history: 'Histórico',
     noHistory: 'Nenhum histórico de manutenção',
+    historyForTask: "Histórico: {{task}}",
+    historyCsv: "Baixar CSV",
+    historyPrintHours: "{{hours}} horas de impressão",
+    resetDescription: "Redefinir o contador de manutenção de “{{task}}”?",
+    resetNote: "Nota opcional",
     editPrintHours: 'Editar Horas de Impressão',
     currentHours: 'Horas Atuais',
     // Tabs
@@ -4161,6 +4168,10 @@ export default {
     custom: 'Personalizado',
     printHours: 'Horas de Impressão',
     calendarDays: 'Dias de Calendário',
+    confirmedPrints: 'Impressões confirmadas',
+    confirmedPrintsHelp: 'Conta as impressões identificadas e concluídas com êxito após a ativação do intervalo.',
+    onePrint: '{{count}} impressão',
+    printCount: '{{count}} impressões',
     exampleName: 'ex., Substituir Filtro HEPA',
     viewDocumentation: 'Ver documentação',
     timeBasedInterval: 'Intervalo baseado em tempo',
@@ -6957,6 +6968,8 @@ export default {
 
   // Project detail page
   projectDetail: {
+    label: 'Etiqueta do projeto',
+    downloadLabelPdf: 'Baixar PDF',
     notFound: 'Projeto não encontrado',
     backToProjects: 'Voltar para Projetos',
     export: 'Exportar',
@@ -7024,6 +7037,7 @@ export default {
       empty: 'Nenhuma nota ainda. Clique em Editar para adicionar notas.',
     },
     files: {
+      rejected: "Reprovado",
       title: 'Arquivos',
       linkFolders: 'Vincular pastas do Gerenciador de Arquivos',
       forQuickAccess: 'a este projeto para acesso rápido.',
@@ -8969,6 +8983,7 @@ useEmbedded: 'Usar as configurações internas do arquivo',
   notifications: {
     attachPhoto: 'Anexar foto da câmera',
     attachPhotoHint: 'Incluir capturas disponíveis. Os links compartilhados expiram após 3 dias.',
+    attachPhotoEvents: 'Anexar a foto em',
     // Provider types
     providerTypes: {
       callmebot: 'CallMeBot/WhatsApp',
@@ -9141,6 +9156,9 @@ useEmbedded: 'Usar as configurações internas do arquivo',
     priority: 'Prioridade',
     pushoverRetry: 'Repetição de emergência (s)',
     pushoverExpire: 'Expiração de emergência (s)',
+    pushoverSound: 'Som da notificação',
+    pushoverSoundPlaceholder: 'Padrão do dispositivo',
+    pushoverSoundHelp: 'Escolha um som integrado ou digite o nome de um som personalizado da sua conta Pushover e confira com "Testar Configuração". Limpe o campo para ver todos os sons integrados. Deixe vazio para usar o som padrão do dispositivo.',
     botToken: 'Token do Bot',
     chatId: 'ID do Chat',
     telegramThreadId: 'ID do tópico do fórum',

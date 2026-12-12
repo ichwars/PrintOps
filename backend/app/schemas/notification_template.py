@@ -35,7 +35,7 @@ class EventType(StrEnum):
 
 # Available variables for each event type
 EVENT_VARIABLES: dict[str, list[str]] = {
-    "print_start": ["printer", "filename", "estimated_time", "eta", "timestamp", "app_name"],
+    "print_start": ["printer", "filename", "estimated_time", "eta", "submitted_by", "timestamp", "app_name"],
     "print_complete": [
         "archive_id",
         "run_id",
@@ -45,6 +45,7 @@ EVENT_VARIABLES: dict[str, list[str]] = {
         "filament_grams",
         "filament_details",
         "finish_photo_url",
+        "submitted_by",
         "timestamp",
         "app_name",
     ],
@@ -59,6 +60,7 @@ EVENT_VARIABLES: dict[str, list[str]] = {
         "progress",
         "reason",
         "finish_photo_url",
+        "submitted_by",
         "timestamp",
         "app_name",
     ],
@@ -72,6 +74,7 @@ EVENT_VARIABLES: dict[str, list[str]] = {
         "filament_details",
         "progress",
         "finish_photo_url",
+        "submitted_by",
         "timestamp",
         "app_name",
     ],

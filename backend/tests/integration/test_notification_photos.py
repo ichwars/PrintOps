@@ -55,6 +55,59 @@ async def test_provider_photo_preference_round_trips_and_defaults_enabled(async_
     assert updated.json()["attach_photo"] is False
 
 
+async def test_selected_photo_events_can_be_saved_and_reset(async_client):
+    base = {"name": "Photos", "provider_type": "ntfy", "config": {"topic": "photos"}}
+    created = await async_client.post("/api/v1/notifications/", json=base)
+    assert created.status_code == 200
+    assert created.json()["photo_skip_events"] == []
+
+    url = f"/api/v1/notifications/{created.json()['id']}"
+    updated = await async_client.patch(url, json={"photo_skip_events": ["print_progress"]})
+    assert updated.status_code == 200
+    assert (await async_client.get(url)).json()["photo_skip_events"] == ["print_progress"]
+    rejected = await async_client.patch(url, json={"photo_skip_events": ["invalid"]})
+    assert rejected.status_code == 422
+    assert (await async_client.get(url)).json()["photo_skip_events"] == ["print_progress"]
+    reset = await async_client.patch(url, json={"photo_skip_events": []})
+    assert reset.json()["photo_skip_events"] == []
+
+
+async def test_photo_skip_events_are_local_to_each_provider_and_event(db_session, monkeypatch, jpeg):
+    keep = NotificationProvider(
+        name="Keep pictures", provider_type="ntfy", config='{"topic":"keep"}', attach_photo=True
+    )
+    skip = NotificationProvider(
+        name="Skip progress pictures", provider_type="ntfy", config='{"topic":"skip"}', attach_photo=True
+    )
+    skip.photo_skip_events = ["print_progress"]
+    db_session.add_all([keep, skip])
+    await db_session.commit()
+    requests = []
+
+    def transport(request):
+        requests.append(request)
+        return httpx.Response(200, json={"id": "sent"})
+
+    photo = "https://photo.example/fixture.jpg"
+    service = NotificationService()
+    async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as client:
+        monkeypatch.setattr(service, "_get_client", AsyncMock(return_value=client))
+        for event in ("print_progress", "print_complete"):
+            await service._send_to_providers(
+                [skip, keep],
+                "Print",
+                f"Current snapshot: {photo}",
+                db_session,
+                event,
+                image_data=jpeg,
+                variables={"finish_photo_url": photo},
+            )
+
+    assert [request.method for request in requests] == ["POST", "PUT", "PUT", "PUT"]
+    assert photo.encode() not in requests[0].content
+    assert all(request.content == jpeg for request in requests[1:])
+
+
 @pytest.fixture
 async def photo_grant(db_session, tmp_path, monkeypatch, jpeg):
     monkeypatch.setattr(settings, "base_dir", tmp_path)

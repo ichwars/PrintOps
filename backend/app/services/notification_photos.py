@@ -61,6 +61,24 @@ def _read_photo(path: Path) -> bytes | None:
         return None
 
 
+def provider_allows_photo(provider, event_type: str | None) -> bool:
+    return getattr(provider, "attach_photo", True) is not False and event_type not in (
+        getattr(provider, "photo_skip_events", None) or ()
+    )
+
+
+def provider_photo_payload(provider, event_type: str | None, title: str, message: str, variables: dict | None):
+    """Apply image preferences before sending, logging or digest fan-out."""
+    variables = dict(variables or {})
+    if not provider_allows_photo(provider, event_type):
+        for field in ("finish_photo_url", "_notification_photo_url"):
+            url = variables.pop(field, None)
+            if isinstance(url, str) and url:
+                title = title.replace(url, "")
+                message = message.replace(url, "")
+    return title, message, variables
+
+
 async def external_photo_base(db: AsyncSession) -> str | None:
     from backend.app.api.routes.settings import get_setting
 

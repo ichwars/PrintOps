@@ -2843,6 +2843,8 @@ export default {
     },
     // Connection status
     connection: {
+      pending: 'Checking status…',
+      unavailable: 'Status unavailable',
       connected: 'Connected',
       offline: 'Offline',
 
@@ -4179,6 +4181,11 @@ export default {
     performMaintenance: 'Perform Maintenance',
     history: 'History',
     noHistory: 'No maintenance history',
+    historyForTask: "History: {{task}}",
+    historyCsv: "Download CSV",
+    historyPrintHours: "{{hours}} print hours",
+    resetDescription: "Reset the maintenance counter for “{{task}}”?",
+    resetNote: "Optional note",
     editPrintHours: 'Edit Print Hours',
     currentHours: 'Current Hours',
     // Tabs
@@ -4215,6 +4222,10 @@ export default {
     custom: 'Custom',
     printHours: 'Print Hours',
     calendarDays: 'Calendar Days',
+    confirmedPrints: 'Confirmed Prints',
+    confirmedPrintsHelp: 'Counts successfully completed and identified prints after the interval is enabled.',
+    onePrint: '{{count}} print',
+    printCount: '{{count}} prints',
     exampleName: 'e.g., Replace HEPA Filter',
     viewDocumentation: 'View documentation',
     timeBasedInterval: 'Time-based interval',
@@ -7035,6 +7046,8 @@ export default {
 
   // Project detail page
   projectDetail: {
+    label: 'Project label',
+    downloadLabelPdf: 'Download PDF',
     notFound: 'Project not found',
     backToProjects: 'Back to Projects',
     export: 'Export',
@@ -7102,6 +7115,7 @@ export default {
       empty: 'No notes yet. Click Edit to add notes.',
     },
     files: {
+      rejected: "Rejected",
       title: 'Files',
       linkFolders: 'Link folders from the File Manager',
       forQuickAccess: 'to this project for quick access.',
@@ -9067,6 +9081,7 @@ export default {
   notifications: {
     attachPhoto: 'Attach camera photo',
     attachPhotoHint: 'Include available snapshots. Shared image links expire after 3 days.',
+    attachPhotoEvents: 'Attach the photo to',
     // Provider types
     providerTypes: {
       callmebot: 'CallMeBot/WhatsApp',
@@ -9239,6 +9254,9 @@ export default {
     priority: 'Priority',
     pushoverRetry: 'Emergency Retry (s)',
     pushoverExpire: 'Emergency Expire (s)',
+    pushoverSound: 'Notification Sound',
+    pushoverSoundPlaceholder: 'Device default',
+    pushoverSoundHelp: 'Pick a built-in sound or type the name of a custom sound from your Pushover account, then use Test Configuration to check it. Clear the field to see every built-in sound. Leave empty to use the device\'s default sound.',
     botToken: 'Bot Token',
     chatId: 'Chat ID',
     telegramThreadId: 'Forum Topic ID',

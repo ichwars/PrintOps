@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, String, Text, func
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.app.core.database import Base
@@ -17,7 +17,7 @@ class MaintenanceType(Base):
     name: Mapped[str] = mapped_column(String(100))
     description: Mapped[str | None] = mapped_column(Text)
     default_interval_hours: Mapped[float] = mapped_column(Float, default=100.0)
-    # Interval type: "hours" (print hours) or "days" (calendar days)
+    # Interval unit: print hours, calendar days, or confirmed print runs.
     interval_type: Mapped[str] = mapped_column(String(20), default="hours")
     icon: Mapped[str | None] = mapped_column(String(50))  # Icon name for UI
     wiki_url: Mapped[str | None] = mapped_column(String(500))  # Documentation link
@@ -50,6 +50,7 @@ class PrinterMaintenance(Base):
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     last_performed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     last_performed_hours: Mapped[float] = mapped_column(Float, default=0.0)  # Hours at last reset
+    last_performed_prints: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
 
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
@@ -60,6 +61,15 @@ class PrinterMaintenance(Base):
     history: Mapped[list["MaintenanceHistory"]] = relationship(
         back_populates="printer_maintenance", cascade="all, delete-orphan"
     )
+
+
+class PrinterMaintenancePrint(Base):
+    """Stable identity of one confirmed print completion for maintenance counting."""
+
+    __tablename__ = "printer_maintenance_prints"
+
+    printer_id: Mapped[int] = mapped_column(ForeignKey("printers.id", ondelete="CASCADE"), primary_key=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime, primary_key=True)
 
 
 class MaintenanceHistory(Base):

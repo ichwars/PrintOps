@@ -5,10 +5,12 @@ import { localDateKey } from '../utils/date';
 
 interface PrintCalendarProps {
   printDates: string[]; // Array of ISO date strings
-  months?: number; // How many months to show (default 3)
+  dateFrom?: string; // Local YYYY-MM-DD
+  dateTo?: string;
+  months?: number; // Rolling window when no start date is selected
 }
 
-export function PrintCalendar({ printDates, months = 3 }: PrintCalendarProps) {
+export function PrintCalendar({ printDates, dateFrom, dateTo, months = 3 }: PrintCalendarProps) {
   const { t: translateInterface } = useTranslation();
   const containerRef = useRef<HTMLDivElement>(null);
   const [containerWidth, setContainerWidth] = useState(0);
@@ -27,22 +29,27 @@ export function PrintCalendar({ printDates, months = 3 }: PrintCalendarProps) {
     return () => observer.disconnect();
   }, []);
 
-  const { weeks, monthLabels, printCounts } = useMemo(() => {
+  const { weeks, monthLabels, printCounts, maxCount } = useMemo(() => {
+    // Use local noon so stepping by days also works where DST skips midnight.
+    const endDate = dateTo ? new Date(dateTo + 'T12:00:00') : new Date();
+    endDate.setHours(12, 0, 0, 0);
+    const startDate = dateFrom ? new Date(dateFrom + 'T12:00:00') : new Date(endDate);
+    if (!dateFrom) startDate.setMonth(startDate.getMonth() - months);
+    const firstDay = localDateKey(startDate);
+    const lastDay = localDateKey(endDate);
     // Count prints per day. Bucket by local-tz YYYY-MM-DD so an evening
     // print in a negative-UTC-offset region (e.g. CDT) doesn't get
     // attributed to "tomorrow's" UTC cell while its label renders as
     // today (#1446).
     const counts: Record<string, number> = {};
-    printDates.forEach((date) => {
+    let maxCount = 1;
+    for (const date of printDates) {
       const day = localDateKey(date);
-      if (day) counts[day] = (counts[day] || 0) + 1;
-    });
-
-    // Generate weeks for the last N months
-    const today = new Date();
-    const startDate = new Date(today);
-    startDate.setMonth(startDate.getMonth() - months);
-    startDate.setDate(startDate.getDate() - startDate.getDay()); // Start from Sunday
+      if (day >= firstDay && day <= lastDay) {
+        counts[day] = (counts[day] || 0) + 1;
+        maxCount = Math.max(maxCount, counts[day]);
+      }
+    }
 
     const weeks: Date[][] = [];
     const monthLabels: { month: string; weekIndex: number }[] = [];
@@ -52,7 +59,7 @@ export function PrintCalendar({ printDates, months = 3 }: PrintCalendarProps) {
     const current = new Date(startDate);
     let weekIndex = 0;
 
-    while (current <= today) {
+    while (current <= endDate) {
       if (current.getDay() === 0 && currentWeek.length > 0) {
         weeks.push(currentWeek);
         currentWeek = [];
@@ -76,10 +83,8 @@ export function PrintCalendar({ printDates, months = 3 }: PrintCalendarProps) {
       weeks.push(currentWeek);
     }
 
-    return { weeks, monthLabels, printCounts: counts };
-  }, [printDates, months]);
-
-  const maxCount = Math.max(1, ...Object.values(printCounts));
+    return { weeks, monthLabels, printCounts: counts, maxCount };
+  }, [printDates, dateFrom, dateTo, months]);
 
   const getColor = (count: number) => {
     if (count === 0) return 'bg-bambu-dark';
@@ -102,22 +107,25 @@ export function PrintCalendar({ printDates, months = 3 }: PrintCalendarProps) {
   // Clamp cell size between 8 and 20 pixels
   const cellSize = Math.max(8, Math.min(20, calculatedCellSize));
   const fontSize = cellSize <= 10 ? 10 : 12;
+  const scrollable = containerWidth > 0 && dayLabelWidth + 4 + numWeeks * (cellSize + gap) > containerWidth;
+  const visibleMonthLabels = monthLabels.filter(({ weekIndex }, index) => {
+    const next = monthLabels[index + 1];
+    return !next || (next.weekIndex - weekIndex) * (cellSize + gap) >= 24;
+  });
 
   return (
-    <div ref={containerRef} className="w-full flex justify-center">
+    <div
+      ref={containerRef}
+      className="w-full min-w-0 overflow-x-auto"
+      tabIndex={scrollable ? 0 : undefined}
+      role={scrollable ? 'region' : undefined}
+      aria-label={scrollable ? translateInterface('stats.printActivity') : undefined}
+    >
       {containerWidth > 0 && (
-        <div>
-          {/* Month labels */}
-          <div className="flex mb-1" style={{ marginLeft: dayLabelWidth + 4 }}>
-            {monthLabels.map(({ month, weekIndex }, i) => (
-              <div
-                key={i}
-                className="text-bambu-gray"
-                style={{
-                  fontSize,
-                  marginLeft: i === 0 ? 0 : `${(weekIndex - (monthLabels[i - 1]?.weekIndex || 0)) * (cellSize + gap) - 24}px`,
-                }}
-              >
+        <div className="w-max mx-auto">
+          <div className="grid mb-1" style={{ marginLeft: dayLabelWidth + 6, gridAutoColumns: cellSize, columnGap: gap }}>
+            {visibleMonthLabels.map(({ month, weekIndex }) => (
+              <div key={weekIndex} className="text-bambu-gray" style={{ fontSize, gridColumn: weekIndex + 1 }}>
                 {month}
               </div>
             ))}

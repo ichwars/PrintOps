@@ -2802,6 +2802,8 @@ export default {
     },
     // Bağlantı durumu
     connection: {
+      pending: 'Durum denetleniyor…',
+      unavailable: 'Durum alınamıyor',
       connected: 'Bağlı',
       offline: 'Çevrimdışı',
 
@@ -4126,6 +4128,11 @@ export default {
     performMaintenance: 'Bakım Gerçekleştir',
     history: 'Geçmiş',
     noHistory: 'Bakım geçmişi yok',
+    historyForTask: "Geçmiş: {{task}}",
+    historyCsv: "CSV indir",
+    historyPrintHours: "{{hours}} saat baskı",
+    resetDescription: "“{{task}}” için bakım sayacı sıfırlansın mı?",
+    resetNote: "İsteğe bağlı not",
     editPrintHours: 'Baskı Saatlerini Düzenle',
     currentHours: 'Mevcut Saat',
     // Sekmeler
@@ -4162,6 +4169,10 @@ export default {
     custom: 'Özel',
     printHours: 'Baskı Saatleri',
     calendarDays: 'Takvim Günleri',
+    confirmedPrints: 'Doğrulanmış baskılar',
+    confirmedPrintsHelp: 'Aralık etkinleştirildikten sonra başarıyla tamamlanan ve tanımlanan baskıları sayar.',
+    onePrint: '{{count}} baskı',
+    printCount: '{{count}} baskı',
     exampleName: 'örn., HEPA Filtresini Değiştir',
     viewDocumentation: 'Dokümantasyonu görüntüle',
     timeBasedInterval: 'Zaman tabanlı aralık',
@@ -6958,6 +6969,8 @@ export default {
 
   // Proje detay sayfası
   projectDetail: {
+    label: 'Proje etiketi',
+    downloadLabelPdf: 'PDF indir',
     notFound: 'Proje bulunamadı',
     backToProjects: 'Projelere Dön',
     export: 'Dışa Aktar',
@@ -7025,6 +7038,7 @@ export default {
       empty: 'Henüz not yok. Not eklemek için Düzenle\'ye tıklayın.',
     },
     files: {
+      rejected: "Reddedildi",
       title: 'Dosyalar',
       linkFolders: 'Dosya Yöneticisinden klasörleri bağla',
       forQuickAccess: 'hızlı erişim için bu projeye.',
@@ -8942,6 +8956,7 @@ useEmbeddedHint: 'Yukarıdaki profiller yerine tasarımcının ayarlarıyla (duv
   notifications: {
     attachPhoto: 'Kamera fotoğrafı ekle',
     attachPhotoHint: 'Mevcut görüntüleri ekleyin. Paylaşılan resim bağlantıları 3 gün sonra sona erer.',
+    attachPhotoEvents: 'Fotoğrafın ekleneceği olaylar',
     providerTypes: {
       callmebot: 'CallMeBot/WhatsApp',
       ntfy: 'ntfy',
@@ -9100,6 +9115,9 @@ useEmbeddedHint: 'Yukarıdaki profiller yerine tasarımcının ayarlarıyla (duv
     priority: 'Öncelik',
     pushoverRetry: 'Acil tekrar (sn)',
     pushoverExpire: 'Acil süre sonu (sn)',
+    pushoverSound: 'Bildirim sesi',
+    pushoverSoundPlaceholder: 'Cihaz varsayılanı',
+    pushoverSoundHelp: 'Yerleşik bir ses seçin veya Pushover hesabınızdaki özel bir sesin adını yazın, ardından "Yapılandırmayı Test Et" ile kontrol edin. Tüm yerleşik sesleri görmek için alanı temizleyin. Cihazın varsayılan sesini kullanmak için boş bırakın.',
     botToken: 'Bot Belirteci',
     chatId: 'Sohbet ID',
     telegramThreadId: 'Forum konu ID',

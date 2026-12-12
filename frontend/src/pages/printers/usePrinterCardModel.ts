@@ -187,7 +187,7 @@ const [isSavingRoi, setIsSavingRoi] = useState(false);
 
 const [plateCheckLightWasOff, setPlateCheckLightWasOff] = useState(false);
 
-const { data: status } = useQuery({
+const { data: status, isError: statusFailed } = useQuery({
     queryKey: ['printerStatus', printer.id],
     queryFn: () => api.getPrinterStatus(printer.id),
     refetchInterval: 30000, // Fallback polling, WebSocket handles real-time
@@ -1421,7 +1421,7 @@ const footerIconButtonClass = '!h-8 !min-h-8 !w-8 !px-0 !py-0';
     editingRoi, setEditingRoi, isSavingRoi, status,
     firmwareInfo, loadedFilamentTypes, loadedFilaments, loadedVariants,
     filamentInfo, slotPresets, amsLabels, refetchAmsLabels,
-    wifiSignal, isConnected, amsExtruderMap, amsData,
+    wifiSignal, isConnected, statusFailed, amsExtruderMap, amsData,
     effectiveTrayNow, expectedTray, previousTray, runoutGuidance,
     smartPlug, scriptPlugs, plugStatus, queueCount,
     currentPrintUser, lastPrint, needsPlateClear, showClearPlateButton,

@@ -338,7 +338,7 @@ describe('useWebSocket hook', () => {
       expect(cachedData.state).toBe('RUNNING'); // Updated
     });
 
-    it('invalidates archives on print_complete message', async () => {
+    it('invalidates archives and project details on print_complete message', async () => {
       vi.useFakeTimers();
       vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
         cb(0);
@@ -375,6 +375,7 @@ describe('useWebSocket hook', () => {
 
       expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['archives'] });
       expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['archiveStats'] });
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['project'] });
 
       vi.useRealTimers();
       vi.unstubAllGlobals();

@@ -22,12 +22,14 @@ from backend.app.models.notification_template import DEFAULT_TEMPLATES, Notifica
 from backend.app.services.notification_delivery import NotificationDelivery
 from backend.app.services.notification_digests import NotificationDigests
 from backend.app.services.notification_discord import send_discord
+from backend.app.services.notification_photos import provider_allows_photo, provider_photo_payload
 from backend.app.services.notification_plain_text import escape_markdown, send_parts, slack_app_payloads, split_text
 from backend.app.services.notification_provider_response import (
     _looks_like_cloudflare_challenge as _looks_like_cloudflare_challenge,
 )
 from backend.app.services.notification_quality import NotificationQualityEvents
 from backend.app.services.notification_queue_events import NotificationQueueEvents
+from backend.app.services.notification_submitter import print_submitter_name
 from backend.app.services.notification_telegram import send_telegram
 from backend.app.utils.tray_ids import EXTERNAL_AMS_ID, is_ams_ht_id, unit_label
 
@@ -340,14 +342,7 @@ class NotificationService(NotificationQueueEvents, NotificationQualityEvents, No
     async def _send_pushover(
         self, config: dict, title: str, message: str, image_data: bytes | None = None
     ) -> tuple[bool, str]:
-        """Send notification via Pushover.
-
-        Args:
-            config: Provider configuration with user_key, app_token, priority
-            title: Notification title
-            message: Notification body
-            image_data: Optional JPEG image bytes to attach (max 2.5MB)
-        """
+        """Send a Pushover message with optional sound and JPEG attachment."""
         user_key = config.get("user_key", "").strip()
         app_token = config.get("app_token", "").strip()
         try:
@@ -366,6 +361,10 @@ class NotificationService(NotificationQueueEvents, NotificationQualityEvents, No
             "message": message,
             "priority": priority,
         }
+
+        sound = config.get("sound")
+        if isinstance(sound, str) and (sound := sound.strip()):
+            data["sound"] = sound
 
         # Emergency priority (2) keeps re-alerting until acknowledged, so
         # Pushover requires retry/expire. Only send them at priority 2.
@@ -748,18 +747,6 @@ class NotificationService(NotificationQueueEvents, NotificationQualityEvents, No
         else:
             return False, _opaque_http_failure(response, label="Home Assistant endpoint")
 
-    @staticmethod
-    def _provider_photo_payload(provider, title: str, message: str, variables: dict | None):
-        """Apply one provider's preference before transport, logs or digest fan-out."""
-        variables = dict(variables or {})
-        if getattr(provider, "attach_photo", True) is False:
-            for field in ("finish_photo_url", "_notification_photo_url"):
-                url = variables.pop(field, None)
-                if isinstance(url, str) and url:
-                    title = title.replace(url, "")
-                    message = message.replace(url, "")
-        return title, message, variables
-
     async def _send_to_provider(
         self,
         provider: NotificationProvider,
@@ -778,12 +765,12 @@ class NotificationService(NotificationQueueEvents, NotificationQualityEvents, No
             logger.info("Skipping notification to %s - quiet hours active", provider.name)
             return True, "Skipped - quiet hours"
 
-        title, message, variables = self._provider_photo_payload(provider, title, message, variables)
+        title, message, variables = provider_photo_payload(provider, event_type, title, message, variables)
         config = json.loads(provider.config) if isinstance(provider.config, str) else provider.config
         outcome_urls = (variables or {}).get("_outcome_urls")
         quality_context = (variables or {}).get("_telegram_quality_context")
         image_url = (variables or {}).get("_notification_photo_url")
-        if getattr(provider, "attach_photo", True) is False:
+        if not provider_allows_photo(provider, event_type):
             image_data, image_url = None, None
         # Internal action/image metadata does not enter generic webhook fields.
         variables = {
@@ -959,7 +946,7 @@ class NotificationService(NotificationQueueEvents, NotificationQualityEvents, No
             and not variables.get("_notification_photo_url")
             and any(
                 provider.provider_type in {"homeassistant", "bark", "webhook"}
-                and getattr(provider, "attach_photo", True) is not False
+                and provider_allows_photo(provider, event_type)
                 for provider in providers
             )
         ):
@@ -977,8 +964,8 @@ class NotificationService(NotificationQueueEvents, NotificationQualityEvents, No
                 logger.warning("Could not publish notification image; sending available text/attachments")
         outcomes: dict[int, NotificationDelivery] = {}
         for provider in providers:
-            provider_title, provider_message, provider_variables = self._provider_photo_payload(
-                provider, title, message, variables
+            provider_title, provider_message, provider_variables = provider_photo_payload(
+                provider, event_type, title, message, variables
             )
             try:
                 # Always send notification immediately
@@ -1117,7 +1104,9 @@ class NotificationService(NotificationQueueEvents, NotificationQualityEvents, No
             image_data = archive_data.get("image_data")
 
         logger.info("Found %s providers for print_start: %s", len(providers), [p.name for p in providers])
+        variables["submitted_by"] = await print_submitter_name(db, archive_data)
         title, message = await self._build_message_from_template(db, "print_start", variables)
+        del variables["submitted_by"]
         await self._send_to_providers(
             providers,
             title,
@@ -1227,7 +1216,9 @@ class NotificationService(NotificationQueueEvents, NotificationQualityEvents, No
             image_data = archive_data.get("image_data")
 
         logger.info("Found %s providers for %s: %s", len(providers), event_field, [p.name for p in providers])
+        variables["submitted_by"] = await print_submitter_name(db, archive_data)
         title, message = await self._build_message_from_template(db, event_type, variables)
+        del variables["submitted_by"]
         await self._send_to_providers(
             providers,
             title,
