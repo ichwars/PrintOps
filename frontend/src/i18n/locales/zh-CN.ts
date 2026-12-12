@@ -3632,6 +3632,11 @@ export default {
 
   // Queue page
   queue: {
+    preheatProgress: {
+      preheating: '预热中',
+      heatSoak: '热浸',
+      timedOut: '已达到等待时间上限',
+    },
     tasks: {
       title: "待办事项",
       empty: "队列中没有需要处理的任务。",

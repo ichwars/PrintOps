@@ -137,7 +137,16 @@ export interface LongLivedCameraToken {
 
 export type LongLivedTokenScope = 'camera_stream' | 'camwall' | 'overlay';
 
+export interface QueuePreheatStatus {
+  stage: 'preheat' | 'soak';
+  bed_target: number;
+  chamber_target: number;
+  ends_at: string;
+  timed_out: boolean;
+}
+
 export interface CamWallPrinter {
+  queue_preheat?: QueuePreheatStatus | null;
   id: number;
   name: string;
   camera_rotation: number;
@@ -359,6 +368,7 @@ export interface FilaSwitchState {
 }
 
 export interface PrinterStatus {
+  queue_preheat?: QueuePreheatStatus | null;
   id: number;
   name: string;
   connected: boolean;

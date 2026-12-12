@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field, field_serializer, field_validator, model_
 
 from backend.app.core.logging_filters import redact_camera_url
 from backend.app.schemas.not_null import IgnoresNullForRequiredColumns
+from backend.app.schemas.preheat_status import QueuePreheatStatus
 from backend.app.services.equipment_costs import calculate_hourly_rate, calculate_residual_value
 from backend.app.utils.printer_models import supports_nozzle_flow_type
 
@@ -505,6 +506,7 @@ class PrinterStatus(BaseModel):
     progress: float | None = None
     remaining_time: int | None = None
     next_pause: NextPause | None = None
+    queue_preheat: QueuePreheatStatus | None = None
     layer_num: int | None = None
     total_layers: int | None = None
     temperatures: dict | None = None

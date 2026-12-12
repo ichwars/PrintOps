@@ -3631,6 +3631,11 @@ export default {
 
   // Queue page
   queue: {
+    preheatProgress: {
+      preheating: '予熱中',
+      heatSoak: 'ヒートソーク',
+      timedOut: '待機時間の上限に到達',
+    },
     tasks: {
       title: "タスク",
       empty: "対応が必要なキュージョブはありません。",

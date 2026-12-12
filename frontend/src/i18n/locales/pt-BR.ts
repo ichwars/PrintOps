@@ -3632,6 +3632,11 @@ export default {
 
   // Queue page
   queue: {
+    preheatProgress: {
+      preheating: 'Pré-aquecendo',
+      heatSoak: 'Estabilização térmica',
+      timedOut: 'Limite de espera atingido',
+    },
     tasks: {
       title: "Tarefas",
       empty: "Nenhum trabalho na fila precisa de atenção.",

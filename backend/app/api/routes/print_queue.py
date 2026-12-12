@@ -20,6 +20,7 @@ from backend.app.api.queue_validation import (
 )
 from backend.app.api.routes.library_variants import normalize_model_name, resolve_variant_model
 from backend.app.api.routes.queue_copy import router as queue_copy_router
+from backend.app.api.routes.queue_preheat import router as queue_preheat_router
 from backend.app.core.auth import (
     OwnershipAccess,
     RequirePermissionIfAuthEnabled,
@@ -70,6 +71,7 @@ from backend.app.schemas.print_queue import (
 from backend.app.services.archive_plate_estimates import queue_source_estimate
 from backend.app.services.filament_deficit import compute_deficit_for_queue_item
 from backend.app.services.filament_requirements import overrides_for_plate
+from backend.app.services.preheat_display import preheat_for_queue_item
 from backend.app.services.print_batch import (
     BatchDispatchError,
     batch_dispatch_lock,
@@ -108,6 +110,7 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/queue", tags=["queue"])
 router.include_router(queue_copy_router)
+router.include_router(queue_preheat_router)
 
 
 def _ensure_queue_printer_access(user: User | None, item: PrintQueueItem) -> None:
@@ -267,14 +270,12 @@ def _enrich_response(item: PrintQueueItem, shortest_first: bool | None = None) -
     required_filament_types_parsed = _queue_json_list(item.required_filament_types)
     filament_overrides_parsed = _queue_json_list(item.filament_overrides)
 
-    # Parse the opaque H2C rack slicer-pick JSON retained from project_file (#1780).
     nozzle_mapping_parsed = None
     if item.nozzle_mapping:
         try:
             nozzle_mapping_parsed = json.loads(item.nozzle_mapping)
         except json.JSONDecodeError:
             nozzle_mapping_parsed = None
-
     nozzles_info_parsed = None
     if item.nozzles_info:
         try:
@@ -296,6 +297,7 @@ def _enrich_response(item: PrintQueueItem, shortest_first: bool | None = None) -
         "required_filament_types": required_filament_types_parsed,
         "filament_overrides": filament_overrides_parsed,
         "waiting_reason": item.waiting_reason,
+        "queue_preheat": preheat_for_queue_item(item.id),
         "wait_requires_attention": bool(item.waiting_reason and not asks_nothing_new(item.waiting_reason)),
         "archive_id": item.archive_id,
         "library_file_id": item.library_file_id,
@@ -1919,10 +1921,8 @@ async def start_queue_item(
     if not item:
         raise HTTPException(404, "Queue item not found")
 
-    # Ownership check — softer than /cancel because /start is the entry point
-    # for #1670's VP-import flow: an unowned item is claimable by the first
-    # _OWN holder who clicks ▶, and the route below credits them as owner.
-    # An item with a DIFFERENT owner → 403.
+    # Starting an unowned VP upload claims it for the first permitted user.
+    # Another user's existing job requires all-item permission.
     if not can_modify_all and user is not None:
         if item.created_by_id is not None and item.created_by_id != user.id:
             raise HTTPException(403, "You can only start your own queue items")

@@ -1,3 +1,5 @@
+import type { QueuePreheatStatus } from './diagnostics-printers';
+
 // Smart Plug types
 export interface SmartPlug {
   id: number;
@@ -319,6 +321,7 @@ export interface PrintQueueItem {
   required_filament_types: string[] | null;  // Required filament types for model-based assignment
   waiting_reason: string | null;  // Why a pending job hasn't started yet
   wait_requires_attention?: boolean;
+  queue_preheat?: QueuePreheatStatus | null;
   variants?: Array<{
     library_file_id: number;
     filename: string;

@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+from collections.abc import Awaitable, Callable
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -11,6 +12,7 @@ from backend.app.models.print_queue import PrintQueueItem
 from backend.app.models.printer import Printer
 from backend.app.services.bambu_ftp import _upload_deadline
 from backend.app.services.preheat_chamber import chamber_target_for_plate
+from backend.app.services.preheat_display import display_preheat
 from backend.app.services.preheat_ownership import current_preheat_lease, preheat_ownership
 from backend.app.services.printer_manager import supports_airduct, supports_chamber_heater, supports_chamber_temp
 from backend.app.utils.threemf_tools import extract_bed_temperature_from_3mf
@@ -190,60 +192,77 @@ async def preheat_and_soak(
         except Exception as exc:
             logger.warning("Queue item %s: preheat chamber M141 failed: %s", item.id, exc)
 
-    # Wait for convergence. Bed warm-up is fast (~5 min from cold); chamber
-    # via M141 takes a few minutes; chamber via bed radiation can take 20+.
-    # Poll every 3s — frequent enough for responsive logging without
-    # spamming the MQTT state stream. The "converged" predicate is:
-    #   bed reached target (within 2°C tolerance for floating-point + heater hysteresis),
-    #   AND
-    #   chamber phase satisfied (no chamber phase, no sensor, or sensor reached target).
+    active_chamber_target = chamber_target if do_chamber else 0
+    with display_preheat(printer.id, item.id, bed_target, active_chamber_target, max_wait) as display:
+        timed_out = await _wait_for_temperature(
+            printer_manager,
+            printer.id,
+            item.id,
+            bed_target,
+            active_chamber_target,
+            has_sensor,
+            max_wait,
+            display.wait,
+            display.finish_requested.is_set,
+        )
+        if soak_seconds > 0 and not display.finish_requested.is_set():
+            logger.info("Queue item %s: preheat soak — holding for %ds", item.id, soak_seconds)
+            display.set_soak(soak_seconds, timed_out)
+            await display.wait(soak_seconds)
+
+    logger.info("Queue item %s: preheat complete — proceeding to upload", item.id)
+
+
+async def _wait_for_temperature(
+    printer_manager,
+    printer_id: int,
+    item_id: int,
+    bed_target: int,
+    chamber_target: int,
+    has_sensor: bool,
+    max_wait: int,
+    wait: Callable[[float], Awaitable[None]],
+    finish_requested: Callable[[], bool],
+) -> bool:
+    """Return whether the time limit was reached before the live targets converged."""
     BED_TOLERANCE = 2.0
     CHAMBER_TOLERANCE = 2.0
     POLL_INTERVAL = 3.0
     deadline = asyncio.get_event_loop().time() + max_wait
 
-    while True:
-        state = printer_manager.get_status(printer.id)
+    while not finish_requested():
+        state = printer_manager.get_status(printer_id)
         if state is None:
-            logger.warning("Queue item %s: preheat lost state during wait", item.id)
-            break
+            logger.warning("Queue item %s: preheat lost state during wait", item_id)
+            return False
 
         temps = state.temperatures or {}
         bed_now = float(temps.get("bed", 0) or 0)
         chamber_now = float(temps.get("chamber", 0) or 0)
         bed_ok = bed_now >= bed_target - BED_TOLERANCE
 
-        if not do_chamber:
-            chamber_ok = True  # phase disabled or model has neither sensor nor heater
-        elif not has_sensor:
-            chamber_ok = True  # P1S etc — can't read, rely on soak timer only
-        else:
-            chamber_ok = chamber_now >= chamber_target - CHAMBER_TOLERANCE
+        chamber_ok = not has_sensor or not chamber_target or chamber_now >= chamber_target - CHAMBER_TOLERANCE
 
         if bed_ok and chamber_ok:
             logger.info(
                 "Queue item %s: preheat target reached (bed=%.1f chamber=%.1f) — entering soak",
-                item.id,
+                item_id,
                 bed_now,
                 chamber_now,
             )
-            break
+            return False
 
         if asyncio.get_event_loop().time() >= deadline:
             logger.info(
                 "Queue item %s: preheat max_wait reached (bed=%.1f/%d chamber=%.1f/%d) — falling through to soak",
-                item.id,
+                item_id,
                 bed_now,
                 bed_target,
                 chamber_now,
-                chamber_target if do_chamber else 0,
+                chamber_target,
             )
-            break
+            return True
 
-        await asyncio.sleep(POLL_INTERVAL)
+        await wait(POLL_INTERVAL)
 
-    if soak_seconds > 0:
-        logger.info("Queue item %s: preheat soak — holding for %ds", item.id, soak_seconds)
-        await asyncio.sleep(soak_seconds)
-
-    logger.info("Queue item %s: preheat complete — proceeding to upload", item.id)
+    return False

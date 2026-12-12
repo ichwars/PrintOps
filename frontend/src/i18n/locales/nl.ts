@@ -3680,6 +3680,11 @@ export default {
 
   // Queue page
   queue: {
+    preheatProgress: {
+      preheating: 'Voorverwarmen',
+      heatSoak: 'Doorwarmen',
+      timedOut: 'Wachtlimiet bereikt',
+    },
     tasks: {
       title: "Taken",
       empty: "Geen wachtrijtaken vereisen aandacht.",

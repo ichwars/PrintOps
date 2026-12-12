@@ -3584,6 +3584,11 @@ export default {
   },
 
   queue: {
+    preheatProgress: {
+      preheating: '예열 중',
+      heatSoak: '열 안정화',
+      timedOut: '대기 시간 한도에 도달함',
+    },
     tasks: {
       title: "할 일",
       empty: "대기열에 조치가 필요한 작업이 없습니다.",

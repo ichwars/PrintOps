@@ -3678,6 +3678,11 @@ export default {
 
   // Queue page
   queue: {
+    preheatProgress: {
+      preheating: 'Preheating',
+      heatSoak: 'Heat soak',
+      timedOut: 'Wait limit reached',
+    },
     tasks: {
       title: "Tasks",
       empty: "No queued jobs need attention.",

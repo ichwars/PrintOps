@@ -32,6 +32,7 @@ from backend.app.schemas.printer import (
     hms_error_responses,
 )
 from backend.app.services.pause_eta import next_pause
+from backend.app.services.preheat_display import preheat_for_printer
 from backend.app.services.printer_diagnostic import run_connection_diagnostic
 from backend.app.services.printer_manager import (
     drying_screen_only,
@@ -263,6 +264,7 @@ async def build_printer_status(db: AsyncSession, printer: Printer, cloud_configu
         progress=state.progress,
         remaining_time=state.remaining_time,
         next_pause=next_pause(state),
+        queue_preheat=preheat_for_printer(printer_id),
         plate_detection_paused=state.state == "PAUSE" and state.plate_detection_paused,
         layer_num=state.layer_num,
         total_layers=state.total_layers,

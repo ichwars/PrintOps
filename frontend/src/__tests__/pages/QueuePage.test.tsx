@@ -209,6 +209,39 @@ describe('QueuePage', () => {
     expect(copies).toEqual([id]);
   });
 
+  it('continues the current preheat without issuing a second ordinary queue start', async () => {
+    let resumed = 0;
+    let ordinaryStarts = 0;
+    server.use(
+      http.get('/api/v1/queue/', () => HttpResponse.json([{
+        ...mockQueueItems[0],
+        manual_start: true,
+        queue_preheat: {
+          stage: 'soak',
+          bed_target: 60,
+          chamber_target: 40,
+          timed_out: false,
+          ends_at: new Date(Date.now() + 120_000).toISOString(),
+        },
+      }])),
+      http.post('/api/v1/queue/1/start-now', () => {
+        resumed++;
+        return HttpResponse.json({ released: true });
+      }),
+      http.post('/api/v1/queue/1/start', () => {
+        ordinaryStarts++;
+        return HttpResponse.json({ id: 1 });
+      }),
+    );
+    const user = userEvent.setup();
+    render(<QueuePage />);
+    const continueButton = await screen.findByRole('button', { name: 'Start Now' });
+    expect(screen.getByText('Heat soak')).toBeInTheDocument();
+    await user.click(continueButton);
+    await waitFor(() => expect(resumed).toBe(1));
+    expect(ordinaryStarts).toBe(0);
+  });
+
   it('groups actionable queue tasks and opens the linked printer card', async () => {
     const activePrinter = mockPrinters[0];
     const otherPrinter = { ...activePrinter, id: 2, name: 'Other Printer' };

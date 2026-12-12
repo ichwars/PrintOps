@@ -8,6 +8,7 @@ from backend.app.core.auth import RequireCamWallTokenIfAuthEnabled
 from backend.app.core.database import DB_SESSION
 from backend.app.models.printer import Printer
 from backend.app.schemas.printer import hms_error_responses
+from backend.app.services.preheat_display import serialized_preheat_for_printer
 from backend.app.services.printer_manager import printer_manager
 
 router = APIRouter(prefix="/camwall", tags=["camwall"])
@@ -36,6 +37,7 @@ async def list_camwall_printers(
             "layer_num": None,
             "total_layers": None,
             "hms_errors": [],
+            "queue_preheat": serialized_preheat_for_printer(printer.id),
         }
         if state is not None:
             entry.update(

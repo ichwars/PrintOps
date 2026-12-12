@@ -100,6 +100,7 @@ export function CamWallPage() {
       map.set(printer.id, {
         connected: printer.connected,
         state: printer.state,
+        queue_preheat: printer.queue_preheat,
         progress: printer.progress,
         remaining_time: printer.remaining_time,
         layer_num: printer.layer_num,

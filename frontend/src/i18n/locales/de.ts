@@ -3669,6 +3669,11 @@ export default {
 
   // Queue page
   queue: {
+    preheatProgress: {
+      preheating: 'Vorheizen',
+      heatSoak: 'Durchwärmen',
+      timedOut: 'Wartezeit erreicht',
+    },
     tasks: {
       title: "Aufgaben",
       empty: "Keine Aufträge in der Warteschlange erfordern Aufmerksamkeit.",

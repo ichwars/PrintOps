@@ -13,6 +13,15 @@ Die Pfeile verschieben die Ansicht jeweils um den halben Zeitraum.
 Dicht aufeinanderfolgende Aufträge erscheinen bei Bedarf in getrennten Zeilen
 desselben Druckers. Jeder Balken öffnet den zugehörigen Auftrag.
 
+## Vorheizen und Temperatur halten
+
+Während ein Queue-Auftrag auf die Solltemperaturen wartet oder sie hält, zeigen
+Druckerkarte, Queue und Kamerawand dieselbe Phase und die verbleibende Zeit.
+Die Anzeige weist auf eine erreichte Wartebegrenzung hin. Wer den Auftrag
+bearbeiten darf und für den zugewiesenen Drucker freigegeben ist, kann in der
+Queue mit **Jetzt starten** die Wartephase beenden. Der laufende Dispatcher
+setzt den Auftrag fort.
+
 ## Aufträge duplizieren
 
 Die Aktion **Duplizieren** hängt eine unabhängige Kopie eines wartenden oder

@@ -3631,6 +3631,11 @@ export default {
   },
 
   queue: {
+    preheatProgress: {
+      preheating: 'Ön ısıtılıyor',
+      heatSoak: 'Isı dengeleme',
+      timedOut: 'Bekleme sınırına ulaşıldı',
+    },
     tasks: {
       title: "Görevler",
       empty: "Kuyrukta işlem gerektiren iş yok.",
