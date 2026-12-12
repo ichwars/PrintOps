@@ -274,3 +274,25 @@ async def test_relay_pairs_debounced_offline_with_a_successful_reconnect(monkeyp
     assert 1 not in main_module._printer_offline_published
     await main_module._relay_printer_reconnect(1)
     assert relay.on_printer_online.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_real_reconnect_ends_queue_upload_hold_without_resetting_failures(monkeypatch):
+    from backend.app.services import bambu_ftp
+
+    scheduler = SimpleNamespace(_upload_backoff={1: 20.0, 2: 10.0}, _upload_refusals={1: 2})
+    cooldown = {"192.0.2.1": 60.0}
+    monkeypatch.setattr(main_module, "print_scheduler", scheduler)
+    monkeypatch.setattr(bambu_ftp, "_ftps_cooldown_until", cooldown)
+    monkeypatch.setattr(main_module.printer_manager, "get_client", lambda _: SimpleNamespace(ip_address="192.0.2.1"))
+    monkeypatch.setattr(main_module, "_relay_printer_reconnect", AsyncMock())
+    monkeypatch.setattr(main_module.ws_manager, "send_printer_status", AsyncMock())
+
+    await main_module.on_printer_status_change(1, _state(True, "unknown"))
+    assert scheduler._upload_backoff[1] == 20.0
+
+    main_module._printer_last_connected[1] = False
+    await main_module.on_printer_status_change(1, _state(True, "unknown"))
+    assert scheduler._upload_backoff == {2: 10.0}
+    assert scheduler._upload_refusals == {1: 2}
+    assert cooldown == {}

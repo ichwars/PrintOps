@@ -7,7 +7,7 @@ from sqlalchemy import select, update
 
 from backend.app.core.websocket import ws_manager
 from backend.app.models.print_queue import PrintQueueItem
-from backend.app.services.bambu_ftp import FtpFailureKind
+from backend.app.services.bambu_ftp import FtpFailureKind, clear_ftps_cooldown
 from backend.app.services.notification_service import notification_service
 
 logger = logging.getLogger(__name__)
@@ -29,6 +29,14 @@ def hold_reason(label: str, kind: FtpFailureKind | None) -> str:
 
 def asks_nothing_new(reason: str) -> bool:
     return all(part.strip().startswith("Busy:") or part.strip().endswith(RETRY_TAIL) for part in reason.split(" | "))
+
+
+def end_upload_hold_on_reconnect(scheduler, printer_id: int, ip_address: str | None) -> None:
+    """Let a recovered printer retry while preserving prior refusal counts."""
+    if scheduler._upload_backoff.pop(printer_id, None) is not None:
+        logger.info("Printer %s reconnected; retrying queued uploads", printer_id)
+    if ip_address:
+        clear_ftps_cooldown(ip_address)
 
 
 async def active_upload_holds(scheduler, db) -> dict[int, str]:
