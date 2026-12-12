@@ -362,3 +362,26 @@ async def test_disabled_discovery_keeps_status_payload(relay):
     assert json.loads(messages(relay.client, STATUS)[0])["ams"] == []
     assert not messages(relay.client, PRINTER_CONFIG)
     assert not messages(relay.client, AVAILABILITY)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("dual", [False, True])
+async def test_relay_external_spools_preserve_normalized_slots_but_clear_on_disconnect(relay, dual):
+    await relay.configure({**SETTINGS, "ha_discovery_enabled": False})
+    relay.STATUS_THROTTLE_SECONDS = 60
+    primary = {"id": "254", "tray_type": "PLA", "tray_color": "123456FF", "tag_uid": "private-test-tag"}
+    secondary = {"id": "255", "tray_type": "PETG", "tray_color": "DDEEFFAA", "remain": 72}
+    external_trays = [primary, secondary] if dual else primary
+    state = PrinterState(connected=True, raw_data={"vt_tray": external_trays})
+    model = "H2D" if dual else "X1C"
+    await relay.on_printer_status(1, state, "Fixture", SERIAL, model=model)
+
+    state.connected = False
+    await relay.on_printer_status(1, state, "Fixture", SERIAL, model=model)
+    online, offline = (json.loads(value) for value in messages(relay.client, STATUS))
+    normalized = online["vt_tray"]
+    assert [(slot["id"], slot["type"], slot["color"]) for slot in normalized] == (
+        [(254, "PLA", "123456FF"), (255, "PETG", "DDEEFFAA")] if dual else [(254, "PLA", "123456FF")]
+    )
+    assert "private-test-tag" not in json.dumps(online)
+    assert offline["connected"] is False and offline["vt_tray"] == []
