@@ -637,6 +637,28 @@ class TestVirtualPrinterSerialSurface:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
+    async def test_h3c_is_listed_and_a_disabled_instance_retains_its_identity(self, async_client: AsyncClient):
+        list_response = await async_client.get("/api/v1/virtual-printers")
+        assert list_response.status_code == 200
+        assert list_response.json()["models"].get("N10") == "H3C"
+
+        create_response = await async_client.post(
+            "/api/v1/virtual-printers", json={"name": "Virtual H3C", "model": "N10", "enabled": False}
+        )
+        assert create_response.status_code == 200
+        created = create_response.json()
+        assert created["model_name"] == "H3C"
+        assert created["serial"].startswith("32X")
+
+        vp_id = created["id"]
+        get_response = await async_client.get(f"/api/v1/virtual-printers/{vp_id}")
+        assert get_response.status_code == 200
+        saved = get_response.json()
+        assert saved["model"] == "N10"
+        assert saved["serial"] == created["serial"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
     async def test_non_proxy_vp_keeps_self_generated_serial(self, async_client: AsyncClient, printer_factory):
         # Even with a target printer set (#1429 access-code inheritance flow),
         # archive / queue / review VPs are NOT bridging the target's identity
