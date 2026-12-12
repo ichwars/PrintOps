@@ -1813,12 +1813,10 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
                 tray_preset = tray.get("tray_info_idx")
                 preset_matches = bool(preset and preset == tray_preset)
                 exact = self._normalize_color_for_compare(color) == self._normalize_color_for_compare(tray_color)
-                distance = None
                 if forced:
                     if (preset and tray_preset and not preset_matches) or not forced_colors_match(color, tray_color):
                         continue
                     priority = 0 if preset_matches else 1
-                    distance = perceptual_color_distance(color, tray_color)
                 elif preset_matches and (not color or exact or self._colors_are_similar(color, tray_color)):
                     priority = 0
                 elif exact:
@@ -1827,8 +1825,8 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
                     priority = 2
                 else:
                     priority = 3 if preset_matches else 4
-                # Preserve the configured spool order for non-forced matches in the same tier.
-                ranked.append((priority, distance if distance is not None else 0.0, tray))
+                distance = (perceptual_color_distance(color, tray_color) or 0.0) if forced else 0.0
+                ranked.append((priority, distance, tray))
 
             choice = min(ranked, key=lambda entry: (entry[0], entry[1]), default=None)
             if choice is not None and choice[0] >= 3 and not fallback_pass:
