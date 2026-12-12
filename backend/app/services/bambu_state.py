@@ -1,6 +1,7 @@
 """Decoded printer state, health reports and firmware stage names."""
 
 from dataclasses import dataclass, field
+from math import isfinite
 from typing import TYPE_CHECKING
 
 from backend.app.services.drying_telemetry import DryingTelemetry
@@ -94,6 +95,8 @@ def nozzle_print_time_s(value: object) -> int | None:
     instead of showing "0h". A bool is an int to Python but never a duration.
     """
     if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
+        return None
+    if isinstance(value, float) and not isfinite(value):
         return None
     return int(value)
 
