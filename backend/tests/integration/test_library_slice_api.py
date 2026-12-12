@@ -918,7 +918,14 @@ class TestCrossClassSliceAllLoop:
     @pytest.mark.integration
     @pytest.mark.parametrize("retry_plate", [False, True])
     async def test_loops_per_plate_when_cross_class_with_plate_zero(
-        self, async_client: AsyncClient, db_session, slice_test_setup, printer_factory, archive_factory, monkeypatch, retry_plate
+        self,
+        async_client: AsyncClient,
+        db_session,
+        slice_test_setup,
+        printer_factory,
+        archive_factory,
+        monkeypatch,
+        retry_plate,
     ):
         from backend.app.models.archive import PrintArchive
 
@@ -1235,7 +1242,14 @@ class TestCrossClassSliceAllLoop:
     @pytest.mark.integration
     @pytest.mark.parametrize("arrange_mode", ["normal", "forced", "requested"])
     async def test_cross_class_arrange_and_layout_fallback(
-        self, async_client: AsyncClient, db_session, slice_test_setup, printer_factory, archive_factory, monkeypatch, arrange_mode
+        self,
+        async_client: AsyncClient,
+        db_session,
+        slice_test_setup,
+        printer_factory,
+        archive_factory,
+        monkeypatch,
+        arrange_mode,
     ):
         """The user's per-slice choice is a union with #1493's decision, not
         a replacement for it. Arrange is what keeps a class-crossing slice
@@ -1278,7 +1292,9 @@ class TestCrossClassSliceAllLoop:
             if arrange and arrange_mode != "normal":
                 return httpx.Response(
                     500,
-                    json={"message": "Slicing failed with error from slicer: An error occurred when auto-arranging object(s)."},
+                    json={
+                        "message": "Slicing failed with error from slicer: An error occurred when auto-arranging object(s)."
+                    },
                 )
             return httpx.Response(
                 status_code=200,

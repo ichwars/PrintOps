@@ -64,9 +64,7 @@ async def test_real_start_detects_a_bind_failure_without_waiting_for_timeout(mon
 async def test_recovery_reuses_configured_instance_and_backs_off_until_address_is_available(monkeypatch):
     monkeypatch.setattr(vp_module.VirtualPrinterManager, "_ensure_base_directories", lambda self: None)
     manager = vp_module.VirtualPrinterManager()
-    instance = SimpleNamespace(
-        id=1, name="Fixture printer", is_proxy=False, is_running=False, stop_server=AsyncMock()
-    )
+    instance = SimpleNamespace(id=1, name="Fixture printer", is_proxy=False, is_running=False, stop_server=AsyncMock())
 
     async def start():
         if instance.start_server.await_count == 1:

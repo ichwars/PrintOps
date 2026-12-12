@@ -1025,7 +1025,9 @@ async def _report_partial_usage(
     async def charge(usage_items, method_label, parsed_layers=None):
         usage_items = [(slot, grams) for slot, grams in usage_items if not _slot_is_unfed(slot, slot_to_tray)]
         used_slots = (
-            fed_filament_slot_ids(filament_usage) if filament_usage else {slot for slot, grams in usage_items if grams > 0}
+            fed_filament_slot_ids(filament_usage)
+            if filament_usage
+            else {slot for slot, grams in usage_items if grams > 0}
         )
         slot_changes = tray_changes_by_slot(
             tray_changes,

@@ -344,14 +344,14 @@ class TestExtractFilamentUsageFrom3mf:
     def test_support_rounded_to_zero_remains_a_used_slot(self, tmp_path, plate_id):
         from backend.app.services.filament_requirements import extract_filament_requirements
 
-        mock_3mf = create_mock_3mf('''
+        mock_3mf = create_mock_3mf("""
         <config><plate>
             <metadata key="index" value="1"/>
             <filament id="1" used_g="50.0" type="PLA"/>
             <filament id="2" used_g="0.00" type="PETG" used_for_support="true"/>
             <filament id="3" used_g="0.00" type="ASA"/>
         </plate></config>
-        ''')
+        """)
         file_path = tmp_path / "support.3mf"
         file_path.write_bytes(mock_3mf.read())
 

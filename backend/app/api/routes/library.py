@@ -3239,7 +3239,9 @@ async def _run_slicer_with_fallback(
         )
 
     async def run_slice(slice_call, **kwargs):
-        return await slice_preserving_layout(slice_call, allow_arrange_retry=cross_class_arrange and not request.auto_arrange, **kwargs)
+        return await slice_preserving_layout(
+            slice_call, allow_arrange_retry=cross_class_arrange and not request.auto_arrange, **kwargs
+        )
 
     # Per-plate calls keep project-wide rearrangement from collapsing every plate.
     use_arrange_slice_all = arrange_flag and request.plate == 0 and request.export_3mf

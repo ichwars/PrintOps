@@ -172,7 +172,9 @@ def read_xml_member(
     *,
     budget: ArchiveBudget = DEFAULT_ARCHIVE_BUDGET,
 ):
-    return parse_xml_payload(read_zip_member(archive, member, budget=budget, max_bytes=budget.max_metadata_bytes), budget)
+    return parse_xml_payload(
+        read_zip_member(archive, member, budget=budget, max_bytes=budget.max_metadata_bytes), budget
+    )
 
 
 def parse_xml_payload(data: bytes, budget: ArchiveBudget = DEFAULT_ARCHIVE_BUDGET):

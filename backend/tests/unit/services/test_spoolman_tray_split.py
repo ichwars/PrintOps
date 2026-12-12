@@ -298,7 +298,6 @@ class TestReportUsageTraySplit:
         by_spool = {c.args[0]: c.args[1] for c in client.use_spool.await_args_list}
         assert by_spool == ({100: 30.0, 200: support_weight} if support_weight else {100: 30.0})
 
-
     @pytest.mark.asyncio
     async def test_single_tray_change_entry_uses_normal_path(self):
         """Only ONE entry in tray_change_log (start-of-print seed, no

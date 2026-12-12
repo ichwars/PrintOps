@@ -102,7 +102,6 @@ def compute_file_tray_split(file_path, plate_id, tray_changes, total_weight, slo
     )
 
 
-
 def _tray_filaments(raw_data: object, layout: TrayLayout) -> dict[int, tuple[str, str]]:
     if not isinstance(raw_data, dict):
         return {}

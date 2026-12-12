@@ -27,7 +27,9 @@ def _output(*, manifest, second_plate=False):
             "; total filament weight [g] : 15.36, 8.35\n; total filament length [mm] : 5150, 2800\nG1 X10 Y10\n",
         )
         if second_plate:
-            archive.writestr("Metadata/plate_2.gcode", "; total filament weight [g] : 3.2\n; total filament length [mm] : 1000\n")
+            archive.writestr(
+                "Metadata/plate_2.gcode", "; total filament weight [g] : 3.2\n; total filament length [mm] : 1000\n"
+            )
         if manifest:
             archive.writestr(
                 "Metadata/slice_info.config",
@@ -51,7 +53,9 @@ async def test_two_filaments_override_first_filament_sidecar_headers(
         "current_user_id": None,
     }
     old_sidecar = SliceResult(_output(manifest=manifest), 3600, 15.36, 5150.0)
-    with patch("backend.app.api.routes.library._run_slicer_with_fallback", AsyncMock(return_value=(old_sidecar, False))):
+    with patch(
+        "backend.app.api.routes.library._run_slicer_with_fallback", AsyncMock(return_value=(old_sidecar, False))
+    ):
         if destination == "archive":
             printer = await printer_factory()
             source = await archive_factory(printer.id, filename="Two filaments.3mf")

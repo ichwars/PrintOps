@@ -172,7 +172,9 @@ def repair_sliced_model_settings(archive_bytes: bytes) -> bytes:
     try:
         with zipfile.ZipFile(BytesIO(archive_bytes)) as source:
             validate_zip_archive(source)
-            original = read_zip_member(source, _MODEL_SETTINGS_PATH, max_bytes=DEFAULT_ARCHIVE_BUDGET.max_metadata_bytes)
+            original = read_zip_member(
+                source, _MODEL_SETTINGS_PATH, max_bytes=DEFAULT_ARCHIVE_BUDGET.max_metadata_bytes
+            )
             try:
                 parse_xml_payload(original)
                 return archive_bytes
@@ -305,7 +307,6 @@ def _per_plate_entries(n: int) -> set[str]:
         f"Metadata/top_{n}.png",
         f"Metadata/pick_{n}.png",
     }
-
 
 
 def merge_plate_3mfs(

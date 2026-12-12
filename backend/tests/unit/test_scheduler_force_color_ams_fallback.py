@@ -44,18 +44,34 @@ class TestBuildOverrideDirectMapping:
         result = scheduler._build_override_direct_mapping(overrides, status)
         assert result == [0]  # global_tray_id 0 (AMS 0, tray 0)
 
-    @pytest.mark.parametrize(("color", "variant", "expected"), [
-        ("55B687FF", "GFA00", [0]),
-        ("55B670FF", "GFA00", [-1]),
-        ("55B687FF", "GFA01", [-1]),
-    ])
+    @pytest.mark.parametrize(
+        ("color", "variant", "expected"),
+        [
+            ("55B687FF", "GFA00", [0]),
+            ("55B670FF", "GFA00", [-1]),
+            ("55B687FF", "GFA01", [-1]),
+        ],
+    )
     def test_forced_colour_tolerance_matches_the_availability_gate(self, scheduler, color, variant, expected):
-        status = self._status(ams=[{"id": 0, "tray": [
-            {"id": 0, "tray_type": "PLA", "tray_color": color, "tray_info_idx": variant},
-        ]}])
-        overrides = [{
-            "slot_id": 1, "type": "PLA", "color": "#55B688", "tray_info_idx": "GFA00", "force_color_match": True,
-        }]
+        status = self._status(
+            ams=[
+                {
+                    "id": 0,
+                    "tray": [
+                        {"id": 0, "tray_type": "PLA", "tray_color": color, "tray_info_idx": variant},
+                    ],
+                }
+            ]
+        )
+        overrides = [
+            {
+                "slot_id": 1,
+                "type": "PLA",
+                "color": "#55B688",
+                "tray_info_idx": "GFA00",
+                "force_color_match": True,
+            }
+        ]
 
         assert scheduler._build_override_direct_mapping(overrides, status) == expected
         missing = scheduler._get_missing_force_color_slots(1, overrides, status.raw_data)

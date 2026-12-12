@@ -188,7 +188,6 @@ class TestComputeTraySplitGrams:
         assert segments[0][2] > 0
 
 
-
 @pytest.mark.parametrize(
     ("log", "replacement", "expected"),
     [
@@ -219,7 +218,6 @@ def test_tray_changes_only_split_the_filament_that_ran_out(log, replacement, exp
     }
 
     assert tray_changes_by_slot(log, [0, 1], {1, 2}, raw, TrayLayout()) == expected
-
 
 
 @pytest.mark.parametrize(

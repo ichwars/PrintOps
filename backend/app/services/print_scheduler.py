@@ -1784,7 +1784,11 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
         pending = [
             (requirement, False)
             for requirement in sorted(
-                required, key=lambda r: (not r.get("force_color_match"), bool(r.get("force_color_match")) and not r.get("tray_info_idx"))
+                required,
+                key=lambda r: (
+                    not r.get("force_color_match"),
+                    bool(r.get("force_color_match")) and not r.get("tray_info_idx"),
+                ),
             )
         ]
         for requirement, fallback_pass in pending:

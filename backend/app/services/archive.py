@@ -293,7 +293,9 @@ class ThreeMFParser:
                             plate_bed_type = value
 
                     if plate_weight is None:
-                        plate_weight = _material_total([filament.get("used_g") for filament in plate.findall("filament")])
+                        plate_weight = _material_total(
+                            [filament.get("used_g") for filament in plate.findall("filament")]
+                        )
                     if plate_weight is not None:
                         plate_weights.append(plate_weight)
 
