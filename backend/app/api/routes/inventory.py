@@ -21,7 +21,8 @@ from backend.app.core.auth import (
     require_auth_if_enabled,
     require_permission_with_key,
 )
-from backend.app.core.catalog_defaults import DEFAULT_COLOR_CATALOG, DEFAULT_SPOOL_CATALOG
+from backend.app.core.catalog_defaults import DEFAULT_SPOOL_CATALOG
+from backend.app.core.color_catalog_seed import default_color_catalog_entries
 from backend.app.core.database import DB_SESSION
 from backend.app.core.permissions import Permission
 from backend.app.core.websocket import ws_manager
@@ -934,16 +935,7 @@ async def reset_color_catalog(
     result = await db.execute(select(ColorCatalogEntry))
     for row in result.scalars().all():
         await db.delete(row)
-    for manufacturer, color_name, hex_color, material in DEFAULT_COLOR_CATALOG:
-        db.add(
-            ColorCatalogEntry(
-                manufacturer=manufacturer,
-                color_name=color_name,
-                hex_color=hex_color,
-                material=material,
-                is_default=True,
-            )
-        )
+    db.add_all(default_color_catalog_entries())
     await db.commit()
     return {"status": "reset"}
 

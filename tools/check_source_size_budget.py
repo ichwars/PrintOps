@@ -78,12 +78,12 @@ COMMENT_CHECK_PREFIXES = (
 
 FILE_ALLOWLIST = {
     "backend/app/api/routes/archives.py": 4663,
-    "backend/app/api/routes/inventory.py": 2528,
+    "backend/app/api/routes/inventory.py": 2520,
     "backend/app/api/routes/library.py": 4771,
     "backend/app/api/routes/print_queue.py": 1979,
     "backend/app/api/routes/projects.py": 1981,
     "backend/app/api/routes/mfa.py": 2189,
-    "backend/app/core/database.py": 3850,
+    "backend/app/core/database.py": 3829,
     "backend/app/main.py": 6511,
     "backend/app/services/bambu_mqtt.py": 5377,
     "backend/app/services/notification_service.py": 1925,
@@ -95,7 +95,7 @@ FILE_ALLOWLIST = {
     "backend/tests/unit/services/test_virtual_printer.py": 3972,
     "frontend/src/__tests__/pages/SettingsPage.test.tsx": 2102,
     "frontend/src/components/AddSmartPlugModal.tsx": 1641,
-    "frontend/src/components/ConfigureAmsSlotModal.tsx": 1641,
+    "frontend/src/components/ConfigureAmsSlotModal.tsx": 1613,
     "frontend/src/components/ForecastPanel.tsx": 1949,
     "frontend/src/components/KProfilesView.tsx": 1720,
     "frontend/src/lib/orderMasterDataValidation.ts": 1733,

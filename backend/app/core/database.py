@@ -3820,31 +3820,10 @@ async def seed_spool_catalog():
 
 
 async def seed_color_catalog():
-    """Seed the color catalog with default entries if empty."""
-    import logging
+    """Add the default colours this installation has not received yet."""
+    from backend.app.core.color_catalog_seed import seed_color_catalog_entries
 
-    from sqlalchemy import func, select
-
-    from backend.app.core.catalog_defaults import DEFAULT_COLOR_CATALOG
-    from backend.app.models.color_catalog import ColorCatalogEntry
-
-    logger = logging.getLogger(__name__)
-
-    async with async_session() as session:
-        result = await session.execute(select(func.count()).select_from(ColorCatalogEntry))
-        count = result.scalar() or 0
-        if count > 0:
-            return  # Already seeded
-
-        for manufacturer, color_name, hex_color, material in DEFAULT_COLOR_CATALOG:
-            session.add(
-                ColorCatalogEntry(
-                    manufacturer=manufacturer,
-                    color_name=color_name,
-                    hex_color=hex_color,
-                    material=material,
-                    is_default=True,
-                )
-            )
-        await session.commit()
-        logger.info("Seeded %d default color catalog entries", len(DEFAULT_COLOR_CATALOG))
+    async with async_session.begin() as session:
+        added = await seed_color_catalog_entries(session)
+    if added:
+        logging.getLogger(__name__).info("Seeded %d default color catalog entries", added)

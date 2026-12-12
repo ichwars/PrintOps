@@ -37,6 +37,19 @@ The existing sort preference stores the chosen column and direction. Filtering,
 grouping, pagination, and the existing gradient/checkerboard rendering continue
 to use their current behavior.
 
+## Catalogue colours
+
+The default catalogue includes colours from Bambu Studio 02.09.02.62, profile
+version 02.09.00.89. The update adds missing colours once and keeps local
+entries for the same manufacturer, material, and name. Deleting a default
+after initial import keeps it deleted on restart. The explicit reset action
+restores the complete shipped catalogue.
+
+The AMS slot picker prefers the exact preset material when it has catalogue
+colours. In the spool editor, **Sort by actual color** arranges the current
+catalogue search results by their displayed colours. The same control restores
+the original catalogue order.
+
 ## Readable notifications
 
 Ordinary error and warning toasts remain for at least ten seconds. Longer
