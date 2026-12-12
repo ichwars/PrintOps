@@ -265,20 +265,13 @@ export function PrintModal(props: PrintModalProps) {
     }
   }, [mode, selectedPrinters, selectedPlate, initialPrinterIds, initialPlateId, setInitialExpandApplied, setManualMappings, setPerPrinterConfigs]);
 
-  // Clear filament overrides when target model or plate changes (but not on initial mount for edit mode)
-  const [prevTargetModel, setPrevTargetModel] = useState(targetModel);
+  // Slot IDs are shared across plates. Only the plate-specific override choices are reset.
   const [prevPlateForOverrides, setPrevPlateForOverrides] = useState(selectedPlate);
   useEffect(() => {
-    if (targetModel !== prevTargetModel || selectedPlate !== prevPlateForOverrides) {
-      setPrevTargetModel(targetModel);
-      setPrevPlateForOverrides(selectedPlate);
-      // Don't clear on initial render in edit mode (values are initialized from queueItem)
-      if (mode !== 'edit-queue-item' || prevTargetModel !== null) {
-        setFilamentOverrides({});
-        setForceColorMatch({});
-      }
-    }
-  }, [targetModel, selectedPlate, prevTargetModel, prevPlateForOverrides, mode, setFilamentOverrides, setForceColorMatch]);
+    if (selectedPlate === prevPlateForOverrides) return;
+    setPrevPlateForOverrides(selectedPlate);
+    if (mode !== 'edit-queue-item' || prevPlateForOverrides !== null) setFilamentOverrides({});
+  }, [selectedPlate, prevPlateForOverrides, mode, setFilamentOverrides]);
 
   // Auto-expand per-printer mapping when setting is enabled and multiple printers selected
   // Only applies once per printer on initial selection, not when user unchecks
@@ -484,12 +477,20 @@ export function PrintModal(props: PrintModalProps) {
     const printerOverridesForPlate = (printerId: number | null, plateId: number | null) => {
       if (plateId !== selectedPlate || printerId == null) return undefined;
       const sameTarget = isEditing && queueItem?.printer_id === printerId && initialPlateId === plateId;
+      const config = perPrinterConfigs[printerId];
+      const isMultiPrinter = selectedPrinters.length > 1;
+      const chosenTrays = isMultiPrinter
+        ? Object.fromEntries((config?.pickedSlots ?? []).map((slot) => [slot, config.manualMappings[slot]]))
+        : sharedMappingPrinterId == null || sharedMappingPrinterId === printerId ? manualMappings : undefined;
+      const status = isMultiPrinter
+        ? multiPrinterMapping.printerResults.find((result) => result.printerId === printerId)?.status
+        : printerId === effectivePrinterId ? printerStatus : undefined;
       return fixedPrinterFilamentOverrides({
         entries: filamentOverridesArray,
         changes: filamentOverrides,
-        forceVisible: selectedPrinters.length === 1 && (Boolean(showFilamentMapping) || sameTarget),
-        chosenTrays: sharedMappingPrinterId == null || sharedMappingPrinterId === printerId ? manualMappings : undefined,
-        status: printerId === effectivePrinterId ? printerStatus : undefined,
+        forceVisible: selectedPlates.size <= 1 && (Boolean(showFilamentMapping) || sameTarget),
+        chosenTrays,
+        status,
         saved: sameTarget ? queueItem : undefined,
       });
     };
@@ -1324,6 +1325,9 @@ export function PrintModal(props: PrintModalProps) {
                 currencySymbol={currencySymbol}
                 defaultCostPerKg={defaultCostPerKg}
                 forceColorMatch={forceColorMatch}
+                forceRequirements={filamentOverrides}
+                savedMapping={queueItem?.printer_id === effectivePrinterId && initialPlateId === selectedPlate
+                  ? queueItem.ams_mapping : undefined}
                 onForceColorMatchChange={(slotId, value) =>
                   setForceColorMatch((prev) => ({ ...prev, [slotId]: value }))
                 }
