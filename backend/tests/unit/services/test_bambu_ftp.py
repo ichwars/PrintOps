@@ -437,9 +437,25 @@ class TestUpload:
         assert result is False
         client.disconnect()
 
+    @staticmethod
+    def inject_stor_completion_error(client, error):
+        # TYPE I uses voidresp() too. Fail only the reply after the data transfer.
+        original_transfercmd = client._ftp.transfercmd
+
+        def fail_completion():
+            raise error
+
+        def transfercmd(command):
+            connection = original_transfercmd(command)
+            if command.startswith("STOR "):
+                client._ftp.voidresp = fail_completion
+            return connection
+
+        client._ftp.transfercmd = transfercmd
+
     @pytest.mark.parametrize(
         ("reported_size", "level", "expected_success"),
-        [(1024, "INFO", True), (100, "ERROR", False), (2048, "ERROR", False), (None, "WARNING", True)],
+        [(1024, "INFO", True), (100, "ERROR", False), (2048, "ERROR", False), (None, "ERROR", False)],
     )
     @pytest.mark.parametrize("use_bytes", [False, True])
     def test_upload_without_confirmation_checks_size(
@@ -452,16 +468,27 @@ class TestUpload:
         client = ftp_client_factory()
         assert client.connect()
 
-        def no_confirmation():
-            raise TimeoutError("226 not received")
-
         checks = []
+        commands = []
+        original_voidcmd = client._ftp.voidcmd
+        original_transfercmd = client._ftp.transfercmd
+
+        def voidcmd(command):
+            commands.append(command)
+            return original_voidcmd(command)
+
+        def transfercmd(command):
+            commands.append(command)
+            return original_transfercmd(command)
+
+        monkeypatch.setattr(client._ftp, "voidcmd", voidcmd)
+        monkeypatch.setattr(client._ftp, "transfercmd", transfercmd)
 
         def read_size(source, path):
             checks.append((source, path))
             return reported_size
 
-        monkeypatch.setattr(client._ftp, "voidresp", no_confirmation)
+        self.inject_stor_completion_error(client, TimeoutError("226 not received"))
         monkeypatch.setattr(bambu_ftp, "_size_on_new_connection", read_size)
         with caplog.at_level("INFO", logger=bambu_ftp.__name__):
             try:
@@ -473,6 +500,7 @@ class TestUpload:
             assert client.last_failure is not None
             assert client.last_failure.kind is bambu_ftp.FtpFailureKind.NETWORK
         assert checks == [(client, remote)]
+        assert commands[:2] == ["TYPE I", f"STOR {remote}"]
         assert any(
             record.levelname == level and "unconfirmed ftp upload" in record.getMessage().lower()
             for record in caplog.records
@@ -517,9 +545,6 @@ class TestUpload:
         client = ftp_client_factory()
         client.connect()
 
-        def raise_426():
-            raise ftplib.error_temp("426 Failure reading network stream.")
-
         def fake_size(_path):
             # Real P2S firmware: voidresp returns 426 but the file IS on
             # the SD card at its full size. Mock can't reproduce both
@@ -528,7 +553,7 @@ class TestUpload:
             # printer-side state the user observes.
             return 1024
 
-        client._ftp.voidresp = raise_426
+        self.inject_stor_completion_error(client, ftplib.error_temp("426 Failure reading network stream."))
         client._ftp.size = fake_size
 
         result = client.upload_file(local, "/cache/test.bin")
@@ -547,14 +572,11 @@ class TestUpload:
         client = ftp_client_factory()
         client.connect()
 
-        def raise_426():
-            raise ftplib.error_temp("426 Failure reading network stream.")
-
         # Make SIZE report a smaller value — file is genuinely truncated.
         def fake_size(_path):
             return 100
 
-        client._ftp.voidresp = raise_426
+        self.inject_stor_completion_error(client, ftplib.error_temp("426 Failure reading network stream."))
         client._ftp.size = fake_size
 
         result = client.upload_file(local, "/cache/test.bin")
@@ -572,13 +594,10 @@ class TestUpload:
         client = ftp_client_factory()
         client.connect()
 
-        def raise_426():
-            raise ftplib.error_temp("426 Failure reading network stream.")
-
         def raise_size(_path):
             raise ftplib.error_perm("550 File not found.")
 
-        client._ftp.voidresp = raise_426
+        self.inject_stor_completion_error(client, ftplib.error_temp("426 Failure reading network stream."))
         client._ftp.size = raise_size
 
         result = client.upload_file(local, "/cache/test.bin")
@@ -593,13 +612,10 @@ class TestUpload:
         client.connect()
         data = b"x" * 1024
 
-        def raise_426():
-            raise ftplib.error_temp("426 Failure reading network stream.")
-
         def fake_size(_path):
             return 1024  # printer-side file matches expected size
 
-        client._ftp.voidresp = raise_426
+        self.inject_stor_completion_error(client, ftplib.error_temp("426 Failure reading network stream."))
         client._ftp.size = fake_size
 
         result = client.upload_bytes(data, "/cache/bytes.bin")
@@ -614,13 +630,10 @@ class TestUpload:
         client.connect()
         data = b"x" * 1024
 
-        def raise_426():
-            raise ftplib.error_temp("426 Failure reading network stream.")
-
         def fake_size(_path):
             return 100
 
-        client._ftp.voidresp = raise_426
+        self.inject_stor_completion_error(client, ftplib.error_temp("426 Failure reading network stream."))
         client._ftp.size = fake_size
 
         result = client.upload_bytes(data, "/cache/bytes.bin")

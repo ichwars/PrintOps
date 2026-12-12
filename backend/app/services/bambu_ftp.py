@@ -857,6 +857,7 @@ class BambuFTPClient:
             with open(local_path, "rb") as f:
                 logger.debug("FTP STOR command starting for %s", remote_path)
                 t0 = time.monotonic()
+                self._ftp.voidcmd("TYPE I")
                 conn = self._ftp.transfercmd(f"STOR {remote_path}")
                 logger.info(
                     "FTP data channel ready in %.1fs (PASV + TLS handshake)",
@@ -974,6 +975,7 @@ class BambuFTPClient:
 
         try:
             # Use manual transfer instead of storbinary() for A1 compatibility
+            self._ftp.voidcmd("TYPE I")
             conn = self._ftp.transfercmd(f"STOR {remote_path}")
             conn.setblocking(True)
             conn.settimeout(self.timeout)
@@ -1029,15 +1031,16 @@ class BambuFTPClient:
     def _check_unconfirmed_upload(self, remote_path: str, expected_size: int) -> None:
         actual = _size_on_new_connection(self, remote_path)
         if actual is None:
-            logger.warning("Could not verify the unconfirmed FTP upload of %s", remote_path)
-        elif actual != expected_size:
+            detail = f"Could not verify the unconfirmed FTP upload of {remote_path}"
+            logger.error("%s", detail)
+            raise OSError(detail)
+        if actual != expected_size:
             detail = (
                 f"Unconfirmed FTP upload of {remote_path} has {actual} bytes on the printer, expected {expected_size}"
             )
             logger.error("%s", detail)
             raise OSError(detail)
-        else:
-            logger.info("Unconfirmed FTP upload of %s verified on a fresh connection (%s bytes)", remote_path, actual)
+        logger.info("Unconfirmed FTP upload of %s verified on a fresh connection (%s bytes)", remote_path, actual)
 
     def delete_file(self, remote_path: str) -> DeleteResult:
         """Delete a file from the printer.

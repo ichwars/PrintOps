@@ -158,6 +158,7 @@ from backend.app.services.printer_manager import (
     resolve_plate_id,
 )
 from backend.app.services.printer_status_fingerprint import machine_status_key
+from backend.app.services.queue_upload_refusal import end_upload_hold_on_reconnect
 from backend.app.services.sensor_history_settings import history_cutoff
 from backend.app.services.smart_plug_manager import smart_plug_manager
 from backend.app.services.smart_plug_selection import read_printer_energy
@@ -1200,33 +1201,11 @@ async def on_printer_status_change(printer_id: int, state: PrinterState):
         state,
         awaiting_plate_clear=printer_manager.is_awaiting_plate_clear(printer_id),
     )
-    # Connected-edge reconciliation (#1542 follow-up). When the printer
-    # transitions disconnected → connected — which covers both PrintOps
-    # startup (no prior connection) and a mid-session MQTT reconnect — fire
-    # `reconcile_stale_active_prints` exactly once for this connection so
-    # any archive still in `status="printing"` that can't actually be
-    # running anymore (printer IDLE / different subtask / empty subtask)
-    # gets a synthesised PRINT COMPLETE. Without this, a print that
-    # finished during a disconnect window + a smart-plug power cycle
-    # leaves the .3mf on the SD card and the firmware ghost-replays it on
-    # next boot. Reconciliation runs concurrently — it must not block the
-    # WebSocket dedup / broadcast logic below, and the connected edge is
-    # marked True BEFORE the await so concurrent status updates inside
-    # the same connection don't re-trigger reconciliation.
-    #
-    # Wait for a real push_status before reconciling (#1679): MQTT
-    # `_on_connect` broadcasts `state` IMMEDIATELY after the broker accepts
-    # the connection, BEFORE `_request_push_all` round-trips. At that
-    # instant the `PrinterState` is still on construction defaults — most
-    # importantly `state.state == "unknown"` and `state.subtask_name == ""`.
-    # If reconcile spawns here, every in-flight archive falls through to
-    # the empty-subtask_name trigger and gets synthesised `aborted`, which
-    # creates a duplicate archive on the real PRINT COMPLETE and
-    # double-counts filament. Gating on `state.state ∉ ("", "unknown")`
-    # keeps the #1542 mechanism intact: once the first real push_status
-    # updates `state.state` (RUNNING / IDLE / FINISH / …), this handler
-    # fires again with the flag still False — reconcile then runs against
-    # actual evidence.
+    # Reconcile stale active prints once after each connection. Mark the edge
+    # before scheduling background work to avoid duplicate reconciliation.
+    # An initial MQTT connection notification contains construction defaults.
+    # Wait for the first real push_status before deciding a print ended (#1542,
+    # #1679), or the empty subtask can abort the run and charge filament twice.
     state_known = bool(state.state) and state.state.upper() not in ("", "UNKNOWN")
     if state.connected and state_known and not _printer_reconciled_since_connect.get(printer_id, False):
         _printer_reconciled_since_connect[printer_id] = True
@@ -1261,6 +1240,9 @@ async def on_printer_status_change(printer_id: int, state: PrinterState):
                 printer_id,
             )
             pending.cancel()
+        if prev_connected is False:
+            client = printer_manager.get_client(printer_id)
+            end_upload_hold_on_reconnect(print_scheduler, printer_id, client.ip_address if client else None)
         await _relay_printer_reconnect(printer_id)
 
     pause_eta.observe(printer_id, state, printer_manager)

@@ -3228,9 +3228,14 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
             if not item or item.status != "printing":
                 return "already_moved_on"
             item.color_substitutions = None
-            if command_rejected:
+            if command_rejected or start_refusal is not None:
                 item.status = "failed"
-                item.error_message = "Printer refused control commands. Enable Developer Mode on the printer and retry."
+                if command_rejected:
+                    item.error_message = (
+                        "Printer refused control commands. Enable Developer Mode on the printer and retry."
+                    )
+                else:
+                    item.error_message = start_refusal[1] or "Printer rejected the print start."
                 item.completed_at = datetime.now(timezone.utc)
                 await db.commit()
                 return "command_rejected"
@@ -3313,14 +3318,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
                     "Queue item %s: failed to schedule auto-off after watchdog give-up: %s", queue_item_id, e
                 )
         elif revert_outcome == "reverted":
-            if start_refusal is not None:
-                logger.warning(
-                    "Queue item %s: printer %s refused start %s; retained for retry",
-                    queue_item_id,
-                    printer_id,
-                    start_refusal,
-                )
-            elif landed_on_subtask:
+            if landed_on_subtask:
                 logger.warning(
                     "Queue item %s: printer %d accepted project_file (subtask_id "
                     "advanced) but never transitioned to an active state within "
