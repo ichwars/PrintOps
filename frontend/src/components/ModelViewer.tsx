@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { transformedTriangleWinding } from '../utils/triangleWinding';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -448,7 +449,11 @@ async function parse3MF(arrayBuffer: ArrayBuffer): Promise<Parsed3MFData> {
                 v.applyMatrix4(compTransform);
                 transformedVertices.push(v.x, v.y, v.z);
               }
-              meshes.push({ vertices: transformedVertices, triangles: mesh.triangles, extruder: mesh.extruder });
+              meshes.push({
+                vertices: transformedVertices,
+                triangles: transformedTriangleWinding(mesh.triangles, compTransform.determinant()),
+                extruder: mesh.extruder,
+              });
             } else {
               meshes.push(mesh);
             }
@@ -496,7 +501,8 @@ function createGeometryFromMesh(mesh: MeshData): THREE.BufferGeometry {
   }
 
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  geometry.setIndex(mesh.triangles);
+  // Exchanging Y and Z reverses orientation.
+  geometry.setIndex(transformedTriangleWinding(mesh.triangles, -1));
 
   // Compute normals
   geometry.computeVertexNormals();
@@ -573,7 +579,7 @@ function buildModelGroup(
         // Now create geometry with coordinate conversion
         const geometry = createGeometryFromMesh({
           vertices: transformedVertices,
-          triangles: meshData.triangles,
+          triangles: transformedTriangleWinding(meshData.triangles, item.transform.determinant()),
           extruder: extruder,
         });
 

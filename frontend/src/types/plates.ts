@@ -50,6 +50,8 @@ export interface ArchivePlatesResponse extends EmbeddedPresets {
 }
 
 export interface LibraryFilePlatesResponse extends EmbeddedPresets {
+  build_volume?: { x: number; y: number; z: number } | null;
+  filament_colors?: string[];
   file_id: number;
   filename: string;
   plates: PlateMetadata[];

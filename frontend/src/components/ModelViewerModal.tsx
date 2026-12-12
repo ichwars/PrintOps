@@ -125,39 +125,29 @@ export function ModelViewerModal({ archiveId, libraryFileId, title, fileType, on
   }, [archiveId, fileType, isLibrary]);
 
   useEffect(() => {
-    setPlatesLoading(true);
+    setPlatesData(null);
     setSelectedPlateId(null);
     setPlatePage(0);
+    const normalizedType = (fileType || '').toLowerCase();
+    const isThreeMfFamily = normalizedType === '3mf' || normalizedType === 'gcode.3mf';
+    const request = isLibrary
+      ? (libraryFileId && isThreeMfFamily ? api.getLibraryFilePlates(libraryFileId) : null)
+      : (archiveId ? api.getArchivePlates(archiveId) : null);
+    setPlatesLoading(request !== null);
+    if (!request) return;
 
-    if (isLibrary) {
-      const normalizedType = (fileType || '').toLowerCase();
-      // Same 3mf-family gate as the capabilities branch above — sliced
-      // `.gcode.3mf` files have plate metadata too (#1543).
-      const isThreeMfFamily = normalizedType === '3mf' || normalizedType === 'gcode.3mf';
-      if (!libraryFileId || !isThreeMfFamily) {
-        setPlatesData(null);
-        setPlatesLoading(false);
-        return;
-      }
-      api.getLibraryFilePlates(libraryFileId)
-        .then((data) => setPlatesData(data))
-        .catch(() => setPlatesData(null))
-        .finally(() => setPlatesLoading(false));
-      return;
-    }
-
-    if (!archiveId) {
-      setPlatesData(null);
-      setPlatesLoading(false);
-      return;
-    }
-
-    api.getArchivePlates(archiveId)
-      .then((data) => setPlatesData(data))
-      .catch(() => setPlatesData(null))
-      .finally(() => setPlatesLoading(false));
+    let current = true;
+    void request.then(data => {
+      if (current) setPlatesData(data);
+    }).catch(() => {
+      if (current) setPlatesData(null);
+    }).finally(() => {
+      if (current) setPlatesLoading(false);
+    });
+    return () => { current = false; };
   }, [archiveId, fileType, isLibrary, libraryFileId]);
 
+  const libraryPreview = isLibrary && platesData && 'file_id' in platesData ? platesData : null;
   const plates = useMemo(() => platesData?.plates ?? [], [platesData]);
   const hasMultiplePlates = (platesData?.is_multi_plate ?? false) && plates.length > 1;
   const splitFullscreen = isFullscreen && hasMultiplePlates;
@@ -654,8 +644,8 @@ export function ModelViewerModal({ archiveId, libraryFileId, title, fileType, on
                         : api.getArchiveDownload(archiveId!))}
                     fileType={fileType}
                     onSnapshot={onSnapshot}
-                    buildVolume={capabilities.build_volume}
-                    filamentColors={capabilities.filament_colors}
+                    buildVolume={libraryPreview?.build_volume ?? capabilities.build_volume}
+                    filamentColors={libraryPreview?.filament_colors ?? capabilities.filament_colors}
                     selectedPlateId={selectedPlateId}
                     className="w-full h-full"
                   />
