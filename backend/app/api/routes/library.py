@@ -3587,12 +3587,10 @@ async def slice_and_persist(
     # row's display falls back to its ".gcode.3mf" filename instead of the
     # source file's project title, which would make the two indistinguishable.
     metadata: dict = dict(_without_print_name(parsed_metadata) or {})
-    # Some slicer-sidecar builds leave the X-Filament-Used-* response headers
-    # unset, so result.filament_used_g/_mm arrive as 0 even for a real
-    # multi-hour print. Fall back to the totals ThreeMFParser read from the
-    # produced 3MF's own G-code header.
-    filament_g = result.filament_used_g or parsed_metadata.get("filament_used_grams") or 0.0
-    filament_mm = result.filament_used_mm or parsed_metadata.get("filament_used_mm") or 0.0
+    # Older sidecars report the first filament in their response headers.
+    # Prefer the totals from the exported project.
+    filament_g = parsed_metadata.get("filament_used_grams") or result.filament_used_g or 0.0
+    filament_mm = parsed_metadata.get("filament_used_mm") or result.filament_used_mm or 0.0
     metadata.update(
         {
             "print_time_seconds": result.print_time_seconds,
@@ -3738,11 +3736,9 @@ async def slice_and_persist_as_archive(
 
     metadata = without_spoolman_actual_cost(source_archive.extra_data)
     metadata.update(parsed_metadata)
-    # Fall back to the produced 3MF's G-code-header totals when the sidecar
-    # leaves the X-Filament-Used-* headers unset (result.filament_used_g == 0
-    # even for a real multi-hour print).
-    filament_g = result.filament_used_g or parsed_metadata.get("filament_used_grams") or 0.0
-    filament_mm = result.filament_used_mm or parsed_metadata.get("filament_used_mm") or 0.0
+    # Prefer the exported project's totals for all filaments.
+    filament_g = parsed_metadata.get("filament_used_grams") or result.filament_used_g or 0.0
+    filament_mm = parsed_metadata.get("filament_used_mm") or result.filament_used_mm or 0.0
     metadata.update(
         {
             "sliced_from_archive_id": source_archive.id,
