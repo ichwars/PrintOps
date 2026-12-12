@@ -60,6 +60,9 @@ class NotificationProvider(Base):
     photo_skip_events = Column(JSON, nullable=True)
     webhook_include_submitter_email = Column(Boolean, nullable=False, default=False, server_default=false())
 
+    homeassistant_action_enabled = Column(Boolean, nullable=False, default=False, server_default=false())
+    homeassistant_action_approval = Column(String(64), nullable=True)
+
     # Provider-specific configuration stored as JSON string
     config = Column(Text, nullable=False)
 

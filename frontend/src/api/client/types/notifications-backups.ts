@@ -15,6 +15,7 @@ export type NotificationPhotoEvent =
   | 'app_message';
 
 export interface NotificationProvider {
+  homeassistant_action_enabled?: boolean;
   id: number;
   name: string;
   provider_type: ProviderType;
@@ -84,6 +85,7 @@ export interface NotificationProvider {
 }
 
 export interface NotificationProviderCreate {
+  homeassistant_action_enabled?: boolean;
   name: string;
   provider_type: ProviderType;
   enabled?: boolean;
@@ -145,6 +147,7 @@ export interface NotificationProviderCreate {
 }
 
 export interface NotificationProviderUpdate {
+  homeassistant_action_enabled?: boolean;
   name?: string;
   provider_type?: ProviderType;
   enabled?: boolean;
@@ -427,6 +430,7 @@ export interface GitHubBackupTriggerResponse {
 }
 
 export interface NotificationTestRequest {
+  homeassistant_action_enabled?: boolean;
   provider_id?: number;
   provider_type: ProviderType;
   config: Record<string, unknown>;

@@ -43,3 +43,34 @@ is delivered when a print with a known active submitter starts, completes,
 fails or stops. Templates, delivery history and digests omit this field.
 
 [Pushover API documentation](https://pushover.net/api#sounds)
+
+
+## Home-Assistant-Skripte / Home Assistant scripts
+
+**Deutsch.** In einem Home-Assistant-Kanal kann ein angemeldeter Administrator
+**Home-Assistant-Skript ausführen** aktivieren. Gib eine einzelne Entität wie
+`script.print_signal` an und wähle Druckstart, erfolgreichen Abschluss,
+Fehler oder Stopp. Der Druckerfilter und die Ruhezeiten des Kanals gelten
+weiterhin. Ohne aktivierte PrintOps-Anmeldung bleiben Skripte aus.
+Test, Tagesübersicht und App-Nachrichten starten keine Skripte.
+
+Die Freigabe gilt für die aktivierte globale HA-Verbindung, ihr Token und
+die gewählte Skriptentität. Bei Änderungen die Option vor dem Speichern
+aus- und wieder einschalten. Die HA-Basisadresse hat das Format
+`http(s)://host[:port]`. PrintOps verwendet die feste Aktion `script.turn_on`
+und sendet ausschließlich die Skriptentität. Weiterleitungen werden
+abgelehnt und bei Fehlern erscheint kein HA-Antworttext.
+
+**English.** A signed-in administrator can enable **Run a Home Assistant
+script** on a Home Assistant channel. Enter one entity such as
+`script.print_signal` and choose print start, successful completion,
+failure or stop. Existing printer filters and quiet hours still apply.
+Scripts stay off when PrintOps authentication is disabled. Tests,
+daily digests and app messages never launch scripts.
+
+Approval applies to the enabled global HA connection, its token and the
+chosen script entity. After any change, turn the option off and back on
+before saving to approve it again. The HA base address uses
+`http(s)://host[:port]`. PrintOps calls the fixed `script.turn_on` action
+with only the script entity. Redirects are rejected and errors do not
+include HA response bodies.

@@ -517,3 +517,60 @@ describe('submitter email for JSON webhooks', () => {
     expect(screen.queryByRole('checkbox', { name: optionName })).not.toBeInTheDocument();
   });
 });
+
+
+describe('Home Assistant print actions', () => {
+  const optionName = 'Run a Home Assistant script';
+  const fixture = {
+    provider_type: 'homeassistant' as const,
+    config: { service: 'notify.fixture', mode: 'action', homeassistant_action_enabled: true },
+  };
+
+  function asSignedIn(isAdmin: boolean) {
+    const useAuth = authContext.useAuth;
+    vi.spyOn(authContext, 'useAuth').mockImplementation(() => ({
+      ...useAuth(), authEnabled: true, authStatusVerified: true, isAdmin,
+    }));
+  }
+
+  it('requires an explicit administrator opt-in and hides test and digest controls while editing the script', async () => {
+    asSignedIn(true);
+    let saved: unknown;
+    server.use(http.patch('*/api/v1/notifications/1', async ({ request }) => {
+      saved = await request.json();
+      return HttpResponse.json({ id: 1 });
+    }));
+    const user = userEvent.setup();
+    render(<AddNotificationModal provider={buildProvider(fixture)} onClose={() => undefined} />);
+    const option = screen.getByRole('checkbox', { name: optionName });
+    expect(option).not.toBeChecked();
+    await user.click(option);
+    const entity = screen.getByRole('textbox', { name: 'Script entity' });
+    await user.type(entity, 'script.fixture_print_signal');
+    expect(screen.getByRole('button', { name: 'Test Configuration' })).toBeDisabled();
+    expect(screen.queryByRole('switch', { name: 'Upcoming slicer pause' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Persistent notifications in Home Assistant dashboard')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^save$/i }));
+    await waitFor(() => expect(saved).toMatchObject({
+      homeassistant_action_enabled: true,
+      config: { service: 'notify.fixture', action_entity: 'script.fixture_print_signal' },
+    }));
+  });
+
+  it('hides action creation from an unauthenticated editor', () => {
+    render(<AddNotificationModal provider={buildProvider(fixture)} onClose={() => undefined} />);
+    expect(screen.queryByRole('checkbox', { name: optionName })).not.toBeInTheDocument();
+  });
+
+  it('shows an approved action read-only to a delegated notification editor', () => {
+    asSignedIn(false);
+    render(<AddNotificationModal provider={buildProvider({
+      ...fixture,
+      homeassistant_action_enabled: true,
+      config: { action_entity: 'script.fixture' },
+    })} onClose={() => undefined} />);
+    expect(screen.getByRole('checkbox', { name: optionName })).toBeDisabled();
+    expect(screen.getByRole('textbox', { name: 'Script entity' })).toHaveValue('script.fixture');
+    expect(screen.getByRole('button', { name: /^save$/i })).toBeDisabled();
+  });
+});

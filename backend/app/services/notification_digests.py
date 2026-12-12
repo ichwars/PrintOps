@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.models.notification import NotificationDigestQueue, NotificationProvider
+from backend.app.services.notification_ha_action import is_homeassistant_action
 
 logger = logging.getLogger(__name__)
 _DIGEST_RETENTION = timedelta(hours=48)
@@ -52,7 +53,7 @@ class NotificationDigests:
             result = await db.execute(select(NotificationProvider).where(NotificationProvider.id == provider_id))
             provider = result.scalar_one_or_none()
 
-            if not provider or not provider.enabled:
+            if not provider or not provider.enabled or is_homeassistant_action(provider):
                 return
 
             # Get all queued notifications for this provider
@@ -154,6 +155,7 @@ class NotificationDigests:
                 select(NotificationProvider).where(
                     NotificationProvider.enabled.is_(True),
                     NotificationProvider.daily_digest_enabled.is_(True),
+                    NotificationProvider.homeassistant_action_enabled.is_(False),
                     NotificationProvider.daily_digest_time == current_time,
                 )
             )

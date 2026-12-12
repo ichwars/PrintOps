@@ -902,14 +902,6 @@
             {
                 "code": "reportArgumentType",
                 "range": {
-                    "startColumn": 80,
-                    "endColumn": 99,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportArgumentType",
-                "range": {
                     "startColumn": 77,
                     "endColumn": 99,
                     "lineCount": 1
@@ -5749,14 +5741,6 @@
                     "startColumn": 16,
                     "endColumn": 37,
                     "lineCount": 1
-                }
-            },
-            {
-                "code": "reportGeneralTypeIssues",
-                "range": {
-                    "startColumn": 19,
-                    "endColumn": 17,
-                    "lineCount": 5
                 }
             },
             {
