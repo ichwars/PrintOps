@@ -108,11 +108,15 @@ def parse_gcode_layer_filament_usage(gcode_content: str) -> dict[int, dict[int, 
     G-code commands parsed:
         - M73 L<layer>: Layer change marker
         - M620 S<filament>: Filament/tool change (S255 = unload)
-        - G0/G1/G2/G3 E<amount>: Extrusion moves
+        - M82/M83: Select absolute or relative extrusion (default: relative)
+        - G92 E<position>: Reset the extrusion coordinate without extruding
+        - G0/G1/G2/G3 E<amount>: Net extrusion moves
     """
     layer_filaments: dict[int, dict[int, float]] = {}
     current_layer = 0
     active_filament: int | None = None
+    relative_extrusion = True
+    extrusion_position = 0.0
     cumulative_extrusion: dict[int, float] = {}  # filament_id -> total mm
     line_count = 0
     layer_count = 0
@@ -201,28 +205,34 @@ def parse_gcode_layer_filament_usage(gcode_content: str) -> dict[int, dict[int, 
                         except (ValueError, AttributeError):
                             pass  # Skip unparseable filament switch commands
 
-        # Extrusion moves: G0/G1/G2/G3 with E parameter
-        # Only G1 typically has extrusion, but check all for safety
-        elif cmd in ("G0", "G1", "G2", "G3"):
-            if active_filament is None:
-                continue
+        elif cmd in ("M82", "M83"):
+            relative_extrusion = cmd == "M83"
+
+        elif cmd in ("G0", "G1", "G2", "G3", "G92"):
             for part in parts[1:]:
-                part_upper = part.upper()
-                if part_upper.startswith("E"):
-                    try:
-                        extrusion = float(part[1:])
-                        # Retraction and un-retraction cancel in relative E.
-                        if not math.isfinite(extrusion):
-                            continue
-                        current = cumulative_extrusion.get(active_filament, 0)
-                        updated = current + extrusion
-                        if not math.isfinite(updated):
-                            raise ArchiveBudgetError("embedded G-code extrusion total is not finite")
-                        cumulative_extrusion[active_filament] = updated
-                    except ArchiveBudgetError:
-                        raise
-                    except ValueError:
-                        pass  # Skip G-code lines with unparseable extrusion values
+                if not part.upper().startswith("E"):
+                    continue
+                try:
+                    value = float(part[1:])
+                except ValueError:
+                    continue
+                if not math.isfinite(value):
+                    continue
+                if cmd == "G92":
+                    extrusion_position = value
+                    continue
+
+                # Track the coordinate during unloaded moves too, without charging a spool.
+                delta = value if relative_extrusion else value - extrusion_position
+                extrusion_position = extrusion_position + value if relative_extrusion else value
+                if not math.isfinite(extrusion_position) or not math.isfinite(delta):
+                    raise ArchiveBudgetError("embedded G-code extrusion coordinate is not finite")
+                if active_filament is None:
+                    continue
+                updated = cumulative_extrusion.get(active_filament, 0) + delta
+                if not math.isfinite(updated):
+                    raise ArchiveBudgetError("embedded G-code extrusion total is not finite")
+                cumulative_extrusion[active_filament] = updated
 
     # Save final layer state
     if cumulative_extrusion:

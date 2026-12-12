@@ -65,6 +65,26 @@ G1 X30 Y30 E7.0
         assert result[1] == {0: 15.0}
         assert result[2] == {0: 22.0}
 
+    def test_absolute_extrusion_tracks_resets_tool_changes_and_relative_moves(self):
+        gcode = """
+M82
+G1 E30
+M620 S0
+G1 E42
+G1 E40
+G1 E42
+M73 L1
+G92 E0
+G1 E7
+M620 S1
+G1 E9
+M83
+G1 E3
+M82
+G1 E16
+"""
+        assert parse_gcode_layer_filament_usage(gcode) == {0: {0: 12.0}, 1: {0: 19.0, 1: 9.0}}
+
     def test_multi_material(self):
         """Multiple filaments switching via M620."""
         gcode = """

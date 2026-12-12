@@ -19,7 +19,8 @@ und tatsächliche Spulenkosten behalten Vorrang.
 
 Bei einem Abbruch bestimmt der Schichtfortschritt den Anteil der geslicten
 Menge. Verfügbare G-Code-Daten liefern den Anteil des vorgeschobenen Filaments,
-einschließlich Rückzügen. Der Teilverbrauch überschreitet die Gesamtmenge
+einschließlich Rückzügen. PrintOps berücksichtigt absolute und relative
+Extrusionswerte sowie das Zurücksetzen der Extrusionsposition. Der Teilverbrauch überschreitet die Gesamtmenge
 dieses Filaments nicht. Ohne Schichtdaten wird der Anteil aus dem verfügbaren
 Fortschritt geschätzt.
 
