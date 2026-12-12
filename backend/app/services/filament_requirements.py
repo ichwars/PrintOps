@@ -20,7 +20,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 
-from backend.app.utils.threemf_tools import extract_nozzle_mapping_from_3mf
+from backend.app.utils.threemf_tools import extract_nozzle_mapping_from_3mf, slice_filament_is_used
 
 logger = logging.getLogger(__name__)
 
@@ -31,7 +31,7 @@ def extract_filament_requirements(file_path: Path, plate_id: int | None = None) 
     Args:
         file_path: Path to the 3MF.
         plate_id: When set, only return filaments used on that plate. When
-            None, return every filament with `used_g > 0` across the file.
+            None, return every used filament across the file.
 
     Returns:
         Sorted list (by `slot_id`) of filament dicts. Empty list when the
@@ -139,8 +139,7 @@ def overrides_for_plate(overrides: list[dict], file_path: Path | None, plate_id:
 
 def _collect_filaments(parent: ET.Element, into: list[dict]) -> None:
     """Walk every `./filament` child under `parent` and append normalised
-    entries to `into`. Skips filaments with `used_g <= 0` (slot present in
-    the slicer config but not consumed by this plate)."""
+    entries to `into`. Keep support the slicer marks used at 0.00 g."""
     for filament_elem in parent.findall("./filament"):
         filament_id = filament_elem.get("id")
         if not filament_id:
@@ -149,7 +148,7 @@ def _collect_filaments(parent: ET.Element, into: list[dict]) -> None:
             used_grams = float(filament_elem.get("used_g", "0"))
         except (ValueError, TypeError):
             continue
-        if used_grams <= 0:
+        if not slice_filament_is_used(filament_elem, used_grams):
             continue
         try:
             slot_id = int(filament_id)

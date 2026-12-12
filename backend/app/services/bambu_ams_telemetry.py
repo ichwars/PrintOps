@@ -11,6 +11,7 @@ from backend.app.utils.tray_ids import (
     is_external_tray,
     is_rack_ams,
     legacy_tray_index,
+    normalize_flat_ams_mapping,
     tray_flag_bit,
     unit_ams_type,
 )
@@ -125,14 +126,14 @@ def resolve_external_spools_in_mapping(
     global tray 24+n. Kept local, it read as a regular AMS tray, so usage was
     charged to the wrong spool. A rack AMS slot (``{ams_id: 32, slot_id: k}``)
     becomes its global tray 28+k, and on a rack printer each external input
-    247-255 keeps its own id. Every other entry is left exactly as captured.
-    Without a usable ``ams_mapping2`` the input is returned unchanged.
+    247-255 keeps its own id. Flat AMS-HT values such as 512 become their
+    single-tray unit IDs even when ``ams_mapping2`` is unavailable.
     """
-    if not isinstance(ams_mapping, list) or not isinstance(ams_mapping2, list):
+    if not isinstance(ams_mapping, list):
         return ams_mapping
-    if len(ams_mapping2) != len(ams_mapping):
-        return ams_mapping
-    resolved = list(ams_mapping)
+    resolved = normalize_flat_ams_mapping(ams_mapping)
+    if not isinstance(ams_mapping2, list) or len(ams_mapping2) != len(ams_mapping):
+        return resolved
     layout = layout or TrayLayout()
     for i, (flat, detail) in enumerate(zip(ams_mapping, ams_mapping2, strict=True)):
         if not isinstance(detail, dict):
@@ -151,7 +152,7 @@ def resolve_external_spools_in_mapping(
         ):
             resolved[i] = layout.global_tray_id(ams_id, slot_id)
             continue
-        if flat != -1 or not is_external_tray(ams_id, layout.rack) or slot_id == 255:
+        if flat != -1 or not isinstance(ams_id, int) or not is_external_tray(ams_id, layout.rack) or slot_id == 255:
             continue
         resolved[i] = ams_id if is_dual_nozzle or layout.rack else 254
     return resolved

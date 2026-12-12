@@ -8,6 +8,8 @@ break the other — cross-inventory parity is a HARD RULE for this project.
 
 from __future__ import annotations
 
+import pytest
+
 from backend.app.utils.tray_split import compute_tray_split_grams
 
 
@@ -66,7 +68,7 @@ class TestComputeTraySplitGrams:
         #   layer 20 → 300mm cumulative
         # tray change at layer 10 → seg 0 spans layers 0-10 (mm 0 → 100),
         #                            seg 1 spans layers 10-end.
-        # mm_to_grams(100, 1.75, 1.24) ≈ 0.298g; last segment absorbs the rest.
+        # The first tray accounts for one third of the slicer's total.
         layer_usage = {
             5: {0: 50.0},
             10: {0: 100.0},
@@ -75,7 +77,7 @@ class TestComputeTraySplitGrams:
         }
         segments = compute_tray_split_grams(
             tray_changes=[(0, 0), (1, 10)],
-            total_weight=1.0,  # sentinel — we assert the seg1 remainder
+            total_weight=1.0,
             slot_id=1,
             layer_usage=layer_usage,
             density=1.24,
@@ -83,15 +85,22 @@ class TestComputeTraySplitGrams:
             total_layers=20,
             last_layer_num=20,
         )
-        # Seg 0 charged from gcode delta (mm 0 → 100).
-        # Seg 1 gets total_weight - seg0 as remainder.
-        assert segments[0][0] == 0
-        assert segments[0][1] == 0  # tray 0
-        assert segments[0][2] > 0  # non-zero gcode contribution
-        assert segments[1][0] == 1
-        assert segments[1][1] == 1  # tray 1
-        # Sum equals the input total by construction (last segment absorbs).
-        assert round(segments[0][2] + segments[1][2], 6) == 1.0
+        assert [(index, tray) for index, tray, _ in segments] == [(0, 0), (1, 1)]
+        assert [grams for _, _, grams in segments] == pytest.approx([1 / 3, 2 / 3])
+
+    def test_gcode_segment_weights_scale_to_the_slicer_total(self):
+        segments = compute_tray_split_grams(
+            tray_changes=[(0, 0), (1, 5), (2, 8)],
+            total_weight=6.0,
+            slot_id=1,
+            layer_usage={0: {0: 0.0}, 5: {0: 6000.0}, 8: {0: 10000.0}, 12: {0: 12000.0}},
+            density=1.24,
+            diameter=1.75,
+            total_layers=12,
+            last_layer_num=12,
+        )
+
+        assert [grams for _, _, grams in segments] == pytest.approx([3.0, 2.0, 1.0])
 
     def test_three_segments_last_absorbs_rounding_drift(self):
         # 100g over three segments at layers 30 and 60 of 90; linear fallback.
@@ -177,3 +186,58 @@ class TestComputeTraySplitGrams:
         )
         # Seg 0 gcode delta on filament_id=1 is non-zero → not 0g.
         assert segments[0][2] > 0
+
+
+
+@pytest.mark.parametrize(
+    ("log", "replacement", "expected"),
+    [
+        ([(0, 0), (1, 2), (0, 3), (2, 5), (1, 7), (2, 8)], "PLA", {1: [(0, 0), (2, 5)]}),
+        ([(0, 0), (1, 4), (0, 9)], "PLA", {}),
+        ([(0, 0), (2, 5), (1, 6)], "PETG", {}),
+        ([(2, 0), (0, 4), (1, 7)], "PLA", {}),
+        ([(0, 0), (2, 5), (0, 6), (2, 7), (1, 8)], "PLA", {}),
+    ],
+)
+def test_tray_changes_only_split_the_filament_that_ran_out(log, replacement, expected):
+    from backend.app.utils.tray_ids import TrayLayout
+    from backend.app.utils.tray_split import tray_changes_by_slot
+
+    raw = {
+        "ams": {
+            "ams": [
+                {
+                    "id": "0",
+                    "tray": [
+                        {"id": "0", "tray_type": "PLA", "tray_color": "123456FF"},
+                        {"id": "1", "tray_type": "PETG", "tray_color": "FFFFFF"},
+                        {"id": "2", "tray_type": replacement, "tray_color": "#123456"},
+                    ],
+                },
+            ]
+        },
+    }
+
+    assert tray_changes_by_slot(log, [0, 1], {1, 2}, raw, TrayLayout()) == expected
+
+
+
+@pytest.mark.parametrize(
+    ("log", "mapping", "holder", "expected"),
+    [
+        ([(0, 0), (254, 79), (2, 80)], [0], "", {1: [(0, 0), (2, 80)]}),
+        ([(254, 79), (2, 80)], [0], "", {1: [(0, 0), (2, 80)]}),
+        ([(0, 0), (254, 79), (2, 80)], [0], "PETG", {1: [(0, 0), (254, 79), (2, 80)]}),
+        ([(0, 0), (254, 79)], [0], "", {1: [(0, 0), (254, 79)]}),
+        ([(254, 0), (2, 80)], [254], "", {1: [(254, 0), (2, 80)]}),
+        ([(2, 1)], [0], "", {1: [(0, 0), (2, 0)]}),
+        ([(2, 0)], [0], "", {}),
+    ],
+)
+def test_tray_log_distinguishes_empty_external_holder_from_print_start_backup(log, mapping, holder, expected):
+    from backend.app.utils.tray_ids import TrayLayout
+    from backend.app.utils.tray_split import tray_changes_by_slot
+
+    raw = {"vt_tray": {"id": "254", "tray_type": holder}}
+
+    assert tray_changes_by_slot(log, mapping, {1}, raw, TrayLayout()) == expected

@@ -377,6 +377,28 @@ async def test_restart_accepts_matching_job_id_when_display_name_changes(db_sess
 
 
 @pytest.mark.asyncio
+async def test_restart_seeds_the_confirmed_external_feed(db_session, printer):
+    from backend.app.services.active_print_provenance import restore_for_running_print
+
+    session = _session(printer.id)
+    session.ams_mapping = [254]
+    await persist_session(db_session, session, [])
+    state = SimpleNamespace(
+        subtask_name=session.print_name,
+        tray_change_log=[],
+        tray_now=0,
+        reported_legacy_local_tray=True,
+        layer_num=42,
+        last_loaded_tray=0,
+    )
+    with patch("backend.app.api.routes.settings.get_setting", new_callable=AsyncMock, return_value=None):
+        await restore_for_running_print(printer.id, state, db_session, MagicMock())
+
+    assert state.tray_change_log == [(254, 42)]
+    assert state.tray_now == state.last_loaded_tray == 254
+
+
+@pytest.mark.asyncio
 async def test_old_completion_cannot_discard_new_same_name_session(db_session, printer):
     old_session = _session(printer.id)
     old_session.subtask_id = "job-old"
