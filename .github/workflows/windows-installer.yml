@@ -55,6 +55,11 @@ jobs:
         run: '& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" printops.iss'
         shell: pwsh
 
+      - name: Check native setup and uninstall on the ephemeral runner
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/printops-windows-ci-smoke-364-365'
+        shell: pwsh
+        run: ./installers/windows/ci-native-installer-smoke.ps1
+
       - name: Create unversioned alias (non-daily tags only)
         if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-daily.')
         shell: pwsh
