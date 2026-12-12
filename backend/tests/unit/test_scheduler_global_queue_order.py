@@ -16,6 +16,7 @@ from contextlib import ExitStack
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
+from zipfile import ZipFile
 
 import pytest
 from sqlalchemy import select
@@ -23,11 +24,16 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 import backend.app.models  # noqa: F401 - populate Base.metadata
 from backend.app.core.database import Base
+from backend.app.models.group import Group
 from backend.app.models.library import LibraryFile
 from backend.app.models.print_batch import PrintBatch
 from backend.app.models.print_queue import PrintQueueItem
 from backend.app.models.printer import Printer
 from backend.app.models.settings import Settings
+from backend.app.models.spool import Spool
+from backend.app.models.spool_assignment import SpoolAssignment
+from backend.app.models.user import User
+from backend.app.services.bambu_state import NozzleInfo, PrinterState
 from backend.app.services.print_scheduler import PrintScheduler
 
 
@@ -59,14 +65,26 @@ async def ctx():
         await engine.dispose()
 
 
-async def _add(ctx, *, position, printer_id=None, target_model=None, print_time=None, manual_start=False, **fields):
+async def _add(
+    ctx,
+    *,
+    position,
+    printer_id=None,
+    target_model=None,
+    print_time=None,
+    manual_start=False,
+    sliced_for="P2S",
+    nozzle_diameter=None,
+    source_path="/library/job.gcode.3mf",
+    **fields,
+):
     async with ctx.session_maker() as db:
         lib = LibraryFile(
             filename="job.gcode.3mf",
-            file_path="/library/job.gcode.3mf",
+            file_path=source_path,
             file_size=10,
             file_type="gcode.3mf",
-            file_metadata={"sliced_for_model": "P2S"},
+            file_metadata={"sliced_for_model": sliced_for, "nozzle_diameter": nozzle_diameter},
         )
         db.add(lib)
         await db.flush()
@@ -105,7 +123,17 @@ async def _item(ctx, item_id):
 
 
 async def _run(
-    ctx, *, idle_printers, status=None, requirements=None, plate_held=False, creator_scope=None, short_items=()
+    ctx,
+    *,
+    idle_printers,
+    status=None,
+    requirements=None,
+    plate_held=False,
+    creator_scope=None,
+    short_items=(),
+    disconnected=(),
+    uncertain_quantity=(),
+    simulate_quantities=True,
 ):
     """One check_queue pass; returns {item_id: printer_id} for what went out."""
     scheduler = PrintScheduler()
@@ -113,7 +141,10 @@ async def _run(
     patches = [
         patch("backend.app.services.print_scheduler.async_session", ctx.session_maker),
         patch("backend.app.core.database.async_session", ctx.session_maker),
-        patch("backend.app.services.print_scheduler.printer_manager.is_connected", MagicMock(return_value=True)),
+        patch(
+            "backend.app.services.print_scheduler.printer_manager.is_connected",
+            MagicMock(side_effect=lambda pid: pid not in disconnected),
+        ),
         patch("backend.app.services.print_scheduler.printer_manager.get_status", MagicMock(return_value=status)),
         patch(
             "backend.app.services.print_scheduler.printer_manager.is_awaiting_plate_clear",
@@ -137,14 +168,30 @@ async def _run(
             MagicMock(side_effect=lambda pid, clear: pid in idle_printers and not (clear and plate_held)),
         ),
         patch.object(scheduler, "_check_auto_drying", AsyncMock()),
-        patch.object(
-            scheduler, "_block_on_filament_deficit", AsyncMock(side_effect=lambda _db, item: item.id in short_items)
-        ),
         patch.object(scheduler, "_launch_uploads", launched),
     ]
-    if requirements is None:
+    if simulate_quantities:
+        patches.extend(
+            [
+                patch.object(
+                    scheduler,
+                    "_block_on_filament_deficit",
+                    AsyncMock(side_effect=lambda _db, item: item.id in short_items),
+                ),
+                patch.object(
+                    scheduler,
+                    "_filament_short_on",
+                    AsyncMock(
+                        side_effect=lambda _db, item, _pid, *, require_known=False: (
+                            item.id in short_items or (require_known and item.id in uncertain_quantity)
+                        )
+                    ),
+                ),
+            ]
+        )
+    if requirements is None and simulate_quantities:
         patches.append(patch.object(scheduler, "_ensure_ams_mapping", AsyncMock(return_value=None)))
-    else:
+    elif requirements is not None:
 
         async def read_requirements(_db, item):
             return [dict(req) for req in requirements.get(item.id, [])]
@@ -280,8 +327,8 @@ def loaded_status():
 
 def _filament_pair(first, second, *, wanted_extra=None):
     return {
-        first: [{"slot_id": 1, "type": "PLA", "color": "#008000"}],
-        second: [{"slot_id": 1, "type": "PLA", "color": "#FF0000", **(wanted_extra or {})}],
+        first: [{"slot_id": 1, "type": "PLA", "color": "#008000", "used_grams": 20}],
+        second: [{"slot_id": 1, "type": "PLA", "color": "#FF0000", "used_grams": 20, **(wanted_extra or {})}],
     }
 
 
@@ -405,3 +452,191 @@ async def test_loaded_priority_checks_the_selected_tray(ctx, loaded_status):
     )
 
     assert dispatched == {first: 1}
+
+
+@pytest.fixture
+def model_status(loaded_status):
+    state = PrinterState(
+        state="IDLE",
+        connected=True,
+        nozzles=[NozzleInfo(nozzle_diameter="0.4")],
+        raw_data=loaded_status.raw_data,
+        connection_generation=3,
+    )
+    state.material_feed_evidence.observe_ams(
+        {"ams": state.raw_data["ams"], "tray_exist_bits": "1"}, state.connection_generation
+    )
+    return state
+
+
+async def _limit_model_printers(ctx, active):
+    async with ctx.session_maker() as db:
+        for printer in (await db.scalars(select(Printer))).all():
+            printer.is_active = printer.id in active
+        await db.commit()
+
+
+async def _model_owner(ctx, name, scope=None, material_types=None):
+    async with ctx.session_maker() as db:
+        user = User(username=name, password_hash="unused", allowed_printer_ids=scope)
+        if material_types is not None:
+            user.groups.append(Group(name=f"materials-{name}", filament_type_allowlist=material_types))
+        db.add(user)
+        await db.commit()
+        return user.id
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+async def test_loaded_filament_for_one_model_printer_is_opt_in(ctx, model_status, enabled):
+    await _limit_model_printers(ctx, {1})
+    if enabled:
+        await _set(ctx, "queue_loaded_filament_first", "true")
+    first = await _any(ctx, 1, nozzle_diameter=0.4)
+    loaded = await _any(ctx, 2, nozzle_diameter=0.4)
+
+    dispatched = await _run(ctx, idle_printers={1}, status=model_status, requirements=_filament_pair(first, loaded))
+
+    assert dispatched == {(loaded if enabled else first): 1}
+    assert (await _item(ctx, first)).position == 1
+    assert (await _item(ctx, loaded)).position == 2
+
+
+@pytest.mark.parametrize("quantity", ["verified", "no_spool", "unknown_grams", "warnings_disabled"])
+async def test_model_preference_checks_the_selected_3mf_and_spool(ctx, model_status, tmp_path, quantity):
+    await _limit_model_printers(ctx, {1})
+    await _set(ctx, "queue_loaded_filament_first", "true")
+    if quantity == "warnings_disabled":
+        await _set(ctx, "disable_filament_warnings", "true")
+    if quantity in {"verified", "unknown_grams"}:
+        async with ctx.session_maker() as db:
+            spool = Spool(material="PLA", label_weight=1000, weight_used=100, rgba="#FF0000")
+            db.add(spool)
+            await db.flush()
+            db.add(SpoolAssignment(printer_id=1, ams_id=0, tray_id=0, spool_id=spool.id))
+            await db.commit()
+
+    ids = []
+    for position, color in [(1, "008000"), (2, "FF0000")]:
+        source = tmp_path / f"job-{position}.gcode.3mf"
+        grams = "0" if position == 2 and quantity == "unknown_grams" else "20"
+        with ZipFile(source, "w") as archive:
+            archive.writestr(
+                "Metadata/slice_info.config",
+                f'<config><filament id="1" type="PLA" color="#{color}" used_g="{grams}"/></config>',
+            )
+        ids.append(await _any(ctx, position, nozzle_diameter=0.4, source_path=str(source)))
+
+    started = await _run(ctx, idle_printers={1}, status=model_status, simulate_quantities=False)
+
+    expected = ids[1] if quantity == "verified" else ids[0]
+    assert started == {expected: 1}
+
+
+async def test_model_preference_counts_only_printers_in_creator_scope(ctx, model_status):
+    await _set(ctx, "auth_enabled", "true")
+    await _set(ctx, "queue_loaded_filament_first", "true")
+    owner = await _model_owner(ctx, "scoped", [2])
+    first = await _any(ctx, 1, nozzle_diameter=0.4, created_by_id=owner)
+    loaded = await _any(ctx, 2, nozzle_diameter=0.4, created_by_id=owner)
+
+    assert await _run(ctx, idle_printers={1, 2}, status=model_status, requirements=_filament_pair(first, loaded)) == {
+        loaded: 2
+    }
+
+
+@pytest.mark.parametrize("idle", [{1}, {1, 2}])
+async def test_model_preference_keeps_normal_order_for_multiple_printers(ctx, model_status, idle):
+    await _limit_model_printers(ctx, {1, 2})
+    await _set(ctx, "queue_loaded_filament_first", "true")
+    first = await _any(ctx, 1, nozzle_diameter=0.4)
+    loaded = await _any(ctx, 2, nozzle_diameter=0.4)
+
+    dispatched = await _run(ctx, idle_printers=idle, status=model_status, requirements=_filament_pair(first, loaded))
+
+    assert dispatched == ({first: 1, loaded: 2} if len(idle) == 2 else {first: 1})
+
+
+@pytest.mark.parametrize(
+    "barrier",
+    ["age", "approval", "predecessor", "scheduled", "model", "owner", "material_policy", "shortest_first", "mapping"],
+)
+async def test_model_preference_cannot_cross_queue_boundaries(ctx, model_status, barrier):
+    await _limit_model_printers(ctx, {1})
+    await _set(ctx, "queue_loaded_filament_first", "true")
+    first_fields, loaded_fields = {"nozzle_diameter": 0.4}, {"nozzle_diameter": 0.4}
+    if barrier == "age":
+        await _set(ctx, "queue_max_wait_hours", "2")
+        first_fields["created_at"] = datetime.now(timezone.utc) - timedelta(hours=3)
+    elif barrier == "owner":
+        first_fields["created_by_id"] = await _model_owner(ctx, "first")
+        loaded_fields["created_by_id"] = await _model_owner(ctx, "loaded")
+    elif barrier == "material_policy":
+        owner = await _model_owner(ctx, "restricted", material_types=[])
+        first_fields["created_by_id"] = loaded_fields["created_by_id"] = owner
+    elif barrier == "shortest_first":
+        await _set(ctx, "queue_shortest_first", "true")
+        first_fields["print_time"], loaded_fields["print_time"] = 60, 120
+    elif barrier == "mapping":
+        loaded_fields["ams_mapping"] = "[0]"
+    first = await _any(ctx, 1, **first_fields)
+    if barrier == "model":
+        await _add(ctx, position=2, target_model="P3C", sliced_for="P3C", nozzle_diameter=0.4)
+    elif barrier == "approval":
+        await _any(ctx, 2, manual_start=True, nozzle_diameter=0.4)
+    elif barrier == "predecessor":
+        await _any(ctx, 2, require_previous_success=True, nozzle_diameter=0.4)
+    elif barrier == "scheduled":
+        await _any(ctx, 2, scheduled_time=datetime.now(timezone.utc) + timedelta(days=1), nozzle_diameter=0.4)
+    loaded = await _any(ctx, 3, **loaded_fields)
+
+    assert await _run(ctx, idle_printers={1}, status=model_status, requirements=_filament_pair(first, loaded)) == {
+        first: 1
+    }
+
+
+@pytest.mark.parametrize(
+    "gate",
+    [
+        "disconnected",
+        "plate",
+        "nozzle",
+        "unknown_nozzle",
+        "incompatible_file",
+        "unknown_requirements",
+        "stale",
+        "stale_color",
+        "quantity",
+        "unknown_quantity",
+    ],
+)
+async def test_model_preference_requires_a_supported_live_candidate(ctx, model_status, gate):
+    await _limit_model_printers(ctx, {1})
+    await _set(ctx, "queue_loaded_filament_first", "true")
+    if gate == "plate":
+        await _set(ctx, "require_plate_clear", "true")
+    if gate == "stale":
+        model_status.connection_generation += 1
+    if gate == "stale_color":
+        model_status.material_feed_evidence.observe_ams(
+            {"ams": [{"id": "0", "tray": [{"id": "0", "tray_type": "PLA"}]}], "tray_exist_bits": "1"},
+            model_status.connection_generation,
+        )
+    first = await _any(ctx, 1, nozzle_diameter=0.4)
+    diameter = {"nozzle": 0.6, "unknown_nozzle": None}.get(gate, 0.4)
+    loaded = await _any(ctx, 2, nozzle_diameter=diameter, sliced_for="P3C" if gate == "incompatible_file" else "P2S")
+    requirements = _filament_pair(first, loaded)
+    if gate == "unknown_requirements":
+        requirements[first] = []
+
+    result = await _run(
+        ctx,
+        idle_printers={1},
+        status=model_status,
+        requirements=requirements,
+        plate_held=gate == "plate",
+        disconnected=(1,) if gate == "disconnected" else (),
+        short_items=(loaded,) if gate == "quantity" else (),
+        uncertain_quantity=(loaded,) if gate == "unknown_quantity" else (),
+    )
+
+    assert result == ({} if gate in {"disconnected", "plate"} else {first: 1})

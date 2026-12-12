@@ -133,7 +133,10 @@ async def _dispatch(ctx, *, upload_side_effect=None, printer_status=None):
         patch("backend.app.services.print_scheduler.delete_file_async", ctx.delete_file),
         patch("backend.app.services.print_scheduler.upload_file_async", ctx.upload),
         patch("backend.app.services.print_scheduler.cache_3mf_download", MagicMock()),
-        patch("backend.app.services.print_scheduler.spawn_background_task", MagicMock()),
+        patch(
+            "backend.app.services.print_scheduler.spawn_background_task",
+            MagicMock(side_effect=lambda coroutine, **_kwargs: coroutine.close()),
+        ),
         patch(
             "backend.app.services.notification_service.notification_service.on_queue_job_started",
             AsyncMock(),

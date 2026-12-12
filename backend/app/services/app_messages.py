@@ -30,7 +30,9 @@ async def eligible_channels(db, key, owner, printer_id=None):
     if printer_id is not None and allowed is not None and printer_id not in allowed:
         raise HTTPException(403, "Printer outside API key or owner scope")
     query = select(NotificationProvider).where(
-        NotificationProvider.enabled.is_(True), NotificationProvider.on_app_message.is_(True)
+        NotificationProvider.enabled.is_(True),
+        NotificationProvider.on_app_message.is_(True),
+        NotificationProvider.homeassistant_action_enabled.is_(False),
     )
     if printer_id is not None:
         from backend.app.models.printer import Printer

@@ -39,6 +39,16 @@ def queue_models_match(models: Iterable[str]):
     )
 
 
+def scoped_model_printer_query(model: str, location: str | None, allowed_ids: set[int] | None):
+    """Use the same model, activation, location and scope filters for selection previews."""
+    query = select(Printer).where(func.lower(Printer.model) == model.lower(), Printer.is_active.is_(True))
+    if location:
+        query = query.where(Printer.location == location)
+    if allowed_ids is not None:
+        query = query.where(Printer.id.in_(allowed_ids))
+    return query
+
+
 @dataclass(slots=True)
 class _ModelCandidate:
     """One (file, printer model) pair the model-based matcher may try.

@@ -3,6 +3,10 @@
 A Virtual Printer can announce an address that belongs to the Docker host or
 NAT gateway. In **Settings → Virtual Printer**, set **Advertised IPv4 address**
 to the IPv4 address the slicer can reach. The setting is per Virtual Printer.
+
+Select **H3C** for an H3C Virtual Printer. PrintOps advertises model `N10`.
+In standalone modes the virtual serial uses the `32X` H3C prefix. Proxy mode
+continues to use the selected printer's serial.
 It controls SSDP `Location`, FTPS `PASV`, and the printer certificate's IP SAN.
 Changing it restarts an enabled Virtual Printer and regenerates its certificate
 under the existing shared Virtual Printer CA. The slicer still needs to trust

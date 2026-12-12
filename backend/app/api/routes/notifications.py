@@ -3,6 +3,7 @@
 import json
 import logging
 from datetime import datetime, timedelta, timezone
+from typing import cast
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
@@ -26,8 +27,15 @@ from backend.app.schemas.notification import (
     NotificationTestRequest,
     NotificationTestResponse,
 )
+from backend.app.services.notification_ha_action import (
+    HA_ACTION_TEST_MESSAGE,
+    homeassistant_action_auth_enabled,
+    is_homeassistant_action,
+    load_homeassistant_script,
+)
 from backend.app.services.notification_scope import notification_log_scope, provider_in_scope
 from backend.app.services.notification_service import notification_service
+from backend.app.services.notification_submitter import is_generic_webhook
 from backend.app.services.secret_fields import (
     SecretConfigError,
     mask_notification_config,
@@ -40,6 +48,47 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/notifications", tags=["notifications"])
 router.include_router(app_messages_router)
 router.include_router(telegram_quality_router)
+
+_SUBMITTER_EMAIL_OPTIONS = {
+    "webhook_include_submitter_email",
+    "config",
+    "provider_type",
+    "printer_id",
+    "enabled",
+    "on_print_start",
+    "on_print_complete",
+    "on_print_failed",
+    "on_print_stopped",
+}
+
+
+def _require_submitter_email_admin(access: OwnershipAccess) -> None:
+    if access.api_key is not None or access.user is None or not access.user.is_admin:
+        raise HTTPException(403, "An authenticated administrator must approve webhook submitter email")
+
+
+def _validate_submitter_email_webhook(provider_type: str, config: dict) -> None:
+    if not is_generic_webhook(provider_type, config):
+        raise HTTPException(400, "Submitter email is available only for generic JSON webhooks")
+
+
+async def _require_ha_action_admin(db: AsyncSession, access: OwnershipAccess) -> None:
+    if (
+        access.api_key is not None
+        or access.user is None
+        or not access.user.is_admin
+        or not await homeassistant_action_auth_enabled(db)
+    ):
+        raise HTTPException(403, "An authenticated administrator must approve Home Assistant scripts")
+
+
+async def _approve_homeassistant_script(db: AsyncSession, provider_type: str, config: dict) -> str:
+    if provider_type != "homeassistant":
+        raise HTTPException(400, "Scripts are only available for Home Assistant providers")
+    try:
+        return (await load_homeassistant_script(db, config)).approval
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from None
 
 
 def _stored_provider_config(provider: NotificationProvider) -> dict:
@@ -56,6 +105,8 @@ def _provider_to_dict(provider: NotificationProvider) -> dict:
         "enabled": provider.enabled,
         "attach_photo": provider.attach_photo is not False,
         "photo_skip_events": provider.photo_skip_events or [],
+        "webhook_include_submitter_email": provider.webhook_include_submitter_email,
+        "homeassistant_action_enabled": is_homeassistant_action(provider),
         "config": mask_notification_config(_stored_provider_config(provider)),
         # Print lifecycle events
         "on_print_start": provider.on_print_start,
@@ -177,6 +228,9 @@ async def create_notification_provider(
     access: OwnershipAccess = Depends(require_permission_with_key(Permission.NOTIFICATIONS_CREATE)),
 ):
     """Create a new notification provider."""
+    if provider_data.webhook_include_submitter_email:
+        _require_submitter_email_admin(access)
+        _validate_submitter_email_webhook(provider_data.provider_type.value, provider_data.config)
     try:
         reject_placeholder(provider_data.config)
     except SecretConfigError as exc:
@@ -185,12 +239,19 @@ async def create_notification_provider(
     if provider_data.printer_id is not None:
         await prepare_printer_scope_write(db)
         await validate_printer_grants(db, [provider_data.printer_id])
+    approval = None
+    if provider_data.homeassistant_action_enabled:
+        await _require_ha_action_admin(db, access)
+        approval = await _approve_homeassistant_script(db, provider_data.provider_type.value, provider_data.config)
     provider = NotificationProvider(
         name=provider_data.name,
         provider_type=provider_data.provider_type.value,
         enabled=provider_data.enabled,
         attach_photo=provider_data.attach_photo,
         photo_skip_events=provider_data.photo_skip_events,
+        webhook_include_submitter_email=provider_data.webhook_include_submitter_email,
+        homeassistant_action_enabled=provider_data.homeassistant_action_enabled,
+        homeassistant_action_approval=approval,
         config=json.dumps(provider_data.config),
         # Print lifecycle events
         on_print_start=provider_data.on_print_start,
@@ -265,6 +326,8 @@ async def test_notification_config(
     """Test a new provider or resolve an editor's placeholders for a saved provider."""
     provider_type = test_request.provider_type.value
     config = test_request.config
+    if test_request.homeassistant_action_enabled:
+        return NotificationTestResponse(success=False, message=HA_ACTION_TEST_MESSAGE)
     try:
         if test_request.provider_id is None:
             reject_placeholder(config)
@@ -274,6 +337,8 @@ async def test_notification_config(
             ):
                 raise HTTPException(403, "Testing a saved provider requires notifications:update")
             provider = await _load_provider(db, test_request.provider_id, access.printer_ids)
+            if is_homeassistant_action(provider):
+                return NotificationTestResponse(success=False, message=HA_ACTION_TEST_MESSAGE)
             config = merge_notification_config(
                 provider.provider_type, _stored_provider_config(provider), provider_type, config
             )
@@ -292,7 +357,11 @@ async def test_all_notification_providers(
     """Send a test notification to all enabled providers."""
     result = await db.execute(select(NotificationProvider).where(NotificationProvider.enabled.is_(True)))
     scope = access.printer_ids
-    providers = [provider for provider in result.scalars() if provider_in_scope(provider.printer_id, scope)]
+    providers = [
+        provider
+        for provider in result.scalars()
+        if provider_in_scope(cast("int | None", provider.printer_id), scope) and not is_homeassistant_action(provider)
+    ]
 
     if not providers:
         return {"tested": 0, "success": 0, "failed": 0, "results": []}
@@ -526,6 +595,35 @@ async def update_notification_provider(
         except SecretConfigError as exc:
             raise HTTPException(400, str(exc)) from None
 
+    existing_action = is_homeassistant_action(provider)
+    action_opt_in = update_dict.get("homeassistant_action_enabled")
+    if existing_action or action_opt_in is True:
+        await _require_ha_action_admin(db, access)
+        previous_config = _stored_provider_config(provider)
+        action_config = update_dict.get("config", previous_config)
+        if action_opt_in is True:
+            update_dict["homeassistant_action_approval"] = await _approve_homeassistant_script(
+                db, new_type, action_config
+            )
+        elif action_opt_in is False:
+            update_dict["homeassistant_action_approval"] = None
+        elif new_type != "homeassistant" or action_config.get("action_entity") != previous_config.get("action_entity"):
+            raise HTTPException(400, "Approve the new Home Assistant script or switch action mode off")
+
+    email_opt_in = update_dict.get("webhook_include_submitter_email", provider.webhook_include_submitter_email)
+    if email_opt_in:
+        previous_config = _stored_provider_config(provider)
+        changed_options = {
+            key
+            for key in _SUBMITTER_EMAIL_OPTIONS.intersection(update_dict)
+            if update_dict[key] != (previous_config if key == "config" else getattr(provider, key))
+        }
+        if update_dict.get("enabled") is False:
+            changed_options.discard("enabled")
+        if changed_options:
+            _require_submitter_email_admin(access)
+        _validate_submitter_email_webhook(new_type, update_dict.get("config", previous_config))
+
     if {"config", "enabled", "provider_type", "printer_id", "on_print_confirm_request"} & update_dict.keys():
         from backend.app.services.telegram_quality import invalidate_provider
 
@@ -574,6 +672,8 @@ async def test_notification_provider(
 ):
     """Send a test notification using an existing provider."""
     provider = await _load_provider(db, provider_id, access.printer_ids)
+    if is_homeassistant_action(provider):
+        return NotificationTestResponse(success=False, message=HA_ACTION_TEST_MESSAGE)
 
     config = json.loads(provider.config) if isinstance(provider.config, str) else provider.config
     success, message = await notification_service.send_test_notification(provider.provider_type, config, db)

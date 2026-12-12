@@ -109,8 +109,8 @@ from backend.app.services.slicer_3mf_convert import (
     sanitize_project_settings_sentinels as _sanitize_project_settings_sentinels,
 )
 from backend.app.services.slicer_profile_patch import (
-    patch_filament_profiles as _patch_filament_profiles,
     patch_process_support_settings as _patch_process_support_settings,
+    patch_requested_filament_profiles,
 )
 from backend.app.services.spoolman_costs import without_spoolman_actual_cost
 from backend.app.services.stl_thumbnail import MIN_USABLE_STL_BYTES, generate_stl_thumbnail
@@ -3112,9 +3112,7 @@ async def _run_slicer_with_fallback(
         for ref in request.filament_presets:
             assert ref is not None, "schema validator guarantees filament list is non-None"
             filament_jsons.append(await resolve_preset_ref(db, user, ref, "filament"))
-        filament_jsons = _patch_filament_profiles(
-            filament_jsons, request.filament_colours, model_bytes, request.nozzle_temperatures
-        )
+        filament_jsons = patch_requested_filament_profiles(filament_jsons, model_bytes, request)
 
     # Keep the picked baseline to record process changes on export (#3497).
     process_as_picked = presets.get("process", "")
@@ -3393,7 +3391,7 @@ async def _run_slicer_with_fallback(
                 # (e.g. re-slicing an H2D model for an X1C: the object is off
                 # the smaller bed). Surface the slicer's reason instead.
                 raise HTTPException(status_code=400, detail=rejection) from exc
-            if not is_3mf or embedded_mode or any(request.nozzle_temperatures):
+            if not is_3mf or embedded_mode or request.has_filament_overrides:
                 raise
             if high_flow:
                 raise

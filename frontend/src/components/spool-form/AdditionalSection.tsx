@@ -5,13 +5,19 @@ import { DateTimePicker, formatDateKey, LegacySelect, NumberField, TextArea, Tex
 import { useToast } from '../../contexts/ToastContext';
 import type { AdditionalSectionProps } from './types';
 
+function normalizeBrandName(name: string) {
+  return name.trim().toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).join(' ');
+}
+
 function SpoolWeightPicker({
+  brand,
   catalog,
   value,
   onChange,
   catalogId,
   onCatalogIdChange,
 }: {
+  brand: string;
   catalog: { id: number; name: string; weight: number }[];
   value: number;
   onChange: (weight: number) => void;
@@ -64,13 +70,25 @@ function SpoolWeightPicker({
   }, [value, catalog, catalogId, onCatalogIdChange]);
 
   const filtered = useMemo(() => {
-    if (!search) return catalog;
-    const s = search.toLowerCase();
-    return catalog.filter(e =>
-      e.name.toLowerCase().includes(s) ||
-      e.weight.toString().includes(s),
-    );
-  }, [catalog, search]);
+    const term = search.toLowerCase();
+    const matches = term ? catalog.filter(entry =>
+      entry.name.toLowerCase().includes(term) || String(entry.weight).includes(term),
+    ) : catalog;
+    const normalizedBrand = normalizeBrandName(brand);
+    if (!normalizedBrand) return matches;
+
+    const preferred: typeof matches = [];
+    const remaining: typeof matches = [];
+    for (const entry of matches) {
+      const name = normalizeBrandName(entry.name);
+      if (name === normalizedBrand || name.startsWith(`${normalizedBrand} `)) {
+        preferred.push(entry);
+      } else {
+        remaining.push(entry);
+      }
+    }
+    return [...preferred, ...remaining];
+  }, [brand, catalog, search]);
 
   // Find all entries matching the current weight
   const matchingEntries = useMemo(() => {
@@ -207,6 +225,7 @@ export function AdditionalSection({
     <div className="space-y-4">
       {/* An explicit edit overrides the tare on this spool. */}
       <SpoolWeightPicker
+        brand={formData.brand}
         catalog={spoolCatalog}
         value={formData.core_weight}
         onChange={(weight) => updateField('core_weight', weight)}

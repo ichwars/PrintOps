@@ -9,6 +9,7 @@ import { dashboardStyles } from './dashboardStyles';
 import { Button } from './Button';
 import { ConfirmModal } from './ConfirmModal';
 import { Toggle } from './Toggle';
+import { useAuth } from '../contexts/AuthContext';
 import { TelegramQualitySettings } from './TelegramQualitySettings';
 
 interface NotificationProviderCardProps {
@@ -19,6 +20,9 @@ interface NotificationProviderCardProps {
 export function NotificationProviderCard({ provider, onEdit }: NotificationProviderCardProps) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
+  const { authEnabled, authStatusVerified, isAdmin } = useAuth();
+  const usesHaScript = provider.provider_type === 'homeassistant' && provider.homeassistant_action_enabled === true;
+  const mayEditHaScript = authEnabled && authStatusVerified && isAdmin;
   const titleId = useId();
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
@@ -74,7 +78,9 @@ export function NotificationProviderCard({ provider, onEdit }: NotificationProvi
             <Bell className={`h-4 w-4 shrink-0 ${provider.enabled ? 'text-accent-foreground' : 'text-table-secondary'}`} aria-hidden="true" />
             <div className="min-w-0">
               <h3 id={titleId} className={`${dashboardStyles.cardTitle} wrap-break-word`}>{provider.name}</h3>
-              <p className="wrap-break-word text-xs text-table-secondary">{t(`notifications.providerTypes.${provider.provider_type}`, provider.provider_type)}</p>
+              <p className="wrap-break-word text-xs text-table-secondary">{usesHaScript
+                ? t('notifications.homeassistantAction')
+                : t(`notifications.providerTypes.${provider.provider_type}`, provider.provider_type)}</p>
             </div>
           </div>
           <div className="flex max-w-full flex-wrap items-center gap-2">
@@ -89,6 +95,7 @@ export function NotificationProviderCard({ provider, onEdit }: NotificationProvi
               )}
               <Toggle
                 ariaLabel={t('notifications.enabled')}
+                disabled={usesHaScript && !mayEditHaScript}
                 checked={provider.enabled}
                 onChange={(checked) => updateMutation.mutate({ enabled: checked })}
               />
@@ -96,6 +103,19 @@ export function NotificationProviderCard({ provider, onEdit }: NotificationProvi
           </div>
 
         <div className="p-3">
+          {usesHaScript && (
+            <div className="flex gap-2">
+              <Button size="sm" variant="secondary" disabled={!mayEditHaScript} onClick={() => onEdit(provider)} className="flex-1">
+                <Edit2 className="h-4 w-4" />
+                {t('notifications.edit')}
+              </Button>
+              <Button size="sm" variant="secondary" onClick={() => setShowDeleteConfirm(true)}>
+                <Trash2 className="h-4 w-4" />
+                {t('notifications.delete')}
+              </Button>
+            </div>
+          )}
+          {!usesHaScript && <>
           {provider.enabled && (<>
           {/* Linked Printer */}
           {linkedPrinter && (
@@ -703,6 +723,7 @@ export function NotificationProviderCard({ provider, onEdit }: NotificationProvi
               </div>
             </div>
           )}
+          </>}
         </div>
       </article>
 

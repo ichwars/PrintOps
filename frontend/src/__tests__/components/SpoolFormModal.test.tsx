@@ -1299,6 +1299,49 @@ it('shows a selected preset product line with its subtype once on a new spool', 
   expect(screen.getByPlaceholderText('Basic, Matte, Silk...')).toHaveValue('Matte');
 });
 
+it('splits the matching product line when the preset is selected after manual identity fields', async () => {
+  vi.mocked(api.getBuiltinFilaments).mockResolvedValueOnce([{ filament_id: 'GFA01', name: 'Bambu PLA Matte' }]);
+  render(<SpoolFormModal isOpen onClose={vi.fn()} mode="create" currencySymbol="$" />);
+
+  const material = screen.getByPlaceholderText('Select material...');
+  fireEvent.focus(material);
+  fireEvent.change(material, { target: { value: 'PLA Matte' } });
+  fireEvent.click(screen.getByRole('button', { name: /^(Use custom material: )?PLA Matte$/ }));
+  const brand = screen.getByPlaceholderText('Search brand...');
+  fireEvent.focus(brand);
+  fireEvent.change(brand, { target: { value: 'My supplier' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Use "My supplier"' }));
+
+  fireEvent.focus(screen.getByPlaceholderText('Search filament presets...'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Bambu PLA Matte' }));
+
+  expect(material).toHaveValue('PLA');
+  expect(brand).toHaveValue('My supplier');
+  expect(screen.getByPlaceholderText('Basic, Matte, Silk...')).toHaveValue('Matte');
+});
+
+it('only replaces preset-filled identity fields when switching presets after another tab', async () => {
+  vi.mocked(api.getBuiltinFilaments).mockResolvedValueOnce([
+    { filament_id: 'GFA01', name: 'Bambu PLA Matte' },
+    { filament_id: 'GFB01', name: 'Bambu PETG Basic' },
+  ]);
+  render(<SpoolFormModal isOpen onClose={vi.fn()} mode="create" currencySymbol="$" />);
+
+  fireEvent.focus(screen.getByPlaceholderText('Search filament presets...'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Bambu PLA Matte' }));
+  const subtype = screen.getByPlaceholderText('Basic, Matte, Silk...');
+  fireEvent.focus(subtype);
+  fireEvent.click(screen.getByRole('button', { name: 'Silk', exact: true }));
+  fireEvent.click(screen.getByRole('button', { name: 'Printer profiles' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Filament Info', exact: true }));
+
+  fireEvent.focus(screen.getByPlaceholderText('Search filament presets...'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Bambu PETG Basic' }));
+
+  expect(screen.getByPlaceholderText('Select material...')).toHaveValue('PETG');
+  expect(screen.getByPlaceholderText('Basic, Matte, Silk...')).toHaveValue('Silk');
+});
+
 it('creates one spool if Quick Add quantity was hidden again', async () => {
   vi.clearAllMocks();
   render(<SpoolFormModal isOpen onClose={vi.fn()} mode="create" currencySymbol="$" />);

@@ -17,7 +17,9 @@ interface Props {
   labelCount: number;
   pngDpi?: number;
   printing: boolean;
-  onPrint: (layout: LabelSheetLayout, position: number) => void;
+  showSavedTemplates?: boolean;
+  startPosition?: { value: string; onChange: (value: string) => void };
+  onPrint?: (layout: LabelSheetLayout, position: number) => void;
 }
 
 function SheetDiagram({ layout, position, labelCount }: {
@@ -47,19 +49,23 @@ function SheetDiagram({ layout, position, labelCount }: {
   );
 }
 
-export function LabelSheetLayoutEditor({ draft, onChange, layout, labelCount, pngDpi, printing, onPrint }: Props) {
+export function LabelSheetLayoutEditor({
+  draft, onChange, layout, labelCount, pngDpi, printing, showSavedTemplates = true, startPosition, onPrint,
+}: Props) {
   const { t } = useTranslation();
   const { user, hasPermission } = useAuth();
   const { showToast } = useToast();
   const queryClient = useQueryClient();
   const queryKey = ['label-templates', user?.id ?? null];
   const templates = useQuery({
-    queryKey, queryFn: labelTemplatesApi.list, enabled: hasPermission('inventory:read'),
+    queryKey, queryFn: labelTemplatesApi.list, enabled: showSavedTemplates && hasPermission('inventory:read'),
   });
-  const canEdit = hasPermission('inventory:update');
+  const canEdit = showSavedTemplates && hasPermission('inventory:update');
   const [selected, setSelected] = useState<number>();
   const [name, setName] = useState('');
-  const [start, setStart] = useState('1');
+  const [localStart, setLocalStart] = useState('1');
+  const start = startPosition?.value ?? localStart;
+  const setStart = startPosition?.onChange ?? setLocalStart;
   const [confirmDelete, setConfirmDelete] = useState(false);
   const saved = templates.data?.find(template => template.id === selected);
   const save = useMutation({
@@ -97,21 +103,23 @@ export function LabelSheetLayoutEditor({ draft, onChange, layout, labelCount, pn
 
   return (
     <section className="space-y-3 border-t border-bambu-dark-tertiary px-4 py-3">
-      <label className="block text-sm text-white">
-        {t('inventory.labels.custom.savedGroup')}
-        <LegacySelect aria-label={t('inventory.labels.custom.savedGroup')} value={saved?.id ?? ''} disabled={busy}
-          className="mt-1 w-full" onChange={event => {
-            const template = templates.data?.find(row => row.id === Number(event.target.value));
-            setSelected(template?.id);
-            setName(template?.name ?? '');
-            setStart('1');
-            if (template) onChange(toSheetDraft(template.layout));
-          }}>
-          <option value="">{t('inventory.labels.custom.option')}</option>
-          {templates.data?.map(template => <option key={template.id} value={template.id}>{template.name}</option>)}
-        </LegacySelect>
-      </label>
-      {templates.error && <p role="status" className="text-sm text-red-400">
+      {showSavedTemplates && (
+        <label className="block text-sm text-white">
+          {t('inventory.labels.custom.savedGroup')}
+          <LegacySelect aria-label={t('inventory.labels.custom.savedGroup')} value={saved?.id ?? ''} disabled={busy}
+            className="mt-1 w-full" onChange={event => {
+              const template = templates.data?.find(row => row.id === Number(event.target.value));
+              setSelected(template?.id);
+              setName(template?.name ?? '');
+              setStart('1');
+              if (template) onChange(toSheetDraft(template.layout));
+            }}>
+            <option value="">{t('inventory.labels.custom.option')}</option>
+            {templates.data?.map(template => <option key={template.id} value={template.id}>{template.name}</option>)}
+          </LegacySelect>
+        </label>
+      )}
+      {showSavedTemplates && templates.error && <p role="status" className="text-sm text-red-400">
         {t('inventory.labels.custom.loadFailed', { message: templates.error.message })}
       </p>}
       <div className="grid items-start gap-4 sm:grid-cols-[1fr_9rem]">
@@ -160,10 +168,12 @@ export function LabelSheetLayoutEditor({ draft, onChange, layout, labelCount, pn
           </Button>}
         </div>
       </div>}
-      <Button disabled={busy || !layout || !validPosition || !labelCount || tooManyPages}
-        onClick={() => layout && onPrint(layout, position)}>
-        {t('inventory.labels.custom.print')}
-      </Button>
+      {onPrint && (
+        <Button disabled={busy || !layout || !validPosition || !labelCount || tooManyPages}
+          onClick={() => layout && onPrint(layout, position)}>
+          {t('inventory.labels.custom.print')}
+        </Button>
+      )}
       {canEdit && confirmDelete && saved && <ConfirmModal title={t('inventory.labels.custom.deleteTitle')}
         message={t('inventory.labels.custom.deleteMessage', { name: saved.name })}
         confirmText={t('common.delete')} variant="danger" overlayZIndex="z-[110]" isLoading={remove.isPending}

@@ -43,6 +43,11 @@ from reportlab.pdfgen import canvas as rl_canvas
 
 from backend.app.services.label_sheet_layout import SheetLayout
 from backend.app.services.pdf_render import pdf_to_pngs as pdf_to_pngs
+from backend.app.services.project_label_font import (
+    PROJECT_LABEL_FONT,
+    draw_project_label_name,
+    wrap_project_label_name,
+)
 
 TemplateName = Literal[
     "ams_holder_74x33",
@@ -490,17 +495,25 @@ def _draw_label_roomy(
         if cursor_y - size < floor_y:
             break
         c.setFont(font, size)
+        project_name = field == "name" and font == PROJECT_LABEL_FONT
         if field == "name":
             next_rows_height = sum(row[3] + row[4] for row in selected_rows[index + 1 :])
             available = cursor_y - floor_y - next_rows_height
             line_count = max(1, min(3, int((available + gap) / (size + gap))))
-            lines = _wrap_name_lines(c, text, font, size, text_w, line_count)
+            lines = (
+                wrap_project_label_name(text, size, text_w, line_count)
+                if project_name
+                else _wrap_name_lines(c, text, font, size, text_w, line_count)
+            )
         else:
             lines = [_truncate_to_width(c, text, font, size, text_w)]
 
         for line in lines:
             cursor_y -= size
-            c.drawString(text_x, cursor_y, line)
+            if project_name:
+                draw_project_label_name(c, text_x, cursor_y, line, size)
+            else:
+                c.drawString(text_x, cursor_y, line)
             cursor_y -= gap
 
     if show_id:

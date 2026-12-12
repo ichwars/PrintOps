@@ -1,15 +1,17 @@
 """Maintenance tracking API routes."""
 
+import csv
 import logging
 from datetime import datetime, timezone
+from io import StringIO
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy import or_, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from backend.app.core.auth import RequirePermissionIfAuthEnabled
+from backend.app.core.auth import OwnershipAccess, RequirePermissionIfAuthEnabled, require_permission_with_key
 from backend.app.core.database import DB_SESSION
 from backend.app.core.permissions import Permission
 from backend.app.models.maintenance import MaintenanceHistory, MaintenanceType, PrinterMaintenance
@@ -874,6 +876,87 @@ async def get_maintenance_history(
         .order_by(MaintenanceHistory.performed_at.desc())
     )
     return result.scalars().all()
+
+
+def _literal_csv_text(value: str | None) -> str:
+    if value and (value.startswith(("\t", "\r", "\n")) or value.lstrip().startswith(("=", "+", "-", "@"))):
+        return "'" + value
+    return value or ""
+
+
+@router.get("/history/export", response_class=Response)
+async def export_maintenance_history(
+    access: OwnershipAccess = Depends(require_permission_with_key(Permission.MAINTENANCE_READ)),
+    db: AsyncSession = DB_SESSION,
+):
+    """Export persisted resets for the maintenance tasks visible on permitted active printers."""
+    query = (
+        select(
+            MaintenanceHistory.id,
+            Printer.id.label("printer_id"),
+            Printer.name.label("printer_name"),
+            Printer.model,
+            PrinterMaintenance.id.label("maintenance_item_id"),
+            MaintenanceType.id.label("maintenance_type_id"),
+            MaintenanceType.name.label("maintenance_type_name"),
+            MaintenanceType.is_system,
+            MaintenanceHistory.performed_at,
+            MaintenanceHistory.hours_at_maintenance,
+            MaintenanceHistory.notes,
+        )
+        .select_from(MaintenanceHistory)
+        .join(PrinterMaintenance, PrinterMaintenance.id == MaintenanceHistory.printer_maintenance_id)
+        .join(Printer, Printer.id == PrinterMaintenance.printer_id)
+        .join(MaintenanceType, MaintenanceType.id == PrinterMaintenance.maintenance_type_id)
+        .where(Printer.is_active.is_(True), MaintenanceType.is_deleted.is_(False))
+        .order_by(MaintenanceHistory.performed_at.desc(), MaintenanceHistory.id.desc())
+    )
+    if (printer_ids := access.printer_ids) is not None:
+        query = query.where(Printer.id.in_(printer_ids))
+
+    output = StringIO(newline="")
+    output.write("\ufeff")
+    writer = csv.writer(output, quoting=csv.QUOTE_ALL)
+    writer.writerow(
+        [
+            "history_id",
+            "printer_id",
+            "printer_name",
+            "maintenance_item_id",
+            "maintenance_type_id",
+            "maintenance_type_name",
+            "performed_at_utc",
+            "print_hours",
+            "notes",
+        ]
+    )
+    rows = await db.stream(query.execution_options(yield_per=100))
+    try:
+        async for row in rows:
+            if row.is_system and not _should_apply_to_printer(row.maintenance_type_name, row.model):
+                continue
+            when = row.performed_at
+            utc = when.astimezone(timezone.utc) if when.tzinfo is not None else when.replace(tzinfo=timezone.utc)
+            writer.writerow(
+                [
+                    row.id,
+                    row.printer_id,
+                    _literal_csv_text(row.printer_name),
+                    row.maintenance_item_id,
+                    row.maintenance_type_id,
+                    _literal_csv_text(row.maintenance_type_name),
+                    utc.isoformat().removesuffix("+00:00") + "Z",
+                    row.hours_at_maintenance,
+                    _literal_csv_text(row.notes),
+                ]
+            )
+    finally:
+        await rows.close()
+    return Response(
+        output.getvalue(),
+        media_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="maintenance-history.csv"', "Cache-Control": "no-store"},
+    )
 
 
 @router.get("/summary")

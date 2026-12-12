@@ -28,6 +28,7 @@ Screenshots gehören nicht in das Repository.
 | NFC und Filament | [Mobiler NFC-Ablauf für Fremdspulen](mobile-nfc-spool-workflow.md) | Produktvorschlag für Scan-Link, Smartphone-Tag und AMS-Zuweisung |
 | Netzwerk | [Proxy-Modus](images/proxy-mode-diagram.png) | Architekturdiagramm des Proxy-Modus |
 | Drucker | [Wartungsverlauf](maintenance-history.md) | Zurücksetzen mit Notiz, Verlauf pro Aufgabe und CSV-Export |
+| Slicer | [Filamenteinstellungen je Slot](slice-filament-settings.md) | Düsentemperatur und Flussverhältnis für den aktuellen Slice |
 | Sicherheit und Release | [Release-Integrität und wöchentliche Wartung](release-security.md) | Security-Prüfungen, automatische Patch-Releases und Artefaktnachweise |
 | Sicherheit | [Alert-Triage 2026-07-23](security-alert-triage-2026-07-23.md) | Befund und Disposition der bereinigten GitHub-Sicherheitswarnungen |
 | Betrieb | [Druckbetrieb, Spulen und Geräte / Printing, spools and devices](bambuddy-november-2026.md) | Einzelaufträge, SpoolBuddy, AMS 3H, Kamerawand, WLED und Profilvorgaben (DE/EN) |

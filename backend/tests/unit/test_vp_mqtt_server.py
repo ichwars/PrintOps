@@ -147,6 +147,22 @@ class TestPublishHandlerAdaptiveSerial:
         assert b'"command": "get_version"' in all_bytes
         assert b'"sn": "01P00AABCDEFGHI"' in all_bytes
 
+    def test_h3c_version_reports_the_product_name(self):
+        server = _make_server(serial="32X99B00000001")
+        server.model = "N10"
+        server._client_serials["slicer"] = server.serial
+        writer = MagicMock()
+        writer.drain = AsyncMock()
+        payload = _build_publish_payload(
+            f"device/{server.serial}/request", {"info": {"command": "get_version", "sequence_id": "42"}}
+        )
+
+        asyncio.run(server._handle_publish(0x30, payload, writer, "slicer"))
+
+        packets = b"".join(call.args[0] for call in writer.write.call_args_list)
+        assert f"device/{server.serial}/report".encode() in packets
+        assert b'"product_name": "H3C"' in packets
+
     def test_handle_publish_ignores_non_request_topics(self):
         server = _make_server()
         server._client_serials["c1"] = server.serial

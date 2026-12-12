@@ -1,4 +1,4 @@
-import { LABEL_TEMPLATE_OPTIONS as TEMPLATE_OPTIONS } from '../utils/labelTemplates';
+import { LABEL_SHEET_CAPACITY as SHEET_CAPACITY, LABEL_TEMPLATE_OPTIONS as TEMPLATE_OPTIONS } from '../utils/labelTemplates';
 import { LabelContentOptions } from "./LabelContentOptions";
 import { LabelSheetLayoutEditor } from "./LabelSheetLayoutEditor";
 import { DEFAULT_SHEET_DRAFT, parseSheetDraft } from "../utils/labelSheetLayout";
@@ -44,8 +44,6 @@ interface LabelTemplatePickerModalProps {
   spoolmanMode?: boolean;
   resourceType?: 'spool' | 'material';
 }
-
-const SHEET_CAPACITY: Partial<Record<SpoolLabelTemplate, number>> = { avery_l7160: 21, avery_5160: 30 };
 
 function openBlobInNewTab(blob: Blob): void {
   const url = window.URL.createObjectURL(blob);
