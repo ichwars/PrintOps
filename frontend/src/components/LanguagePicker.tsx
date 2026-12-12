@@ -1,5 +1,6 @@
 import { Languages } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { NativeSelect } from './ui/NativeSelect';
 import { availableLanguages, changeInterfaceLanguage, resolveSupportedLanguage } from '../i18n';
 
 export function LanguagePicker({ compact = false }: { compact?: boolean }) {
@@ -13,7 +14,7 @@ export function LanguagePicker({ compact = false }: { compact?: boolean }) {
         : 'inline-flex items-center gap-2 text-bambu-gray-light'}
     >
       <Languages className="size-5 shrink-0" aria-hidden="true" />
-      <select
+      <NativeSelect
         aria-label={label}
         value={resolveSupportedLanguage(i18n.resolvedLanguage ?? i18n.language ?? 'en')}
         onChange={(event) => void changeInterfaceLanguage(event.currentTarget.value)}
@@ -24,7 +25,7 @@ export function LanguagePicker({ compact = false }: { compact?: boolean }) {
         {availableLanguages.map(({ code, nativeName }) => (
           <option key={code} value={code} lang={code}>{nativeName}</option>
         ))}
-      </select>
+      </NativeSelect>
     </label>
   );
 }
