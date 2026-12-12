@@ -3904,6 +3904,8 @@ export default {
       released: 'Libéré dans la file',
       startFailed: 'Échec démarrage',
       reorderFailed: 'Échec réorganisation',
+      duplicated: 'Tâche dupliquée',
+      duplicateFailed: 'Impossible de dupliquer la tâche en file',
       historyCleared: '{{count}} éléments effacés',
       clearHistoryFailed: 'Échec effacement',
       updateFailed: 'Échec mise à jour',

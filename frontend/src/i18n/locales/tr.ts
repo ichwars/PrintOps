@@ -3903,6 +3903,8 @@ export default {
       released: 'Baskı kuyruğa bırakıldı',
       startFailed: 'Baskı başlatılamadı',
       reorderFailed: 'Kuyruk yeniden sıralanamadı',
+      duplicated: 'Kuyruk işi çoğaltıldı',
+      duplicateFailed: 'Kuyruk işi çoğaltılamadı',
       historyCleared: '{{count}} geçmiş öğesi temizlendi',
       clearHistoryFailed: 'Geçmiş temizlenemedi',
       updateFailed: 'Öğeler güncellenemedi',

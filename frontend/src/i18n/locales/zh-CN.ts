@@ -3904,6 +3904,8 @@ export default {
       released: '打印已释放到队列',
       startFailed: '开始打印失败',
       reorderFailed: '重新排序队列失败',
+      duplicated: '已复制队列任务',
+      duplicateFailed: '无法复制队列任务',
       historyCleared: '已清除 {{count}} 条历史记录',
       clearHistoryFailed: '清除历史失败',
       updateFailed: '更新项目失败',

@@ -3903,6 +3903,8 @@ export default {
       released: '印刷をキューにリリースしました',
       startFailed: '印刷の開始に失敗しました',
       reorderFailed: 'キューの並べ替えに失敗しました',
+      duplicated: 'キューのジョブを複製しました',
+      duplicateFailed: 'キューのジョブを複製できませんでした',
       historyCleared: '{{count}}件の履歴をクリアしました',
       clearHistoryFailed: '履歴のクリアに失敗しました',
       updateFailed: 'アイテムの更新に失敗しました',

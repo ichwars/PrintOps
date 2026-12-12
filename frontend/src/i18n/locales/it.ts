@@ -3904,6 +3904,8 @@ export default {
       released: 'Stampa rilasciata in coda',
       startFailed: 'Avvio stampa non riuscito',
       reorderFailed: 'Riordino coda non riuscito',
+      duplicated: 'Lavoro duplicato',
+      duplicateFailed: 'Impossibile duplicare il lavoro in coda',
       historyCleared: 'Cancellati {{count}} elementi cronologia',
       clearHistoryFailed: 'Svuotamento cronologia non riuscito',
       updateFailed: 'Aggiornamento elementi non riuscito',

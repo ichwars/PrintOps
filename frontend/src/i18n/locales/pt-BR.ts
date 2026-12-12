@@ -3904,6 +3904,8 @@ export default {
       released: 'Impressão liberada para a fila',
       startFailed: 'Falha ao iniciar impressão',
       reorderFailed: 'Falha ao reordenar fila',
+      duplicated: 'Tarefa da fila duplicada',
+      duplicateFailed: 'Não foi possível duplicar a tarefa da fila',
       historyCleared: 'Limpar {{count}} item(s) do histórico',
       clearHistoryFailed: 'Falha ao limpar histórico',
       updateFailed: 'Falha ao atualizar itens',

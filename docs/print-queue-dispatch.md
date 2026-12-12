@@ -13,6 +13,15 @@ Die Pfeile verschieben die Ansicht jeweils um den halben Zeitraum.
 Dicht aufeinanderfolgende Aufträge erscheinen bei Bedarf in getrennten Zeilen
 desselben Druckers. Jeder Balken öffnet den zugehörigen Auftrag.
 
+## Aufträge duplizieren
+
+Die Aktion **Duplizieren** hängt eine unabhängige Kopie eines wartenden oder
+laufenden Auftrags an die Warteschlange an. Quelle, Platte und Druckoptionen
+bleiben erhalten, wenn das Konto die Quelle verwenden darf. Die Kopie erhält
+einen eigenen Lauf ohne alten Termin, vorherige Verbrauchsbuchung oder
+Bestätigung für zu wenig Filament. Bei einem Modellauftrag wird der Drucker
+erneut ermittelt.
+
 ## Material, Farbe und verfügbare Menge
 
 Eine gespeicherte Zuordnung wird gegen die aktuell gemeldeten Materialien des

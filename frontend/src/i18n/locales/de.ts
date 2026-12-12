@@ -3941,6 +3941,8 @@ export default {
       released: 'Druck in Warteschlange freigegeben',
       startFailed: 'Druck konnte nicht gestartet werden',
       reorderFailed: 'Warteschlange konnte nicht neu geordnet werden',
+      duplicated: 'Auftrag dupliziert',
+      duplicateFailed: 'Der Auftrag konnte nicht dupliziert werden',
       historyCleared: '{{count}} Verlaufselement(e) gelöscht',
       clearHistoryFailed: 'Verlauf konnte nicht gelöscht werden',
       updateFailed: 'Elemente konnten nicht aktualisiert werden',

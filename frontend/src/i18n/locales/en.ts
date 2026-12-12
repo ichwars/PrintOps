@@ -3956,6 +3956,8 @@ export default {
       released: 'Print released to queue',
       startFailed: 'Failed to start print',
       reorderFailed: 'Failed to reorder queue',
+      duplicated: 'Queue item duplicated',
+      duplicateFailed: 'Failed to duplicate the queue item',
       historyCleared: 'Cleared {{count}} history item(s)',
       clearHistoryFailed: 'Failed to clear history',
       updateFailed: 'Failed to update items',

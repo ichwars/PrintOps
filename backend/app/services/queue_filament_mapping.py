@@ -28,7 +28,7 @@ _EXTERNAL_TRAY_ID_MIN = 254
 _SHORT_HOLD_RECHECK_SECONDS = 120
 
 
-def _is_unmatched_hold_reason(reason: str | None) -> bool:
+def is_unmatched_hold_reason(reason: str | None) -> bool:
     return bool(reason) and reason.startswith(_UNMATCHED_HOLD_PREFIX)
 
 
@@ -996,7 +996,7 @@ class QueueFilamentMapping:
             return False
         if item.filament_short and await self._release_short_model_hold(db, item, unavailable, require_plate_clear):
             return False
-        if item.waiting_reason and not _is_unmatched_hold_reason(item.waiting_reason):
+        if item.waiting_reason and not is_unmatched_hold_reason(item.waiting_reason):
             item.waiting_reason = None
             await db.commit()
         return True

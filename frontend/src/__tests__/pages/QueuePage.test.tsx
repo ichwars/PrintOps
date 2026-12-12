@@ -189,6 +189,22 @@ describe('QueuePage', () => {
     expect(toast.queryByText('Raw API message')).not.toBeInTheDocument();
   });
 
+  it.each([['Test Print 1', 1], ['Active Print', 2]] as const)('duplicates the visible job %s', async (name, id) => {
+    const copies: number[] = [];
+    server.use(
+      http.post('/api/v1/queue/:id/duplicate', ({ params }) => {
+        copies.push(Number(params.id));
+        return HttpResponse.json({ id: 11 }, { status: 201 });
+      }),
+    );
+    render(<QueuePage />);
+    const row = (await screen.findByText(name)).closest<HTMLElement>('.group');
+    if (!row) throw new Error('Queue row missing');
+    await userEvent.click(within(row).getByRole('button', { name: 'Duplicate' }));
+    expect(await screen.findByText('Queue item duplicated')).toBeInTheDocument();
+    expect(copies).toEqual([id]);
+  });
+
   describe('rendering', () => {
     it('renders the page title', async () => {
       render(<QueuePage />);
@@ -962,5 +978,6 @@ describe('QueuePage: jobs held by failed prints on every printer of their model'
       expect(attempts).toBe(2);
     });
   });
+
 
 });

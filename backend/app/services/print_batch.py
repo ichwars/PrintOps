@@ -737,6 +737,20 @@ def _clone_queue_item(source: PrintQueueItem, *, position: int, created_by_id: i
     return clone
 
 
+async def add_queue_item_clone(
+    db: AsyncSession, source: PrintQueueItem, *, position: int, created_by_id: int | None
+) -> PrintQueueItem:
+    clone = _clone_queue_item(source, position=position, created_by_id=created_by_id)
+    db.add(clone)
+    await db.flush()
+    for variant in source.variants:
+        cloned_variant = PrintQueueVariant(queue_item_id=clone.id)
+        for column in CLONED_VARIANT_COLUMNS:
+            setattr(cloned_variant, column, getattr(variant, column))
+        db.add(cloned_variant)
+    return clone
+
+
 async def dispatch_remaining(
     db: AsyncSession,
     batch: PrintBatch,
@@ -794,16 +808,8 @@ async def dispatch_remaining(
         position = await _next_position(db, source.printer_id)
 
         for _ in range(wanted):
-            clone = _clone_queue_item(source, position=position, created_by_id=created_by_id)
+            created.append(await add_queue_item_clone(db, source, position=position, created_by_id=created_by_id))
             position += 1
-            db.add(clone)
-            await db.flush()
-            for variant in source.variants:
-                cloned_variant = PrintQueueVariant(queue_item_id=clone.id)
-                for column in CLONED_VARIANT_COLUMNS:
-                    setattr(cloned_variant, column, getattr(variant, column))
-                db.add(cloned_variant)
-            created.append(clone)
 
     if not created and stranded:
         labels = [

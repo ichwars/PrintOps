@@ -3904,6 +3904,8 @@ export default {
       released: '列印已加入佇列',
       startFailed: '開始列印失敗',
       reorderFailed: '重新排序佇列失敗',
+      duplicated: '已複製佇列工作',
+      duplicateFailed: '無法複製佇列工作',
       historyCleared: '已清除 {{count}} 條歷史紀錄',
       clearHistoryFailed: '清除歷史失敗',
       updateFailed: '更新項目失敗',

@@ -113,6 +113,9 @@ export const queueProfilesNotificationsMethods = {
       body: JSON.stringify(data),
     }),
 
+  duplicateQueueItem: (id: number) =>
+    request<{ id: number }>(`/queue/${id}/duplicate`, { method: 'POST' }),
+
   updateQueueItem: (id: number, data: PrintQueueItemUpdate) =>
     request<PrintQueueItem>(`/queue/${id}`, {
       method: 'PATCH',
