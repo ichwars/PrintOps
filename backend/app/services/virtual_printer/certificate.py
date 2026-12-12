@@ -20,6 +20,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
 logger = logging.getLogger(__name__)
+CLOCK_SKEW_ALLOWANCE = timedelta(days=1)
 
 # Default serial number for virtual printer (matches SSDP/MQTT config)
 DEFAULT_SERIAL = "00M09A391800001"
@@ -228,7 +229,7 @@ class CertificateService:
             .issuer_name(ca_name)
             .public_key(ca_key.public_key())
             .serial_number(x509.random_serial_number())
-            .not_valid_before(now)
+            .not_valid_before(now - CLOCK_SKEW_ALLOWANCE)
             .not_valid_after(now + timedelta(days=7300))  # 20 years
             .add_extension(
                 x509.BasicConstraints(ca=True, path_length=0),
@@ -324,7 +325,7 @@ class CertificateService:
             .issuer_name(issuer)
             .public_key(printer_key.public_key())
             .serial_number(x509.random_serial_number())
-            .not_valid_before(now)
+            .not_valid_before(max(now - CLOCK_SKEW_ALLOWANCE, ca_cert.not_valid_before_utc))
             .not_valid_after(now + timedelta(days=3650))  # 10 years
             .add_extension(
                 x509.BasicConstraints(ca=False, path_length=None),
