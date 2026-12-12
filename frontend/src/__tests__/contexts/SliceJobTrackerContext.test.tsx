@@ -22,6 +22,19 @@ vi.mock('../../api/client', () => ({
   },
 }));
 
+const permissions = vi.hoisted(() => ({ hasPermission: vi.fn(() => true) }));
+vi.mock('../../contexts/AuthContext', () => ({ useAuth: () => permissions }));
+vi.mock('../../components/PrintModal', () => ({
+  PrintModal: ({ archiveId, libraryFileId, onClose }: {
+    archiveId?: number; libraryFileId?: number; onClose: () => void;
+  }) => (
+    <div role="dialog" aria-label="Queue fixture">
+      {archiveId ? `archive-${archiveId}` : `library-${libraryFileId}`}
+      <button onClick={onClose}>Cancel fixture</button>
+    </div>
+  ),
+}));
+
 const mockApi = api as unknown as { getSliceJob: ReturnType<typeof vi.fn> };
 
 function Wrapper({ children }: { children: ReactNode }) {
@@ -52,6 +65,7 @@ describe('SliceJobTrackerProvider — persistent progress toast', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.clearAllMocks();
+    permissions.hasPermission.mockReturnValue(true);
   });
 
   afterEach(() => {
@@ -199,6 +213,36 @@ describe('SliceJobTrackerProvider — persistent progress toast', () => {
     expect(screen.queryByText(/Slicing Done\.stl —/)).toBeNull();
     expect(screen.queryByText(/Queued: Done\.stl/)).toBeNull();
     expect(screen.getByText(/Sliced Done\.stl/)).toBeDefined();
+  });
+
+  it('opens the actual library result only after the user activates the toast action', async () => {
+    mockApi.getSliceJob.mockResolvedValue({
+      job_id: 17, status: 'completed', kind: 'library_file', source_id: 5,
+      result: { library_file_id: 42, name: 'Sliced.gcode.3mf' },
+    });
+    render(<Wrapper><TrackTrigger id={17} name="Original.stl" /></Wrapper>);
+    act(() => screen.getByText('track-17').click());
+    await act(async () => vi.advanceTimersByTimeAsync(1500));
+    const action = screen.getByRole('button', { name: 'Add to queue' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    vi.useRealTimers();
+    act(() => action.click());
+    expect(await screen.findByText('library-42')).toBeInTheDocument();
+    act(() => screen.getByRole('button', { name: 'Cancel fixture' }).click());
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('keeps archive completion visible without offering an unauthorized reprint', async () => {
+    permissions.hasPermission.mockImplementation((permission?: string) => permission === 'queue:create');
+    mockApi.getSliceJob.mockResolvedValue({
+      job_id: 18, status: 'completed', kind: 'archive', source_id: 5,
+      result: { archive_id: 24, name: 'Sliced.gcode.3mf' },
+    });
+    render(<Wrapper><TrackTrigger id={18} name="Archive.3mf" /></Wrapper>);
+    act(() => screen.getByText('track-18').click());
+    await act(async () => vi.advanceTimersByTimeAsync(1500));
+    expect(screen.getByText(/Sliced Archive/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add to queue' })).toBeNull();
   });
 
   it('replaces the persistent toast with a transient error toast on failure', async () => {

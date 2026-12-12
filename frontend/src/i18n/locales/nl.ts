@@ -7337,6 +7337,7 @@ export default {
     runningWithProgress: "{{name}} — {{stage}} ({{percent}}%) — {{elapsed}}",
     runningWithProgressMultiPlate: "Plaat {{plateIndex}} van {{plateCount}} • {{name}} — {{stage}} ({{percent}}%) — {{elapsed}}",
     completedToast: "{{name}} gesliced",
+    addToQueue: 'Toevoegen aan afdrukwachtrij',
     failedTitle: "Slicen mislukt",
     failedToast: "Slicen van {{name}} mislukt: {{detail}}",
     tier: {
