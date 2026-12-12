@@ -49,6 +49,7 @@ export interface SpoolmanFilamentEntry {
   id: number;
   name: string;
   material: string | null;
+  subtype?: string | null;
   color_hex: string | null;
   color_name: string | null;
   weight: number | null;

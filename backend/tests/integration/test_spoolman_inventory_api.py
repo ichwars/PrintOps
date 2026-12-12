@@ -2506,6 +2506,15 @@ class TestNormalizeFilament:
         assert result is not None
         assert result["vendor"] is None
 
+    def test_normalize_filament_omits_non_text_material(self):
+        from backend.app.api.routes.spoolman_inventory import _normalize_filament
+
+        result = _normalize_filament({"id": 5, "name": "Matte Scarlet Red", "material": 42})
+        assert result is not None
+        assert result["material"] is None
+        assert result["subtype"] == "Matte"
+        assert result["color_name"] == "Scarlet Red"
+
     def test_normalize_filament_null_id_returns_none(self):
         from backend.app.api.routes.spoolman_inventory import _normalize_filament
 
@@ -2925,3 +2934,26 @@ class TestGetAllSlotAssignmentsEnriched:
         assert data[0]["printer_id"] == 1
         assert data[0]["printer_name"] == "P1"
         assert data[0]["spoolman_spool_id"] == 201
+
+
+@pytest.mark.integration
+async def test_catalogue_product_name_import_and_round_trip(async_client, spoolman_settings, mock_spoolman_client):
+    filament = {**SAMPLE_SPOOLMAN_SPOOL["filament"], "name": "Matte Scarlet Red"}
+    spool = {**SAMPLE_SPOOLMAN_SPOOL, "filament": filament}
+    mock_spoolman_client.get_filaments = AsyncMock(return_value=[filament])
+    mock_spoolman_client.get_spool.return_value = spool
+    mock_spoolman_client.update_spool_full.return_value = spool
+
+    response = await async_client.get("/api/v1/spoolman/inventory/filaments")
+    assert response.status_code == 200
+    [entry] = response.json()
+    assert (entry["name"], entry["subtype"], entry["color_name"]) == ("Matte Scarlet Red", "Matte", "Scarlet Red")
+
+    response = await async_client.patch(
+        "/api/v1/spoolman/inventory/spools/42",
+        json={"note": "Updated note", "material": "PLA", "subtype": "Matte"},
+    )
+    assert response.status_code == 200
+    assert response.json()["color_name"] == "Scarlet Red"
+    mock_spoolman_client.patch_filament.assert_not_awaited()
+    mock_spoolman_client.find_or_create_filament.assert_not_awaited()

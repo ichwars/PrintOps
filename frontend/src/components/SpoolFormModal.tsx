@@ -571,11 +571,11 @@ export function SpoolFormModal({
   };
 
   // Prefill form from a Spoolman filament catalog entry
-  // subtype extraction mirrors _spoolman_helpers.py logic
   const handleFilamentSelect = (filament: SpoolmanFilamentEntry) => {
     const material = filament.material || '';
     const name = filament.name || '';
-    const subtype = material && name.startsWith(material) ? name.slice(material.length).trim() : name;
+    const legacySubtype = material && name.startsWith(material) ? name.slice(material.length).trim() : name;
+    const subtype = filament.subtype === undefined ? legacySubtype : filament.subtype ?? '';
     const rawHex = (filament.color_hex ?? '').replace('#', '').toUpperCase();
     // Guard against short/malformed hex values — must be exactly 6 hex chars
     const colorHex = /^[0-9A-F]{6}$/.test(rawHex) ? rawHex : '808080';

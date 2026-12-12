@@ -4,9 +4,14 @@ import { Camera, ImageUp, ScanLine } from 'lucide-react';
 import { Button } from './Button';
 import { FileInput, TextField } from './ui';
 
-async function decodeFrame(canvas: HTMLCanvasElement, image: CanvasImageSource, width: number, height: number) {
+const PREVIEW_SIDE = 1280;
+const PHOTO_MAX_SIDE = 4096;
+
+async function decodeFrame(
+  canvas: HTMLCanvasElement, image: CanvasImageSource, width: number, height: number, maxSide = PREVIEW_SIDE,
+) {
   if (!width || !height) return null;
-  const scale = Math.min(1, 1280 / Math.max(width, height));
+  const scale = Math.min(1, maxSide / Math.max(width, height));
   canvas.width = Math.max(1, Math.round(width * scale));
   canvas.height = Math.max(1, Math.round(height * scale));
   const context = canvas.getContext('2d', { willReadFrequently: true });
@@ -90,16 +95,24 @@ export function QrSpoolScanner({ onPayload, disabled = false }: Props) {
     setError('');
     setPhotoBusy(true);
     const url = URL.createObjectURL(file);
+    const canvas = document.createElement('canvas');
     try {
       const image = new Image();
       image.src = url;
       await image.decode();
-      const payload = await decodeFrame(document.createElement('canvas'), image, image.naturalWidth, image.naturalHeight);
+      const { naturalWidth: width, naturalHeight: height } = image;
+      const preview = await decodeFrame(canvas, image, width, height);
+      // A tiny label may disappear after scaling. Live video keeps its fast pass.
+      const payload = preview ?? (Math.max(width, height) > PREVIEW_SIDE
+        ? await decodeFrame(canvas, image, width, height, PHOTO_MAX_SIDE)
+        : null);
       if (payload) onPayload(payload);
       else setError(t('inventory.qrAssign.noCode'));
     } catch {
       setError(t('inventory.qrAssign.noCode'));
     } finally {
+      canvas.width = 0;
+      canvas.height = 0;
       URL.revokeObjectURL(url);
       setPhotoBusy(false);
     }

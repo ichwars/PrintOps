@@ -105,6 +105,7 @@ from backend.app.utils.filament_types import (
     support_slot_identity,
     tray_sub_brand,
 )
+from backend.app.utils.spoolman_filament_name import split_spoolman_filament_name
 
 logger = logging.getLogger(__name__)
 
@@ -772,10 +773,7 @@ async def update_spool(
     cur_vendor: dict = cur_filament.get("vendor") or {}
     cur_mat: str = (cur_filament.get("material") or "").strip()
     cur_name: str = (cur_filament.get("name") or "").strip()
-    if cur_mat and cur_name.upper().startswith(cur_mat.upper()):
-        cur_subtype: str = cur_name[len(cur_mat) :].strip()
-    else:
-        cur_subtype = cur_name
+    cur_subtype = split_spoolman_filament_name(cur_mat, cur_name)[0] or ""
 
     # Resolve final values: use request value if provided, else keep current
     material = data.material if data.material is not None else cur_mat
@@ -830,6 +828,8 @@ async def update_spool(
     # filament in place when it's a singleton.
     cur_filament_id = cur_filament.get("id")
     desired_name = f"{material} {subtype}".strip() if subtype else material
+    if cur_name and material.strip() == cur_mat and (subtype or "").strip() == cur_subtype:
+        desired_name = cur_name
     cur_color_norm = (cur_filament.get("color_hex") or "").upper()[:6]
     cur_vendor_name = (cur_vendor.get("name") or "").strip()
     metadata_unchanged = (
@@ -1860,12 +1860,17 @@ def _normalize_filament(raw: dict) -> NormalizedFilament | None:
             logger.warning("Spoolman filament %d has vendor without valid id — vendor omitted", filament_id)
         else:
             vendor_ref = {"id": vendor_id, "name": str(vendor.get("name") or "").strip() or "Unknown"}
+    name = str(raw.get("name") or "")
+    raw_material = raw.get("material")
+    material = raw_material if isinstance(raw_material, str) and raw_material else None
+    subtype, name_color = split_spoolman_filament_name(material, name)
     return NormalizedFilament(
         id=filament_id,
-        name=str(raw.get("name") or ""),
-        material=raw.get("material") or None,
+        name=name,
+        material=material,
+        subtype=subtype,
         color_hex=raw.get("color_hex") or None,
-        color_name=raw.get("color_name") or None,
+        color_name=raw.get("color_name") or name_color,
         weight=_safe_int(raw.get("weight"), 0) or None,  # 0g is not a valid weight
         spool_weight=_safe_optional_float(raw.get("spool_weight")),
         vendor=vendor_ref,

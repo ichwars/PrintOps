@@ -72,7 +72,8 @@ the AMS assignment dialog. Select an existing storage location or AMS slot,
 then read the label with the camera, a photo or the label link. Confirm the
 spool and destination shown in the dialog. A browser camera requires permission
 and a secure context. A photo or pasted link can be used when the camera is
-unavailable.
+unavailable. When the quick pass misses a small QR code, the photo scanner
+tries again at a higher resolution within a 4096-pixel long edge.
 
 New PrintOps labels carry the inventory type. Older PrintOps labels are
 resolved in the active inventory. Links must point to this PrintOps

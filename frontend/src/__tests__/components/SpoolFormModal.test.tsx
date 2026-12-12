@@ -920,6 +920,15 @@ vi.mock('../../components/spool-form/SpoolmanFilamentPicker', () => ({
         })}>
           Select Filament
         </button>
+        <button data-testid="picker-product-name" onClick={() => onSelect({
+          id: 8,
+          name: 'Matte Scarlet Red',
+          material: 'PLA',
+          subtype: 'Matte',
+          color_hex: 'AA1100',
+          color_name: 'Scarlet Red',
+          weight: 1000,
+        })}>Select product-style filament</button>
       </div>
     );
   },
@@ -979,6 +988,17 @@ describe('SpoolFormModal — SpoolmanFilamentPicker integration (T2)', () => {
     // After selection, the picker should reflect the selected ID
     await waitFor(() => {
       expect(screen.getByTestId('picker-selected-id').textContent).toBe('7');
+    });
+  });
+
+  it('uses the catalog subtype and colour when importing a product-style name', async () => {
+    render(<SpoolFormModal isOpen onClose={vi.fn()} currencySymbol="$" spoolmanMode />);
+    fireEvent.click(await screen.findByTestId('picker-product-name'));
+    fireEvent.click(screen.getByRole('button', { name: /save|add spool/i }));
+    await waitFor(() => {
+      expect(api.createSpoolmanInventorySpool).toHaveBeenCalledWith(expect.objectContaining({
+        spoolman_filament_id: 8, subtype: 'Matte', color_name: 'Scarlet Red',
+      }));
     });
   });
 
