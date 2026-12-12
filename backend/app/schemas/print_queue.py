@@ -360,6 +360,7 @@ class PrintBatchUpdate(IgnoresNullForRequiredColumns):
 
     Every field is optional; ``plates`` replaces the full target set when
     given, so a plate omitted from the list has its target row removed.
+    An explicit null clears the project, due date or notes. Omission preserves them.
     """
 
     __orm_table__ = "print_batches"

@@ -990,6 +990,38 @@ class TestBatchOrderHeader:
         assert patched["name"] == "Renamed"
         assert patched["notes"] == "Updated"
 
+    async def test_patch_clears_supplied_nullable_header_fields(self, async_client, archive_factory, db_session):
+        from backend.app.models.project import Project
+
+        project = Project(name="Batch project")
+        db_session.add(project)
+        await db_session.commit()
+        archive = await archive_factory()
+        order = await _create_order(
+            async_client,
+            archive.id,
+            [{"plate_id": 1, "quantity_target": 1}],
+            project_id=project.id,
+            due_date="2026-09-01T12:00:00",
+            notes="Rush job",
+        )
+        path = f"/api/v1/queue/batches/{order['id']}"
+
+        without_header = await async_client.patch(path, json={"name": "Renamed"})
+        assert without_header.status_code == 200, without_header.text
+        for field in ("project_id", "due_date", "notes"):
+            assert without_header.json()[field] == order[field]
+
+        cleared = await async_client.patch(path, json={"project_id": None, "due_date": None, "notes": None})
+        assert cleared.status_code == 200, cleared.text
+        restored = await async_client.get(path)
+        assert restored.status_code == 200, restored.text
+        for response in (cleared, restored):
+            value = response.json()
+            assert [value[field] for field in ("project_id", "due_date", "notes")] == [None, None, None]
+            assert value["name"] == "Renamed"
+            assert value["target_count"] == 1
+
     async def test_unknown_project_is_rejected(self, async_client, archive_factory):
         archive = await archive_factory()
         response = await async_client.post(

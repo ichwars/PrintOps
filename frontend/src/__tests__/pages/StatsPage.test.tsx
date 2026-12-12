@@ -2,7 +2,7 @@
  * Tests for the StatsPage component.
  */
 
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { afterEach, describe, it, expect, beforeEach, vi } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
 import { fireEvent, render } from '../utils';
 import { StatsPage } from '../../pages/StatsPage';
@@ -265,6 +265,51 @@ describe('StatsPage', () => {
       await waitFor(() => {
         expect(screen.getByText('Energy Cost')).toBeInTheDocument();
       });
+    });
+  });
+
+  describe('daily print activity bounds', () => {
+    const defaultResizeObserver = globalThis.ResizeObserver;
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date(2026, 11, 12, 12));
+      globalThis.ResizeObserver = class implements ResizeObserver {
+        private readonly callback: ResizeObserverCallback;
+        constructor(callback: ResizeObserverCallback) { this.callback = callback; }
+        disconnect() {}
+        unobserve() {}
+        observe(target: Element) {
+          this.callback([{ target, contentRect: new DOMRect(0, 0, 400, 200) } as ResizeObserverEntry], this);
+        }
+      };
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+      globalThis.ResizeObserver = defaultResizeObserver;
+      vi.mocked(localStorage.getItem).mockReset();
+    });
+
+    it.each([
+      { dateFrom: '2021-08-31', dateTo: '2024-02-29', print: new Date(2021, 7, 31, 12), days: 913 },
+      { dateFrom: undefined, dateTo: '2024-02-29', print: new Date(2024, 1, 29, 12), days: 185 },
+      { dateFrom: '2026-11-30', dateTo: undefined, print: new Date(2026, 10, 30, 12), days: 13 },
+    ])('includes historical runs using calendar bounds $dateFrom through $dateTo', async ({ dateFrom, dateTo, print, days }) => {
+      vi.mocked(localStorage.getItem).mockImplementation(key => key === 'bambusy-stats-timeframe'
+        ? JSON.stringify({ preset: 'custom', dateFrom, dateTo }) : null);
+      const last = dateTo ? new Date(dateTo + 'T12:00:00') : new Date();
+      server.use(http.get('/api/v1/archives/slim', () =>
+        HttpResponse.json([{ ...mockArchives[0], created_at: print.toISOString() }])
+      ));
+
+      render(<StatsPage />);
+      const cell = await screen.findByTitle(print.toLocaleDateString() + ': 1 print');
+      const calendar = cell.closest('.overflow-x-auto');
+      expect(calendar).toBeInTheDocument();
+      const cells = screen.getAllByTitle(/: \d+ prints?$/);
+      expect(cells).toHaveLength(days);
+      expect(cells.at(-1)?.getAttribute('title')).toMatch(last.toLocaleDateString() + ':');
     });
   });
 
