@@ -102,12 +102,28 @@ def _handle_slice_response(response: httpx.Response, *, export_3mf: bool) -> Sli
             f"front of it." + (f" Body: {detail}" if detail else "")
         )
 
+    if export_3mf:
+        from backend.app.services.slicer_3mf_convert import repair_sliced_model_settings
+
+        content = repair_sliced_model_settings(content)
     return SliceResult(
         content=content,
         print_time_seconds=_safe_int(response.headers.get("x-print-time-seconds")),
         filament_used_g=_safe_float(response.headers.get("x-filament-used-g")),
         filament_used_mm=_safe_float(response.headers.get("x-filament-used-mm")),
     )
+
+
+async def slice_preserving_layout(slice_call, *, allow_arrange_retry: bool, **kwargs) -> SliceResult:
+    try:
+        return await slice_call(**kwargs)
+    except SlicerApiServerError as exc:
+        details = str(exc).casefold()
+        arrange_failed = "auto-arranging object" in details or "arrange failed" in details
+        if not (allow_arrange_retry and kwargs.get("arrange") and arrange_failed):
+            raise
+        logger.info("Automatic rearrangement failed. Retrying with the original layout.")
+        return await slice_call(**{**kwargs, "arrange": False})
 
 
 def set_shared_http_client(client: httpx.AsyncClient | None) -> None:
@@ -335,7 +351,7 @@ class SlicerApiService:
                 except (asyncio.CancelledError, Exception):
                     pass  # Polling errors must not fail the slice.
 
-        return _handle_slice_response(response, export_3mf=export_3mf)
+        return await asyncio.to_thread(_handle_slice_response, response, export_3mf=export_3mf)
 
     async def slice_without_profiles(
         self,
@@ -414,7 +430,7 @@ class SlicerApiService:
                 except (asyncio.CancelledError, Exception):
                     pass
 
-        return _handle_slice_response(response, export_3mf=export_3mf)
+        return await asyncio.to_thread(_handle_slice_response, response, export_3mf=export_3mf)
 
 
 def _add_layout_flags(data: dict[str, str], *, arrange: bool, orient: bool) -> None:
