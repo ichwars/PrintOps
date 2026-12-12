@@ -8474,6 +8474,18 @@ useEmbedded: '使用文件内置设置',
   },
 
   // Virtual Printer
+  connectSlicer: {
+    title: '连接切片软件',
+    accessCode: '个人访问码',
+    instructions: '请使用 bblp 作为用户名，并在离开此页面前复制访问码。',
+    rotation: '生成新码后，原访问码将失效。',
+    generate: '生成新访问码',
+    noPrinters: '此账号没有可用的虚拟打印机。',
+    authRequired: '请登录以连接切片软件。',
+    loadError: '无法加载切片软件的连接信息。',
+    codeError: '无法生成访问码。',
+  },
+
   virtualPrinter: {
     title: '虚拟打印机',
     running: '运行中',

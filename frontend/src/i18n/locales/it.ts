@@ -8474,6 +8474,18 @@ useEmbeddedHint: 'Esegue lo slicing come impostato dal designer (pareti, riempim
   },
 
   // Virtual Printer
+  connectSlicer: {
+    title: 'Collega slicer',
+    accessCode: 'Codice di accesso personale',
+    instructions: 'Usa bblp come nome utente. Copia il codice prima di lasciare questa pagina.',
+    rotation: 'Il nuovo codice sostituisce quello precedente.',
+    generate: 'Genera nuovo codice',
+    noPrinters: 'Nessuna stampante virtuale disponibile per questo account.',
+    authRequired: 'Accedi per collegare uno slicer.',
+    loadError: 'Impossibile caricare la connessione allo slicer.',
+    codeError: 'Impossibile generare il codice di accesso.',
+  },
+
   virtualPrinter: {
     title: 'Stampante virtuale',
     running: 'In esecuzione',

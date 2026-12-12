@@ -132,6 +132,7 @@ function WebSocketProvider({ children }: { children: React.ReactNode }) {
 }
 
 const ConnectAuthorizePage = lazyPage(() => import('./pages/ConnectAuthorizePage').then(m => ({ default: m.ConnectAuthorizePage })));
+const ConnectSlicerPage = lazyPage(() => import('./pages/ConnectSlicerPage').then(m => ({ default: m.ConnectSlicerPage })));
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { t: translateInterface } = useTranslation();
@@ -294,6 +295,7 @@ function App() {
                   <Route path="files/trash" element={<LibraryTrashPage />} />
                   <Route path="makerworld" element={<PermissionRoute permission="makerworld:view"><MakerworldPage /></PermissionRoute>} />
                   <Route path="settings" element={<SettingsRoute />} />
+                  <Route path="connect-slicer" element={<ConnectSlicerPage />} />
                   <Route path="groups/new" element={<PermissionRoute permission="groups:create"><GroupEditPage /></PermissionRoute>} />
                   <Route path="groups/:id/edit" element={<PermissionRoute permission="groups:update"><GroupEditPage /></PermissionRoute>} />
                   <Route path="users" element={<Navigate to="/settings?tab=users" replace />} />

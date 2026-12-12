@@ -8474,6 +8474,18 @@ useEmbedded: '使用檔案內建設定',
   },
 
   // Virtual Printer
+  connectSlicer: {
+    title: '連接切片軟體',
+    accessCode: '個人存取碼',
+    instructions: '請使用 bblp 作為使用者名稱，並在離開此頁面前複製存取碼。',
+    rotation: '產生新碼後，原存取碼將失效。',
+    generate: '產生新存取碼',
+    noPrinters: '此帳號沒有可用的虛擬印表機。',
+    authRequired: '請登入以連接切片軟體。',
+    loadError: '無法載入切片軟體的連線資訊。',
+    codeError: '無法產生存取碼。',
+  },
+
   virtualPrinter: {
     title: '虛擬印表機',
     running: '執行中',

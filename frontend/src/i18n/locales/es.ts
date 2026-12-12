@@ -8500,6 +8500,18 @@ useEmbedded: 'Usar los ajustes integrados del archivo',
   },
 
   // Virtual Printer
+  connectSlicer: {
+    title: 'Conectar laminador',
+    accessCode: 'Código de acceso personal',
+    instructions: 'Usa bblp como nombre de usuario. Copia el código antes de salir de esta página.',
+    rotation: 'Un código nuevo sustituye al anterior.',
+    generate: 'Generar código nuevo',
+    noPrinters: 'No hay impresoras virtuales disponibles para esta cuenta.',
+    authRequired: 'Inicia sesión para conectar un laminador.',
+    loadError: 'No se pudo cargar la conexión del laminador.',
+    codeError: 'No se pudo generar el código de acceso.',
+  },
+
   virtualPrinter: {
     title: 'Impresora virtual',
     running: 'En ejecución',

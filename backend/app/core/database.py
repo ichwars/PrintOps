@@ -1047,12 +1047,12 @@ async def run_migrations(conn):
     # Migration: Add manual_start column to print_queue for staged prints
     await _safe_execute(conn, "ALTER TABLE print_queue ADD COLUMN manual_start BOOLEAN DEFAULT 0")
 
-    # Migration: Add wiki_url column to maintenance_types for documentation links
     await _safe_execute(conn, "ALTER TABLE maintenance_types ADD COLUMN wiki_url VARCHAR(500)")
 
-    from backend.app.core.virtual_printer_migrations import migrate_vp_network_config
+    from backend.app.core.virtual_printer_migrations import migrate_personal_vp_codes, migrate_vp_network_config
 
     await migrate_vp_network_config(conn, _safe_execute, sqlite=is_sqlite())
+    await migrate_personal_vp_codes(conn, _safe_execute)
 
     # Migration: Add ams_mapping column to print_queue for storing filament slot assignments
     await _safe_execute(conn, "ALTER TABLE print_queue ADD COLUMN ams_mapping TEXT")

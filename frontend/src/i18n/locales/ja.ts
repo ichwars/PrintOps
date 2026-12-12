@@ -8486,6 +8486,18 @@ useEmbedded: 'ファイル内蔵設定を使用',
   },
 
   // Virtual Printer
+  connectSlicer: {
+    title: 'スライサーを接続',
+    accessCode: '個人用アクセスコード',
+    instructions: 'ユーザー名には bblp を使用します。このページを離れる前にコードをコピーしてください。',
+    rotation: '新しいコードを発行すると既存のコードが無効になります。',
+    generate: '新しいコードを発行',
+    noPrinters: 'このアカウントで利用できる仮想プリンターはありません。',
+    authRequired: 'スライサーを接続するにはログインしてください。',
+    loadError: 'スライサーの接続情報を読み込めませんでした。',
+    codeError: 'アクセスコードを発行できませんでした。',
+  },
+
   virtualPrinter: {
     title: '仮想プリンター',
     running: '稼働中',

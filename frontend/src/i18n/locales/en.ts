@@ -8572,6 +8572,18 @@ export default {
   },
 
   // Virtual Printer
+  connectSlicer: {
+    title: 'Connect slicer',
+    accessCode: 'Personal access code',
+    instructions: 'Use bblp as the username in your slicer. Copy the code before you leave this page.',
+    rotation: 'Generating a new code replaces the existing code.',
+    generate: 'Generate new code',
+    noPrinters: 'No virtual printers are available for this account.',
+    authRequired: 'Sign in to connect a slicer.',
+    loadError: 'Could not load the slicer connection.',
+    codeError: 'Could not generate an access code.',
+  },
+
   virtualPrinter: {
     title: 'Virtual Printer',
     running: 'Running',

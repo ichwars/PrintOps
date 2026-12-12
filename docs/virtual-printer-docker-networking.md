@@ -135,3 +135,18 @@ that a small slicer upload completes. If login works but upload stalls, inspect
 passive-port mappings and firewall rules. If discovery is absent but manual IP
 connections work, inspect SSDP forwarding. Credentials and TLS settings are
 independent of the address override.
+
+## Personal slicer access
+
+With PrintOps authentication enabled, open **Connect slicer** and generate a
+personal access code. PrintOps shows the code once. If you need a new copy,
+generate another code and update it in both Bambu Studio and OrcaSlicer. The
+previous code stops authorizing uploads. Download the Virtual Printer CA from
+the same page and trust it in the slicer before connecting.
+
+The page shows enabled Virtual Printers available to your account. Copy the
+printer's address and serial number into the slicer. Personal codes work in
+Archive, Review and Queue modes when your role and printer access permit that
+mode. PrintOps records your account as the owner of the uploaded file and any
+archive or print job created from it. Proxy mode continues to use its configured
+access code for direct printer control.

@@ -8522,6 +8522,18 @@ useEmbedded: 'Datei-eigene Einstellungen verwenden',
   },
 
   // Virtual Printer
+  connectSlicer: {
+    title: 'Slicer verbinden',
+    accessCode: 'Persönlicher Zugangscode',
+    instructions: 'Verwende im Slicer den Benutzernamen bblp. Kopiere den Code, bevor du diese Seite verlässt.',
+    rotation: 'Ein neuer Code ersetzt den bisherigen Zugangscode.',
+    generate: 'Neuen Code erzeugen',
+    noPrinters: 'Für dieses Konto ist kein virtueller Drucker verfügbar.',
+    authRequired: 'Melde dich an, um einen Slicer zu verbinden.',
+    loadError: 'Die Slicer-Verbindung konnte nicht geladen werden.',
+    codeError: 'Der Zugangscode konnte nicht erzeugt werden.',
+  },
+
   virtualPrinter: {
     title: 'Virtueller Drucker',
     running: 'Läuft',

@@ -11,7 +11,7 @@ import json
 import logging
 import socket
 import ssl
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -19,6 +19,8 @@ from backend.app.services.virtual_printer._debug import append_event, dump_wire
 
 if TYPE_CHECKING:
     from backend.app.services.virtual_printer.mqtt_bridge import MQTTBridge
+
+from backend.app.services.virtual_printer.personal_codes import PersonalVPIdentity
 
 logger = logging.getLogger(__name__)
 
@@ -210,10 +212,11 @@ class SimpleMQTTServer:
         cert_path: Path,
         key_path: Path,
         port: int = MQTT_PORT,
-        on_print_command: Callable[[str, dict], None] | None = None,
+        on_print_command: Callable[..., object] | None = None,
         model: str = "",
         bind_address: str = "0.0.0.0",  # nosec B104
         vp_name: str = "",
+        authenticate_personal: Callable[[str, str], Awaitable[PersonalVPIdentity | None]] | None = None,
     ):
         self.serial = serial
         self.access_code = access_code
@@ -222,6 +225,7 @@ class SimpleMQTTServer:
         self.key_path = key_path
         self.port = port
         self.on_print_command = on_print_command
+        self.authenticate_personal = authenticate_personal
         self.bind_address = bind_address
         self.vp_name = vp_name
         self._log_prefix = f"[{vp_name}] " if vp_name else ""
@@ -230,6 +234,8 @@ class SimpleMQTTServer:
         self.ready = asyncio.Event()
         self._server = None
         self._clients: dict[str, asyncio.StreamWriter] = {}
+        self._personal_sessions: dict[asyncio.StreamWriter, PersonalVPIdentity] = {}
+        self._personal_upload_state: dict[PersonalVPIdentity, tuple[str, str, str]] = {}
         # Per-client "effective serial" — the serial the slicer actually uses in
         # device/{serial}/report|request topics. Populated from the first
         # SUBSCRIBE/PUBLISH we see on a connection. This lets the VP respond on
@@ -500,6 +506,8 @@ class SimpleMQTTServer:
 
         disconnected = []
         for client_id, writer in list(self._clients.items()):
+            if writer in self._personal_sessions:
+                continue
             if target_client_id is not None and client_id != target_client_id:
                 continue
             try:
@@ -560,6 +568,8 @@ class SimpleMQTTServer:
 
                 # Handle packet types
                 if packet_type == 1:  # CONNECT
+                    if authenticated:
+                        break
                     source_ip = addr[0] if addr else "unknown"
                     if self._is_auth_rate_limited(source_ip):
                         logger.warning(
@@ -660,6 +670,9 @@ class SimpleMQTTServer:
             # no actionable signal in production logs (defaults are INFO+).
             logger.warning("%sMQTT client session error from %s: %s", self._log_prefix, client_id, e)
         finally:
+            identity = self._personal_sessions.pop(writer, None)
+            if identity is not None and identity not in self._personal_sessions.values():
+                self._personal_upload_state.pop(identity, None)
             logger.debug("MQTT client disconnected: %s", client_id)
             self._clients.pop(client_id, None)
             self._client_serials.pop(client_id, None)
@@ -810,7 +823,18 @@ class SimpleMQTTServer:
             # the auth check from leaking the access code via response timing
             # under network jitter — LAN-only threat is marginal, but it's
             # the standard fix and costs nothing.
-            if username == "bblp" and hmac.compare_digest(password, self.access_code):
+            shared_code = (
+                username == "bblp"
+                and bool(self.access_code)
+                and hmac.compare_digest(password.encode(), self.access_code.encode())
+            )
+            identity = None
+            if username == "bblp" and not shared_code and self.authenticate_personal is not None:
+                addr = writer.get_extra_info("peername")
+                identity = await self.authenticate_personal(password, addr[0] if addr else "unknown")
+            if shared_code or identity is not None:
+                if identity is not None:
+                    self._personal_sessions[writer] = identity
                 # Send CONNACK with success
                 writer.write(bytes([0x20, 0x02, 0x00, 0x00]))
                 await writer.drain()
@@ -899,7 +923,8 @@ class SimpleMQTTServer:
         try:
             self._sequence_id += 1
 
-            cached = self._bridge.get_latest_print_state() if self._bridge is not None else None
+            identity = self._personal_sessions.get(writer)
+            cached = self._bridge.get_latest_print_state() if self._bridge is not None and identity is None else None
             if isinstance(cached, dict):
                 # Real-printer-shaped response. Copy the cache, then replace the
                 # protocol / upload-state fields with values under our control.
@@ -958,15 +983,20 @@ class SimpleMQTTServer:
                 return
 
             # No bridge / no cache yet — fall back to the synthetic stub.
+            state, filename, percent = (
+                self._personal_upload_state.get(identity, ("IDLE", "", "0"))
+                if identity is not None
+                else (self._gcode_state, self._current_file, self._prepare_percent)
+            )
             status = {
                 "print": {
                     "sequence_id": str(self._sequence_id),
                     "command": "push_status",
                     "msg": 0,
-                    "gcode_state": self._gcode_state,
-                    "gcode_file": self._current_file,
-                    "gcode_file_prepare_percent": self._prepare_percent,
-                    "subtask_name": self._current_file.replace(".3mf", "") if self._current_file else "",
+                    "gcode_state": state,
+                    "gcode_file": filename,
+                    "gcode_file_prepare_percent": percent,
+                    "subtask_name": filename.replace(".3mf", "") if filename else "",
                     "mc_print_stage": "",
                     "mc_percent": 0,
                     "mc_remaining_time": 0,
@@ -1107,7 +1137,7 @@ class SimpleMQTTServer:
             # (specifically the AMS modules ams/0, n3f/0, n3s/128 etc. that
             # BambuStudio's Prepare tab uses to identify AMS hardware — without
             # them every AMS unit shows as "unknown" in the Prepare panel).
-            if self._bridge is not None:
+            if self._bridge is not None and writer not in self._personal_sessions:
                 cached_modules = self._bridge.get_latest_version_modules()
                 if isinstance(cached_modules, list) and cached_modules:
                     version_info["info"]["module"] = cached_modules
@@ -1118,11 +1148,17 @@ class SimpleMQTTServer:
         except OSError as e:
             logger.error("Failed to send version response: %s", e)
 
-    def set_gcode_state(self, state: str, filename: str = "", prepare_percent: str = "0") -> None:
+    def set_gcode_state(
+        self, state: str, filename: str = "", prepare_percent: str = "0", *, identity: PersonalVPIdentity | None = None
+    ) -> None:
         """Update the gcode state reported to connected slicers.
 
         Called by the manager to reflect FTP upload progress/completion.
         """
+        if identity is not None:
+            if identity in self._personal_sessions.values():
+                self._personal_upload_state[identity] = state, filename, prepare_percent
+            return
         self._gcode_state = state
         self._current_file = filename
         self._prepare_percent = prepare_percent
@@ -1208,9 +1244,7 @@ class SimpleMQTTServer:
     ) -> None:
         """Send project_file acknowledgment matching real Bambu printer behavior."""
         # Update state so periodic status pushes reflect preparation
-        self._gcode_state = "PREPARE"
-        self._current_file = filename
-        self._prepare_percent = "0"
+        self.set_gcode_state("PREPARE", filename, identity=self._personal_sessions.get(writer))
 
         try:
             # Send command acknowledgment — slicer expects to see
@@ -1236,6 +1270,7 @@ class SimpleMQTTServer:
 
     async def _handle_publish(self, header: int, payload: bytes, writer: asyncio.StreamWriter, client_id: str) -> None:
         """Handle MQTT PUBLISH packet."""
+        identity = self._personal_sessions.get(writer)
         try:
             # Parse topic
             idx = 0
@@ -1353,12 +1388,12 @@ class SimpleMQTTServer:
                         # The FTP filename (with extension) is in print_data
                         # under "file" for the queue-stash side to use as its
                         # own key matching `_add_to_print_queue`'s lookup.
-                        await self._notify_print_command(filename, print_data)
+                        await self._notify_print_command(filename, print_data, identity)
                     handled_locally = True
 
             # Forward anything the synthetic flow didn't handle to the real
             # printer. AMS load / dry / xcam / system / extrusion_cali_get etc.
-            if not handled_locally and self._bridge is not None and self._bridge.is_active:
+            if not handled_locally and identity is None and self._bridge is not None and self._bridge.is_active:
                 # Remember which client originated this command so the
                 # printer's response goes back only to them (not fanned
                 # out to every connected slicer).
@@ -1368,11 +1403,16 @@ class SimpleMQTTServer:
         except (IndexError, ValueError, OSError) as e:
             logger.debug("MQTT PUBLISH error: %s", e)
 
-    async def _notify_print_command(self, filename: str, data: dict) -> None:
+    async def _notify_print_command(
+        self, filename: str, data: dict, identity: PersonalVPIdentity | None = None
+    ) -> None:
         """Notify callback of print command."""
         if self.on_print_command:
             try:
-                result = self.on_print_command(filename, data)
+                if identity is None:
+                    result = self.on_print_command(filename, data)
+                else:
+                    result = self.on_print_command(filename, data, identity)
                 if asyncio.iscoroutine(result):
                     await result
             except Exception as e:

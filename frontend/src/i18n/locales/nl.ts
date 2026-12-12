@@ -8574,6 +8574,18 @@ export default {
   },
 
   // Virtual Printer
+  connectSlicer: {
+    title: 'Slicer verbinden',
+    accessCode: 'Persoonlijke toegangscode',
+    instructions: 'Gebruik bblp als gebruikersnaam. Kopieer de code voordat je deze pagina verlaat.',
+    rotation: 'Een nieuwe code vervangt de bestaande code.',
+    generate: 'Nieuwe code genereren',
+    noPrinters: 'Er zijn geen virtuele printers beschikbaar voor dit account.',
+    authRequired: 'Meld je aan om een slicer te verbinden.',
+    loadError: 'De slicerverbinding kon niet worden geladen.',
+    codeError: 'De toegangscode kon niet worden gegenereerd.',
+  },
+
   virtualPrinter: {
     title: "Virtuele printer",
     running: "Actief",

@@ -8474,6 +8474,18 @@ useEmbedded: 'Usar as configurações internas do arquivo',
   },
 
   // Virtual Printer
+  connectSlicer: {
+    title: 'Conectar fatiador',
+    accessCode: 'Código de acesso pessoal',
+    instructions: 'Use bblp como nome de usuário. Copie o código antes de sair desta página.',
+    rotation: 'Um novo código substitui o anterior.',
+    generate: 'Gerar novo código',
+    noPrinters: 'Nenhuma impressora virtual disponível para esta conta.',
+    authRequired: 'Entre para conectar um fatiador.',
+    loadError: 'Não foi possível carregar a conexão do fatiador.',
+    codeError: 'Não foi possível gerar o código de acesso.',
+  },
+
   virtualPrinter: {
     title: 'Impressora Virtual',
     running: 'Em execução',

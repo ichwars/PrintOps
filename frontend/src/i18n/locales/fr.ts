@@ -8475,6 +8475,18 @@ useEmbeddedHint: 'Découpe comme le concepteur l\'a configuré (parois, rempliss
   },
 
   // Virtual Printer
+  connectSlicer: {
+    title: 'Connecter le trancheur',
+    accessCode: 'Code d’accès personnel',
+    instructions: 'Utilisez bblp comme identifiant. Copiez le code avant de quitter cette page.',
+    rotation: 'Un nouveau code remplace le précédent.',
+    generate: 'Générer un nouveau code',
+    noPrinters: 'Aucune imprimante virtuelle disponible pour ce compte.',
+    authRequired: 'Connectez-vous pour relier un trancheur.',
+    loadError: 'Impossible de charger la connexion du trancheur.',
+    codeError: 'Impossible de générer le code d’accès.',
+  },
+
   virtualPrinter: {
     title: 'Imprimante Virtuelle',
     running: 'En cours',

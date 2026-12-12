@@ -1013,6 +1013,14 @@ export function Layout() {
                 </button>
                 {authEnabled && user && (
                   <>
+                    <NavLink
+                      to="/connect-slicer"
+                      title={t('connectSlicer.title')}
+                      aria-label={t('connectSlicer.title')}
+                      className="p-2 rounded-lg hover:bg-bambu-dark-tertiary transition-colors text-bambu-gray-light hover:text-white"
+                    >
+                      <Plug className="w-5 h-5" />
+                    </NavLink>
                     <button
                       onClick={() => setShowChangePasswordModal(true)}
                       className="p-2 rounded-lg hover:bg-bambu-dark-tertiary transition-colors text-bambu-gray-light hover:text-white"
@@ -1118,6 +1126,14 @@ export function Layout() {
               </button>
               {authEnabled && user && (
                 <>
+                  <NavLink
+                    to="/connect-slicer"
+                    title={t('connectSlicer.title')}
+                    aria-label={t('connectSlicer.title')}
+                    className="p-2 rounded-lg hover:bg-bambu-dark-tertiary transition-colors text-bambu-gray-light hover:text-white"
+                  >
+                    <Plug className="w-5 h-5" />
+                  </NavLink>
                   <button
                     onClick={() => setShowChangePasswordModal(true)}
                     className="p-2 rounded-lg hover:bg-bambu-dark-tertiary transition-colors text-bambu-gray-light hover:text-white"

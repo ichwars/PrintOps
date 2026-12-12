@@ -8449,6 +8449,18 @@ useEmbeddedHint: 'Yukarıdaki profiller yerine tasarımcının ayarlarıyla (duv
   },
 
   // Sanal Yazıcı
+  connectSlicer: {
+    title: 'Dilimleyiciyi bağla',
+    accessCode: 'Kişisel erişim kodu',
+    instructions: 'Kullanıcı adı olarak bblp kullanın. Bu sayfadan ayrılmadan önce kodu kopyalayın.',
+    rotation: 'Yeni kod mevcut kodun yerini alır.',
+    generate: 'Yeni kod oluştur',
+    noPrinters: 'Bu hesap için kullanılabilir sanal yazıcı yok.',
+    authRequired: 'Dilimleyiciyi bağlamak için oturum açın.',
+    loadError: 'Dilimleyici bağlantısı yüklenemedi.',
+    codeError: 'Erişim kodu oluşturulamadı.',
+  },
+
   virtualPrinter: {
     title: 'Sanal Yazıcı',
     running: 'Çalışıyor',
