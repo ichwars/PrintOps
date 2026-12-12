@@ -4,19 +4,21 @@ import type { SpoolFilamentPreset } from '../../api/client';
 import { Button } from '../Button';
 import { Select } from '../ui/Select';
 import type { FilamentOption, PrinterWithCalibrations } from './types';
+import { EMPTY_COMPATIBILITY_INDEX, presetCompatibilityForModel, type PrinterCompatibilityIndex } from '../../utils/slicerPrinterMatch';
 
 interface Props {
   models: string[];
   presets: SpoolFilamentPreset[];
   printers: PrinterWithCalibrations[];
   filamentOptions: FilamentOption[];
+  compatibilityIndex?: PrinterCompatibilityIndex;
   loading: boolean;
   error: boolean;
   retry: () => void;
   onChange: (presets: SpoolFilamentPreset[]) => void;
 }
 
-export function ModelPresetSection({ models, presets, printers, filamentOptions, loading, error, retry, onChange }: Props) {
+export function ModelPresetSection({ models, presets, printers, filamentOptions, compatibilityIndex = EMPTY_COMPATIBILITY_INDEX, loading, error, retry, onChange }: Props) {
   const { t } = useTranslation();
   const [added, setAdded] = useState<string[]>([]);
   const visible = [...new Set([
@@ -50,7 +52,8 @@ export function ModelPresetSection({ models, presets, printers, filamentOptions,
         const options = [
           { value: 'inherit', label: t('inventory.modelPresetsInherit') },
           { value: 'generic', label: t('inventory.modelPresetsGeneric') },
-          ...filamentOptions.map(p => ({ value: `preset:${p.code}`, label: p.displayName })),
+          ...filamentOptions.filter(preset => presetCompatibilityForModel(preset, model, compatibilityIndex) !== 'mismatch')
+            .map(p => ({ value: `preset:${p.code}`, label: p.displayName })),
         ];
         // Preserve presets which are unavailable while cloud login/imports are absent.
         if (code && !options.some(p => p.value === value)) options.push({ value, label: row.slicer_filament_name || code });

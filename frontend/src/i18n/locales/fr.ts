@@ -7625,6 +7625,7 @@ useEmbeddedHint: 'Découpe comme le concepteur l\'a configuré (parois, rempliss
     addSpool: 'Ajouter Bobine',
     editSpool: 'Modifier Bobine',
     copySpool: 'Copier Bobine',
+    copySpools: "Copier {{count}} bobines",
     material: 'Matériau',
     selectMaterial: 'Choisir matériau...',
     subtype: 'Sous-type',

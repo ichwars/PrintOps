@@ -7625,6 +7625,7 @@ useEmbeddedHint: 'Yukarıdaki profiller yerine tasarımcının ayarlarıyla (duv
     addSpool: 'Makara Ekle',
     editSpool: 'Makarayı Düzenle',
     copySpool: 'Makarayı Kopyala',
+    copySpools: "{{count}} makarayı kopyala",
     material: 'Malzeme',
     selectMaterial: 'Malzeme seç...',
     subtype: 'Alt tür',

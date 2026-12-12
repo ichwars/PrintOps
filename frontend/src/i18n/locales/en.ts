@@ -7708,6 +7708,7 @@ export default {
     addSpool: 'Add Spool',
     editSpool: 'Edit Spool',
     copySpool: 'Copy Spool',
+    copySpools: "Copy {{count}} spools",
     material: 'Material',
     selectMaterial: 'Select material...',
     subtype: 'Subtype',

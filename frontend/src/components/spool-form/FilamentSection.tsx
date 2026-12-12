@@ -17,6 +17,8 @@ export function FilamentSection({
   availableBrands,
   availableMaterials,
   quickAdd,
+  showQuantity = quickAdd,
+  splitPresetProductLine = false,
   quantity,
   onQuantityChange,
   errors,
@@ -132,6 +134,22 @@ export function FilamentSection({
     if (parsed.material) updateField('material', parsed.material);
     if (parsed.brand) updateField('brand', parsed.brand);
     if (parsed.variant) updateField('subtype', parsed.variant);
+  };
+
+  const selectIdentity = (field: 'material' | 'subtype', value: string) => {
+    if (splitPresetProductLine && selectedPresetOption && formData.spoolman_filament_id === null) {
+      const parsed = parsePresetName(selectedPresetOption.name);
+      const normalize = (part: string) => part.trim().replace(/\s+/g, ' ').toLowerCase();
+      const material = field === 'material' ? value : formData.material;
+      const subtype = field === 'subtype' ? value : formData.subtype;
+      if (parsed.material && parsed.variant
+        && normalize(material) === normalize(parsed.material + ' ' + parsed.variant)
+        && normalize(subtype) === normalize(parsed.variant)) {
+        updateField('material', parsed.material);
+        if (field === 'material') return;
+      }
+    }
+    updateField(field, value);
   };
 
   const openPresetSearch = () => {
@@ -278,7 +296,7 @@ export function FilamentSection({
                       formData.material === material ? 'bg-bambu-green/10 text-bambu-green' : 'text-white'
                     }`}
                     onClick={() => {
-                      updateField('material', material);
+                      selectIdentity('material', material);
                       setMaterialDropdownOpen(false);
                       setMaterialSearch('');
                     }}
@@ -293,7 +311,7 @@ export function FilamentSection({
                   type="button"
                   className="w-full px-3 py-2 text-left text-sm hover:bg-bambu-dark-tertiary text-bambu-green border-t border-bambu-dark-tertiary"
                   onClick={() => {
-                    updateField('material', materialSearch);
+                    selectIdentity('material', materialSearch);
                     setMaterialDropdownOpen(false);
                     setMaterialSearch('');
                   }}
@@ -408,7 +426,7 @@ export function FilamentSection({
                         formData.subtype === variant ? 'bg-bambu-green/10 text-bambu-green' : 'text-white'
                       }`}
                       onClick={() => {
-                        updateField('subtype', variant);
+                        selectIdentity('subtype', variant);
                         setSubtypeDropdownOpen(false);
                         setSubtypeSearch('');
                       }}
@@ -422,7 +440,7 @@ export function FilamentSection({
                     type="button"
                     className="w-full px-3 py-2 text-left text-sm hover:bg-bambu-dark-tertiary text-bambu-green border-t border-bambu-dark-tertiary"
                     onClick={() => {
-                      updateField('subtype', subtypeSearch);
+                      selectIdentity('subtype', subtypeSearch);
                       setSubtypeDropdownOpen(false);
                       setSubtypeSearch('');
                     }}
@@ -463,8 +481,7 @@ export function FilamentSection({
           />
       </div>
 
-      {/* Quantity — only in quick-add mode */}
-      {quickAdd && (
+      {showQuantity && (
         <div>
           <label className="block text-sm font-medium text-bambu-gray mb-1">{t('inventory.quantity')}</label>
           <NumberField

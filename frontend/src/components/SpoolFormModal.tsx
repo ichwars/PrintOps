@@ -138,6 +138,7 @@ export function SpoolFormModal({
   const [locationIdTouched, setLocationIdTouched] = useState(false);
   const [quickAdd, setQuickAdd] = useState(false);
   const [quantity, setQuantity] = useState(1);
+  const showQuantity = quickAdd || isCopying;
 
   // Cloud presets
   const [cloudAuthenticated, setCloudAuthenticated] = useState(false);
@@ -497,9 +498,9 @@ export function SpoolFormModal({
       } else {
         setFormData(defaultFormData);
         setSelectedProfiles(new Set());
-        setQuickAdd(false);
-        setQuantity(1);
       }
+      setQuickAdd(false);
+      setQuantity(1);
       setErrors({});
       setActiveTab('filament');
       setLastDriedInput(null);
@@ -977,7 +978,7 @@ export function SpoolFormModal({
         data.last_dried_at = lastDriedInput ? new Date(lastDriedInput).toISOString() : null;
       }
       updateMutation.mutate(data);
-    } else if (createdTargets.current.length ? createdInBulk.current : quantity > 1) {
+    } else if (createdTargets.current.length ? createdInBulk.current : showQuantity && quantity > 1) {
       bulkCreateMutation.mutate({ data, qty: quantity });
     } else {
       createMutation.mutate(data);
@@ -1012,23 +1013,23 @@ export function SpoolFormModal({
           </button>
         </div>
 
-        {/* Quick Add toggle — only in create mode (not edit, not copy).
-            In copy mode the modal title is the singular "Copy Spool", so the
-            quantity-driven bulkCreateMutation path would silently produce N
-            copies under a misleading title — keep this toggle out of that
-            mode entirely. */}
         {mode === 'create' && !hasCreatedTargets && (
-          <div className="flex items-center justify-between px-4 py-2 border-b border-bambu-dark-tertiary flex-shrink-0">
-            <div className="flex items-center gap-2">
-              <Zap className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+          <button
+            type="button"
+            role="switch"
+            aria-checked={quickAdd}
+            className="flex min-h-11 w-full items-center justify-between px-4 py-2 border-b border-bambu-dark-tertiary flex-shrink-0 text-left hover:bg-bambu-dark-tertiary/40 focus-visible:outline-2 focus-visible:outline-bambu-green"
+            onClick={() => {
+              setQuickAdd(!quickAdd);
+              if (!quickAdd) setActiveTab('filament');
+            }}
+          >
+            <span className="flex items-center gap-2">
+              <Zap aria-hidden="true" className="w-4 h-4 text-amber-600 dark:text-amber-400" />
               <span className="text-sm text-white">{t('inventory.quickAdd')}</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                setQuickAdd(!quickAdd);
-                if (!quickAdd) setActiveTab('filament');
-              }}
+            </span>
+            <span
+              aria-hidden="true"
               className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${
                 quickAdd ? 'bg-bambu-green' : 'bg-bambu-dark-tertiary'
               }`}
@@ -1038,8 +1039,8 @@ export function SpoolFormModal({
                   quickAdd ? 'translate-x-4' : 'translate-x-0.5'
                 }`}
               />
-            </button>
-          </div>
+            </span>
+          </button>
         )}
 
         {isCopying && modelPresets.error && <div role="alert" className="p-4 text-sm text-red-400">
@@ -1120,6 +1121,8 @@ export function SpoolFormModal({
                   availableBrands={availableBrands}
                   availableMaterials={availableMaterials}
                   quickAdd={quickAdd}
+                  showQuantity={showQuantity}
+                  splitPresetProductLine={mode === 'create' && !spoolmanMode}
                   quantity={quantity}
                   onQuantityChange={setQuantity}
                   errors={errors}
@@ -1261,6 +1264,7 @@ export function SpoolFormModal({
             <ModelPresetSection key={`${spool?.id ?? 'new'}:${spoolmanMode}`}
               models={modelPresets.models} presets={modelPresets.presets}
               printers={resolvedCalibrations} filamentOptions={filamentOptions}
+              compatibilityIndex={modelPresets.compatibilityIndex}
               loading={modelPresets.loading} error={modelPresets.error}
               retry={modelPresets.retry} onChange={modelPresets.update} />
             <PAProfileSection
@@ -1323,7 +1327,11 @@ export function SpoolFormModal({
             ) : (
               <>
                 <Save className="w-4 h-4" />
-                {isEditing || hasCreatedTargets ? t('common.save') : isCopying ? t('inventory.copySpool') : t('inventory.addSpool')}
+                {isEditing || hasCreatedTargets
+                  ? t('common.save')
+                  : isCopying
+                    ? quantity > 1 ? t('inventory.copySpools', { count: quantity }) : t('inventory.copySpool')
+                    : t('inventory.addSpool')}
               </>
             )}
           </Button>

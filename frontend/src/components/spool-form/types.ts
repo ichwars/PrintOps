@@ -91,6 +91,7 @@ export interface FilamentOption {
   displayName: string;
   isCustom: boolean;
   allCodes: string[];
+  compatible_printers?: string[] | null;
 }
 
 // Color preset
@@ -115,6 +116,8 @@ export interface FilamentSectionProps extends SectionProps {
   availableBrands: string[];
   availableMaterials: string[];
   quickAdd: boolean;
+  showQuantity?: boolean;
+  splitPresetProductLine?: boolean;
   quantity: number;
   onQuantityChange: (value: number) => void;
   errors?: Partial<Record<keyof SpoolFormData, string>>;

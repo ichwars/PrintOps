@@ -7710,6 +7710,7 @@ export default {
     addSpool: "Spoel toevoegen",
     editSpool: "Spoel bewerken",
     copySpool: "Spoel kopiëren",
+    copySpools: "{{count}} spoelen kopiëren",
     material: "Materiaal",
     selectMaterial: "Materiaal selecteren...",
     subtype: "Subtype",

@@ -7624,6 +7624,7 @@ useEmbeddedHint: 'Esegue lo slicing come impostato dal designer (pareti, riempim
     addSpool: 'Aggiungi Bobina',
     editSpool: 'Modifica Bobina',
     copySpool: 'Copia Bobina',
+    copySpools: "Copia {{count}} bobine",
     material: 'Materiale',
     selectMaterial: 'Seleziona materiale...',
     subtype: 'Sottotipo',

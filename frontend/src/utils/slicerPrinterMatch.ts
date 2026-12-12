@@ -111,12 +111,12 @@ function normalizeModelFragment(s: string): string {
 // 0.4 printer preset, which DOES carry the suffix.
 const DEFAULT_NOZZLE = '0.4';
 
-// Strip a trailing "<size> nozzle" segment, returning the nozzle string
-// (e.g. "0.6") or null when absent. Used by both BBL-token and printer-
-// preset extractors so the suffix is parsed identically on both sides.
+// Strip the nozzle size from printer-preset names. Slicers may include units,
+// add the word "nozzle", or store only the dimension.
 function takeNozzleSuffix(s: string): { stripped: string; nozzle: string | null } {
-  const m = s.match(/^(.*?)\s+([\d.]+)\s*nozzle\s*$/i);
-  if (!m) return { stripped: s.trim(), nozzle: null };
+  const m = s.match(/^(.*?)\s+(\d+(?:\.\d+)?)\s*(?:mm)?\s*(?:nozzle)?\s*$/i);
+  const size = m ? Number(m[2]) : 0;
+  if (!m || size < MIN_NOZZLE_MM || size > MAX_NOZZLE_MM) return { stripped: s.trim(), nozzle: null };
   return { stripped: m[1].trim(), nozzle: m[2] };
 }
 
@@ -264,6 +264,25 @@ function classifyByBambuName(
     if (!sameNozzle(presetNozzle, selectedParts.nozzle)) return 'mismatch';
   }
   return 'match';
+}
+
+/** Model overrides apply across nozzle sizes. Preserve profiles of undetermined compatibility. */
+export function presetCompatibilityForModel(
+  preset: { name: string; compatible_printers?: string[] | null },
+  model: string,
+  index: PrinterCompatibilityIndex,
+): PrinterCompatibility {
+  const fullName = index.bambuModelByShortCode[model] ?? model;
+  const matches = (token: string | undefined) => token !== undefined && (
+    matchesPrinterModelSuffix(token, model) || normalizeModelFragment(token) === normalizeModelFragment(fullName)
+  );
+  if (preset.compatible_printers?.length) {
+    const models = preset.compatible_printers.map(name => extractPrinterPresetModel(stripTrailingParenthetical(name))?.model);
+    if (models.some(matches)) return 'match';
+    return models.includes(undefined) ? 'unknown' : 'mismatch';
+  }
+  const token = extractPrinterTag(preset.name)?.token;
+  return !token ? 'unknown' : matches(token) ? 'match' : 'mismatch';
 }
 
 /**

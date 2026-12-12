@@ -28,9 +28,10 @@ interface AssignSpoolModalProps {
     location: string;
   };
   spoolmanEnabled?: boolean;
+  autoFocusSearch?: boolean;
 }
 
-export function AssignSpoolModal({ isOpen, onClose, printerId, amsId, trayId, trayInfo, spoolmanEnabled }: AssignSpoolModalProps) {
+export function AssignSpoolModal({ isOpen, onClose, printerId, amsId, trayId, trayInfo, spoolmanEnabled, autoFocusSearch = true }: AssignSpoolModalProps) {
   const { t: translateInterface } = useTranslation();
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -244,6 +245,8 @@ export function AssignSpoolModal({ isOpen, onClose, printerId, amsId, trayId, tr
   };
 
   if (!isOpen) return null;
+
+  const focusSearchOnOpen = autoFocusSearch && window.matchMedia?.('(pointer: fine)').matches === true;
   if (scanOpen && canScan) {
     const label = trayInfo?.location || formatSlotLabel(amsId, trayId, amsId >= 128, amsId >= 254);
     return <QrAssignTargetModal spoolmanMode={!!spoolmanEnabled} onClose={() => setScanOpen(false)} onAssigned={onClose}
@@ -433,6 +436,8 @@ export function AssignSpoolModal({ isOpen, onClose, printerId, amsId, trayId, tr
                 }
               }}
               placeholder={t('inventory.searchSpools')}
+              autoFocus={focusSearchOnOpen}
+              aria-label={t('inventory.searchSpools')}
               className="w-full pl-9 pr-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white text-sm placeholder:text-bambu-gray focus:outline-none focus:border-bambu-green"
             />
           </div>
