@@ -981,7 +981,7 @@ export function FileManagerPage() {
     if (!isDesktopSliceableLibraryFile(file, desktopSlicer)) return;
     try {
       const { token } = await api.createLibrarySlicerToken(file.id);
-      const path = api.getLibrarySlicerDownloadUrl(file.id, token, file.filename);
+      const path = api.getLibrarySlicerDownloadUrl(file.id, token, file.filename, file.file_type);
       openInSlicer(`${window.location.origin}${path}`, desktopSlicer);
     } catch (error) {
       showToast(error instanceof Error ? error.message : String(error), 'error');
