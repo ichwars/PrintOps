@@ -115,6 +115,20 @@ auch für Uhrzeiten, die beim Wechsel auf Sommerzeit übersprungen werden. Bei
 einem bestehenden Termin in der doppelt vorkommenden Stunde bleibt der bereits
 gespeicherte Zeitpunkt erhalten, wenn Datum und Uhrzeit gleich bleiben.
 
+Bei **Planen** zeigt der Druckdialog auch **Manuellen Start erfordern**. Beim
+Wechsel aus der Warteschlange bleibt der bisherige Wert aktiv. Entferne das
+Häkchen, wenn der Auftrag zum Termin automatisch anlaufen soll. Ist es gesetzt,
+wartet der Auftrag weiter auf die manuelle Freigabe und zeigt den Termin in der
+Warteschlange an. Die Freigabe hebt nur diese Wartebedingung auf.
+
+## Scheduling staged jobs
+
+Under **Schedule**, **Require manual start** shows whether a job also waits for
+manual release. That choice is carried over when switching from **Queue**.
+Clear the checkbox to allow an automatic start at the scheduled time. When it
+is selected, the queue still shows the scheduled time and waits for manual
+release. Releasing the job does not remove other dispatch conditions.
+
 ## API-Hinweise
 
 Die Queue-API rechnet beim Bearbeiten eines Termins explizite UTC-Offsets in

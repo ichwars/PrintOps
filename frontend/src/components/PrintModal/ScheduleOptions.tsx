@@ -60,7 +60,7 @@ export function ScheduleOptionsPanel({
     onChange({
       ...options,
       scheduleType,
-      requireManualStart: scheduleType === 'queue' ? options.requireManualStart : false,
+      requireManualStart: scheduleType !== 'asap' && options.requireManualStart,
     });
   };
 
@@ -184,7 +184,7 @@ export function ScheduleOptionsPanel({
       )}
 
       {/* Manual start */}
-      {options.scheduleType === 'queue' && (
+      {options.scheduleType !== 'asap' && (
         <div className="flex items-center gap-2">
           <Checkbox
             id="requireManualStart"
