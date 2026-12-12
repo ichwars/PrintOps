@@ -661,6 +661,13 @@ class SmartPlugManager:
         )
         self._pending_off[plug.id] = task
 
+    @staticmethod
+    def _max_nozzle_temperature(temperatures: dict[str, float] | None) -> float:
+        temperatures = temperatures or {}
+        primary = temperatures.get("nozzle", 999)
+        secondary = temperatures.get("nozzle_2")
+        return max(primary, secondary) if secondary is not None else primary
+
     async def _temp_based_off(
         self,
         plug_id: int,
@@ -696,10 +703,8 @@ class SmartPlugManager:
                     # Check second nozzle for dual-extruder printers (H2 series)
                     nozzle_2_temp = temps.get("nozzle_2")
 
-                    # Get the maximum temperature across all nozzles
-                    max_nozzle_temp = nozzle_temp
+                    max_nozzle_temp = self._max_nozzle_temperature(temps)
                     if nozzle_2_temp is not None:
-                        max_nozzle_temp = max(nozzle_temp, nozzle_2_temp)
                         logger.info(
                             f"Temp check plug {plug_id}: nozzle1={nozzle_temp}°C, "
                             f"nozzle2={nozzle_2_temp}°C, max={max_nozzle_temp}°C, "
@@ -756,7 +761,10 @@ class SmartPlugManager:
 
                         plug_info = PlugInfo()
                         service = await self.get_service_for_plug(plug_info)
-                        if self._power_off_blocked(printer_id):
+                        # Drying and resolving the switch may outlast the first temperature sample.
+                        status = printer_manager.get_status(printer_id)
+                        max_nozzle_temp = self._max_nozzle_temperature(status.temperatures if status else None)
+                        if max_nozzle_temp >= temp_threshold or self._power_off_blocked(printer_id):
                             await asyncio.sleep(check_interval)
                             elapsed += check_interval
                             continue

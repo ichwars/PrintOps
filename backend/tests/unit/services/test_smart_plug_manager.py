@@ -1087,6 +1087,38 @@ class TestActivePrintGuard:
 
             mock_service.turn_off.assert_awaited_once()
 
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("after_drying", [{"nozzle": 100}, {"nozzle": 30, "nozzle_2": 100}, None])
+    async def test_temp_based_off_rechecks_nozzles_after_drying(self, manager, after_drying):
+        cool = MagicMock(temperatures={"nozzle": 30, "nozzle_2": 35})
+        updated = MagicMock(temperatures=after_drying) if after_drying is not None else None
+        with (
+            patch("backend.app.services.smart_plug_manager.printer_manager") as printers,
+            patch("backend.app.services.smart_plug_manager.asyncio.sleep", new_callable=AsyncMock) as sleep,
+            patch.object(manager, "_wait_for_drying", new_callable=AsyncMock) as wait,
+            patch.object(manager, "is_mqtt_meter", new_callable=AsyncMock, return_value=False),
+            patch.object(manager, "get_service_for_plug", new_callable=AsyncMock),
+            patch.object(manager, "_turn_off_if_safe", new_callable=AsyncMock, return_value=True) as turn_off,
+            patch.object(manager, "_mark_auto_off_executed", new_callable=AsyncMock),
+        ):
+            printers.get_status.return_value = cool
+            printers.is_print_active.return_value = False
+
+            def finish_drying(*_args):
+                if wait.await_count == 1:
+                    printers.get_status.return_value = updated
+
+            def cool_again(_seconds):
+                turn_off.assert_not_awaited()
+                printers.get_status.return_value = cool
+
+            wait.side_effect = finish_drying
+            sleep.side_effect = cool_again
+            await manager._temp_based_off(1, "tasmota", "192.0.2.1", None, None, None, 1, 55)
+
+            sleep.assert_awaited_once_with(10)
+            turn_off.assert_awaited_once()
+
     # ---- schedule_off_after_queue_job (uses plug settings, not hardcoded 50/600)
 
     @pytest.mark.asyncio
