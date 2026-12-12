@@ -3667,6 +3667,12 @@ export default {
 
   // Queue page
   queue: {
+    tasks: {
+      title: "Aufgaben",
+      empty: "Keine Aufträge in der Warteschlange erfordern Aufmerksamkeit.",
+      clearBed: "Druckbett räumen und bestätigen",
+      inactivePrinter: "Drucker ist deaktiviert",
+    },
     editSuccess: "Warteschlangeneintrag aktualisiert.",
     filamentMissing: {
       confirmTitle: 'Filament nicht geladen',

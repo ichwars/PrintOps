@@ -3678,6 +3678,12 @@ export default {
 
   // Queue page
   queue: {
+    tasks: {
+      title: "Taken",
+      empty: "Geen wachtrijtaken vereisen aandacht.",
+      clearBed: "Maak het printbed leeg en bevestig",
+      inactivePrinter: "Printer is uitgeschakeld",
+    },
     editSuccess: "Wachtrij-item bijgewerkt.",
     title: "Afdrukwachtrij",
     subtitle: "Plan en beheer je afdruktaken",

@@ -81,6 +81,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { QueueFailureBanners } from '../components/QueueFailureBanners';
 import { QueueFilamentNotes } from '../components/QueueFilamentNotes';
 import { QueueStatsBar } from '../components/QueueStatsBar';
+import { QueueTasks } from '../components/QueueTasks';
 import { CompactHistoryRow } from '../components/CompactHistoryRow';
 import { ThumbnailHoverPreview } from '../components/ThumbnailHoverPreview';
 import { queueItemThumbnailUrl } from '../utils/queueItemThumbnail';
@@ -1363,16 +1364,16 @@ export function QueuePage() {
   // History tab renders unconditionally so this no longer drives the UI.
   // Tabbed page structure: Active queue stays as the main view; History
   // and Timeline split off. Persists per-user via localStorage.
-  const [activeTab, setActiveTab] = useState<'queue' | 'batches' | 'history' | 'timeline' | 'pipelines'>(() => {
+  const [activeTab, setActiveTab] = useState<'queue' | 'tasks' | 'batches' | 'history' | 'timeline' | 'pipelines'>(() => {
     // URL deep-link wins so the legacy /pipelines/runs redirect lands on the
     // right tab. localStorage holds the per-user last-selected fallback.
     const search = new URLSearchParams(window.location.search);
     const url = search.get('tab');
-    if (url === 'pipelines' || url === 'history' || url === 'timeline' || url === 'queue' || url === 'batches') {
+    if (url === 'pipelines' || url === 'history' || url === 'timeline' || url === 'queue' || url === 'batches' || url === 'tasks') {
       return url;
     }
     const saved = localStorage.getItem('queue.activeTab');
-    if (saved === 'history' || saved === 'timeline' || saved === 'pipelines' || saved === 'batches') return saved;
+    if (saved === 'history' || saved === 'timeline' || saved === 'pipelines' || saved === 'batches' || saved === 'tasks') return saved;
     return 'queue';
   });
   // Active-tab layout toggle. "position" = today's flat list; "printer"
@@ -1454,7 +1455,7 @@ export function QueuePage() {
   const activeStatus = !filterStatus
     ? 'pending,printing,skipped'
     : ['pending', 'printing', 'skipped'].includes(filterStatus) ? filterStatus : null;
-  const { data: queue, isLoading } = useQuery({
+  const { data: queue, isLoading, isError } = useQuery({
     queryKey: ['queue', filterPrinter, activeStatus],
     queryFn: () => api.getQueue(filterPrinter || undefined, activeStatus || undefined),
     enabled: activeTab !== 'history' && activeStatus !== null,
@@ -1470,6 +1471,12 @@ export function QueuePage() {
   const { data: printers } = useQuery({
     queryKey: ['printers'],
     queryFn: () => api.getPrinters(),
+  });
+
+  const { data: printerPreferences } = useQuery({
+    queryKey: ['ui-preferences'],
+    queryFn: api.getUiPreferences,
+    enabled: activeTab === 'tasks' && hasPermission('printers:read'),
   });
 
   const sjfMutation = useMutation({
@@ -1812,11 +1819,11 @@ export function QueuePage() {
   const [etaNow, setEtaNow] = useState(() => Date.now());
   const hasEtas = etaEligibleIds.size > 0;
   useEffect(() => {
-    if (!hasEtas) return;
+    if (!hasEtas && activeTab !== 'tasks') return;
     setEtaNow(Date.now());
     const timer = setInterval(() => setEtaNow(Date.now()), 30000);
     return () => clearInterval(timer);
-  }, [hasEtas]);
+  }, [activeTab, hasEtas]);
 
   // Build a map of printer_id -> state for quick lookup
   const printerStateMap = useMemo(() => {
@@ -2153,6 +2160,7 @@ export function QueuePage() {
       <div className="flex gap-1 border-b border-bambu-dark-tertiary mb-6 overflow-x-auto">
         {([
           { id: 'queue' as const, label: t('queue.tabs.queue'), icon: Clock, count: pendingItems.length + activeItems.length },
+          { id: 'tasks' as const, label: t('queue.tasks.title'), icon: CheckSquare, count: null },
           { id: 'batches' as const, label: t('queue.tabs.batches'), icon: Package, count: activeBatchCount },
           { id: 'history' as const, label: t('queue.tabs.history'), icon: ListOrdered, count: history.total },
           { id: 'timeline' as const, label: t('queue.tabs.timeline'), icon: GanttChart, count: null as number | null },
@@ -2316,6 +2324,24 @@ export function QueuePage() {
         <PipelineRunsView />
       ) : activeTab === 'batches' ? (
         <BatchOrdersView hasPermission={hasPermission} t={t} />
+      ) : activeTab === 'tasks' ? (
+        isLoading ? (
+          <p className="py-12 text-center text-bambu-gray">{t('common.loading')}</p>
+        ) : isError && !queue ? (
+          <p role="alert" className="py-12 text-center text-status-error">{t('errors.loadFailed')}</p>
+        ) : (
+          <QueueTasks
+            items={pendingItems}
+            printers={hasPermission('printers:read') ? printers ?? [] : []}
+            plateClearRequired={printerPreferences?.require_plate_clear === true}
+            statusByPrinter={liveStatusByPrinter}
+            now={etaNow}
+            canEdit={item => canModify('queue', 'update', item.created_by_id)}
+            onEdit={setEditItem}
+            onStart={item => startMutation.mutate({ id: item.id })}
+            startPending={startMutation.isPending}
+          />
+        )
       ) : (activeTab === 'history' ? history.isLoading : isLoading) ? (
         <div className="text-center py-12 text-bambu-gray">{t('common.loading')}</div>
       ) : activeTab === 'history' && history.isError && !history.items.length ? (

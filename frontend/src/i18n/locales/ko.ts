@@ -3582,6 +3582,12 @@ export default {
   },
 
   queue: {
+    tasks: {
+      title: "할 일",
+      empty: "대기열에 조치가 필요한 작업이 없습니다.",
+      clearBed: "빌드 플레이트를 비우고 확인하세요",
+      inactivePrinter: "프린터가 비활성화되어 있습니다",
+    },
     editSuccess: "대기열 항목을 업데이트했습니다.",
     title: '인쇄 대기열',
     subtitle: '인쇄 작업을 예약하고 관리하세요',

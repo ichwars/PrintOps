@@ -3630,6 +3630,12 @@ export default {
 
   // Queue page
   queue: {
+    tasks: {
+      title: "Tâches",
+      empty: "Aucun travail en file d’attente ne nécessite d’intervention.",
+      clearBed: "Libérez le plateau d’impression et confirmez",
+      inactivePrinter: "L’imprimante est désactivée",
+    },
     editSuccess: "Élément de la file d’attente mis à jour.",
     filamentMissing: {
       confirmTitle: 'Filament non charge',

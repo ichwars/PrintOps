@@ -3636,6 +3636,12 @@ export default {
 
   // Queue page
   queue: {
+    tasks: {
+      title: "Tareas",
+      empty: "Ningún trabajo en cola requiere atención.",
+      clearBed: "Despeja la cama de impresión y confirma",
+      inactivePrinter: "La impresora está desactivada",
+    },
     editSuccess: "Elemento de la cola actualizado.",
     filamentMissing: {
       confirmTitle: 'Filamento no cargado',

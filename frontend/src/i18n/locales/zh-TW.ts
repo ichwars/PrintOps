@@ -3630,6 +3630,12 @@ export default {
 
   // Queue page
   queue: {
+    tasks: {
+      title: "待辦事項",
+      empty: "佇列中沒有需要處理的工作。",
+      clearBed: "清空列印平台並確認",
+      inactivePrinter: "印表機已停用",
+    },
     editSuccess: "已更新佇列項目。",
     filamentMissing: {
       confirmTitle: '線材未裝載',

@@ -3676,6 +3676,12 @@ export default {
 
   // Queue page
   queue: {
+    tasks: {
+      title: "Tasks",
+      empty: "No queued jobs need attention.",
+      clearBed: "Clear the print bed and confirm",
+      inactivePrinter: "Printer is disabled",
+    },
     editSuccess: "Queue item updated.",
     title: 'Print Queue',
     subtitle: 'Schedule and manage your print jobs',

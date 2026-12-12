@@ -93,6 +93,7 @@ from backend.app.services.queue_source_metadata import (
     printed_plate_of_multi_plate_file,
     saved_slicer_ams_mapping,
 )
+from backend.app.services.queue_upload_refusal import asks_nothing_new
 from backend.app.utils.local_time import to_naive_utc
 from backend.app.utils.printer_models import is_gcode_compatible
 from backend.app.utils.safe_path import safe_join_under
@@ -297,6 +298,7 @@ def _enrich_response(item: PrintQueueItem, shortest_first: bool | None = None) -
         "required_filament_types": required_filament_types_parsed,
         "filament_overrides": filament_overrides_parsed,
         "waiting_reason": item.waiting_reason,
+        "wait_requires_attention": bool(item.waiting_reason and not asks_nothing_new(item.waiting_reason)),
         "archive_id": item.archive_id,
         "library_file_id": item.library_file_id,
         "position": item.position,

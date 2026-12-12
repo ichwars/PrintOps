@@ -3630,6 +3630,12 @@ export default {
 
   // Queue page
   queue: {
+    tasks: {
+      title: "Tarefas",
+      empty: "Nenhum trabalho na fila precisa de atenção.",
+      clearBed: "Libere a mesa de impressão e confirme",
+      inactivePrinter: "A impressora está desativada",
+    },
     editSuccess: "Item da fila atualizado.",
     filamentMissing: {
       confirmTitle: 'Filamento nao carregado',

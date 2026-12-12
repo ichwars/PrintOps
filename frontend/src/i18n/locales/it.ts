@@ -3630,6 +3630,12 @@ export default {
 
   // Queue page
   queue: {
+    tasks: {
+      title: "Attività",
+      empty: "Nessun lavoro in coda richiede attenzione.",
+      clearBed: "Libera il piano di stampa e conferma",
+      inactivePrinter: "La stampante è disattivata",
+    },
     editSuccess: "Elemento in coda aggiornato.",
     filamentMissing: {
       confirmTitle: 'Filamento non caricato',

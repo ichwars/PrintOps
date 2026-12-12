@@ -3629,6 +3629,12 @@ export default {
   },
 
   queue: {
+    tasks: {
+      title: "Görevler",
+      empty: "Kuyrukta işlem gerektiren iş yok.",
+      clearBed: "Baskı tablasını boşaltıp onaylayın",
+      inactivePrinter: "Yazıcı devre dışı",
+    },
     editSuccess: "Kuyruk öğesi güncellendi.",
     title: 'Baskı Kuyruğu',
     subtitle: 'Baskı işlerinizi zamanlayın ve yönetin',

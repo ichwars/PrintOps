@@ -3629,6 +3629,12 @@ export default {
 
   // Queue page
   queue: {
+    tasks: {
+      title: "タスク",
+      empty: "対応が必要なキュージョブはありません。",
+      clearBed: "造形プレートを片付けて確認してください",
+      inactivePrinter: "プリンターは無効です",
+    },
     editSuccess: "キュー項目を更新しました。",
     filamentMissing: {
       confirmTitle: 'フィラメント未装填',
