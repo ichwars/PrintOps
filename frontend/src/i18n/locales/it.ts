@@ -4134,6 +4134,7 @@ export default {
     noHistory: 'Nessuna cronologia manutenzione',
     historyForTask: "Cronologia: {{task}}",
     historyCsv: "Scarica CSV",
+    fleetHistoryCsv: "Scarica la cronologia della manutenzione in CSV",
     historyPrintHours: "{{hours}} ore di stampa",
     resetDescription: "Azzerare il contatore di manutenzione per «{{task}}»?",
     resetNote: "Nota facoltativa",

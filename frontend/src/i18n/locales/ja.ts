@@ -4133,6 +4133,7 @@ export default {
     noHistory: 'メンテナンス履歴がありません',
     historyForTask: "履歴: {{task}}",
     historyCsv: "CSVをダウンロード",
+    fleetHistoryCsv: "メンテナンス履歴をCSVでダウンロード",
     historyPrintHours: "印刷時間: {{hours}} 時間",
     resetDescription: "「{{task}}」のメンテナンスカウンターをリセットしますか？",
     resetNote: "メモ（任意）",

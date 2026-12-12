@@ -4134,6 +4134,7 @@ export default {
     noHistory: 'Nenhum histórico de manutenção',
     historyForTask: "Histórico: {{task}}",
     historyCsv: "Baixar CSV",
+    fleetHistoryCsv: "Baixar histórico de manutenção em CSV",
     historyPrintHours: "{{hours}} horas de impressão",
     resetDescription: "Redefinir o contador de manutenção de “{{task}}”?",
     resetNote: "Nota opcional",

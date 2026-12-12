@@ -4134,6 +4134,7 @@ export default {
     noHistory: '无维护历史',
     historyForTask: "历史记录：{{task}}",
     historyCsv: "下载 CSV",
+    fleetHistoryCsv: "下载维护记录 CSV",
     historyPrintHours: "打印 {{hours}} 小时",
     resetDescription: "重置“{{task}}”的维护计数器？",
     resetNote: "可选备注",

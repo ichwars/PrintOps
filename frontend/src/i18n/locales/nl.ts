@@ -4190,6 +4190,7 @@ export default {
     noHistory: "Geen onderhoudsgeschiedenis",
     historyForTask: "Geschiedenis: {{task}}",
     historyCsv: "CSV downloaden",
+    fleetHistoryCsv: "Onderhoudsgeschiedenis downloaden als CSV",
     historyPrintHours: "{{hours}} printuren",
     resetDescription: "De onderhoudsteller voor ‘{{task}}’ terugzetten?",
     resetNote: "Optionele notitie",

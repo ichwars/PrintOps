@@ -4171,6 +4171,7 @@ export default {
     noHistory: 'Kein Wartungsverlauf',
     historyForTask: "Verlauf: {{task}}",
     historyCsv: "CSV herunterladen",
+    fleetHistoryCsv: "Wartungsverlauf als CSV herunterladen",
     historyPrintHours: "{{hours}} Druckstunden",
     resetDescription: "Wartungszähler für „{{task}}“ zurücksetzen?",
     resetNote: "Optionale Notiz",
