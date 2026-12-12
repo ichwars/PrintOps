@@ -7356,6 +7356,9 @@ useEmbedded: '使用文件内置设置',
 
   // Inventory
   inventory: {
+    nozzleTempMin: '最低喷嘴温度',
+    nozzleTempMax: '最高喷嘴温度',
+    nozzleRangeError: '请输入正整数。最低温度不能高于最高温度。',
     title: '耗材库存',
     subtitle: '管理您的料盘',
     addToInventory: '添加到库存',

@@ -7356,6 +7356,9 @@ useEmbedded: 'Usar as configurações internas do arquivo',
 
   // Inventory
   inventory: {
+    nozzleTempMin: 'Temperatura mínima do bico',
+    nozzleTempMax: 'Temperatura máxima do bico',
+    nozzleRangeError: 'Digite números inteiros positivos. O mínimo não pode exceder o máximo.',
     title: 'Inventário de Carretéis',
     subtitle: 'Gerencie seus carretéis',
     addToInventory: 'Adicionar ao Inventário',

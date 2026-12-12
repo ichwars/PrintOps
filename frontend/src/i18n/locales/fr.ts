@@ -7357,6 +7357,9 @@ useEmbeddedHint: 'Découpe comme le concepteur l\'a configuré (parois, rempliss
 
   // Inventory
   inventory: {
+    nozzleTempMin: 'Température minimale de la buse',
+    nozzleTempMax: 'Température maximale de la buse',
+    nozzleRangeError: 'Saisissez des nombres entiers positifs. Le minimum ne doit pas dépasser le maximum.',
     title: 'Inventaire de Bobines',
     subtitle: 'Gérez vos bobines',
     addToInventory: 'Ajouter à l\'inventaire',

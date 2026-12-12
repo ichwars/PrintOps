@@ -7357,6 +7357,9 @@ useEmbeddedHint: 'Yukarıdaki profiller yerine tasarımcının ayarlarıyla (duv
 
   // Envanter
   inventory: {
+    nozzleTempMin: 'En düşük nozul sıcaklığı',
+    nozzleTempMax: 'En yüksek nozul sıcaklığı',
+    nozzleRangeError: 'Pozitif tam sayılar girin. En düşük değer en yüksek değeri aşmamalıdır.',
     title: 'Makara Envanteri',
     subtitle: 'Makaralarınızı yönetin',
     addToInventory: 'Envantere Ekle',
