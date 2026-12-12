@@ -42,6 +42,9 @@ links to the external URL if set). Entities read the existing retained status
 topic `printops/printers/{serial}/status` and are available only while the
 relay is online and the printer is connected. The Online sensor remains
 available while the relay is online and reports whether the printer is connected.
+The retained printer status also carries `door_open`, `active_extruder`,
+`tray_now` and `hms_errors` for MQTT subscribers. While a printer is offline,
+the first three fields are `null` and the error list is empty.
 
 Sensors: state, stage, progress, remaining time, current print, layer, nozzle /
 nozzle target / bed / bed target / chamber temperature, WiFi signal (disabled
@@ -75,7 +78,9 @@ unit appears as a device, a removed unit is retracted.
   removals when it reconnects to that broker during the same process.
 - The retained `printops/printers/{serial}/availability` topic carries the
   printer's connection status and current stage while discovery is enabled.
-  A broker last will marks the relay offline if it loses its connection.
+- The relay's retained `printops/status` also reports an unexpected broker
+  disconnect through an MQTT last will, whether discovery is enabled or disabled.
+  A printer connection change bypasses the update limit on its retained status topic.
 
 ## Troubleshooting
 

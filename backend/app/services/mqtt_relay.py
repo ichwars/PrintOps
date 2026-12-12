@@ -15,6 +15,8 @@ from typing import Any
 
 import paho.mqtt.client as mqtt
 
+from backend.app.schemas.printer import hms_error_responses
+from backend.app.services.bambu_state import PrinterState
 from backend.app.services.mqtt_discovery import MQTTDiscoveryService
 from backend.app.utils.paho_teardown import retire_paho_client
 
@@ -38,7 +40,8 @@ class MQTTRelayService:
         self._loop: asyncio.AbstractEventLoop | None = None
         self._broker = ""
         self._port = 1883
-        self._last_printer_status: dict[int, float] = {}  # printer_id -> last publish timestamp
+        # Last accepted status per printer: monotonic publish time and printer connectivity.
+        self._last_printer_status: dict[int, tuple[float, bool]] = {}
         self._smart_plug_service = None  # Lazy import to avoid circular dependency
         self._settings: dict = {}  # Store settings for smart plug service
         self._disconnection_event: threading.Event | None = None
@@ -131,13 +134,12 @@ class MQTTRelayService:
                 self.client.tls_set(cert_reqs=ssl.CERT_NONE)
                 self.client.tls_insecure_set(True)  # Allow self-signed certs
 
-            if self.discovery.enabled:
-                self.client.will_set(
-                    f"{self.topic_prefix}/status",
-                    json.dumps({"status": "offline", "timestamp": None}),
-                    qos=1,
-                    retain=True,
-                )
+            self.client.will_set(
+                f"{self.topic_prefix}/status",
+                json.dumps({"status": "offline", "timestamp": None}),
+                qos=1,
+                retain=True,
+            )
 
             # Run connect_async in thread pool with timeout to avoid blocking
             # on unreachable brokers (connect_async does synchronous socket creation)
@@ -275,9 +277,9 @@ class MQTTRelayService:
     # Printer Events
 
     async def on_printer_status(
-        self, printer_id: int, state: Any, printer_name: str, printer_serial: str, *, model: str | None = None
+        self, printer_id: int, state: PrinterState, printer_name: str, printer_serial: str, *, model: str | None = None
     ):
-        """Publish printer status change (throttled to 1 update/sec per printer)."""
+        """Publish connection transitions immediately and throttle ongoing telemetry."""
         if not self.enabled:
             return
         if self.discovery.enabled:
@@ -285,12 +287,12 @@ class MQTTRelayService:
         if not self.connected:
             return
 
-        # Throttle status updates to avoid flooding MQTT broker
-        now = time.time()
-        last_publish = self._last_printer_status.get(printer_id, 0)
-        if now - last_publish < self.STATUS_THROTTLE_SECONDS:
-            return  # Skip this update, too soon since last publish
-        self._last_printer_status[printer_id] = now
+        now = time.monotonic()
+        last_status = self._last_printer_status.get(printer_id)
+        if last_status is not None:
+            last_publish, was_connected = last_status
+            if was_connected == state.connected and now - last_publish < self.STATUS_THROTTLE_SECONDS:
+                return
 
         # Build status payload from PrinterState
         raw_data = state.raw_data or {}
@@ -333,6 +335,7 @@ class MQTTRelayService:
             }
             for unit in ams_units
         ]
+        hms_errors = hms_error_responses(state.hms_errors) if state.connected else []
         payload = {
             "printer_id": printer_id,
             "printer_name": printer_name,
@@ -350,6 +353,10 @@ class MQTTRelayService:
             "temperatures": state.temperatures,
             "wifi_signal": state.wifi_signal,
             "chamber_light": state.chamber_light,
+            "door_open": state.door_open if state.connected else None,
+            "active_extruder": state.active_extruder if state.connected else None,
+            "tray_now": state.tray_now if state.connected else None,
+            "hms_errors": [error.model_dump(mode="json") for error in hms_errors],
             "speed_level": state.speed_level,
             "cooling_fan_speed": state.cooling_fan_speed,
             "big_fan1_speed": state.big_fan1_speed,
@@ -358,11 +365,8 @@ class MQTTRelayService:
             "ams": ams_payload,
         }
 
-        self._publish(
-            f"{self.topic_prefix}/printers/{printer_serial}/status",
-            payload,
-            retain=True,
-        )
+        if self._publish(f"{self.topic_prefix}/printers/{printer_serial}/status", payload, retain=True):
+            self._last_printer_status[printer_id] = (now, state.connected)
         if self.discovery.enabled:
             from backend.app.services.printer_manager import get_derived_status_name
 
