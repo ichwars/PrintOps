@@ -159,7 +159,7 @@ export function CameraTile({
   const liveUrl = `/api/v1/printers/${printerId}/camera/stream?fps=${LIVE_FPS}&t=${recovery.imageKey}`;
   const snapshotUrl = `/api/v1/printers/${printerId}/camera/snapshot?t=${bust}`;
   const source = mode === 'live' ? liveUrl : snapshotUrl;
-  const attachImage = useStreamImgRef(access.enabled && !recovery.waiting ? source + tokenParam : undefined);
+  const attachImage = useStreamImgRef(access.enabled && !recovery.waiting ? source + tokenParam : undefined, recovery.imageRef);
 
   const handleClick = () => {
     if (onClick) onClick();
@@ -167,6 +167,10 @@ export function CameraTile({
 
   const rotation = cameraRotation ? `rotate(${cameraRotation}deg)` : undefined;
 
+  const cameraStyle = frameBounds ? {
+    ...frameBounds, maxWidth: 'none', position: 'absolute' as const, top: '50%', left: '50%',
+    transform: `translate(-50%, -50%) ${rotation}`,
+  } : { transform: rotation };
   const bucket = classifyState(printerState, hmsErrorCount);
   // Hide chip for idle to keep cold walls clean; always show when something
   // is happening (printing/paused/finished/error).
@@ -215,10 +219,7 @@ export function CameraTile({
             draggable={false}
             loading="lazy"
             className="h-full w-full select-none object-contain"
-            style={frameBounds ? {
-              ...frameBounds, maxWidth: 'none', position: 'absolute', top: '50%', left: '50%',
-              transform: `translate(-50%, -50%) ${rotation}`,
-            } : { transform: rotation }}
+            style={cameraStyle}
             onLoad={() => {
               setLoaded(true);
               if (mode === 'live') recovery.onLoad();
@@ -237,6 +238,15 @@ export function CameraTile({
               setErrored(true);
             }}
           />
+          {mode === 'live' && (
+            <canvas
+              ref={recovery.lastFrameRef}
+              hidden
+              aria-hidden="true"
+              className="absolute inset-0 h-full w-full select-none object-contain"
+              style={cameraStyle}
+            />
+          )}
           {(!loaded || recovery.waiting) && (
             // Deliberately not reset when the img remounts on a snapshot
             // bust or a 60 s live renewal — that path swaps the frame within

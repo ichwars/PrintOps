@@ -30,3 +30,39 @@ it('coalesces errors and cancels pending recovery when camera is hidden or unmou
   unmount();
   expect(vi.getTimerCount()).toBe(0);
 });
+
+it('drops retained frames on load, identity changes and timeout', async () => {
+  vi.useFakeTimers();
+  const { result, rerender } = renderHook(({ identity }) => useCameraFeedRecovery(true, identity), {
+    initialProps: { identity: 'printer-1' },
+  });
+  const image = document.createElement('img');
+  Object.defineProperties(image, { naturalWidth: { value: 160 }, naturalHeight: { value: 90 } });
+  const canvas = document.createElement('canvas');
+  const drawImage = vi.fn();
+  const context = vi.spyOn(canvas, 'getContext')
+    .mockReturnValue({ drawImage } as unknown as CanvasRenderingContext2D);
+  try {
+    result.current.imageRef.current = image;
+    result.current.lastFrameRef.current = canvas;
+    await act(() => vi.advanceTimersByTimeAsync(60000));
+    expect(canvas.hidden).toBe(false);
+    act(() => result.current.onLoad());
+    expect(canvas.hidden).toBe(true);
+    expect(canvas.width).toBe(0);
+
+    await act(() => vi.advanceTimersByTimeAsync(60000));
+    expect(canvas.hidden).toBe(false);
+    rerender({ identity: 'printer-2' });
+    expect(canvas.hidden).toBe(true);
+    expect(canvas.width).toBe(0);
+
+    await act(() => vi.advanceTimersByTimeAsync(60000));
+    expect(canvas.hidden).toBe(false);
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    expect(canvas.hidden).toBe(true);
+    expect(canvas.width).toBe(0);
+  } finally {
+    context.mockRestore();
+  }
+});
