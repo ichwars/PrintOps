@@ -63,9 +63,14 @@ def _ams_materials(frame: object) -> dict[tuple[int, int], str]:
     if not isinstance(frame, dict) or not isinstance(units := frame.get("ams"), list):
         return {}
     value = frame.get("tray_exist_bits")
-    try:
-        bits = value if type(value) is int else int(value, 16)
-    except (TypeError, ValueError):
+    if type(value) is int:
+        bits = value
+    elif isinstance(value, (str, bytes, bytearray)):
+        try:
+            bits = int(value, 16)
+        except ValueError:
+            return {}
+    else:
         return {}
     if bits <= 0:
         return {}

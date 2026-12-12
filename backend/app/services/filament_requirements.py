@@ -168,6 +168,8 @@ def _collect_filaments(parent: ET.Element, into: list[dict], *, require_complete
         if not slice_filament_is_used(filament_elem, used_grams):
             continue
         try:
+            if filament_id is None:
+                raise ValueError("Missing filament slot")
             slot_id = int(filament_id)
             if require_complete and (slot_id < 1 or any(row["slot_id"] == slot_id for row in into)):
                 raise ValueError("Unknown or repeated filament slot")
