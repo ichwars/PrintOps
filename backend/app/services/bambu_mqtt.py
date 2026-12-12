@@ -300,12 +300,10 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
         self._dev_mode_probe_failures: int = 0  # consecutive unanswered probes
         self._connect_time: float = 0.0  # monotonic timestamp of last _on_connect
 
-        # Set when check_staleness() force-closes the socket to trigger reconnect.
-        # Prevents _on_disconnect from redundantly broadcasting state (already done).
+        # Skip duplicate offline callbacks and rate-limit stale reconnects.
         self._stale_reconnecting: bool = False
-        # Timestamp of last stale reconnect — prevents rapid-fire socket closes
-        # when the frontend polls status faster than paho can reconnect.
         self._last_stale_reconnect: float = 0.0
+        self._network_restart_after: float = 0.0
 
         # Zombie session detection via ams_filament_setting response tracking (#887).
         # The dev-mode probe only runs on first connect; this catches zombie sessions
@@ -375,13 +373,29 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
         self.state.state = previous
         return True
 
-    # Minimum seconds between stale reconnect attempts.  Frontend polls
-    # status every few seconds — without a cooldown, each poll would
-    # force-close the socket before paho has time to reconnect.
     STALE_RECONNECT_COOLDOWN = 30.0
+    NETWORK_RESTART_INTERVAL = 300.0
+
+    def _restart_stopped_network_loop(self) -> bool:
+        if self._client is None or self._loop is None or time.monotonic() < self._network_restart_after:
+            return False
+        # Paho 2.x clears this handle when its network loop exits.
+        thread = self._client._thread
+        if thread is not None and thread.is_alive():
+            return False
+        try:
+            if asyncio.get_running_loop() is not self._loop:
+                return False
+        except RuntimeError:
+            return False
+        self._network_restart_after = time.monotonic() + self.NETWORK_RESTART_INTERVAL
+        self.force_reconnect_stale_session("paho network loop stopped")
+        return True
 
     def check_staleness(self) -> bool:
-        """Check staleness and update connected state if stale. Returns True if connected."""
+        """Recover stale or stopped connections and return the connected state."""
+        if self._restart_stopped_network_loop():
+            return self.state.connected
         if self.state.connected and self.is_stale():
             # Don't force-close again if we already did recently — give paho
             # time to reconnect and the printer time to send its first message.
@@ -412,9 +426,6 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
             self.state.connected = False
             if self.on_state_change:
                 self.on_state_change(self.state)
-            # Route based on caller thread — see force_reconnect_stale_session.
-            # check_staleness is normally called from FastAPI handlers (async,
-            # gets the hard-reset path) but the dispatcher exists for safety.
             self._stale_reconnecting = True
             self._reset_client_for_reconnect()
         return self.state.connected
@@ -432,13 +443,10 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
         self._reset_client_for_reconnect()
 
     def _reset_client_for_reconnect(self) -> None:
-        """Route between hard-reset and socket-close based on caller thread.
+        """Reset on the application loop or close the socket from paho's thread.
 
-        Hard-reset (preferred) requires we're not running on paho's network
-        thread, since `loop_stop()` on the same thread deadlocks. Detect via
-        ``asyncio.get_running_loop()`` — paho's callback thread has no loop;
-        every legitimate hard-reset caller (FastAPI handlers, background
-        async tasks) does."""
+        A hard reset can stop the existing paho loop, which cannot join itself.
+        """
         try:
             loop = asyncio.get_running_loop()
         except RuntimeError:
@@ -3025,11 +3033,7 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
             protocol=mqtt.MQTTv311,
         )
 
-        # Bambu's broker has racy PUBACK matching with paho's QoS=1 inflight
-        # tracking (#1164). The default ceiling of 20 wedges sessions after
-        # ~16-20 cumulative commands; lifting it well above any realistic
-        # session count keeps QoS=1 working without changing wire-protocol
-        # behaviour across printer models.
+        # Avoid the broker's QoS 1 PUBACK stall once the default inflight limit is reached (#1164).
         self._client.max_inflight_messages_set(1000)
 
         self._client.username_pw_set("bblp", self.access_code)
@@ -3047,14 +3051,9 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
         # Backoff reconnects to avoid tight reconnect loops on unstable brokers.
         self._client.reconnect_delay_set(min_delay=1, max_delay=30)
 
-        # Keepalive: paho sends PINGREQs at this interval, broker considers
-        # client dead at 1.5x.  30s is a good balance — fast enough to detect
-        # real network loss (45s), not so aggressive that transient hiccups
-        # trigger false disconnects.  Stale detection (60s no messages) handles
-        # the P1S/P1P firmware bug where the broker stops publishing but the
-        # TCP connection stays alive.
         self._client.connect_async(self.ip_address, self.MQTT_PORT, keepalive=30)
         self._client.loop_start()
+        self._network_restart_after = time.monotonic() + self.NETWORK_RESTART_INTERVAL
 
     def start_print(
         self,
