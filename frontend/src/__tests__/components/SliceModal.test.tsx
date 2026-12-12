@@ -1205,7 +1205,7 @@ describe('SliceModal', () => {
     expect(screen.getByText(/not used by this plate/i)).toBeDefined();
   });
 
-  it('sends a bounded temperature only for the used slot while preserving both preset refs', async () => {
+  it('sends bounded filament changes only for the used slot and its selected preset', async () => {
     // The auto-pick scoring fills the disabled slot from project
     // metadata — the slicer CLI requires a profile for every project
     // slot, otherwise it silently fills the gap. The disabled UI is
@@ -1265,16 +1265,37 @@ describe('SliceModal', () => {
     await waitForPrinterSelection('X1C');
 
     const user = userEvent.setup();
-    const temperatureSections = screen.getAllByText('Nozzle temperature');
+    const temperatureSections = screen.getAllByText('Filament settings');
     expect(temperatureSections).toHaveLength(1);
     await user.click(temperatureSections[0]);
     const input = screen.getByRole('spinbutton', { name: /Filament 1.*Nozzle temperature/ });
+    const firstLayer = screen.getByRole('spinbutton', { name: /Filament 1.*First-layer nozzle temperature/ });
+    const flowRatio = screen.getByRole('spinbutton', { name: /Filament 1.*Flow ratio/ });
     const action = screen.getByRole('button', { name: /^Slice$/ });
     await user.type(input, '361');
     expect(action).toBeDisabled();
     await user.clear(input);
     expect(action).toBeEnabled();
     await user.type(input, '232');
+    await user.type(firstLayer, '164');
+    expect(action).toBeDisabled();
+    await user.clear(firstLayer);
+    await user.type(firstLayer, '237');
+    await user.type(flowRatio, '2.1');
+    expect(action).toBeDisabled();
+    await user.clear(flowRatio);
+    await user.type(flowRatio, '0.94');
+    expect(action).toBeEnabled();
+
+    const preset = screen.getByRole('combobox', { name: 'Filament 1 (PLA)' });
+    selectComboboxOption(preset, 'Cloud PLA Grey');
+    expect(input).toHaveValue(null);
+    expect(firstLayer).toHaveValue(null);
+    expect(flowRatio).toHaveValue(null);
+    selectComboboxOption(preset, 'Cloud PLA White');
+    expect(input).toHaveValue(232);
+    expect(firstLayer).toHaveValue(237);
+    expect(flowRatio).toHaveValue(0.94);
     await user.click(action);
 
     await waitFor(() => {
@@ -1284,6 +1305,8 @@ describe('SliceModal', () => {
       expect(body.filament_presets).toHaveLength(2);
       expect(body.filament_presets[0]).toEqual({ source: 'cloud', id: 'F-WHITE' });
       expect(body.nozzle_temperatures).toEqual([232, null]);
+      expect(body.initial_layer_nozzle_temperatures).toEqual([237, null]);
+      expect(body.filament_flow_ratios).toEqual([0.94, null]);
       expect(body.filament_presets[1]).toEqual({ source: 'cloud', id: 'F-GREY' });
     });
   });

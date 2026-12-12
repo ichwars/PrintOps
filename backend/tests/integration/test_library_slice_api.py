@@ -320,7 +320,7 @@ class TestSliceLibraryFile:
     @pytest.mark.asyncio
     @pytest.mark.integration
     @pytest.mark.parametrize("preferred", ["orcaslicer", "bambu_studio"])
-    async def test_nozzle_temperature_reaches_sidecar_in_slot_order(
+    async def test_filament_overrides_reach_sidecar_in_slot_order(
         self, async_client: AsyncClient, db_session, slice_test_setup, preferred
     ):
         src_path = slice_test_setup["tmp_path"] / "library" / "files" / "two-slots.3mf"
@@ -342,6 +342,7 @@ class TestSliceLibraryFile:
             "filament_extruder_variant": ["Direct Drive Standard", "Direct Drive High Flow"],
             "nozzle_temperature": ["205", "212"],
             "nozzle_temperature_initial_layer": ["219", "220"],
+            "filament_flow_ratio": ["0.98", "0.97"],
         }
         filament.setting = json.dumps(profile)
         await db_session.execute(
@@ -375,6 +376,8 @@ class TestSliceLibraryFile:
                 ],
                 "filament_colours": ["#121212", "#EFEFEF"],
                 "nozzle_temperatures": temps,
+                "initial_layer_nozzle_temperatures": [None, 237] if preferred == "bambu_studio" else [232, None],
+                "filament_flow_ratios": [0.94, None] if preferred == "bambu_studio" else [None, 0.96],
                 "plate": 0,
             },
         )
@@ -384,10 +387,15 @@ class TestSliceLibraryFile:
         first, second = [json.loads(captured[f"filament_{index}.json"]) for index in (1, 2)]
         assert first["nozzle_temperature"] == (["230", "230"] if preferred == "bambu_studio" else ["205", "212"])
         assert first["filament_id"] == "GFL99"
-        assert first["nozzle_temperature_initial_layer"] == ["219", "220"]
+        assert first["nozzle_temperature_initial_layer"] == (
+            ["219", "220"] if preferred == "bambu_studio" else ["232", "232"]
+        )
+        assert first["filament_flow_ratio"] == (["0.94", "0.94"] if preferred == "bambu_studio" else ["0.98", "0.97"])
         assert first["filament_colour"] == ["#121212"]
         assert second["inherits"] == "Generic PLA"
         assert second.get("nozzle_temperature") == (["245"] if preferred == "orcaslicer" else None)
+        assert second.get("nozzle_temperature_initial_layer") == (["237"] if preferred == "bambu_studio" else None)
+        assert second.get("filament_flow_ratio") == (["0.96"] if preferred == "orcaslicer" else None)
         assert second["filament_colour"] == ["#EFEFEF"]
         assert captured[src_path.name] == source
         assert src_path.read_bytes() == source
@@ -656,13 +664,15 @@ class TestSliceLibraryFile:
     @pytest.mark.asyncio
     @pytest.mark.integration
     @pytest.mark.parametrize(
-        ("source_printer", "target_printer", "should_retry", "nozzle_temperatures"),
+        ("source_printer", "target_printer", "should_retry", "filament_overrides"),
         [
-            ("Bambu Lab X1 Carbon", "X1C", True, []),
-            ("Bambu Lab X1 Carbon", "X1C", False, [230]),
-            ("Bambu Lab P1S", "X1C", False, []),
-            (None, "X1C", False, []),
-            ("Unknown model", "Unknown model", False, []),
+            ("Bambu Lab X1 Carbon", "X1C", True, {}),
+            ("Bambu Lab X1 Carbon", "X1C", False, {"nozzle_temperatures": [230]}),
+            ("Bambu Lab X1 Carbon", "X1C", False, {"initial_layer_nozzle_temperatures": [235]}),
+            ("Bambu Lab X1 Carbon", "X1C", False, {"filament_flow_ratios": [0.94]}),
+            ("Bambu Lab P1S", "X1C", False, {}),
+            (None, "X1C", False, {}),
+            ("Unknown model", "Unknown model", False, {}),
         ],
     )
     async def test_3mf_falls_back_to_embedded_settings_on_cli_failure(
@@ -674,7 +684,7 @@ class TestSliceLibraryFile:
         source_printer,
         target_printer,
         should_retry,
-        nozzle_temperatures,
+        filament_overrides,
     ):
         from backend.app.services import preset_resolver
 
@@ -733,7 +743,7 @@ class TestSliceLibraryFile:
                 "printer_preset_id": slice_test_setup["printer_id"],
                 "process_preset_id": slice_test_setup["process_id"],
                 "filament_preset_id": slice_test_setup["filament_id"],
-                "nozzle_temperatures": nozzle_temperatures,
+                **filament_overrides,
             },
         )
         assert response.status_code == 202

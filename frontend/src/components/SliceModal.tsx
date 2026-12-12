@@ -17,8 +17,8 @@ import { useSliceJobTracker } from '../contexts/SliceJobTrackerContext';
 import { useToast } from '../contexts/ToastContext';
 import { useSliceLoadedSpools } from '../hooks/useSliceLoadedSpools';
 import { SliceLoadedSpoolSelect } from './SliceLoadedSpoolSelect';
-import { SliceNozzleTemperature } from './SliceNozzleTemperature';
-import { isValidNozzleTemperature } from '../utils/sliceNozzleTemperature';
+import { SliceFilamentSettings } from './SliceFilamentSettings';
+import { EMPTY_SLICE_FILAMENT_SETTINGS, isValidSliceFilamentSettings, type SliceFilamentSettingsValues } from '../utils/sliceFilamentSettings';
 import { PlatePickerModal } from './PlatePickerModal';
 import type { PlateFilament } from '../types/plates';
 import {
@@ -221,7 +221,7 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
   const [filamentPresets, setFilamentPresets] = useState<(PresetRef | null)[]>([]);
   const explicitFilamentSlots = useRef<Set<number>>(new Set());
   const [filamentColours, setFilamentColours] = useState<(string | null)[]>([]);
-  const [temperatureEdits, setTemperatureEdits] = useState<Record<number, { preset: string; value: string }>>({});
+  const [filamentSettingsEdits, setFilamentSettingsEdits] = useState<Record<number, { preset: string; values: SliceFilamentSettingsValues }>>({});
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   // null = plate not yet picked (or single-plate / non-3MF — picker is skipped
   // and we'll backfill 1 at submit time). Set to a 1-indexed plate number once
@@ -507,12 +507,12 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
     });
   }, [filamentSlots]);
 
-  const activeTemperatures = filamentSlots.map((slot, index) => {
-    const edit = temperatureEdits[slot.slot_id];
+  const activeFilamentEdits = filamentSlots.map((slot, index) => {
+    const edit = filamentSettingsEdits[slot.slot_id];
     const preset = filamentPresets[index];
     return !useEmbedded && slot.used_in_plate !== false && preset && edit?.preset === toRefValue(preset)
-      ? edit.value
-      : '';
+      ? edit.values
+      : EMPTY_SLICE_FILAMENT_SETTINGS;
   });
 
   const enqueueMutation = useMutation({
@@ -547,15 +547,20 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
     }
     const registry = presetsQuery.data;
     const filamentRefs = (filamentPresets as PresetRef[]).map(ref => listedPresetRef(registry, 'filament', ref));
+    const overrideValues = (field: keyof SliceFilamentSettingsValues) =>
+      activeFilamentEdits.map((edit) => edit[field] === '' ? null : Number(edit[field]));
+    const temperatures = overrideValues('nozzleTemperature');
+    const firstLayerTemperatures = overrideValues('firstLayerNozzleTemperature');
+    const flowRatios = overrideValues('flowRatio');
     return {
       printer_preset: listedPresetRef(registry, 'printer', printerPreset),
       process_preset: listedPresetRef(registry, 'process', processPreset),
       filament_preset: filamentRefs[0],
       filament_presets: filamentRefs,
       filament_colours: filamentSlots.map((slot, index) => filamentColours[index] ?? slot.color ?? ''),
-      ...(activeTemperatures.some(Boolean) ? {
-        nozzle_temperatures: activeTemperatures.map((value) => value ? Number(value) : null),
-      } : {}),
+      ...(temperatures.some(Boolean) ? { nozzle_temperatures: temperatures } : {}),
+      ...(firstLayerTemperatures.some(Boolean) ? { initial_layer_nozzle_temperatures: firstLayerTemperatures } : {}),
+      ...(flowRatios.some(Boolean) ? { filament_flow_ratios: flowRatios } : {}),
       ...(plate != null ? { plate } : {}),
       ...(bedType != null ? { bed_type: bedType } : {}),
       ...(useEmbedded && canUseEmbedded ? { use_embedded_settings: true } : {}),
@@ -576,7 +581,7 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
     filamentReqsQuery.isSuccess &&
     filamentPresets.length > 0 &&
     filamentPresets.every((r) => r != null) &&
-    activeTemperatures.every(isValidNozzleTemperature);
+    activeFilamentEdits.every(isValidSliceFilamentSettings);
   const isEnqueuing = enqueueMutation.isPending;
   const totalPlateCount = platesQuery.data?.plates?.length ?? 0;
   const canSliceAll = isMultiPlate && totalPlateCount > 1 && !needsPlatePicker;
@@ -957,14 +962,16 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
                         />
                       )}
                       {isUsed && !useEmbedded && preset && (
-                        <SliceNozzleTemperature
+                        <SliceFilamentSettings
                           slotLabel={label}
-                          value={activeTemperatures[idx]}
+                          values={activeFilamentEdits[idx]}
                           disabled={isEnqueuing}
-                          onChange={(value) => setTemperatureEdits((current) => ({
-                            ...current,
-                            [slot.slot_id]: { preset: toRefValue(preset), value },
-                          }))}
+                          onChange={(field, value) => setFilamentSettingsEdits((current) => {
+                            const presetKey = toRefValue(preset);
+                            const edit = current[slot.slot_id];
+                            const values = edit?.preset === presetKey ? edit.values : EMPTY_SLICE_FILAMENT_SETTINGS;
+                            return { ...current, [slot.slot_id]: { preset: presetKey, values: { ...values, [field]: value } } };
+                          })}
                         />
                       )}
                     </div>
