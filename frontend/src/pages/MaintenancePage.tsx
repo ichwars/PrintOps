@@ -1318,12 +1318,11 @@ export function MaintenancePage() {
           {!!overview?.length && hasPermission('maintenance:read') && (
             <Button
               variant="secondary"
-              className="min-h-11"
+              className="max-[768px]:min-h-[44px]!"
               onClick={() => exportHistory.mutate()}
-              disabled={exportHistory.isPending}
-              aria-busy={exportHistory.isPending}
+              loading={exportHistory.isPending}
             >
-              <Download className="h-4 w-4" aria-hidden="true" />
+              {!exportHistory.isPending && <Download className="h-4 w-4" aria-hidden="true" />}
               {t('maintenance.fleetHistoryCsv')}
             </Button>
           )}
