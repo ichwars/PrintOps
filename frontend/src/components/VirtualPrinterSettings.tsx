@@ -1,6 +1,7 @@
 import { LegacySelect, TextField } from './ui';
 import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
+import { wikiUrl } from '../lib/wikiLinks';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Loader2, Check, AlertTriangle, Printer, Eye, EyeOff, Info, ExternalLink, ArrowRightLeft } from 'lucide-react';
 import { api, virtualPrinterApi } from '../api/client';
@@ -22,7 +23,7 @@ function normalizeMode(value: string | undefined): LocalMode {
 }
 
 export function VirtualPrinterSettings() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const queryClient = useQueryClient();
   const { showToast } = useToast();
 
@@ -482,7 +483,7 @@ export function VirtualPrinterSettings() {
                   {t('virtualPrinter.setupRequired.description')}
                 </p>
                 <a
-                  href="https://github.com/ichwars/PrintOps/wiki/features/virtual-printer/"
+                  href={wikiUrl(i18n?.resolvedLanguage ?? i18n?.language, 'reference/virtual-printer-docker-networking/')}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-2 px-4 py-2 bg-yellow-100 dark:bg-yellow-500/20 border border-yellow-500/50 rounded-md text-yellow-700 dark:text-yellow-400 hover:bg-yellow-500/30 transition-colors"

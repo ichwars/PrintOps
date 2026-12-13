@@ -57,48 +57,20 @@ generic and coordinate details through the process in [SECURITY.md](SECURITY.md)
 
 ## Documentation Requirements
 
-Features and user-visible behavior changes **must** include matching documentation updates in the docs repos:
+The PrintOps website hosts the user wiki in [English](https://printops.mysyslab.de/en/wiki/)
+and [German](https://printops.mysyslab.de/de/wiki/). Maintain instructions,
+screenshots, and user-facing references in the website wiki.
 
-- **[printops-wiki](https://github.com/ichwars/PrintOps-wiki)** — end-user guide (installation, configuration, feature walkthroughs, reference)
-- **[printops-website](https://github.com/ichwars/PrintOps-website)** — marketing site (updated only when the change affects public claims or feature lists)
-
-### When docs updates are required
-
-| Change | Needs wiki? | Needs website? |
-|---|---|---|
-| New feature | ✅ | Maybe (if in the feature list) |
-| New config key / setting | ✅ | ❌ |
-| New port, URL, API endpoint | ✅ | ❌ |
-| Installation or upgrade steps change | ✅ | ✅ |
-| UI change that affects screenshots | ✅ | ❌ |
-| Bug fix with no observable behavior change | ❌ | ❌ |
-| Internal refactor | ❌ | ❌ |
-| Test-only change | ❌ | ❌ |
-
-### Workflow
-
-1. Open your code PR here in `printops`
-2. Open companion PR(s) in `printops-wiki` and/or `printops-website`
-3. **Link the companion PR(s) in the code PR description** (the PR template has a dedicated section)
-4. Merge the PRs together — usually code first, then docs, unless the docs reference new things that don't exist yet
-
-If your change truly doesn't need docs (internal refactor, silent bug fix), say so in the PR description and give a one-line reason.
-
-### Previews before you merge
-
-Clone the docs repo and run it locally to see your changes rendered with the real theme before opening the PR:
-
-- **Wiki** (`printops-wiki`) — `pip install -r requirements.txt && mkdocs serve` — live-reload on `http://localhost:8000`
-- **Website** (`printops-website`) — static HTML/CSS, open the changed file directly or serve with `python -m http.server`
-
-Review like you would the production site. Catch broken links, layout regressions, typos, missing images. If it looks right, open the PR.
-
-### Editing docs without a local clone
-
-Both docs repos can be edited directly in the browser, no `git clone` required:
-
-- **GitHub web editor** — click the pencil icon on any file in the repo
-- **github.dev** — press `.` (period) on any repo page to open VS Code in your browser, with multi-file editing and syntax highlighting
+- Describe the affected wiki page in the issue or code PR when a change affects
+  installation, configuration, commands, URLs, workflows, or UI labels.
+- Prepare the German and English updates in the website sources. Keep section IDs
+  stable, verify the links and language switch in a local preview, and coordinate
+  publication with the code change.
+- Link the published wiki article in the code PR, or name the article and its
+  publication status while the update is pending. For a change that needs no
+  documentation, give the reason in the PR.
+- Keep contribution, architecture, testing, security and release procedures in
+  the [repository documentation](docs/README.md).
 
 ## Getting Started
 
@@ -520,7 +492,7 @@ Use the [Feature Request template](https://github.com/ichwars/PrintOps/issues/ne
 
 ## Questions?
 
-- Check the [Documentation](http://github.com/ichwars/PrintOps/wiki)
+- Check the [Documentation](https://printops.mysyslab.de/en/wiki/)
 - Open a [Discussion](https://github.com/ichwars/PrintOps/discussions)
 - Review existing [Issues](https://github.com/ichwars/PrintOps/issues)
 

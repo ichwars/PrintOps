@@ -27,7 +27,9 @@
   <a href="#where-printops-is-going">Direction</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#release-integrity">Release integrity</a> ·
-  <a href="docs/README.md">Documentation</a>
+  <a href="https://printops.mysyslab.de/en/">Website</a> ·
+  <a href="https://printops.mysyslab.de/en/wiki/">Wiki (EN)</a> ·
+  <a href="https://printops.mysyslab.de/de/wiki/">Wiki (DE)</a>
 </p>
 
 PrintOps brings the operational work around 3D printing into one place. It
@@ -152,7 +154,7 @@ chmod +x docker-install.sh
 ./docker-install.sh
 ```
 
-**Windows PowerShell:**
+**Windows PowerShell (Docker):**
 
 ```powershell
 powershell -ExecutionPolicy Bypass -Command "iwr -useb https://raw.githubusercontent.com/ichwars/PrintOps/main/install/docker-install.ps1 -OutFile docker-install.ps1; .\docker-install.ps1"
@@ -160,8 +162,8 @@ powershell -ExecutionPolicy Bypass -Command "iwr -useb https://raw.githubusercon
 
 Open `http://localhost:8000` after installation. Docker Desktop cannot provide
 LAN printer auto-discovery, so Windows and macOS users may need to add printers
-by IP. See the [complete installation guide](install/README.md) for Docker,
-native installation, custom ports, updates, and troubleshooting.
+by IP. The [installation guide](https://printops.mysyslab.de/en/wiki/installation/) covers Docker and
+native installs, including the [Windows x64 setup wizard](https://printops.mysyslab.de/en/wiki/installation/#windows).
 
 ## Document Layouts and PDF Evidence
 
@@ -240,9 +242,10 @@ list changes in each published version.
 
 ## Documentation and contributing
 
-- [Documentation index](docs/README.md)
-- [Installation guide](install/README.md)
-- [Updating PrintOps](UPDATING.md)
+- [Website (English)](https://printops.mysyslab.de/en/) · [Website (Deutsch)](https://printops.mysyslab.de/de/)
+- [Wiki (English)](https://printops.mysyslab.de/en/wiki/) · [Wiki (Deutsch)](https://printops.mysyslab.de/de/wiki/)
+- [Installation](https://printops.mysyslab.de/en/wiki/installation/) · [Windows setup](https://printops.mysyslab.de/en/wiki/installation/#windows) · [Updating PrintOps](https://printops.mysyslab.de/en/wiki/reference/updating/)
+- [Repository documentation](docs/README.md)
 - [Contributing guide](CONTRIBUTING.md)
 - [Code of Conduct](CODE_OF_CONDUCT.md)
 - [Security policy](SECURITY.md)

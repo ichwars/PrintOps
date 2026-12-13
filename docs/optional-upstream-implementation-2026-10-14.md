@@ -2,7 +2,7 @@
 
 Die folgenden 17 Erweiterungen wurden einzeln auf PrintOps übernommen. Die
 verlinkten Pull Requests enthalten die Codeänderungen, Reviews und tatsächlichen
-Prüfläufe. Die Bedienung beschreibt der [Funktionsleitfaden](upstream-features-guide.md).
+Prüfläufe. Die Bedienung beschreibt der [Funktionsleitfaden](https://printops.mysyslab.de/en/wiki/reference/upstream-features-guide/).
 Dieses Register enthält dauerhafte Integrationsentscheidungen; temporäre
 Arbeitskopien, Agentenprotokolle und lokale Testchroniken werden hier nicht geführt.
 
@@ -37,7 +37,7 @@ Arbeitskopien, Agentenprotokolle und lokale Testchroniken werden hier nicht gef�
   Ein nicht sicher zuordenbarer Trocknungslauf wird nicht automatisch gestoppt
   oder pausiert. Deshalb können Queue-Aufträge warten. Bei bereits gemeldetem
   `IDLE` kann die Queue einen Druck auswählen, ohne zuvor einen Trocknungsstopp
-  zu senden. Siehe [Trocknungsabläufe](scheduled-ams-drying.md).
+  zu senden. Siehe [Trocknungsabläufe](https://printops.mysyslab.de/en/wiki/reference/scheduled-ams-drying/).
 - API-Schlüssel, Kamera-/Medien-Token, Datei-/Projektbesitz und Druckerfreigaben
   bleiben getrennt. Anzeigeeinstellungen und externe Anwendungen erweitern keine
   Berechtigungen. Der angezeigte nächste Queue-Kandidat ist eine autorisierte

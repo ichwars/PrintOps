@@ -13,6 +13,7 @@ import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { wikiUrl } from '../lib/wikiLinks';
 import {
   Download,
   Trash2,
@@ -2587,7 +2588,7 @@ function isArchiveEnergyFocus(value: string | null): value is ArchiveEnergyFocus
 }
 
 export function ArchivesPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const queryClient = useQueryClient();
   const { showToast } = useToast();
   const { hasPermission, hasAnyPermission } = useAuth();
@@ -2758,7 +2759,6 @@ export function ArchivesPage() {
     () => logColumns.filter((c) => c.visible).map((c) => c.id),
     [logColumns],
   );
-
 
   // Clear highlight after 5 seconds and scroll to highlighted element
   useEffect(() => {
@@ -3400,7 +3400,7 @@ export function ArchivesPage() {
             <div className="text-xs text-amber-800/90 dark:text-amber-200/80 mt-1">
               {t('archives.no3mfBanner.body')}{' '}
               <a
-                href="https://github.com/ichwars/PrintOps/wiki/getting-started/#step-4-enable-store-sent-files-on-external-storage"
+                href={wikiUrl(i18n?.resolvedLanguage ?? i18n?.language, 'printers/#store-sent-files-on-external-storage')}
                 target="_blank"
                 rel="noreferrer"
                 className="underline hover:text-amber-900 dark:hover:text-amber-100 inline-flex items-center gap-1"
