@@ -15,6 +15,7 @@ from backend.app.core.permissions import Permission
 from backend.app.core.row_visibility import RowVisibility, resolve_row_visibility
 from backend.app.models.archive import PrintArchive
 from backend.app.models.library import LibraryFile
+from backend.app.models.print_log import RUN_OUTCOME_UNKNOWN
 from backend.app.models.print_queue import PrintQueueItem
 from backend.app.models.printer import Printer
 from backend.app.schemas.print_queue import PrintQueueItemResponse
@@ -25,7 +26,7 @@ from backend.app.services.print_batch import (
 )
 
 router = APIRouter(prefix="/queue", tags=["print-queue"])
-_HISTORY_STATUSES = ("completed", "failed", "skipped", "cancelled")
+_HISTORY_STATUSES = ("completed", "failed", "skipped", "cancelled", RUN_OUTCOME_UNKNOWN)
 _READ = Depends(
     require_ownership_permission(Permission.QUEUE_READ_ALL, Permission.QUEUE_READ_OWN, include_api_key=True)
 )

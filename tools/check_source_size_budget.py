@@ -77,7 +77,7 @@ COMMENT_CHECK_PREFIXES = (
 )
 
 FILE_ALLOWLIST = {
-    "backend/app/api/routes/archives.py": 4619,
+    "backend/app/api/routes/archives.py": 4618,
     "backend/app/api/routes/inventory.py": 2486,
     "backend/app/api/routes/library.py": 4758,
     "backend/app/api/routes/print_queue.py": 1975,
@@ -99,7 +99,7 @@ FILE_ALLOWLIST = {
     "frontend/src/components/ForecastPanel.tsx": 1949,
     "frontend/src/components/KProfilesView.tsx": 1720,
     "frontend/src/lib/orderMasterDataValidation.ts": 1733,
-    "frontend/src/pages/ArchivesPage.tsx": 4304,
+    "frontend/src/pages/ArchivesPage.tsx": 4300,
     "frontend/src/pages/BusinessDashboardPage.tsx": 2941,
     "frontend/src/pages/FileManagerPage.tsx": 2473,
     "frontend/src/pages/InventoryPage.tsx": 2567,
@@ -125,7 +125,7 @@ FUNCTION_ALLOWLIST = {
     "backend/app/core/database.py::seed_default_groups": 263,
     "backend/app/main.py::lifespan": 338,
     "backend/app/main.py::on_ams_change": 385,
-    "backend/app/main.py::on_print_complete": 944,
+    "backend/app/main.py::on_print_complete": 942,
     "backend/app/main.py::on_printer_status_change": 260,
     "backend/app/main.py::on_print_start": 792,
     "backend/app/services/bambu_mqtt.py::_handle_ams_data": 367,

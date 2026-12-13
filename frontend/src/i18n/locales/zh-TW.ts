@@ -3456,7 +3456,15 @@ export default {
         filament: '耗材',
         cost: '成本',
       },
+      closeUnknown: {
+        action: "關閉並標記為結果未知",
+        confirm: "確認列印已結束",
+        confirmation: "請只在列印已結束時確認。列印結果、耗時和耗材用量將維持未知。",
+        error: "無法關閉此列印記錄。請檢查目前狀態後再試。",
+      },
       status: {
+        outcome_unknown: "已結束，結果未知",
+        aborted: "已中止",
         completed: '已完成',
         failed: '失敗',
         cancelled: '已取消',

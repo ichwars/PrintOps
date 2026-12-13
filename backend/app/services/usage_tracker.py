@@ -563,6 +563,12 @@ def forget_printer(printer_id: int) -> None:
     _tray_change_locks.pop(printer_id, None)
 
 
+def forget_matching_session(printer_id: int, started_at: datetime) -> None:
+    active = _active_sessions.get(printer_id)
+    if active is not None and _to_epoch_seconds(active.started_at) == _to_epoch_seconds(started_at):
+        forget_printer(printer_id)
+
+
 async def discard_session(db: AsyncSession, printer_id: int, expected_session: PrintSession | None = None) -> None:
     """Clear both in-memory and persisted active-print evidence."""
     active = _active_sessions.get(printer_id)

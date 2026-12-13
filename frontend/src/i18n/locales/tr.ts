@@ -3455,7 +3455,15 @@ export default {
         filament: 'Filament',
         cost: 'Maliyet',
       },
+      closeUnknown: {
+        action: "Sonuç belirtmeden kapat",
+        confirm: "Baskının bittiğini onayla",
+        confirmation: "Yalnızca baskı bittiyse onaylayın. Sonuç, süre ve filament tüketimi bilinmiyor olarak kalır.",
+        error: "Baskı kapatılamadı. Güncel durumu kontrol edip tekrar deneyin.",
+      },
       status: {
+        outcome_unknown: "Bitti, sonuç bilinmiyor",
+        aborted: "Yarıda kesildi",
         completed: 'Tamamlandı',
         failed: 'Başarısız',
         cancelled: 'İptal edildi',

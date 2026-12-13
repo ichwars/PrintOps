@@ -257,8 +257,8 @@ export function CalendarView({ archives, onArchiveClick, highlightedArchiveId }:
                         {archive.print_name || archive.filename}
                       </p>
                       <div className="flex items-center gap-2 text-xs">
-                        <span className={archive.status === 'failed' ? 'text-status-error' : 'text-status-ok'}>
-                          {archive.status === 'failed' ? 'Failed' : 'Completed'}
+                        <span className={archive.status === 'completed' ? 'text-status-ok' : archive.status === 'failed' ? 'text-status-error' : 'text-bambu-gray-light'}>
+                          {translateInterface(`archives.runLog.status.${archive.status}`, { defaultValue: archive.status })}
                         </span>
                         {archive.filament_color && (
                           <div className="flex gap-0.5">

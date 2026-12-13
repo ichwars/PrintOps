@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.auth import OwnershipAccess
 from backend.app.models.archive import PrintArchive
-from backend.app.models.print_log import INCLUDE_OPEN_RUNS, RUN_OPEN, PrintLogEntry
+from backend.app.models.print_log import INCLUDE_OPEN_RUNS, RUN_OPEN, RUN_OUTCOME_UNKNOWN, PrintLogEntry
 from backend.app.schemas.archive import OutcomeConfirmation
 from backend.app.services.archive_plate_estimates import estimate_for_plate
 from backend.app.services.archive_scope import whole_archive_conditions
@@ -268,6 +268,9 @@ def archive_to_response(
     # Compare the latest print with its selected plate.
     accuracy_data = archives.compute_time_accuracy(archive, run_aggregate)
     data.update(accuracy_data)
+    if data["status"] == RUN_OUTCOME_UNKNOWN:
+        for field in ("filament_used_grams", "cost", "actual_time_seconds", "time_accuracy", "time_estimate_seconds"):
+            data[field] = None
 
     if run_aggregate:
         latest = run_aggregate.get("latest_visible")

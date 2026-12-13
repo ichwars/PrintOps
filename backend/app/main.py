@@ -719,6 +719,11 @@ def _bind_active_print(printer_id, archive_id, archive_filename, filename, subta
         _active_prints[(printer_id, name)] = archive_id
 
 
+def unbind_active_print(printer_id, archive_id):
+    for key in [key for key, value in _active_prints.items() if key[0] == printer_id and value == archive_id]:
+        _active_prints.pop(key, None)
+
+
 async def _bind_and_record_print_run(db, printer, archive, filename, subtask_name, logger) -> bool:
     from backend.app.core.printer_lifecycle import lock_existing_printer
     from backend.app.services.print_log_run import record_print_run_start
@@ -732,10 +737,7 @@ async def _bind_and_record_print_run(db, printer, archive, filename, subtask_nam
             )
         await db.commit()
         for run in discarded:
-            for key in [
-                key for key, value in _active_prints.items() if key[0] == printer.id and value == run.archive_id
-            ]:
-                _active_prints.pop(key)
+            unbind_active_print(printer.id, run.archive_id)
             if run.archive_id != archive.id:
                 _print_ams_mappings.pop((printer.id, run.archive_id), None)
                 _print_plate_ids.pop((printer.id, run.archive_id), None)
@@ -3721,15 +3723,13 @@ async def on_print_complete(printer_id: int, data: dict):
         take_completion_run,
     )
 
-    async with async_session() as db:
-        if await is_recorded_slicer_completion(db, printer_id, data):
-            return
+    internal_job = await _ignore_internal_printer_job(printer_id, data, "completion")
+    if not internal_job:
+        async with async_session() as db:
+            if await is_recorded_slicer_completion(db, printer_id, data):
+                return
     completion_session, internal_job = await prepare_print_completion(
-        printer_id,
-        data,
-        logger,
-        _timelapse_baselines,
-        internal_job=await _ignore_internal_printer_job(printer_id, data, "completion"),
+        printer_id, data, logger, _timelapse_baselines, internal_job=internal_job
     )
     if internal_job:
         return

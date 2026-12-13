@@ -11,6 +11,7 @@ import {
   User,
   AlertCircle,
   Weight,
+  CircleHelp,
 } from 'lucide-react';
 import { queueItemThumbnailUrl } from '../utils/queueItemThumbnail';
 import { type TimeFormat, formatDuration, formatRelativeTime } from '../utils/date';
@@ -25,6 +26,7 @@ const STATUS_CONFIG = {
   failed: { icon: XCircle, color: 'text-red-600 dark:text-red-400' },
   skipped: { icon: SkipForward, color: 'text-orange-600 dark:text-orange-400' },
   cancelled: { icon: Ban, color: 'text-gray-400' },
+  outcome_unknown: { icon: CircleHelp, color: 'text-bambu-gray-light' },
 } as const;
 
 /** Bambu encodes "no filament" as transparent/zeroed RGBA. The slicer's
@@ -63,7 +65,8 @@ export function CompactHistoryRow({
 
   const completedTime = item.completed_at || item.created_at;
   const filamentColor = normalizeFilamentColor(item.filament_color);
-  const filamentMass = item.filament_used_grams ? Math.round(item.filament_used_grams) : null;
+  const unknownOutcome = item.status === 'outcome_unknown';
+  const filamentMass = !unknownOutcome && item.filament_used_grams ? Math.round(item.filament_used_grams) : null;
   // Failed and skipped prints carry the diagnostic in error_message; surface
   // it inline so the user doesn't have to reopen the row to see why.
   const showErrorMessage = !!item.error_message
@@ -123,6 +126,7 @@ export function CompactHistoryRow({
       {/* Meta row — printer / filament / duration / user. Indented under the
           thumbnail so it lines up with the name. */}
       <div className="mt-1 ml-[3.25rem] flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-bambu-gray">
+        {unknownOutcome && <span>{t('archives.runLog.status.outcome_unknown')}</span>}
         {item.printer_name && (
           <span className="flex items-center gap-1 shrink-0">
             <Printer className="w-3 h-3" />
@@ -147,7 +151,7 @@ export function CompactHistoryRow({
             </span>
           </span>
         )}
-        {item.print_time_seconds && (
+        {!unknownOutcome && item.print_time_seconds && (
           <span className="flex items-center gap-1 shrink-0">
             <Timer className="w-3 h-3" />
             {formatDuration(item.print_time_seconds)}
