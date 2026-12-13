@@ -2,11 +2,11 @@
 
 ## Prüfstand und Freigabe
 
-Die Beta mit administrativer Profilfreigabe wurde auf Hauptbranch `132edd44d` für die CI zusammengeführt. Der Hauptbranch änderte seit der zuvor integrierten Fassung `d694a614` ausschließlich Dokumentation. Der [WP7-Volltest und Parallelversuch](wp7-octoprint.md#wp7-volltest-und-parallelbetrieb) belegt den früheren Softwarestand `1abcd7049`. Der Volltest des Profilfreigabestands und die Prüfung des CI-Kandidaten sind eigene Nachweise.
+Die Beta mit administrativer Profilfreigabe wurde auf Hauptbranch `72a124730` für die CI zusammengeführt. Der Hauptbranch änderte seit der zuvor integrierten Fassung `d694a614` ausschließlich Dokumentation. Der [WP7-Volltest und Parallelversuch](wp7-octoprint.md#wp7-volltest-und-parallelbetrieb) belegt den früheren Softwarestand `1abcd7049`. Der Volltest des Profilfreigabestands und die Prüfung des CI-Kandidaten sind eigene Nachweise.
 
 | Stufe | Vorhanden | Zur Freigabe offen |
 | --- | --- | --- |
-| G1 · Interne Beta | Lokaler Linux-amd64-Kandidat aus unveränderter Runtime des Hauptbranchs, neuem Produktionsbundle und integriertem Quellstand. Vollständiger Backend-Lauf des integrierten Stands und gezielte Prüfungen von Oberfläche, Updatekanal und simuliertem Mischbetrieb. | Erfolgreiche CI auf dem ausgewählten Release-Commit mit Profilfreigabe und Artefaktbezug der Release-Pipeline. |
+| G1 · Interne Beta | Der lokale CI-Kandidat enthält die Profilfreigabe. Quellstand, Produktionsbundle und die lokale Probe für Neuinstallation, Datenbankupgrade, Vollrestore und Rückkehr sind dokumentiert. | Erfolgreiche PR-Validierung für den Kandidaten und spätere Zuordnung der Release-Artefakte zum ausgelieferten Commit. |
 | G2 · Schreibende Gerätebeta | Der Admin-Dialog erteilt und widerruft die protokollierte Freigabe für den exakten, gespeicherten Profilstand. Die Testfolge je Kombination steht unten. | Physische Referenzkombination je Anbieter und Freigabe für die dort belegten Fähigkeiten. |
 | G3 · Verteilte Beta | Anleitung je Anbieter, Changelog-Entwurf, Rollout- und Rückkehrplan. | Freigaben für nachgewiesene Fähigkeiten, Wiki-Ablage, exakter Release-Tag, Registry-Digest, Attestation, Release-Artefakte und Updateprobe der ausgelieferten Vorabversion. |
 
@@ -59,7 +59,19 @@ gh attestation verify "oci://$candidate_image" --repo ichwars/PrintOps
 docker buildx imagetools inspect "$candidate_image"
 ```
 
-## Lokale Prüfergebnisse
+## CI-Kandidat mit Profilfreigabe
+
+Der Anwendungskandidat `bec40e042` auf Basis von `72a124730` liegt im lokalen Branch `codex/multi-printer-beta-ci`. Gegenüber dem Profilfreigabestand `60c64a1cf` ändern sich Dokumentation und die Modulbeschreibung des Statusadapters. Die Prüfung des Python-Syntaxbaums bestätigte denselben ausführbaren Anwendungscode. Lokale Vergleichsunterlagen gehören zum Arbeitszweig.
+
+Der Backend-Volltest auf `60c64a1cf` ist mit **14.296 bestandenen und 52 übersprungenen Tests** abgeschlossen. Der erste koordinierte Lauf blieb nach einem Worker-Ausfall am Container-Speicherlimit bei 99 Prozent stehen. Vier Archiv-Zusammenführungstests meldeten in diesem Lauf `busy`. Der vollständige Nachlauf prüfte die Suite in vier unabhängigen Gruppen. Archiv-Zusammenführung, Vollbackup-Rundlauf und das Modul des beendeten Workers wurden separat ausgeführt. Alle Testgruppen und Einzelmodule endeten erfolgreich.
+
+Das vorhandene [CI-Profil](../../.github/workflows/ci.yml) klassifiziert den Kandidaten als `full`. Ein Entwurfs-PR gegen `main` ordnet die Ausführung der Prüfung **PrintOps PR Validation** und der zugehörigen Backend-, Frontend-, Sicherheits- und Containerjobs zu. Der GitHub-Lauf und eine Freigabe zur Verteilung stehen aus. Die Release-Pipeline und ihre Artefaktprüfungen folgen im gesonderten Releaseschritt.
+
+Das lokale Linux-amd64-Prüfabbild zum gleichwertigen Anwendungsstand `40b2a4fa4` mit der ID `sha256:7c76b3db3c288c3071f9430b6fe24674ff0dcdcf41f7c0bc3b08ce204d5ef1e1` verwendet die bereits geprüfte Produktionsruntime und das neu gebaute Bundle. Im isolierten Lauf bestanden HTTP- und Bundle-Prüfung sowie Neuinstallation, Upgrade, Vollrestore, Rückkehr und erneuter Start mit SQLite und PostgreSQL 16. Die Profilfreigabe und der Widerruf liefen über die Admin-API. Nach dem Vollrestore waren Geräte- und Profilfreigaben zurückgesetzt. Die Abgleichfreigabe des ungeklärten Versuchs war zurückgesetzt und der vor dem Start widerrufene Versuch blieb gesperrt.
+
+Beim PostgreSQL-Vergleich stimmten je 3.291 Schemaobjekte bei Neuinstallation und Neustart sowie nach dem Upgrade der beiden Referenzversionen und deren Neustart überein. Ruff in der CI-Version, BasedPyright im gesperrten Baseline-Modus, Programmgrößen- und Abhängigkeitsprüfung waren erfolgreich. Auf der Frontend-Seite bestanden ESLint, TypeScript, Produktionsbuild mit Browser-Syntaxprüfung, alle zwölf Locales und die Mocker-Prüfungen. Für alle 4.444 Vitest-Fälle liegt ein erfolgreicher Lauf vor. Ein Modul wurde mit dem vollständigen Quelllayout separat wiederholt.
+
+## Lokale Prüfergebnisse vor der Profilfreigabe
 
 Der Backend-Volltest auf `e364b1e6c` endete fehlerfrei mit 14.294 bestandenen und 52 übersprungenen Tests. Wie bei WP7 liefen fünf Archivtests in einem eigenen Prozess. In der übrigen Suite bestanden mit vier Workern und `--dist=loadscope` 14.289 Tests bei 52 Übersprüngen in 14:22 Minuten. Ruff, das Quellgrößenlimit der zusammengeführten Dateien und die Abhängigkeitsgrenzen bestanden.
 

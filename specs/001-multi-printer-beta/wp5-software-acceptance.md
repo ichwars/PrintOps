@@ -42,6 +42,6 @@ Der Aufschlag beträgt in dieser Messung −7,0 %. Das relative 20-%-Budget ist 
 
 ## Offene Freigaben
 
-Es steht kein physischer Moonraker-Referenzdrucker zur Verfügung. Die konkrete Modell-, Firmware-, Slicer- und API-Kombination sowie der Mischbetrieb mit dem P2S bleiben deshalb offen. Referenzdaten, Abnahmeumfang und Rücknahmeweg stehen in der [Hardwarematrix](../../docs/hardware-acceptance.md#moonraker-datei-und-auftragsbeta) und im [Prüfplan](quickstart.md). Eine veröffentlichte Vorabversion, ausgelieferte Schreibfreigaben und die Rückkehrprobe mit einem tatsächlich ausgelieferten Release stehen aus.
+Es steht kein physischer Moonraker-Referenzdrucker zur Verfügung. Die konkrete Modell-, Firmware-, Slicer- und API-Kombination sowie der Mischbetrieb mit dem P2S bleiben deshalb offen. Referenzdaten, Abnahmeumfang und Rücknahmeweg stehen in der [Hardwarematrix](../../docs/hardware-acceptance.md#moonraker-datei--und-auftragsbeta) und im [Prüfplan](quickstart.md). Eine veröffentlichte Vorabversion, ausgelieferte Schreibfreigaben und die Rückkehrprobe mit einem tatsächlich ausgelieferten Release stehen aus.
 
 Die lokale Beta-Anleitung enthält Einrichtung, Rechte, Kamera, Roh-G-Code, Queue, Klärung und Wiederherstellung. Das in der Beitragsdokumentation verlinkte Wiki-Repository war über den Projektzugang nicht erreichbar. Für PrintOps ist das native GitHub-Wiki deaktiviert. Die Freigabeinformationen bleiben bis zur Klärung der Wiki-Ablage in der [Projektanleitung](../../docs/moonraker-beta.md).

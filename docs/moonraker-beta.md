@@ -38,7 +38,7 @@ Nach der Abnahme der konkreten Kombination aus Gerät, Firmware und Slicer-Profi
 
 Bei freigegebenen Geräteprofilen unterscheidet die Queue zwischen der Annahme der Startanfrage, einem beobachteten Druck und einem unklaren Versuch. Ein unklarer Versuch blockiert weitere Starts an diesem Gerät. Ein berechtigter Administrator kann ihn mit einer dokumentierten Beobachtung klären, wenn PrintOps den Drucker frisch als frei erkannt hat. Die Klärung schließt den Queue-Auftrag ohne Buchung. Eine erneute Startfreigabe erfordert einen neuen oder nachweislich vor dem Start freigegebenen Versuch.
 
-Der Geräteadapter unterstützt die Bedienung eines zuvor bestätigten Auftrags. Die schreibende Freigabe erfordert eine Abnahme für den konkreten Profilstand. Die sichtbaren Beta-Funktionen und offene Gerätekombinationen stehen in der [Hardwareabnahme](hardware-acceptance.md#moonraker-datei-und-auftragsbeta).
+Der Geräteadapter unterstützt die Bedienung eines zuvor bestätigten Auftrags. Die schreibende Freigabe erfordert eine Abnahme für den konkreten Profilstand. Die sichtbaren Beta-Funktionen und offene Gerätekombinationen stehen in der [Hardwareabnahme](hardware-acceptance.md#moonraker-datei--und-auftragsbeta).
 
 ## Betrieb und Sicherung
 

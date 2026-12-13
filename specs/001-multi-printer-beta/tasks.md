@@ -89,6 +89,8 @@ Die unabhängige Lesevorschau und die Queue sind im lokalen Softwarestand angebu
 
 - [x] T029 [US5] Exakten gespeicherten Profilstand durch ein Administrationskonto mit Gerätescope freigeben und widerrufen. Schreibbefehle sperren, bereits gesendete oder ungeklärte Versuche weiter abgleichen und die Abgleichfreigabe beim Vollrestore zurücksetzen. [Rollout-Vorbereitung](rollout.md#administrative-profilfreigabe--512). FR-004, FR-013, FR-016, FR-017 · AT-08, AT-10, AT-13.
 
+Der [lokale CI-Kandidat](rollout.md#ci-kandidat-mit-profilfreigabe) deckt die technische Vorbereitung aus T021 und T022 ab. Die Prüfung auf GitHub, die Abnahme an Referenzgeräten und die Prüfung der ausgelieferten Vorabversion bleiben offen.
+
 ## Abhängigkeiten
 
 WP3 baut auf dem implementierten Provider-Vertrag und den vorhandenen Protokollbelegen auf. Die Umsetzung kann parallel zur lokalen WP2-Gerätemessung erfolgen. WP4 baut auf dem Dispatch-Vertrag aus WP3 auf. WP5 bewertet die PrintOps-Beta anhand der belegten Fähigkeiten. WP6 und WP7 verwenden den stabilen Vertrag aus WP4 und die Freigabevorlage aus WP5.
