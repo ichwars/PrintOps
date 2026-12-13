@@ -138,7 +138,6 @@ const [isDraggingFile, setIsDraggingFile] = useState(false);
 
 const [isDropUploading, setIsDropUploading] = useState(false);
 
-const printerActionsMenuRef = useRef<HTMLDivElement>(null);
 
 const dragCounterRef = useRef(0);
 
@@ -1279,20 +1278,6 @@ useEffect(() => {
     };
   }, [status?.ams_status_main, refreshingSlot]);
 
-useEffect(() => {
-    if (!showMenu) return;
-
-    const handleClickOutside = (event: MouseEvent) => {
-      const target = event.target as Node;
-      if (!printerActionsMenuRef.current?.contains(target)) {
-        setShowMenu(false);
-      }
-    };
-
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [showMenu]);
-
 if (shouldHide) {
     return null;
   }
@@ -1400,7 +1385,7 @@ const footerIconButtonClass = '!h-8 !min-h-8 !w-8 !px-0 !py-0';
     dryingFilament, setDryingFilament, dryingTemp, setDryingTemp,
     dryingDuration, setDryingDuration, dryingRotateTray, setDryingRotateTray,
     dryingPopoverPos, setDryingPopoverPos, isDraggingFile, isDropUploading,
-    printerActionsMenuRef, amsHistoryModal, setAmsHistoryModal, heaterHistoryModal,
+    amsHistoryModal, setAmsHistoryModal, heaterHistoryModal,
     setHeaterHistoryModal, assignSpoolModal,
     setAssignSpoolModal, configureSlotModal, setConfigureSlotModal, showFirmwareModal,
     setShowFirmwareModal, plateCheckResult, isCheckingPlate, isCalibrating,

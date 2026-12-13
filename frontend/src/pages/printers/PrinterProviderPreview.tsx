@@ -6,12 +6,12 @@ import { previewProviderNames, printerOverviewKey, printerPreviews, rawGcodeTarg
 import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
 import { PrinterModelSearch } from '../../components/PrinterModelFields';
-import { MoreHorizontal } from 'lucide-react';
-import { ToolbarMenu } from './printer-toolbar';
+import { Pencil, Trash2 } from 'lucide-react';
 import { PrinterCardScaledContent } from './PrinterCardTextScale';
-import { PrinterCardModelImage, PrinterCardProgress } from './printer-card-shared';
-import { CoverImage, HeaterTemperatureReadings, PrinterConnectionIndicator } from './printer-card-visuals';
+import { PrinterCardFooter, PrinterCardMenu, PrinterCardModelImage, PrinterCardProgress } from './printer-card-shared';
+import { HeaterTemperatureReadings, HeaterThermometer, PrinterConnectionIndicator } from './printer-card-visuals';
 import type { ViewMode } from './types';
+import { PrinterCardJobPanel, PrinterCardSectionTitle } from './PrinterCardJobPanel';
 import { printerCardSizes } from './printer-card-constants';
 import { ConfirmModal } from '../../components/ConfirmModal';
 import { Checkbox, Modal, NumberField, Select, TextField } from '../../components/ui';
@@ -51,16 +51,18 @@ function PreviewSnapshot({ printerId }: { printerId: number }) {
   );
 }
 
-function PreviewCard({ printer, canViewCamera, onEdit, onRemove, cardSize, viewMode }: {
+function PreviewCard({ printer, canViewCamera, onEdit, onRemove, cardSize, viewMode, onOpenCompactCard }: {
   printer: PreviewPrinter;
   canViewCamera: boolean;
   onEdit?: () => void;
   onRemove?: () => void;
   cardSize: number;
   viewMode: ViewMode;
+  onOpenCompactCard?: (id: number) => void;
 }) {
   const { t, i18n } = useTranslation();
   const [cameraOpen, setCameraOpen] = useState(false);
+  const [actionsOpen, setActionsOpen] = useState(false);
   const showCamera = canViewCamera && printer.has_camera;
   const { status, provider } = printer;
   const prefix = `${provider}Preview`;
@@ -71,13 +73,34 @@ function PreviewCard({ printer, canViewCamera, onEdit, onRemove, cardSize, viewM
   const activity = status.freshness !== 'fresh' || !data
     ? t(`moonrakerPreview.${status.freshness}`)
     : t(provider !== 'moonraker' && data.activity === 'not_ready' ? `${prefix}.not_ready` : `moonrakerPreview.${data.activity}`);
+  const progress = data?.progress ?? 0;
+  const hasProgress = data?.progress != null;
+  const paused = data?.activity === 'paused';
+  const drilldown = compact && onOpenCompactCard ? () => onOpenCompactCard(printer.id) : undefined;
   const temperature = [
-    { label: 'moonrakerPreview.nozzle', actual: data?.nozzle_temperature },
-    { label: 'moonrakerPreview.bed', actual: data?.bed_temperature },
+    { key: 'nozzle', color: 'text-orange-400', actual: data?.nozzle_temperature },
+    { key: 'bed', color: 'text-blue-400', actual: data?.bed_temperature },
   ];
+  const menu = (onEdit || onRemove) && (
+    <PrinterCardMenu open={actionsOpen} onOpenChange={setActionsOpen}>
+      {onEdit && <button type="button" className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm hover:bg-bambu-dark-tertiary"
+        onClick={() => { setActionsOpen(false); onEdit(); }}>
+        <Pencil className="h-4 w-4" aria-hidden="true" />{t('common.edit')}
+      </button>}
+      {onRemove && <button type="button" className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm text-red-700 hover:bg-bambu-dark-tertiary dark:text-red-400"
+        onClick={() => { setActionsOpen(false); onRemove(); }}>
+        <Trash2 className="h-4 w-4" aria-hidden="true" />{t('common.delete')}
+      </button>}
+    </PrinterCardMenu>
+  );
 
   return (
-    <Card id={`printer-card-${printer.id}`} className="relative flex h-full flex-col">
+    <Card id={`printer-card-${printer.id}`} className={`relative flex h-full flex-col ${drilldown ? 'cursor-pointer' : ''}`}
+      role={drilldown ? 'button' : undefined} tabIndex={drilldown ? 0 : undefined}
+      aria-label={drilldown ? printer.name : undefined} onClick={drilldown}
+      onKeyDown={drilldown ? (event) => {
+        if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); drilldown(); }
+      } : undefined}>
       <PrinterCardScaledContent className={`${cardSize >= 3 ? 'p-5' : ''} flex flex-1 flex-col`}>
         <div className={sizes.spacing}>
           <div className="flex items-start justify-between gap-2">
@@ -93,50 +116,46 @@ function PreviewCard({ printer, canViewCamera, onEdit, onRemove, cardSize, viewM
                 </p>
               </div>
             </div>
-            {(onEdit || onRemove) && (
-              <ToolbarMenu closeOnSelect label={t('printers.toolbar.actions')} icon={<MoreHorizontal className="h-4 w-4" />}>
-                <div className="flex w-36 flex-col gap-1">
-                  {onEdit && <Button size="sm" variant="ghost" onClick={onEdit}>{t('common.edit')}</Button>}
-                  {onRemove && <Button size="sm" variant="ghost" onClick={onRemove}>{t('common.delete')}</Button>}
-                </div>
-              </ToolbarMenu>
-            )}
+
           </div>
           {!compact && <div className="mt-2 flex flex-wrap items-center gap-2">
             <PrinterConnectionIndicator connected={connected} failed={Boolean(status.error)} />
           </div>}
         </div>
 
-        {!compact && <div className="mb-2 flex items-center gap-2">
-          <span className="text-[10px] font-medium text-bambu-gray">{t('printers.status.title')}</span>
-          <div className="h-[2px] flex-1 bg-bambu-dark-tertiary" />
-        </div>}
-        <div className="flex min-w-0 items-center gap-3 rounded-[10px] bg-bambu-dark p-3">
-          {!compact && <CoverImage url={null} printName={data?.filename ?? undefined} className="h-20 w-20" />}
-          <div className="min-w-0 flex-1 space-y-2">
-            <p className="truncate text-sm text-bambu-gray">{activity}</p>
-            <p className="truncate text-sm text-white">{data?.filename ?? t('printers.noActiveJob')}</p>
-            {data?.progress != null && <PrinterCardProgress progress={data.progress} paused={data.activity === 'paused'} />}
-            {!compact && status.observed_at && (
-              <p className="text-xs text-bambu-gray">{new Date(status.observed_at).toLocaleTimeString(i18n.language)}</p>
-            )}
-          </div>
-        </div>
-        {!compact && data && <div className="mt-2 grid grid-cols-2 gap-2">
-          {temperature.map(({ label, actual }) => <div key={label} className="space-y-1 rounded-lg bg-bambu-dark p-2 text-center">
-            <p className="text-xs text-bambu-gray">{t(label)}</p>
-            <HeaterTemperatureReadings actual={actual ?? undefined} />
-          </div>)}
-        </div>}
-        {status.error && <p className="mt-2 text-sm text-status-error">{t(`${prefix}.errors.${status.error}`, {
-          defaultValue: t('moonrakerPreview.errors.generic'),
-        })}</p>}
-        {showCamera && <div className="mt-2 space-y-2">
-          <Button size="sm" variant="secondary" aria-expanded={cameraOpen} onClick={() => setCameraOpen((open) => !open)}>
-            {t(cameraOpen ? 'common.close' : 'camera.snapshot')}
-          </Button>
-          {cameraOpen && <PreviewSnapshot key={getAuthSessionId()} printerId={printer.id} />}
-        </div>}
+        {compact ? (
+          <PrinterCardProgress compact progress={progress} active={hasProgress} paused={paused}
+            problem={data?.activity === 'error'} />
+        ) : (
+          <>
+            <PrinterCardSectionTitle>{t('printers.status.title')}</PrinterCardSectionTitle>
+            <PrinterCardJobPanel activity={activity} printName={data?.filename} progress={progress}
+              active={hasProgress} paused={paused}
+              metadata={status.observed_at && new Date(status.observed_at).toLocaleTimeString(i18n.language)} />
+            {data && <div className="mt-2 flex flex-wrap items-stretch gap-1.5">
+              {temperature.map(({ key, color, actual }) => <div key={key}
+                className="flex flex-1 flex-col items-center justify-center rounded-lg bg-bambu-dark px-2 py-1.5 text-center">
+                <HeaterThermometer className="mb-0.5 h-3.5 w-3.5" color={color} isHeating={false} />
+                <p className="text-[9px] text-bambu-gray">{t(`printers.temperatures.${key}`)}</p>
+                <HeaterTemperatureReadings actual={actual ?? undefined} />
+              </div>)}
+            </div>}
+            {status.error && <p className="mt-2 text-sm text-status-error">{t(`${prefix}.errors.${status.error}`, {
+              defaultValue: t('moonrakerPreview.errors.generic'),
+            })}</p>}
+            {showCamera && cameraOpen && <div className="mt-2">
+              <PreviewSnapshot key={getAuthSessionId()} printerId={printer.id} />
+            </div>}
+            {(menu || showCamera) && <div className="mt-auto">
+              <PrinterCardFooter menu={menu}>
+                {showCamera && <Button size="sm" variant="secondary" aria-expanded={cameraOpen}
+                  onClick={() => setCameraOpen((open) => !open)}>
+                  {t(cameraOpen ? 'common.close' : 'camera.snapshot')}
+                </Button>}
+              </PrinterCardFooter>
+            </div>}
+          </>
+        )}
       </PrinterCardScaledContent>
     </Card>
   );
@@ -338,12 +357,13 @@ function RawGcodeProfileForm({ printer, onUpdated }: {
   );
 }
 
-export function PrinterProviderCard({ printer, canManage, canViewCamera, cardSize, viewMode }: {
+export function PrinterProviderCard({ printer, canManage, canViewCamera, cardSize, viewMode, onOpenCompactCard }: {
   printer: PreviewPrinter;
   canManage: boolean;
   canViewCamera: boolean;
   cardSize: number;
   viewMode: ViewMode;
+  onOpenCompactCard?: (id: number) => void;
 }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -365,6 +385,7 @@ export function PrinterProviderCard({ printer, canManage, canViewCamera, cardSiz
   return (
     <>
       <PreviewCard printer={printer} canViewCamera={canViewCamera} cardSize={cardSize} viewMode={viewMode}
+        onOpenCompactCard={onOpenCompactCard}
         onEdit={editable ? () => setEditing(printer) : undefined}
         onRemove={editable ? () => { remove.reset(); setRemoving(true); } : undefined} />
       {editing && <Modal open onClose={closeEditor} closeLabel={t('common.close')} closeDisabled={editingBusy}

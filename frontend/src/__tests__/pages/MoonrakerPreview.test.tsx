@@ -16,7 +16,7 @@ function renderCard(printer: PreviewPrinter, canManage = true, canViewCamera = f
 }
 
 function openEditor() {
-  fireEvent.click(screen.getByRole('button', { name: 'Actions' }));
+  fireEvent.click(screen.getByRole('button', { name: 'More' }));
   fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
 }
 

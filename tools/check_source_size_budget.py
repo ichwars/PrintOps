@@ -104,7 +104,7 @@ FILE_ALLOWLIST = {
     "frontend/src/pages/FileManagerPage.tsx": 2488,
     "frontend/src/pages/InventoryPage.tsx": 2567,
     "frontend/src/pages/ProjectDetailPage.tsx": 1513,
-    "frontend/src/pages/printers/PrinterCard.tsx": 2735,
+    "frontend/src/pages/printers/PrinterCard.tsx": 2697,
     "frontend/src/pages/ProfilesPage.tsx": 2983,
     "frontend/src/pages/QueuePage.tsx": 2829,
     "frontend/src/pages/SettingsPage.tsx": 6140,

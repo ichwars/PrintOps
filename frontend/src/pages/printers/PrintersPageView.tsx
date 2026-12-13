@@ -223,7 +223,7 @@ export function PrintersPage() {
   ], [printers, canReadPreview, overview.enabled, overview.previews, overview.prusalinkEnabled,
     overview.prusalinkPreviews, overview.octoprintEnabled, overview.octoprintPreviews]);
 
-  const linkedPrinterExists = linkedPrinterId !== null && printers?.some(printer => printer.id === linkedPrinterId);
+  const linkedPrinterExists = linkedPrinterId !== null && gridPrinters.some(printer => printer.id === linkedPrinterId);
   useEffect(() => {
     if (linkedPrinterExists && linkedPrinterId !== null) scrollPrinterIntoView(linkedPrinterId);
   }, [linkedPrinterExists, linkedPrinterId, navigationKey, scrollPrinterIntoView]);
@@ -1027,7 +1027,7 @@ export function PrintersPage() {
 
   const renderPrinterCard = (printer: GridPrinter) => isPreviewPrinter(printer) ? (
     <PrinterProviderCard key={printer.id} printer={printer} cardSize={cardSize} viewMode={viewMode}
-      canManage={isAdmin} canViewCamera={hasPermission('camera:view')} />
+      canManage={isAdmin} canViewCamera={hasPermission('camera:view')} onOpenCompactCard={openCompactCard} />
   ) : (
       <PrinterCard
         key={printer.id}

@@ -9,7 +9,7 @@ import { Signal, Clock, RefreshCw, HardDrive, AlertTriangle, Zap, Wrench, Chevro
 import { formatDateOnly, formatETA, formatDuration } from '../../utils/date';
 import { Card, CardContent } from '../../components/Card';
 import { PrinterCardScaledContent } from './PrinterCardTextScale';
-import { PrinterCardModelImage, PrinterCardProgress } from './printer-card-shared';
+import { PrinterCardFooter, PrinterCardModelImage, PrinterCardProgress } from './printer-card-shared';
 import { Button } from '../../components/Button';
 import { filterKnownHMSErrors, isSevereHMSError } from '../../components/HMSErrorModal';
 import { PrinterQueueWidget } from '../../components/PrinterQueueWidget';
@@ -27,7 +27,7 @@ import { FilamentSlotCircle } from '../../components/FilamentSlotCircle';
 import { getColorName } from '../../utils/colors';
 import { QueuePreheatBadge } from '../../components/QueuePreheatBadge';
 import { MODELS_WITH_CHAMBER_FAN, getStatusDisplay, mapModelCode } from './printer-status';
-import { CoverImage, DualNozzleHoverCard, HeaterTemperatureReadings, HeaterThermometer, HumidityIndicator, NozzleBadge, NozzleIcon, NozzleRackCard, NozzleSlotHoverCard, PrinterConnectionIndicator, PrinterPauseDetails, TemperatureIndicator } from './printer-card-visuals';
+import { DualNozzleHoverCard, HeaterTemperatureReadings, HeaterThermometer, HumidityIndicator, NozzleBadge, NozzleIcon, NozzleRackCard, NozzleSlotHoverCard, PrinterConnectionIndicator, PrinterPauseDetails, TemperatureIndicator } from './printer-card-visuals';
 import { IndicatorControlPopover, NozzleTemperatureControlBox } from './printer-toolbar';
 import { RackAmsUnloadAllButton } from './RackAmsUnloadAllButton';
 import { Ams3hDryerDecoration, Ams3hDryerExternalFeed } from './Ams3hDryer';
@@ -36,6 +36,7 @@ import { DRYING_POPOVER_ESTIMATED_HEIGHT, DRYING_POPOVER_WIDTH } from './printer
 import { formatKValue, getEmptySlotKind } from './printer-card-utils';
 import type { PrinterCardProps } from './printer-card-types';
 import { usePrinterCardModel } from './usePrinterCardModel';
+import { PrinterCardJobPanel, PrinterCardSectionTitle } from './PrinterCardJobPanel';
 import { PrinterCardOverlays } from './PrinterCardOverlays';
 import { AiDetectionBadge } from '../../components/AiDetectionBadge';
 import { useCameraViewPreference } from '../../hooks/useCameraViewPreference';
@@ -523,12 +524,7 @@ return (
               </div>
             ) : (
               <>
-                <div className="flex items-center gap-2 mb-2">
-                  <span className="text-[10px] text-bambu-gray font-medium">
-                    {t('printers.status.title', 'Status')}
-                  </span>
-                  <div className="flex-1 h-[2px] bg-bambu-dark-tertiary" />
-                </div>
+                <PrinterCardSectionTitle>{t('printers.status.title', 'Status')}</PrinterCardSectionTitle>
                 <div className="p-3 bg-amber-50 dark:bg-amber-500/10 border border-amber-300 dark:border-amber-500/30 rounded-[10px] flex items-center gap-3">
                   <Wrench className="w-6 h-6 text-amber-600 dark:text-amber-400 shrink-0" />
                   <div className="flex-1 min-w-0">
@@ -568,35 +564,13 @@ return (
                       ? 100
                       : 0;
                 const isActiveCompactPrint = status.state === 'RUNNING' || status.state === 'PAUSE';
-                const compactProgressClass = hasProblem
-                  ? 'bg-status-error'
-                  : status.state === 'PAUSE'
-                    ? 'bg-status-warning'
-                    : 'bg-bambu-green';
-
-                return (
-                  <div className="relative mt-2 flex items-center gap-2">
-                    <div className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-bambu-dark-tertiary">
-                      <div
-                        className={`${compactProgressClass} h-1.5 rounded-full transition-all`}
-                        style={{ width: `${compactProgress}%` }}
-                      />
-                    </div>
-                    <span className={`w-9 shrink-0 text-right text-[11px] leading-none ${isActiveCompactPrint ? 'text-white' : 'text-bambu-gray'}`}>
-                      {isActiveCompactPrint ? `${Math.round(compactProgress)}%` : '---%'}
-                    </span>
-                  </div>
-                );
+                return <PrinterCardProgress compact progress={compactProgress} active={isActiveCompactPrint}
+                  paused={status.state === 'PAUSE'} problem={hasProblem} />;
               })()
             ) : (
               /* Expanded: Full status section */
               <>
-                <div className="flex items-center gap-2 mb-2">
-                  <span className="text-[10px] text-bambu-gray font-medium">
-                    {t('printers.status.title', 'Status')}
-                  </span>
-                  <div className="flex-1 h-[2px] bg-bambu-dark-tertiary" />
-                </div>
+                <PrinterCardSectionTitle>{t('printers.status.title', 'Status')}</PrinterCardSectionTitle>
 
                 {/* Current Print or Idle Placeholder */}
                 {(() => {
@@ -607,7 +581,15 @@ return (
                   const progress = isActivePrint ? (status.progress || 0) : showRetainedPrint ? 100 : 0;
 
                   return (
-                    <div className="p-2 bg-bambu-dark rounded-[10px] relative overflow-hidden">
+                    <PrinterCardJobPanel
+                      activity={getStatusDisplay(status.state, status.stg_cur_name)}
+                      printName={printName}
+                      coverUrl={coverUrl}
+                      progress={progress}
+                      active={Boolean(isActivePrint || showRetainedPrint)}
+                      paused={isActivePrint && status.state === 'PAUSE'}
+                      statusBadge={plateStatusPill}
+                      action={(
                       <button
                         onClick={() => setShowSkipObjectsModal(true)}
                         disabled={!isActivePrint || (status.printable_objects_count ?? 0) < 2 || !hasPermission('printers:control')}
@@ -633,23 +615,9 @@ return (
                           </span>
                         )}
                       </button>
-                      <div className="flex items-stretch gap-2">
-                        <CoverImage
-                          url={coverUrl}
-                          printName={printName || undefined}
-                          className="w-24 h-24 max-[520px]:w-20 max-[520px]:h-20"
-                        />
-                        <div className="flex h-24 max-[520px]:h-20 min-w-0 flex-1 flex-col justify-between pt-1">
-                          <div className="flex min-h-[18px] items-center gap-2 pr-8">
-                            <p className="min-w-0 truncate text-sm text-bambu-gray">{getStatusDisplay(status.state, status.stg_cur_name)}</p>
-                            {plateStatusPill}
-                          </div>
-                          <p className={`min-h-[18px] truncate pr-8 text-sm ${printName ? 'text-white' : 'text-bambu-gray/70'}`}>
-                            {printName || t('printers.noActiveJob', 'No active job')}
-                          </p>
-                          <PrinterCardProgress progress={progress} active={Boolean(isActivePrint || showRetainedPrint)}
-                            paused={isActivePrint && status.state === 'PAUSE'} />
-                          <div className="flex min-h-[16px] items-center gap-2 text-xs text-bambu-gray">
+                      )}
+                      metadata={(
+                        <>
                             {isActivePrint ? (
                               <>
                                 {status.remaining_time != null && status.remaining_time > 0 && (
@@ -688,9 +656,9 @@ return (
                             ) : (
                               <span>{t('printers.readyToPrint')}</span>
                             )}
-                          </div>
-                        </div>
-                      </div>
+                        </>
+                      )}
+                    >
                       <PrinterQueueWidget
                         printerId={printer.id}
                         printerModel={printer.model}
@@ -699,7 +667,7 @@ return (
                         loadedVariants={loadedVariants}
                         variant="panelExtension"
                       />
-                    </div>
+                    </PrinterCardJobPanel>
                   );
                 })()}
               </>
@@ -2677,11 +2645,7 @@ return (
         <PrinterHASensorRow printerId={printer.id} />
 
         {/* Connection Info & Actions */}
-        <div className="pt-4">
-            <div className="mb-3 h-[2px] bg-bambu-dark-tertiary" />
-            <div className="flex items-center justify-between gap-2">
-              {printerActionsMenu}
-              <div className="flex items-center justify-end gap-2 flex-wrap">
+        <PrinterCardFooter menu={printerActionsMenu}>
                 <CameraLaunchButton printerId={printer.id} printerName={printer.name} serialNumber={printer.serial_number}
                   fallback={cameraViewMode} contentMode={cameraPreference.mode} ready={cameraPreference.ready}
                   connected={!!status?.connected} permitted={hasPermission('camera:view')}
@@ -2722,9 +2686,7 @@ return (
                     {t('common.print')}
                   </Button>
                 )}
-              </div>
-            </div>
-        </div>
+        </PrinterCardFooter>
           </div>
         )}
       </PrinterCardScaledContent>
