@@ -8,19 +8,19 @@ type OptionConfig = {
   key: keyof PrintOptionsType;
   label: string;
   desc: string;
-  dualNozzleOnly?: boolean;
+  requiresNozzleOffset?: boolean;
 };
 
 /**
  * Print options toggle panel with collapsible UI.
  * Shows bed levelling, flow/vibration calibration, layer inspection, timelapse,
- * and (for dual-nozzle printers only) nozzle offset calibration.
+ * and (for supported printer models) nozzle offset calibration.
  */
 export function PrintOptionsPanel({
   options,
   onChange,
   defaultExpanded = false,
-  showDualNozzleOptions = false,
+  showNozzleOffsetCali = false,
 }: PrintOptionsProps) {
   const { t } = useTranslation();
   const [isExpanded, setIsExpanded] = useState(defaultExpanded);
@@ -34,10 +34,10 @@ export function PrintOptionsPanel({
     { key: 'vibration_cali', label: t('settings.defaultVibrationCali'), desc: t('settings.defaultVibrationCaliDesc') },
     { key: 'layer_inspect', label: t('settings.defaultLayerInspect'), desc: t('settings.defaultLayerInspectDesc') },
     { key: 'timelapse', label: t('settings.defaultTimelapse'), desc: t('settings.defaultTimelapseDesc') },
-    { key: 'nozzle_offset_cali', label: t('settings.defaultNozzleOffsetCali'), desc: t('settings.defaultNozzleOffsetCaliDesc'), dualNozzleOnly: true },
+    { key: 'nozzle_offset_cali', label: t('settings.defaultNozzleOffsetCali'), desc: t('settings.defaultNozzleOffsetCaliDesc'), requiresNozzleOffset: true },
   ];
 
-  const visibleOptions = printOptionsConfig.filter(o => !o.dualNozzleOnly || showDualNozzleOptions);
+  const visibleOptions = printOptionsConfig.filter(o => !o.requiresNozzleOffset || showNozzleOffsetCali);
 
   const handleToggle = (key: keyof PrintOptionsType) => {
     onChange({ ...options, [key]: !options[key] });

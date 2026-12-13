@@ -4718,7 +4718,7 @@ export default {
     defaultTimelapse: 'Time-lapse',
     defaultTimelapseDesc: 'Enregistrer une vidéo timelapse',
     defaultNozzleOffsetCali: 'Calibration du décalage des buses',
-    defaultNozzleOffsetCaliDesc: 'Calibrer les décalages entre les buses',
+    defaultNozzleOffsetCaliDesc: 'Calibrer les décalages entre les hotends',
     tempFanPresetsTitle: 'Préréglages de température et de ventilateur',
     tempFanPresetsDescription: 'Personnalisez les valeurs de sélection rapide affichées dans les fenêtres contextuelles de température et de vitesse du ventilateur de la carte imprimante. Le bouton Arrêt est toujours affiché.',
     tempFanPresetsNozzle: 'Température de la buse',

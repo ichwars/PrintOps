@@ -4963,7 +4963,7 @@ export default {
     defaultTimelapse: 'タイムラプス',
     defaultTimelapseDesc: 'タイムラプス動画を記録',
     defaultNozzleOffsetCali: 'ノズルオフセットキャリブレーション',
-    defaultNozzleOffsetCaliDesc: 'エクストルーダー間のノズルオフセットを校正',
+    defaultNozzleOffsetCaliDesc: 'ホットエンド間のオフセットを校正',
     tempFanPresetsTitle: '温度・ファンプリセット',
     tempFanPresetsDescription: 'プリンターカードの温度およびファン速度ポップオーバーに表示されるクイック選択値をカスタマイズします。オフボタンは常に表示されます。',
     tempFanPresetsNozzle: 'ノズル温度',

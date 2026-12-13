@@ -4965,7 +4965,7 @@ export default {
     defaultTimelapse: '延时摄影',
     defaultTimelapseDesc: '录制延时摄影视频',
     defaultNozzleOffsetCali: '喷嘴偏移校准',
-    defaultNozzleOffsetCaliDesc: '校准两个挤出机之间的喷嘴偏移',
+    defaultNozzleOffsetCaliDesc: '校准热端之间的偏移',
     tempFanPresetsTitle: '温度与风扇预设',
     tempFanPresetsDescription: '自定义打印机卡片温度和风扇速度弹出框中显示的快速选择值。"关闭"按钮始终显示。',
     tempFanPresetsNozzle: '喷嘴温度',

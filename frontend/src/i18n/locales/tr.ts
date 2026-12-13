@@ -4967,7 +4967,7 @@ export default {
     defaultTimelapse: 'Zaman Atlamalı Video',
     defaultTimelapseDesc: 'Zaman atlamalı video kaydet',
     defaultNozzleOffsetCali: 'Nozül Ofset Kalibrasyonu',
-    defaultNozzleOffsetCaliDesc: 'Ekstrüderler arasındaki nozül ofsetlerini kalibre et',
+    defaultNozzleOffsetCaliDesc: 'Hotendler arasındaki ofsetleri kalibre et',
     tempFanPresetsTitle: 'Sıcaklık ve Fan Ön Ayarları',
     tempFanPresetsDescription: 'Yazıcı kartı sıcaklık ve fan hızı pencerelerinde gösterilen hızlı seçim değerlerini özelleştirin. Kapalı düğmesi her zaman gösterilir.',
     tempFanPresetsNozzle: 'Nozül sıcaklığı',

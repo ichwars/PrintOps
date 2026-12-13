@@ -9,6 +9,7 @@ import { ConfirmModal } from '../ConfirmModal';
 import { NumberField } from '../ui';
 import { buildLoadedFilaments, useFilamentMapping } from '../../hooks/useFilamentMapping';
 import { useMultiPrinterFilamentMapping } from '../../hooks/useMultiPrinterFilamentMapping';
+import { supportsNozzleOffsetCali } from '../../utils/printer';
 import { getBedTypeInfo } from '../../utils/bedType';
 import { effectivePreferLowest, filamentTypesCompatible } from '../../utils/amsHelpers';
 import { FilamentMapping } from './FilamentMapping';
@@ -1060,22 +1061,9 @@ export function PrintModal(props: PrintModalProps) {
     && (isCrossModel || !!targetModel)
     && !!effectiveAvailableFilaments
     && effectiveAvailableFilaments.length > 0;
-  // Dual-nozzle gate for the Nozzle Offset Calibration toggle (#1682).
-  // Mirrors backend `DUAL_NOZZLE_MODELS` so model-based assignment can show
-  // the toggle without a specific printer selected. For printer-mode we rely
-  // on the canonical `nozzle_count` field auto-detected from MQTT.
-  const DUAL_NOZZLE_MODELS = useMemo(
-    () => new Set(['H2D', 'H2DPRO', 'H2C', 'X2D']),
-    [],
-  );
-  const showDualNozzleOptions = useMemo(() => {
-    if (assignmentMode === 'model') {
-      if (!targetModel) return false;
-      return DUAL_NOZZLE_MODELS.has(targetModel.toUpperCase().replace(/[\s-]/g, ''));
-    }
-    if (!printers || selectedPrinters.length === 0) return false;
-    return selectedPrinters.some(id => printers.find(p => p.id === id)?.nozzle_count === 2);
-  }, [assignmentMode, targetModel, printers, selectedPrinters, DUAL_NOZZLE_MODELS]);
+  const showNozzleOffsetCali = assignmentMode === 'model'
+    ? supportsNozzleOffsetCali({ model: targetModel })
+    : (printers ?? []).some(printer => selectedPrinters.includes(printer.id) && supportsNozzleOffsetCali(printer));
 
   return (
     <div
@@ -1340,7 +1328,7 @@ export function PrintModal(props: PrintModalProps) {
                 options={printOptions}
                 onChange={setPrintOptions}
                 defaultExpanded={!!initialSelectedPrinterIds?.length}
-                showDualNozzleOptions={showDualNozzleOptions}
+                showNozzleOffsetCali={showNozzleOffsetCali}
               />
             )}
 

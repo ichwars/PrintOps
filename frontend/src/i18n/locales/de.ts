@@ -5006,7 +5006,7 @@ export default {
     defaultTimelapse: 'Zeitraffer',
     defaultTimelapseDesc: 'Zeitraffervideo aufnehmen',
     defaultNozzleOffsetCali: 'Düsenversatz-Kalibrierung',
-    defaultNozzleOffsetCaliDesc: 'Düsenversatz zwischen Extrudern kalibrieren',
+    defaultNozzleOffsetCaliDesc: 'Versatz zwischen den Hotends kalibrieren',
     tempFanPresetsTitle: 'Temperatur- und Lüfter-Vorgaben',
     tempFanPresetsDescription: 'Passen Sie die Schnellwahlwerte in den Temperatur- und Lüfter-Popovers der Druckerkarte an. Die Aus-Schaltfläche wird immer angezeigt.',
     tempFanPresetsNozzle: 'Düsentemperatur',

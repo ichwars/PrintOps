@@ -24,6 +24,8 @@ Am H3C erscheint **Alle entladen** in der Karte des AMS 3H, sobald dessen Filame
 
 Am P3C zeigt die AMS-3P-Karte sieben Slots in zwei Reihen. Wähle einen Slot zum Laden oder Entladen oder nutze **Alle entladen** für die tatsächlich bestückten Hotends. Filament von Hand zuführen oder zurückziehen, sobald der Drucker dazu auffordert.
 
+Beim H3C und P3C aktiviert **Düsenversatzkalibrierung** in den Druckoptionen den Automatikmodus des Druckers. Die Vorgabe für neue Aufträge steht in den Druckeinstellungen.
+
 ### Kamera, WLED und Profilvorgaben
 
 In der Kamerawand lassen sich Steuerelemente bei Bedarf oder dauerhaft einblenden. Angemeldete Bediener sehen die für sie erlaubten Aktionen. Der Kioskzugang dient der Anzeige. Druckerstörungen werden nach einem Neustart weiterhin entprellt. Bei Supportexporten bleibt die Modellbezeichnung lesbar.
@@ -55,6 +57,8 @@ The H3C has nine AMS 3H slots and per-hotend external inputs. Slicer jobs submit
 On the H3C, **Unload all** appears on an AMS 3H card when its filament has reached at least one hotend. The printer and the AMS must be idle. Confirm, stay by the printer, and pull the filament back by hand when the printer prompts you.
 
 The P3C AMS 3P card shows seven slots in two rows. Select a slot to load or unload, or use **Unload all** for hotends that currently hold filament. Feed or pull filament by hand when the printer prompts you.
+
+On the H3C and P3C, enabling **Nozzle offset calibration** in the print options requests the printer’s automatic mode. Set the default for new jobs in the print settings.
 
 ### Cameras, WLED and profile defaults
 
