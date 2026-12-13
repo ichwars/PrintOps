@@ -4,9 +4,9 @@ from dataclasses import dataclass, field
 from math import isfinite
 from typing import TYPE_CHECKING
 
-from backend.app.services.ams3h_unload import Ams3hUnloadReports
 from backend.app.services.drying_telemetry import DryingTelemetry
 from backend.app.services.material_feed_evidence import MaterialFeedEvidence
+from backend.app.services.rack_ams_unload import RackAmsReports
 
 
 @dataclass
@@ -156,7 +156,7 @@ class PrinterState:
     pause_tracking: "PauseTracking | None" = None
     connection_generation: int = 0
     material_feed_evidence: MaterialFeedEvidence = field(default_factory=MaterialFeedEvidence, repr=False)
-    ams3h_unload_reports: Ams3hUnloadReports = field(default_factory=Ams3hUnloadReports, repr=False)
+    rack_ams_reports: RackAmsReports = field(default_factory=RackAmsReports, repr=False)
     connected: bool = False
     state: str = "unknown"
     plate_detection_paused: bool = False

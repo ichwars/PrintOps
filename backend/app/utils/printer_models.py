@@ -367,6 +367,11 @@ def has_ams3h(model: str | None) -> bool:
     return _model_key(model) in AMS3H_MODELS
 
 
+def has_ams3p(model: str | None) -> bool:
+    """True for the P3C, which uses the seven-slot AMS 3P."""
+    return _model_key(model) in ("P3C", "N11")
+
+
 def usage_progress(
     model: str | None,
     progress: float | int | None,

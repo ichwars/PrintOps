@@ -23,13 +23,14 @@ export const AmsType = {
   N3S: 4, // AMS-HT
   AMS_LITE_MIXED: 5, // the A2L's AMS Lite
   ZMULTI_A: 6, // AMS 3H
-  ZMULTI_B: 7, // AMS-B
+  ZMULTI_B: 7, // AMS 3P
 } as const;
 
 const RACK_TRAY_BASE: Record<number, number> = { [AmsType.ZMULTI_A]: 28, [AmsType.ZMULTI_B]: 37 };
 const AMS_LITE_MIXED_TRAY_BASE = 24;
 /** One rack AMS slot per hotend of the rack, nine on the H3C. */
 export const RACK_SLOT_COUNT = 9;
+const AMS3P_SLOT_COUNT = 7;
 // The H3C reports its AMS 3H as unit 32; read only when a unit's type or the AMS data is missing.
 const AMS3H_UNIT_ID = 32;
 // For callers with no live status only (see trayLayoutOf).
@@ -44,6 +45,10 @@ export function isRackAms(amsType: number | null | undefined): boolean {
   return amsType === AmsType.ZMULTI_A || amsType === AmsType.ZMULTI_B;
 }
 
+export function rackSlotCount(amsType: number): number {
+  return amsType === AmsType.ZMULTI_B ? AMS3P_SLOT_COUNT : RACK_SLOT_COUNT;
+}
+
 export function isAmsHtId(amsId: number): boolean {
   return amsId >= 128 && amsId <= 135;
 }
@@ -54,6 +59,7 @@ export function unitAmsType(amsId: number, explicit?: number | null): number {
   if (typeof explicit === 'number' && explicit > AmsType.EXT_SPOOL && explicit <= AmsType.ZMULTI_B) return explicit;
   if (amsId >= 128) return AmsType.N3S;
   if (amsId === AMS3H_UNIT_ID) return AmsType.ZMULTI_A;
+  if (amsId === 33) return AmsType.ZMULTI_B;
   return AmsType.AMS;
 }
 
@@ -135,7 +141,7 @@ export function locateTray(layout: TrayLayout | null | undefined, trayId: number
   const rackUnits = units.filter((unit) => isRackAms(unit.type));
   for (const unit of rackUnits) {
     const base = RACK_TRAY_BASE[unit.type];
-    if (trayId >= base && trayId < base + RACK_SLOT_COUNT) return [unit.id, trayId - base];
+    if (trayId >= base && trayId < base + rackSlotCount(unit.type)) return [unit.id, trayId - base];
   }
   const ams3hBase = RACK_TRAY_BASE[AmsType.ZMULTI_A];
   if (rackUnits.length === 0 && !units.some((unit) => unit.id === 7) && trayId >= ams3hBase && trayId < ams3hBase + RACK_SLOT_COUNT) {

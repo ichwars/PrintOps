@@ -285,7 +285,7 @@ export const printersFilesMethods = {
       { method: 'POST' }
     ),
 
-  unloadAllAms3h: (printerId: number, amsId: number) =>
+  unloadAllRackAms: (printerId: number, amsId: number) =>
     request<{ success: boolean; count: number }>(`/printers/${printerId}/ams/unload-all?ams_id=${amsId}`, {
       method: 'POST',
     }),

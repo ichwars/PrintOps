@@ -6,20 +6,21 @@ import { api } from '../../api/client';
 import { ConfirmModal } from '../../components/ConfirmModal';
 import { useToast } from '../../contexts/ToastContext';
 
-interface Ams3hUnloadAllButtonProps {
+interface RackAmsUnloadAllButtonProps {
   printerId: number;
   amsId: number;
   disabled: boolean;
+  unit: string;
 }
 
-export function Ams3hUnloadAllButton({ printerId, amsId, disabled }: Ams3hUnloadAllButtonProps) {
+export function RackAmsUnloadAllButton({ printerId, amsId, disabled, unit }: RackAmsUnloadAllButtonProps) {
   const { t } = useTranslation();
   const { showToast } = useToast();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const unload = useMutation({
-    mutationFn: () => api.unloadAllAms3h(printerId, amsId),
+    mutationFn: () => api.unloadAllRackAms(printerId, amsId),
     onSuccess: () => {
-      showToast(t('printers.toast.unloadAllAms3h'), 'warning');
+      showToast(t('printers.toast.unloadAllAms3h', { unit }), 'warning');
       setConfirmOpen(false);
     },
     onError: (error) => {
@@ -42,7 +43,7 @@ export function Ams3hUnloadAllButton({ printerId, amsId, disabled }: Ams3hUnload
       {confirmOpen && createPortal(
         <ConfirmModal
           title={t('printers.ams.unloadAllTitle')}
-          message={t('printers.ams.unloadAllMessage')}
+          message={t('printers.ams.unloadAllMessage', { unit })}
           confirmText={label}
           variant="warning"
           confirmDisabled={disabled}

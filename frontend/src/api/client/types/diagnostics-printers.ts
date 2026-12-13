@@ -293,6 +293,8 @@ export interface AMSTray {
   drying_temp: number | null;      // RFID-recommended drying temp
   drying_time: number | null;      // RFID-recommended drying time (hours)
   state: number | null;            // AMS tray state: 9=empty, 10=spool present not loaded, 11=loaded
+  hotend_installed?: boolean | null;
+  in_hotend?: boolean | null;
   exists?: boolean | null;         // Physical spool presence from tray_exist_bits, if available
 }
 

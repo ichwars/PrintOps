@@ -96,7 +96,7 @@ from backend.app.services.skip_object_verification import (
     publish_skip_objects,
 )
 from backend.app.utils.paho_teardown import drop_previous_connection_commands, retire_paho_client
-from backend.app.utils.printer_models import has_ams3h, is_dual_nozzle_model
+from backend.app.utils.printer_models import has_ams3h, has_ams3p, is_dual_nozzle_model
 from backend.app.utils.tray_ids import (
     RACK_SLOT_COUNT,
     AmsType,
@@ -832,8 +832,8 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
                 logger.debug("[%s] Found xcam inside print data: %s", self.serial_number, print_data["xcam"])
                 self._parse_xcam_data(print_data["xcam"])
 
-            if live_report and has_ams3h(self.model):
-                self.state.ams3h_unload_reports.observe(self.state.connection_generation, print_data)
+            if live_report and (has_ams3h(self.model) or has_ams3p(self.model)):
+                self.state.rack_ams_reports.observe(self.state.connection_generation, print_data)
             if "gcode_state" in print_data:
                 logger.debug(
                     f"[{self.serial_number}] Received gcode_state: {print_data.get('gcode_state')}, "
@@ -4432,8 +4432,8 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
         """Load AMS 3H slot ``tray_id`` into its own hotend, or unload that hotend.
 
         As Studio 02.09 sends it for a direct-connected rack (PageFilament.cpp):
-        load targets 32 at slot k, unload 255 at slot 255 - k (the feeder to
-        retract). The AMS 3H can't rewind: an unload ends with a hand pull.
+        Load targets the rack unit at slot k. Unload targets 255 at slot 255 - k.
+        The printer prompts for the hand feed or pull when needed.
         """
         client = self._client
         rack = self._rack_tray(tray_id)
@@ -4456,9 +4456,10 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
         }
         command_json = json.dumps(command)
         logger.info(
-            "[%s] Publishing ams_change_filament (%s, AMS 3H slot %d): %s",
+            "[%s] Publishing ams_change_filament (%s, AMS %d slot %d): %s",
             self.serial_number,
             "load" if load else "unload",
+            ams_id,
             slot + 1,
             command_json,
         )
@@ -4487,11 +4488,10 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
             logger.warning("[%s] Cannot load filament: not connected", self.serial_number)
             return False
         if self.tray_layout.rack_units:
-            # Only an AMS 3H slot can be loaded: an external input or an AMS-B
-            # can't feed itself (Studio's CanAutoFeed).
+            # AMS 3P has no feeder motor. A load asks for hand feed.
             rack = self._rack_tray(tray_id)
-            if rack is None or self.tray_layout.ams_type(rack[0]) != AmsType.ZMULTI_A:
-                logger.warning("[%s] Load: tray %s is not an AMS 3H slot", self.serial_number, tray_id)
+            if rack is None or (self.tray_layout.ams_type(rack[0]) == AmsType.ZMULTI_B and not has_ams3p(self.model)):
+                logger.warning("[%s] Load: tray %s is not a supported rack slot", self.serial_number, tray_id)
                 return False
             if not self.rack_tray_has_filament(tray_id):
                 logger.warning("[%s] Load: AMS 3H slot %d has no filament", self.serial_number, rack[1] + 1)

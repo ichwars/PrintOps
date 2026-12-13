@@ -22,6 +22,8 @@ Der H3C verwendet neun Plätze im AMS 3H und externe Eingänge je Hotend. Auch �
 
 Am H3C erscheint **Alle entladen** in der Karte des AMS 3H, sobald dessen Filament mindestens ein Hotend erreicht hat. Drucker und AMS müssen bereit sein. Den Vorgang bestätigen, beim Drucker bleiben und das Filament von Hand zurückziehen, sobald der Drucker dazu auffordert.
 
+Am P3C zeigt die AMS-3P-Karte sieben Slots in zwei Reihen. Wähle einen Slot zum Laden oder Entladen oder nutze **Alle entladen** für die tatsächlich bestückten Hotends. Filament von Hand zuführen oder zurückziehen, sobald der Drucker dazu auffordert.
+
 ### Kamera, WLED und Profilvorgaben
 
 In der Kamerawand lassen sich Steuerelemente bei Bedarf oder dauerhaft einblenden. Angemeldete Bediener sehen die für sie erlaubten Aktionen. Der Kioskzugang dient der Anzeige. Druckerstörungen werden nach einem Neustart weiterhin entprellt. Bei Supportexporten bleibt die Modellbezeichnung lesbar.
@@ -51,6 +53,8 @@ Partial A1 and A1 mini updates retain previously reported external spool fields.
 The H3C has nine AMS 3H slots and per-hotend external inputs. Slicer jobs submitted through a virtual printer bound to that H3C retain the selected external input. Use the displayed slot number when assigning spools. The printer reports which slots share its drying zone. The printer card shows the mounted hotend temperature. Model-specific calendar maintenance starts on the date the printer was added. On H2C the nozzle display shows usage hours when the firmware reports them. The [hardware acceptance guide](hardware-acceptance.md) tracks H2C dispatch and P2S/X1C calibration verification.
 
 On the H3C, **Unload all** appears on an AMS 3H card when its filament has reached at least one hotend. The printer and the AMS must be idle. Confirm, stay by the printer, and pull the filament back by hand when the printer prompts you.
+
+The P3C AMS 3P card shows seven slots in two rows. Select a slot to load or unload, or use **Unload all** for hotends that currently hold filament. Feed or pull filament by hand when the printer prompts you.
 
 ### Cameras, WLED and profile defaults
 

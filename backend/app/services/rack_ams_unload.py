@@ -1,4 +1,4 @@
-"""Bulk unloading for a single AMS 3H on the H3C."""
+"""Fresh rack-AMS telemetry and bulk unloading."""
 
 import json
 from dataclasses import dataclass, field
@@ -7,7 +7,8 @@ from typing import TYPE_CHECKING
 from paho.mqtt.client import MQTT_ERR_SUCCESS
 
 from backend.app.services.bambu_ams_telemetry import _mqtt_int
-from backend.app.utils.tray_ids import RACK_SLOT_COUNT, AmsType
+from backend.app.utils.printer_models import has_ams3p
+from backend.app.utils.tray_ids import AMS3P_SLOT_COUNT, RACK_SLOT_COUNT, AmsType
 
 if TYPE_CHECKING:
     from backend.app.services.bambu_mqtt import BambuMQTTClient
@@ -17,21 +18,32 @@ TRAY_IN_HOTEND = 27  # State 26 holds the filament at the inlet.
 
 
 @dataclass
-class Ams3hUnloadReports:
+class RackAmsReports:
     """Track only status and tray states observed on the current connection."""
 
     generation: int = -1
     print_state: str | None = None
     trays: dict[tuple[int, int], int] = field(default_factory=dict)
+    nozzle_feeds: dict[int, int | None] = field(default_factory=dict)
 
     def observe(self, generation: int, data: dict) -> None:
         if self.generation != generation:
             self.print_state = None
             self.trays.clear()
+            self.nozzle_feeds.clear()
             self.generation = generation
         if "gcode_state" in data:
             value = data["gcode_state"]
             self.print_state = value if isinstance(value, str) else None
+        device = data.get("device")
+        nozzle = device.get("nozzle") if isinstance(device, dict) else None
+        info = nozzle.get("info") if isinstance(nozzle, dict) else None
+        if isinstance(info, list):
+            if not info:
+                self.nozzle_feeds.clear()
+            for item in info:
+                if isinstance(item, dict) and (rack_position := _mqtt_int(item.get("addr_id"))) is not None:
+                    self.nozzle_feeds[rack_position] = _mqtt_int(item.get("snow"))
         ams = data.get("ams")
         units = ams.get("ams") if isinstance(ams, dict) else ams
         if not isinstance(units, list):
@@ -53,22 +65,37 @@ class Ams3hUnloadReports:
 
 def bulk_unload_ready(printer: "BambuMQTTClient") -> bool:
     state = printer.state
-    reports = state.ams3h_unload_reports
+    reports = state.rack_ams_reports
     return (
         state.connected
         and state.connection_generation == reports.generation
         and state.state in AMS_UNLOAD_IDLE_STATES
         and reports.print_state in AMS_UNLOAD_IDLE_STATES
-        and state.ams_status_main == 0
+        and (state.ams_status == 0 if has_ams3p(printer.model) else state.ams_status_main == 0)
     )
+
+
+def ams3p_hotends(reports: RackAmsReports, generation: int) -> dict[int, int | None]:
+    return reports.nozzle_feeds.copy() if reports.generation == generation else {}
+
+
+def ams3p_loaded_slots(reports: RackAmsReports, generation: int, ams_id: int) -> list[int]:
+    return [
+        slot
+        for slot, feed in sorted(ams3p_hotends(reports, generation).items())
+        if 0 <= slot < AMS3P_SLOT_COUNT and feed == ((ams_id << 8) | slot)
+    ]
 
 
 def rack_loaded_slots(printer: "BambuMQTTClient", ams_id: int) -> list[int]:
     """Return unique, explicitly loaded slots on the selected AMS 3H."""
     state = printer.state
-    reports = state.ams3h_unload_reports
-    if reports.generation != state.connection_generation or printer._rack_ams_type(ams_id) != AmsType.ZMULTI_A:
+    reports = state.rack_ams_reports
+    kind = printer._rack_ams_type(ams_id)
+    if reports.generation != state.connection_generation or kind is None:
         return []
+    if kind == AmsType.ZMULTI_B:
+        return ams3p_loaded_slots(reports, state.connection_generation, ams_id)
     return sorted(
         slot
         for (unit_id, slot), tray_state in reports.trays.copy().items()
@@ -76,7 +103,7 @@ def rack_loaded_slots(printer: "BambuMQTTClient", ams_id: int) -> list[int]:
     )
 
 
-def unload_ams3h(printer: "BambuMQTTClient", ams_id: int) -> int:
+def unload_rack_ams(printer: "BambuMQTTClient", ams_id: int) -> int:
     """Publish the confirmed bulk command and return the number of addressed slots."""
     transport = printer._client
     if transport is None or not bulk_unload_ready(printer):
