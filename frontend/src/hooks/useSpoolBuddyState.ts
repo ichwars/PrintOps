@@ -13,6 +13,20 @@ export interface MatchedSpool {
   weight_used: number;
 }
 
+export interface UnknownTagData {
+  material: string;
+  subtype?: string | null;
+  color_name?: string | null;
+  rgba?: string | null;
+  extra_colors?: string | null;
+  effect_type?: string | null;
+  brand?: string | null;
+  label_weight?: number | null;
+  core_weight?: number | null;
+  nozzle_temp_min?: number | null;
+  nozzle_temp_max?: number | null;
+}
+
 export interface SpoolBuddyState {
   weight: number | null;
   weightStable: boolean;
@@ -20,6 +34,7 @@ export interface SpoolBuddyState {
   matchedSpool: MatchedSpool | null;
   unknownTagUid: string | null;
   unknownTrayUuid: string | null;
+  unknownTagData: UnknownTagData | null;
   deviceOnline: boolean;
   deviceId: string | null;
 }
@@ -27,7 +42,7 @@ export interface SpoolBuddyState {
 type Action =
   | { type: 'WEIGHT_UPDATE'; weight: number; stable: boolean; rawAdc: number; deviceId: string }
   | { type: 'TAG_MATCHED'; spool: MatchedSpool; deviceId: string }
-  | { type: 'UNKNOWN_TAG'; tagUid: string; trayUuid: string | null; deviceId: string }
+  | { type: 'UNKNOWN_TAG'; tagUid: string; trayUuid: string | null; tagData: UnknownTagData | null; deviceId: string }
   | { type: 'TAG_REMOVED'; deviceId: string }
   | { type: 'DEVICE_ONLINE'; deviceId: string }
   | { type: 'DEVICE_OFFLINE'; deviceId: string };
@@ -39,6 +54,7 @@ const initialState: SpoolBuddyState = {
   matchedSpool: null,
   unknownTagUid: null,
   unknownTrayUuid: null,
+  unknownTagData: null,
   deviceOnline: false,
   deviceId: null,
 };
@@ -61,6 +77,7 @@ function reducer(state: SpoolBuddyState, action: Action): SpoolBuddyState {
         matchedSpool: action.spool,
         unknownTagUid: null,
         unknownTrayUuid: null,
+        unknownTagData: null,
         deviceId: action.deviceId,
       };
     case 'UNKNOWN_TAG':
@@ -69,6 +86,7 @@ function reducer(state: SpoolBuddyState, action: Action): SpoolBuddyState {
         matchedSpool: null,
         unknownTagUid: action.tagUid,
         unknownTrayUuid: action.trayUuid ?? null,
+        unknownTagData: action.tagData,
         deviceId: action.deviceId,
       };
     case 'TAG_REMOVED':
@@ -77,6 +95,7 @@ function reducer(state: SpoolBuddyState, action: Action): SpoolBuddyState {
         matchedSpool: null,
         unknownTagUid: null,
         unknownTrayUuid: null,
+        unknownTagData: null,
       };
     case 'DEVICE_ONLINE':
       return {
@@ -154,6 +173,7 @@ export function useSpoolBuddyState(deviceId?: string | null) {
       type: 'UNKNOWN_TAG',
       tagUid: detail.tag_uid ?? detail.data?.tag_uid ?? '',
       trayUuid: detail.tray_uuid ?? detail.data?.tray_uuid ?? null,
+      tagData: detail.tag_data ?? detail.data?.tag_data ?? null,
       deviceId: detail.device_id ?? detail.data?.device_id ?? '',
     });
   }, [fromOtherDevice]);

@@ -168,6 +168,7 @@ class APIClient:
         tray_uuid: str | None = None,
         sak: int | None = None,
         tag_type: str | None = None,
+        ndef_hex: str | None = None,
     ) -> dict | None:
         return await self._post(
             "/nfc/tag-scanned",
@@ -177,6 +178,7 @@ class APIClient:
                 "tray_uuid": tray_uuid,
                 "sak": sak,
                 "tag_type": tag_type,
+                **({"ndef_hex": ndef_hex} if ndef_hex is not None else {}),
             },
         )
 

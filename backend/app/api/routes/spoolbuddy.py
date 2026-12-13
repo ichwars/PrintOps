@@ -11,12 +11,17 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
 
 import httpx
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.api.routes.spoolbuddy_load import router as weighed_load_router
-from backend.app.core.auth import RequirePermissionIfAuthEnabled
+from backend.app.core.auth import (
+    OwnershipAccess,
+    RequirePermissionIfAuthEnabled,
+    api_key_allows_permission,
+    require_permission_with_key,
+)
 from backend.app.core.database import DB_SESSION
 from backend.app.core.permissions import Permission
 from backend.app.core.websocket import ws_manager
@@ -45,6 +50,7 @@ from backend.app.schemas.spoolbuddy import (
 )
 from backend.app.services.inventory_mode import spoolman_owns_assignments
 from backend.app.services.spool_tag_matcher import get_spool_by_tag
+from backend.app.services.spoolbuddy_ndef import decode_spoolbuddy_ndef
 from backend.app.services.spoolman import SpoolmanClientError, SpoolmanNotFoundError, SpoolmanUnavailableError
 
 logger = logging.getLogger(__name__)
@@ -383,7 +389,7 @@ async def device_heartbeat(
 async def nfc_tag_scanned(
     req: TagScannedRequest,
     db: AsyncSession = DB_SESSION,
-    _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_UPDATE),
+    access: OwnershipAccess = Depends(require_permission_with_key(Permission.INVENTORY_UPDATE)),
 ):
     """RPi reports NFC tag detected — lookup spool and broadcast.
 
@@ -504,6 +510,11 @@ async def nfc_tag_scanned(
             logger.info("SpoolBuddy tag matched (local): %s -> spool %d", req.tag_uid, spool.id)
             return {"status": "ok", "matched": True, "spool_id": spool.id}
 
+    preview: dict = {}
+    if req.ndef_hex and not req.raw_blocks:
+        decoded = decode_spoolbuddy_ndef(bytes.fromhex(req.ndef_hex))
+        preview = {"tag_data": decoded.data if decoded else None, "tag_format": decoded.tag_format if decoded else None}
+
     await ws_manager.broadcast(
         {
             "type": "spoolbuddy_unknown_tag",
@@ -512,6 +523,7 @@ async def nfc_tag_scanned(
             "tray_uuid": req.tray_uuid,
             "sak": req.sak,
             "tag_type": req.tag_type,
+            **preview,
         }
     )
     logger.info(
@@ -523,7 +535,12 @@ async def nfc_tag_scanned(
         req.tag_type,
         req.sak,
     )
-    return {"status": "ok", "matched": False, "spool_id": None}
+    can_read_inventory = (
+        access.user.has_permission(Permission.INVENTORY_READ.value)
+        if access.user is not None
+        else access.api_key is None or api_key_allows_permission(access.api_key, Permission.INVENTORY_READ)
+    )
+    return {"status": "ok", "matched": False, "spool_id": None, **(preview if can_read_inventory else {})}
 
 
 @router.post("/nfc/tag-removed")

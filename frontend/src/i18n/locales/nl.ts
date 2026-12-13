@@ -9900,6 +9900,8 @@ export default {
 
       "cancel": "Annuleren",
       "quickAddHint": "Voeg voor het beste resultaat de spoel eerst toe via de PrintOps-webinterface met materiaal, kleur en merk. Gebruik daarna hier 'Spoel toewijzen' om de NFC-tag toe te wijzen.",
+      "quickAddSpoolmanTag": "Spoolman slaat het materiaal, merk, de kleur en het gewicht op.",
+      "quickAddFromTag": "Voeg de spoel toe met de gegevens van het NFC-label.",
       "quickAddDesc": "Hiermee maak je een eenvoudige PLA-spoel aan met deze NFC-tag. Je kunt de details later in PrintOps bewerken.",
       "addAnyway": "Toch toevoegen",
     },

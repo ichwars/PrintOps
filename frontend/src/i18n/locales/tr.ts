@@ -9755,6 +9755,8 @@ useEmbeddedHint: 'Yukarıdaki profiller yerine tasarımcının ayarlarıyla (duv
 
       "cancel": "İptal",
       "quickAddHint": "For best results, add the spool in the PrintOps web interface first (with material, color, brand), then use \"Assign Spool\" here to assign the NFC tag.",
+      "quickAddSpoolmanTag": "Spoolman malzemeyi, markayı, rengi ve ağırlığı kaydeder.",
+      "quickAddFromTag": "Makarayı NFC etiketinden okunan bilgilerle ekleyin.",
       "quickAddDesc": "This will create a basic PLA spool entry with this NFC tag. You can edit the details later in PrintOps.",
       "addAnyway": "Add Anyway",
     },

@@ -4,6 +4,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+from backend.app.utils.nfc_type2 import MAX_NTAG_DATA_BYTES
+
 # --- Device schemas ---
 
 
@@ -96,6 +98,13 @@ class TagScannedRequest(BaseModel):
     sak: int | None = None
     tag_type: str | None = Field(None, max_length=50)
     raw_blocks: dict | None = None
+    ndef_hex: str | None = Field(
+        None,
+        strict=True,
+        max_length=MAX_NTAG_DATA_BYTES * 2,
+        pattern=r"^(?:[0-9A-Fa-f]{2})*$",
+        description="NTAG user data starting at page 4, encoded as hexadecimal byte pairs.",
+    )
 
 
 class TagRemovedRequest(BaseModel):

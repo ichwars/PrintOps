@@ -25,6 +25,10 @@ All notable changes to PrintOps will be documented in this file.
 
 - The queue sends the complete virtual filament mapping for supported Bambu Studio mixed-colour plates on a P3C with a reported AMS 3P. Material requirements use the physical spools. [#434](https://github.com/ichwars/PrintOps/issues/434)
 
+### Added
+
+- SpoolBuddy Quick Add previews filament details from OpenSpool, FilaMan System, and OpenTag3D when a compatible client sends the NTAG data. Confirm the preview to add the spool to the selected inventory. [#466](https://github.com/ichwars/PrintOps/issues/466)
+
 ### Fixed
 
 - H3C distinguishes an AMS connected to the AMS 3H from a rack slot with the same number. Active and runout slot indicators use printer telemetry and leave an ambiguous slot unmarked. [#312](https://github.com/ichwars/PrintOps/issues/312)
