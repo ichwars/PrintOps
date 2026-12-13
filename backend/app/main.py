@@ -3723,15 +3723,13 @@ async def on_print_complete(printer_id: int, data: dict):
         take_completion_run,
     )
 
-    async with async_session() as db:
-        if await is_recorded_slicer_completion(db, printer_id, data):
-            return
+    internal_job = await _ignore_internal_printer_job(printer_id, data, "completion")
+    if not internal_job:
+        async with async_session() as db:
+            if await is_recorded_slicer_completion(db, printer_id, data):
+                return
     completion_session, internal_job = await prepare_print_completion(
-        printer_id,
-        data,
-        logger,
-        _timelapse_baselines,
-        internal_job=await _ignore_internal_printer_job(printer_id, data, "completion"),
+        printer_id, data, logger, _timelapse_baselines, internal_job=internal_job
     )
     if internal_job:
         return
