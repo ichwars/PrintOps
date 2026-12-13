@@ -2694,7 +2694,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
             else None
         )
         color_hold = (
-            fresh_forced_ams_color_hold(item, printer_manager.get_status(item.printer_id), wire_ams_mapping)
+            fresh_forced_ams_color_hold(item, printer_manager.get_status(printer.id), wire_ams_mapping)
             if item.filament_overrides and wire_ams_mapping
             else None
         )
