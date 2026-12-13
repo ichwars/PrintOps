@@ -2760,7 +2760,6 @@ export function ArchivesPage() {
     [logColumns],
   );
 
-
   // Clear highlight after 5 seconds and scroll to highlighted element
   useEffect(() => {
     if (highlightedArchiveId) {
