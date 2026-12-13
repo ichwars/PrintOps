@@ -7251,6 +7251,8 @@ export default {
 
   // Dilimle (SliceModal ile slicer-API entegrasyonu)
   slice: {
+    addSupportInterfaceFilament: 'Destek arayüzü için filament ekle',
+    supportInterfaceFilament: 'Destek arayüzü filamenti (yuva 2)',
     searchPresets: "Profilleri ara",
     closeSearch: "Aramayı kapat",
     noPresetMatches: "Eşleşen profil yok.",

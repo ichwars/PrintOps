@@ -7250,6 +7250,8 @@ export default {
 
   // Slice (slicer-API integration via SliceModal)
   slice: {
+    addSupportInterfaceFilament: '添加支撑接触面耗材',
+    supportInterfaceFilament: '支撑接触面耗材（槽位 2）',
     searchPresets: "搜索配置",
     closeSearch: "关闭搜索",
     noPresetMatches: "没有匹配的配置。",

@@ -7054,6 +7054,8 @@ export default {
     },
   },
   slice: {
+    addSupportInterfaceFilament: '서포트 접촉면용 필라멘트 추가',
+    supportInterfaceFilament: '서포트 접촉면용 필라멘트 (슬롯 2)',
     searchPresets: "프로필 검색",
     closeSearch: "검색 닫기",
     noPresetMatches: "일치하는 프로필이 없습니다.",

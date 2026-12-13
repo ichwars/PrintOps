@@ -112,6 +112,11 @@ from backend.app.services.slicer_profile_patch import (
     patch_process_support_settings as _patch_process_support_settings,
     patch_requested_filament_profiles,
 )
+from backend.app.services.slicer_support_interface import (
+    SupportInterfaceSliceError,
+    output_uses_support_interface,
+    prepare_support_interface_slice,
+)
 from backend.app.services.spoolman_costs import without_spoolman_actual_cost
 from backend.app.services.stl_thumbnail import MIN_USABLE_STL_BYTES, generate_stl_thumbnail
 from backend.app.utils.archive_budget import (
@@ -3073,6 +3078,7 @@ async def _run_slicer_with_fallback(
     from backend.app.api.routes.settings import get_setting
     from backend.app.api.routes.slicer_presets import require_slicer_api_url, stock_process_changes
     from backend.app.services.preset_resolver import resolve_preset_ref
+    from backend.app.services.slice_dispatch import progress_for_slice_plate, slicer_job_progress
     from backend.app.services.slicer_api import (
         SlicerApiServerError,
         SlicerApiService,
@@ -3080,9 +3086,11 @@ async def _run_slicer_with_fallback(
         SlicerInputError,
         slice_preserving_layout,
     )
-    from backend.app.utils.printer_models import PRINTER_MODEL_MAP
+    from backend.app.utils.printer_models import PRINTER_MODEL_MAP, is_dual_nozzle_model
 
     is_3mf = model_filename.lower().endswith(".3mf")
+    if request.add_support_interface_filament and not is_3mf:
+        raise HTTPException(400, "Adding a support interface filament requires a 3MF project.")
     if request.use_embedded_settings and not is_3mf:
         raise HTTPException(status_code=400, detail="Embedded settings can only be used with 3MF files")
     embedded_mode = bool(request.use_embedded_settings and is_3mf)
@@ -3147,15 +3155,6 @@ async def _run_slicer_with_fallback(
         if not embedded_mode:
             presets["process"] = _patch_process_support_settings(presets["process"], primary_bytes)
 
-    process_changes = []
-    if request.export_3mf and not embedded_mode:
-        process_changes = await stock_process_changes(
-            db, user, request.process_preset, process_as_picked, presets["process"]
-        )
-
-    used_embedded_settings = False
-    service = SlicerApiService(api_url)
-
     # #1493: cross-nozzle-class re-slice (single <-> dual). Without
     # intervention the slicer rejects with either "G-code in unprintable
     # area of multi-extruder printers" (the source's X1C-coordinate layout
@@ -3176,7 +3175,6 @@ async def _run_slicer_with_fallback(
         from backend.app.services.slicer_3mf_convert import (
             extract_source_printer_model,
         )
-        from backend.app.utils.printer_models import is_dual_nozzle_model
 
         source_model = extract_source_printer_model(primary_bytes)
         target_model = _printer_model_from_preset(presets["printer"])
@@ -3189,29 +3187,36 @@ async def _run_slicer_with_fallback(
             )
             cross_class_arrange = True
 
+    if request.add_support_interface_filament:
+        if (
+            source_model != target_model
+            or source_model not in PRINTER_MODEL_MAP.values()
+            or is_dual_nozzle_model(source_model)
+        ):
+            raise HTTPException(400, "Choose the source 3MF's printer model to add a support interface filament.")
+        try:
+            primary_bytes, presets["process"], filament_jsons[1] = await asyncio.to_thread(
+                prepare_support_interface_slice, primary_bytes, presets["process"], filament_jsons[1], preferred
+            )
+        except SupportInterfaceSliceError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    process_changes = []
+    if request.export_3mf and not embedded_mode:
+        process_changes = await stock_process_changes(
+            db, user, request.process_preset, process_as_picked, presets["process"]
+        )
+
+    used_embedded_settings = False
+    service = SlicerApiService(api_url)
+
     # #2548: the user can also ask for either layout pass per-slice. Arrange
     # is a union with the cross-class decision above — a user opt-out must
     # not be able to switch off the flag that keeps a class-crossing slice
     # from crashing — while orient is user-driven only.
     arrange_flag = cross_class_arrange or request.auto_arrange
     orient_flag = request.auto_orient
-    # When this slice is dispatcher-tracked, generate a request_id so
-    # the sidecar publishes progress under it, and wire a callback that
-    # forwards each frame onto SliceDispatchService.set_progress for the
-    # status-poll endpoint to surface to the UI.
-    progress_request_id: str | None = None
-    progress_callback = None
-    if job_id is not None:
-        from uuid import uuid4
-
-        from backend.app.services.slice_dispatch import slice_dispatch as _dispatch
-
-        progress_request_id = str(uuid4())
-
-        def _on_progress(snapshot: dict) -> None:
-            _dispatch.set_progress(job_id, snapshot)
-
-        progress_callback = _on_progress
+    progress_request_id, progress_callback = slicer_job_progress(job_id)
     # SliceModal lets the user pick a filament profile per slot, but each
     # plate uses only a subset of the slots. The unused-slot dropdowns get
     # whatever default the modal serves up — and a heterogeneous default
@@ -3269,29 +3274,8 @@ async def _run_slicer_with_fallback(
 
                 per_plate_results: list[tuple[int, SliceResult]] = []
 
-                # Forward the same progress request_id + callback to each
-                # per-plate sub-call so the toast keeps showing the
-                # sidecar's stage messages ("Generating G-code 45%…").
-                # The sub-calls run sequentially, so the poller for plate
-                # N is cancelled before plate N+1's poller starts — no
-                # cross-talk between plate streams. Wrap the callback to
-                # surface "(plate N/M)" alongside the slicer's stage
-                # message so the user sees progress through the whole
-                # multi-plate loop, not just one plate at a time.
-                def _wrap_progress_for_plate(plate_num: int, total: int):
-                    if progress_callback is None:
-                        return None
-
-                    def _cb(snapshot: dict) -> None:
-                        snapshot = dict(snapshot)
-                        snapshot["multi_plate_index"] = plate_num
-                        snapshot["multi_plate_count"] = total
-                        progress_callback(snapshot)
-
-                    return _cb
-
                 for plate_num in range(1, plate_count + 1):
-                    plate_cb = _wrap_progress_for_plate(plate_num, plate_count)
+                    plate_cb = progress_for_slice_plate(progress_callback, plate_num, plate_count)
                     # "Slice as designed" has to take the loop too, not skip
                     # it: the project-wide collapse is caused by --arrange,
                     # and which config drives the slice has no bearing on
@@ -3435,6 +3419,14 @@ async def _run_slicer_with_fallback(
         await service.close()
 
     _raise_for_unsafe_slicer_output(result.content, request, used_embedded_settings, require_high_flow=high_flow)
+    if (
+        request.add_support_interface_filament
+        and request.export_3mf
+        and not output_uses_support_interface(result.content)
+    ):
+        raise HTTPException(
+            422, "The slice did not use the added filament. Check the support settings and model overhangs."
+        )
 
     if process_changes and not used_embedded_settings:
         result = result._replace(

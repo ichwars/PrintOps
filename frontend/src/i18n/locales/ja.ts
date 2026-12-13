@@ -7262,6 +7262,8 @@ export default {
 
   // Slice (slicer-API integration via SliceModal)
   slice: {
+    addSupportInterfaceFilament: 'サポート接触面用のフィラメントを追加',
+    supportInterfaceFilament: 'サポート接触面用フィラメント（スロット2）',
     searchPresets: "プロファイルを検索",
     closeSearch: "検索を閉じる",
     noPresetMatches: "一致するプロファイルがありません。",

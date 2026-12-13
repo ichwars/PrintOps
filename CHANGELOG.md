@@ -4,6 +4,10 @@ All notable changes to PrintOps will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- Add a second filament for support interfaces when slicing a supported single-plate, single-filament 3MF. PrintOps saves the slice separately and preserves the source. [#437](https://github.com/ichwars/PrintOps/issues/437)
+
 ### Fixed
 
 - Built-in maintenance tasks, durations, and summary counts follow the selected interface language in the status view, settings and dialogs. Custom task names are preserved. [#502](https://github.com/ichwars/PrintOps/issues/502)

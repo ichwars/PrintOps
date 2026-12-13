@@ -244,6 +244,7 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
   // user had no way to switch plates without cloning the preset.
   const [bedType, setBedType] = useState<string | null>(null);
   const [useEmbedded, setUseEmbedded] = useState(false);
+  const [addSupportInterface, setAddSupportInterface] = useState(false);
 
   // Auto-orient / auto-arrange (#2548) — the GUI's two layout buttons,
   // forwarded as the slicer's --orient / --arrange CLI actions. Per-slice
@@ -342,7 +343,7 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
   // drop the "— not used by this plate" suffix and the dropdowns become
   // selectable. Across the whole project, every defined slot IS used by
   // at least one plate, so this is correct in slice-all mode.
-  const filamentSlots = useMemo<PlateFilament[]>(() => {
+  const sourceFilamentSlots = useMemo<PlateFilament[]>(() => {
     const reqs = filamentReqsQuery.data?.filaments ?? [];
     const base: PlateFilament[] =
       reqs.length > 0
@@ -353,6 +354,32 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
     }
     return base;
   }, [sliceAllPlates, filamentReqsQuery.data]);
+
+  const supportsExtraFilament = !useEmbedded
+    && !isMultiPlate
+    && platesQuery.data?.plates.length === 1
+    && !!platesQuery.data.embedded_printer
+    && source.filename.toLowerCase().endsWith('.3mf')
+    && filamentReqsQuery.data?.filaments?.length === 1
+    && sourceFilamentSlots[0].slot_id === 1;
+  const hasExtraFilament = supportsExtraFilament && addSupportInterface;
+  const filamentSlots = useMemo<PlateFilament[]>(() => hasExtraFilament
+    ? [...sourceFilamentSlots, { slot_id: 2, type: '', color: '', used_grams: 0, used_meters: 0 }]
+    : sourceFilamentSlots, [sourceFilamentSlots, hasExtraFilament]);
+
+  function changeSupportInterface(enabled: boolean) {
+    setAddSupportInterface(enabled);
+    // Keep source slot edits stable when a second slot is added or removed.
+    setFilamentColours((current) => enabled ? [current[0] ?? null, null] : current.slice(0, 1));
+    if (!enabled) {
+      explicitFilamentSlots.current.delete(1);
+      setFilamentSettingsEdits((current) => {
+        const edits = { ...current };
+        delete edits[2];
+        return edits;
+      });
+    }
+  }
 
   const presetsQuery = useQuery({
     queryKey: ['slicerPresets'],
@@ -557,6 +584,7 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
       process_preset: listedPresetRef(registry, 'process', processPreset),
       filament_preset: filamentRefs[0],
       filament_presets: filamentRefs,
+      ...(hasExtraFilament ? { add_support_interface_filament: true } : {}),
       filament_colours: filamentSlots.map((slot, index) => filamentColours[index] ?? slot.color ?? ''),
       ...(temperatures.some(Boolean) ? { nozzle_temperatures: temperatures } : {}),
       ...(firstLayerTemperatures.some(Boolean) ? { initial_layer_nozzle_temperatures: firstLayerTemperatures } : {}),
@@ -579,7 +607,7 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
     printerPreset != null &&
     processPreset != null &&
     filamentReqsQuery.isSuccess &&
-    filamentPresets.length > 0 &&
+    filamentPresets.length === filamentSlots.length &&
     filamentPresets.every((r) => r != null) &&
     activeFilamentEdits.every(isValidSliceFilamentSettings);
   const isEnqueuing = enqueueMutation.isPending;
@@ -707,7 +735,7 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
                     setFilamentPresets((current) => {
                       const next = current.length > 0 ? [...current] : picked.filament_presets.map(() => null);
                       for (let i = 0; i < next.length; i++) {
-                        if (i < picked.filament_presets.length) {
+                        if (i < picked.filament_presets.length && i < sourceFilamentSlots.length) {
                           next[i] = listedPresetRef(registry, 'filament', picked.filament_presets[i]);
                           explicitFilamentSlots.current.add(i);
                         }
@@ -734,7 +762,7 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
                     </option>
                   ))}
                 </LegacySelect>
-                {!savePipelineOpen ? (
+                {!savePipelineOpen || hasExtraFilament ? (
                   <button
                     type="button"
                     onClick={() => {
@@ -745,6 +773,7 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
                       isEnqueuing ||
                       !printerPreset ||
                       !processPreset ||
+                      hasExtraFilament ||
                       filamentPresets.length === 0 ||
                       filamentPresets.some((f) => f === null)
                     }
@@ -836,7 +865,10 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
                 <label className="flex items-start gap-2 text-sm text-bambu-gray cursor-pointer select-none">
                   <Checkbox
                     checked={useEmbedded}
-                    onChange={(e) => setUseEmbedded(e.target.checked)}
+                    onChange={(e) => {
+                      if (e.target.checked && hasExtraFilament) changeSupportInterface(false);
+                      setUseEmbedded(e.target.checked);
+                    }}
                     disabled={isEnqueuing}
                   />
                   <span>
@@ -917,7 +949,9 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
                   // missing (sliced 3MFs and the no-flag legacy path).
                   const isUsed = slot.used_in_plate !== false;
                   const baseLabel =
-                    filamentSlots.length > 1
+                    hasExtraFilament && idx === 1
+                      ? t('slice.supportInterfaceFilament')
+                      : filamentSlots.length > 1
                       ? t('slice.filamentSlot', {
                           index: idx + 1,
                           type: slot.type,
@@ -977,6 +1011,16 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
                     </div>
                   );
                 })
+              )}
+              {supportsExtraFilament && (
+                <label className="flex min-h-11 items-center gap-2 text-sm text-bambu-gray cursor-pointer">
+                  <Checkbox
+                    checked={hasExtraFilament}
+                    onChange={(e) => changeSupportInterface(e.target.checked)}
+                    disabled={isEnqueuing}
+                  />
+                  {t('slice.addSupportInterfaceFilament')}
+                </label>
               )}
             </>
           )}
