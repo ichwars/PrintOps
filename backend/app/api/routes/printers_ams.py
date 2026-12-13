@@ -962,7 +962,7 @@ async def ams_unload(
         tray_id = client.state.tray_now
         if not is_ams3p_tray_id(tray_id):
             raise HTTPException(409, "No active AMS 3P tray")
-    if is_ams3p_tray_id(tray_id):
+    if tray_id is not None and is_ams3p_tray_id(tray_id):
         rack_slot = _client_tray_layout(client).rack_slot(tray_id)
         if not has_ams3p(printer.model) or rack_slot is None:
             raise HTTPException(400, "Tray is not in this printer's AMS 3P")

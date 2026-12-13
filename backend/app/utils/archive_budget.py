@@ -56,6 +56,12 @@ class ArchiveOutputBudgetWriter:
             raise ArchiveBudgetError("modified 3MF exceeds the output budget")
         return self.raw.write(data)
 
+    def flush(self) -> None:
+        self.raw.flush()
+
+    def close(self) -> None:
+        self.raw.close()
+
     def __getattr__(self, name):
         return getattr(self.raw, name)
 
