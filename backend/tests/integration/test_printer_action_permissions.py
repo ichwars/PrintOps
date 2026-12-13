@@ -104,6 +104,22 @@ async def test_printer_action_requires_permission_and_assigned_device(
     )
 
 
+async def test_bulk_unload_requires_control_and_an_assigned_printer(async_client, printer_access, monkeypatch):
+    assigned, other, credentials = printer_access
+    get_client = Mock()
+    monkeypatch.setattr(printers.printer_manager, "get_client", get_client)
+    suffix = "ams/unload-all?ams_id=32"
+
+    assert (await async_client.post(f"/api/v1/printers/{assigned.id}/{suffix}")).status_code == 401
+    assert (
+        await async_client.post(f"/api/v1/printers/{assigned.id}/{suffix}", headers=credentials["viewer"])
+    ).status_code == 403
+    assert (
+        await async_client.post(f"/api/v1/printers/{other.id}/{suffix}", headers=credentials["operator"])
+    ).status_code == 404
+    get_client.assert_not_called()
+
+
 async def test_pre_save_diagnostics_keep_the_printer_creation_permission(async_client, printer_access, monkeypatch):
     assigned, _, credentials = printer_access
     probe = AsyncMock(return_value=PrinterDiagnosticResult(ip_address=assigned.ip_address, overall="ok", checks=[]))

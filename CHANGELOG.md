@@ -4,6 +4,10 @@ All notable changes to PrintOps will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- On an idle H3C, unload the occupied hotends of one AMS 3H from the printer card after confirmation. The printer prompts you to pull the filament back by hand. [#470](https://github.com/ichwars/PrintOps/issues/470)
+
 ### Fixed
 
 - Built-in maintenance tasks, durations, and summary counts follow the selected interface language in the status view, settings and dialogs. Custom task names are preserved. [#502](https://github.com/ichwars/PrintOps/issues/502)

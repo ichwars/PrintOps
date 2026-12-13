@@ -832,7 +832,8 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
                 logger.debug("[%s] Found xcam inside print data: %s", self.serial_number, print_data["xcam"])
                 self._parse_xcam_data(print_data["xcam"])
 
-            # Log when we see gcode_state changes
+            if live_report and has_ams3h(self.model):
+                self.state.ams3h_unload_reports.observe(self.state.connection_generation, print_data)
             if "gcode_state" in print_data:
                 logger.debug(
                     f"[{self.serial_number}] Received gcode_state: {print_data.get('gcode_state')}, "
@@ -918,7 +919,6 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
                         vt_tray = [vt_tray]
                     self.state.raw_data["vt_tray"] = vt_tray
 
-            # Parse ams_status directly from print data (NOT from print.ams)
             # ams_status is a combined value: lower 8 bits = sub status, bits 8-15 = main status
             # Main status: 0=idle, 1=filament_change, 2=rfid_identifying, 3=assist, 4=calibration
             # Sub status (when main=1): 2=heating, 3=AMS feeding, 4=retract, 6=push, 7=purge
