@@ -22,7 +22,7 @@ from backend.app.core.config import settings
 from backend.app.core.database import DB_SESSION
 from backend.app.core.permissions import Permission
 from backend.app.core.user_printer_scope import printer_scope_delete_db
-from backend.app.models.printer import Printer
+from backend.app.models.printer import Printer, PrinterIdentity
 from backend.app.models.user import User
 from backend.app.schemas.printer import (
     PrinterCreate,
@@ -110,6 +110,20 @@ async def list_printers(
     printers = list(result.scalars().all())
     include_secret = await _caller_can_view_printer_secrets(access.user, db)
     return [_serialize_printer(p, include_secret=include_secret) for p in printers]
+
+
+@router.get("/scope-options")
+async def list_printer_scope_options(
+    access: OwnershipAccess = Depends(require_permission_with_key(Permission.PRINTERS_READ)),
+    db: AsyncSession = DB_SESSION,
+):
+    """Offer shared identities for grants without adding them to legacy printer selectors."""
+    query = select(PrinterIdentity.id, PrinterIdentity.name).order_by(PrinterIdentity.name, PrinterIdentity.id)
+    if access.user is None and access.api_key is None:
+        query = query.where(PrinterIdentity.provider == "bambu")
+    if (scope := access.printer_ids) is not None:
+        query = query.where(PrinterIdentity.id.in_(scope))
+    return [{"id": printer_id, "name": name} for printer_id, name in await db.execute(query)]
 
 
 @router.post("/", response_model=PrinterResponse)

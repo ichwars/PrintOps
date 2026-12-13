@@ -24,6 +24,8 @@ import { useToast } from '../../contexts/ToastContext';
 import { Collapsible } from '../../components/Collapsible';
 import type { PrinterMaintenanceInfo, SortOption, ViewMode } from './types';
 import { PrinterCard } from './PrinterCard';
+import { PrinterProviderPreview } from './PrinterProviderPreview';
+import { usePrinterOverview } from './usePrinterOverview';
 import { PrinterCardTextScaleControl } from './PrinterCardTextScale';
 import { DRYING_PRESETS } from './printer-card-constants';
 import { STATUS_GROUP_META, STATUS_GROUP_ORDER, classifyPrinterStatus } from './printer-status';
@@ -200,11 +202,17 @@ export function PrintersPage() {
   });
   const queryClient = useQueryClient();
   const { showToast } = useToast();
-  const { hasPermission } = useAuth();
+  const { hasPermission, authEnabled, isAdmin } = useAuth();
   const { data: printers, isLoading } = useQuery({
     queryKey: ['printers'],
     queryFn: api.getPrinters,
   });
+
+  const canReadPreview = authEnabled && hasPermission('printers:read');
+  const overview = usePrinterOverview(printers?.map((printer) => printer.id) ?? [], canReadPreview);
+  const hasPreviewPrinters = (overview.enabled && Boolean(overview.previews?.length))
+    || (overview.prusalinkEnabled && Boolean(overview.prusalinkPreviews?.length))
+    || (overview.octoprintEnabled && Boolean(overview.octoprintPreviews?.length));
 
   const linkedPrinterExists = linkedPrinterId !== null && printers?.some(printer => printer.id === linkedPrinterId);
   useEffect(() => {
@@ -1072,10 +1080,16 @@ export function PrintersPage() {
         </div>
       </div>
 
+      {canReadPreview && <PrinterProviderPreview canManage={isAdmin} canViewCamera={hasPermission('camera:view')}
+        enabled={overview.enabled} previews={overview.previews} failed={overview.failed} />}
+      {canReadPreview && <PrinterProviderPreview provider="prusalink" canManage={isAdmin} canViewCamera={hasPermission('camera:view')}
+        enabled={overview.prusalinkEnabled} previews={overview.prusalinkPreviews} failed={overview.failed} />}
+      {canReadPreview && <PrinterProviderPreview provider="octoprint" canManage={isAdmin} canViewCamera={hasPermission('camera:view')}
+        enabled={overview.octoprintEnabled} previews={overview.octoprintPreviews} failed={overview.failed} />}
       {isLoading ? (
         <div className="text-center py-12 text-bambu-gray">{t('common.loading')}</div>
       ) : printers?.length === 0 ? (
-        <Card>
+        !hasPreviewPrinters && <Card>
           <CardContent className="text-center py-12">
             <p className="text-bambu-gray mb-4">{t('printers.noPrintersConfigured')}</p>
             <Button
@@ -1187,6 +1201,7 @@ export function PrintersPage() {
                     <PrinterCard
                       key={printer.id}
                       printer={printer}
+                      readStatus={overview.readBambuStatus}
                       hideIfDisconnected={hideDisconnected && printer.id !== linkedPrinterId}
                       maintenanceInfo={maintenanceByPrinter[printer.id]}
                       viewMode={viewMode}
@@ -1234,6 +1249,7 @@ export function PrintersPage() {
             <PrinterCard
               key={printer.id}
               printer={printer}
+              readStatus={overview.readBambuStatus}
               hideIfDisconnected={hideDisconnected && printer.id !== linkedPrinterId}
               maintenanceInfo={maintenanceByPrinter[printer.id]}
               viewMode={viewMode}

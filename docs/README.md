@@ -46,6 +46,9 @@ Screenshots gehören nicht in das Repository.
 | Upstream | [H2C- und Home-Assistant-Funktionen 2026-08-27](upstream-h2c-home-assistant-evaluation-2026-08-27.md) | Gerätebestand, Sensorzustände, Interlock-Fallbacks und Folgeissues |
 | Betrieb | [H2C-Nozzle-Mapping-Audit](h2c-nozzle-mapping-dispatch-audit.md) | Software-Sicherheitsgrenze und Hardware-Freigabenachweis für physische H2C-Düsen-IDs |
 | Drucker | [Geräteabnahme und Telemetrie-Nachweise](hardware-acceptance.md) | Issue-Kriterien, Firmware-Vergleiche, lesende Erhebung und anonymisierte Hardware-Nachweise |
+| Drucker | [Moonraker-Beta](moonraker-beta.md) | Vorschau und Kamera einrichten, Roh-G-Code vormerken, Auftragsstatus klären und zur Vor-Beta-Version zurückkehren |
+| Drucker | [PrusaLink-Beta](prusalink-beta.md) | Eigene Lesevorschau einrichten, Roh-G-Code vormerken und Auftragsstatus prüfen |
+| Drucker | [OctoPrint-Beta](octoprint-beta.md) | Lokalen Host anbinden, Roh-G-Code vormerken und Auftragsstatus prüfen |
 | Entwicklung | [Eingebettete Sidebar-Apps](sidebar-apps.md) | Theme-Nachrichten, Navigation, Origins und Sitzungsgrenzen |
 | Entwicklung | [Modellanbieter](model-providers.md) | MakerWorld-Import, Anbieter-Vertrag, Berechtigungen und HTTP-Lebenszyklus |
 | Entwicklung | [README Editorial Guide](readme-editorial-guide.md) | Zielgruppen, Positionierung und Regeln für die zentrale Projekt-README |

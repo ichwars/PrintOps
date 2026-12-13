@@ -1,0 +1,27 @@
+# PrusaLink-Beta in PrintOps
+
+Ein lokaler PrusaLink-Drucker bekommt eine gemeinsame PrintOps-Drucker-ID für die Vorschau, die Zugriffsrechte und die Warteschlange. Die Lesevorschau zeigt Zustand, Temperaturen und, soweit vom Gerät gemeldet, den aktuellen Dateinamen und Fortschritt.
+
+## Lesevorschau einrichten
+
+1. Schalte als Administrator unter **Einstellungen → Geräteverwaltung → Geräte** die **PrusaLink-Beta** ein. Der Schalter ist ab Werk aus und wirkt sofort.
+2. Wähle unter **Drucker → PrusaLink-Beta** die Aktion **Prusa-Drucker hinzufügen**. Gib die lokale HTTP(S)-Adresse und den API-Schlüssel des Druckers ein. Teste die Verbindung und speichere den Eintrag.
+3. Weise den Drucker in der Benutzerverwaltung den berechtigten Konten zu. Für eine optionale lokale Snapshot- oder MJPEG-Kamera verwende das Kamerafeld dieses Druckereintrags. Ein Schnappschuss erfordert den Gerätescope und das Kamera-Leserecht.
+
+Die Adresse und der Hinweis auf den hinterlegten Schlüssel stehen Administratoren in der Verwaltung zur Verfügung. Beim Wechsel der Adresse musst du den API-Schlüssel erneut eingeben. Die App-Einrichtung verwendet einen API-Schlüssel für die moderne lokale Schnittstelle.
+
+## Roh-G-Code vormerken
+
+1. Hinterlege in den Druckerdetails ein **G-Code-Profil** mit Slicer-Profilname, Druckermodell und Düsendurchmesser.
+2. Lade die passende `.gcode`-Textdatei in der verwalteten Bibliothek mit der Option **Rohen G-Code für die Drucker-Beta speichern** hoch. Die derzeit geprüfte Dateistrecke umfasst einzelne Rohdateien und den USB-Speicher. `.bgcode` bleibt außerhalb dieses Ablaufs.
+3. Wähle **G-Code vormerken**, den konkreten Drucker und das Material. Bestätige die freie Druckplatte. Fehlende Slicer-Metadaten dürfen Konten mit Änderungsrecht für den Drucker bestätigen. Derselbe Ablauf steht für archivierte Rohdateien über **Wiederholen** zur Verfügung.
+
+Die Queue speichert die Datei- und Profilbindung. Für einen Gerätestart braucht der konkrete Profilstand eine Schreibfreigabe. Die Referenzkombination aus Modell, Firmware und Slicer-Profil wartet auf die physische Abnahme. Bis dahin steht das Vormerken zur Verfügung.
+
+Die [administrative Profilfreigabe und ihr Widerruf](moonraker-beta.md#profilfreigabe-erteilen-und-widerrufen) laufen über **Drucker → Bearbeiten**. Der Widerruf hält den Abgleich bereits gestarteter und ungeklärter Aufträge aufrecht.
+
+## Auftragsstatus und Rückkehr
+
+Im geprüften Softwareablauf überträgt PrintOps die Datei ohne Autostart und prüft die gespeicherten Bytes. Eine unklare Startantwort blockiert weitere Starts an diesem Drucker. Ein Abschluss erfordert ein Jobdetail mit derselben beobachteten ID und derselben USB-Datei. Geht dieses Detail verloren, bleibt der Auftrag zur Klärung. Ein Administrator kann ihn mit dokumentierter Beobachtung und frischem Leerlauf ohne Erfolgsbuchung schließen.
+
+Beim Deaktivieren stoppt die Vorschau für diesen Provider sofort. Bereits gestartete und ungeklärte Versuche können im laufenden System weiter beobachtet werden. Die Vollwiederherstellung deaktiviert beide Vorschau-Schalter und widerruft Schreibfreigaben. Der Ablauf zum Versionswechsel steht in der [Anleitung zur Rückkehr](moonraker-beta.md#auf-die-version-vor-der-beta-zurückkehren). Die offenen Geräteprüfungen stehen in der [Hardwarematrix](hardware-acceptance.md#weitere-beta-adapter).

@@ -21,6 +21,7 @@ from backend.app.api.queue_validation import (
 from backend.app.api.routes.library_variants import normalize_model_name, resolve_variant_model
 from backend.app.api.routes.queue_copy import router as queue_copy_router
 from backend.app.api.routes.queue_preheat import router as queue_preheat_router
+from backend.app.api.routes.queue_raw_gcode import enrich_raw_gcode_phases, router as raw_gcode_router
 from backend.app.core.auth import (
     OwnershipAccess,
     RequirePermissionIfAuthEnabled,
@@ -84,6 +85,7 @@ from backend.app.services.print_batch import (
     reopen_batch_for_add,
 )
 from backend.app.services.print_defaults import default_print_options
+from backend.app.services.provider_dispatch_state import cancel_pending_raw_item
 from backend.app.services.queue_announcements import announce_queue_jobs_added
 from backend.app.services.queue_failure_gate import resume_model, resume_printers
 from backend.app.services.queue_item_printer import PRINTER_RESOLVED_DEFAULTS
@@ -118,6 +120,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/queue", tags=["queue"])
 router.include_router(queue_copy_router)
 router.include_router(queue_preheat_router)
+router.include_router(raw_gcode_router)
 
 
 def _ensure_queue_printer_access(user: User | None, item: PrintQueueItem) -> None:
@@ -283,6 +286,7 @@ def _enrich_response(item: PrintQueueItem, shortest_first: bool | None = None) -
     item_dict = {
         "id": item.id,
         "printer_id": item.printer_id,
+        "raw_gcode_staged": item.raw_gcode_binding is not None,
         "target_model": item.target_model,
         "target_location": item.target_location,
         "required_filament_types": required_filament_types_parsed,
@@ -394,7 +398,9 @@ def _enrich_response(item: PrintQueueItem, shortest_first: bool | None = None) -
                 plate_bed = extract_bed_type_from_3mf(library_file_path, item.plate_id)
                 if plate_bed:
                     response.bed_type = plate_bed
-    if item.printer:
+    if item.raw_gcode_binding:
+        response.printer_name = item.raw_gcode_binding["printer_name"]
+    elif item.printer:
         response.printer_name = item.printer.name
     return response
 
@@ -424,7 +430,9 @@ def queue_read_query(visibility: RowVisibility):
 async def enrich_queue_items(db: AsyncSession, items) -> list[PrintQueueItemResponse]:
     # Queue readers need only the effective ordering bit.
     sjf = await db.scalar(select(Settings.value).where(Settings.key == "queue_shortest_first"))
-    return [_enrich_response(item, str(sjf).lower() == "true") for item in items]
+    responses = [_enrich_response(item, str(sjf).lower() == "true") for item in items]
+    await enrich_raw_gcode_phases(db, items, responses)
+    return responses
 
 
 @router.get("/", response_model=list[PrintQueueItemResponse])
@@ -490,6 +498,8 @@ def _print_source_path(stored_path: str) -> Path:
 
 
 def _ensure_sliced_3mf(file_path: Path, filename: str) -> None:
+    if filename.lower().endswith(".gcode") or file_path.suffix.lower() == ".gcode":
+        raise HTTPException(400, "Raw G-code requires a compatible beta dispatch path.")
     if (filename.lower().endswith(".3mf") or file_path.suffix.lower() == ".3mf") and (
         inspect_3mf_gcode(file_path) is False
     ):
@@ -1063,7 +1073,7 @@ async def create_batch(
         result = await db.execute(select(PrintQueueItem).where(PrintQueueItem.id.in_(data.item_ids)).with_for_update())
         items = result.scalars().all()
         for item in items:
-            if item.status != "pending":
+            if item.status != "pending" or item.raw_gcode_binding is not None:
                 continue
             if item.printer_id is not None and not visibility.allows_printer(item.printer_id):
                 continue
@@ -1468,6 +1478,8 @@ async def get_queue_item(
         raise HTTPException(404, "Queue item not found")
     if not user_can_access_printer(current_user, item.printer_id):
         raise HTTPException(404, "Queue item not found")
+    if item.raw_gcode_binding:
+        return (await enrich_queue_items(db, [item]))[0]
     return _enrich_response(item)
 
 
@@ -1504,6 +1516,8 @@ async def update_queue_item(
             raise HTTPException(403, "You can only update your own queue items")
     _ensure_queue_printer_access(user, item)
 
+    if item.raw_gcode_binding is not None:
+        raise HTTPException(409, "Select a new source and attest the target to change the raw G-code binding.")
     if item.status != "pending":
         raise HTTPException(400, "Can only update pending items")
 
@@ -1683,6 +1697,10 @@ async def delete_queue_item(
 
     if item.status == "printing":
         raise HTTPException(400, "Cannot delete item that is currently printing")
+    if item.raw_gcode_binding is not None and item.status == "pending":
+        if not await cancel_pending_raw_item(db, item.id):
+            raise HTTPException(409, "The raw G-code start is already in progress or requires reconciliation.")
+        await db.refresh(item)
 
     removal = await delete_or_retain_queue_item(db, item)
 
@@ -1774,6 +1792,11 @@ async def cancel_queue_item(
     if item.status not in ("pending",):
         raise HTTPException(400, f"Cannot cancel item with status '{item.status}'")
 
+    if item.raw_gcode_binding is not None:
+        if not await cancel_pending_raw_item(db, item.id):
+            raise HTTPException(409, "The raw G-code start is already in progress or requires reconciliation.")
+        return {"message": "Queue item cancelled"}
+
     item.status = "cancelled"
     item.completed_at = datetime.now(timezone.utc)
     await db.commit()
@@ -1822,6 +1845,8 @@ async def stop_queue_item(
             raise HTTPException(403, "You can only stop your own queue items")
     _ensure_queue_printer_access(user, item)
 
+    if item.raw_gcode_binding is not None:
+        raise HTTPException(409, "Device controls for this raw G-code job require its verified provider attempt.")
     if item.status != "printing":
         raise HTTPException(400, f"Can only stop items that are printing, current status: '{item.status}'")
 
@@ -1931,6 +1956,8 @@ async def start_queue_item(
             raise HTTPException(403, "You can only start your own queue items")
     _ensure_queue_printer_access(user, item)
 
+    if item.raw_gcode_binding is not None:
+        raise HTTPException(409, "The raw G-code queue cannot start via the legacy dispatch route.")
     if item.status != "pending":
         raise HTTPException(400, f"Can only start pending items, current status: '{item.status}'")
 

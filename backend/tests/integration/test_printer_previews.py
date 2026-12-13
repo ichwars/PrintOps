@@ -1,0 +1,622 @@
+import asyncio
+from datetime import timedelta
+from io import BytesIO
+from unittest.mock import AsyncMock
+
+import pytest
+from aiohttp import web
+from aiohttp.test_utils import TestServer
+from PIL import Image
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import create_async_engine
+
+from backend.app.core.auth import create_access_token, generate_api_key
+from backend.app.core.database import _safe_execute
+from backend.app.core.permissions import Permission
+from backend.app.core.printer_provider_migration import (
+    backfill_preview_printer_ids,
+    migrate_printer_provider_columns,
+    moonraker_identity_fields,
+)
+from backend.app.models.api_key import APIKey
+from backend.app.models.group import Group
+from backend.app.models.printer import MoonrakerPrinter, Printer
+from backend.app.models.printer_preview import PrinterPreview
+from backend.app.models.settings import Settings
+from backend.app.models.user import User
+from backend.app.services import camera_source_security, external_camera
+from backend.app.services.printer_providers import monitor, transport
+from backend.app.services.printer_providers.observation import PrinterObservation
+
+pytestmark = [pytest.mark.asyncio, pytest.mark.integration]
+BASE = "/api/v1/printer-previews"
+
+
+@pytest.fixture
+async def preview_users(db_session, monkeypatch):
+    viewers = await db_session.scalar(select(Group).where(Group.name == "Viewers"))
+    assert viewers is not None
+    db_session.add_all(
+        [
+            User(username="preview-admin", role="admin"),
+            User(username="preview-viewer", groups=[viewers], allowed_printer_ids=[]),
+            Settings(key="auth_enabled", value="true"),
+            Settings(key=monitor.MOONRAKER_BETA_KEY, value="true"),
+        ]
+    )
+    await db_session.commit()
+    observer = AsyncMock(return_value=PrinterObservation(activity="idle"))
+    monkeypatch.setitem(monitor._OBSERVERS, "moonraker", observer)
+    try:
+        yield {
+            "admin": {"Authorization": f"Bearer {create_access_token({'sub': 'preview-admin'})}"},
+            "viewer": {"Authorization": f"Bearer {create_access_token({'sub': 'preview-viewer'})}"},
+            "expired": {
+                "Authorization": f"Bearer {create_access_token({'sub': 'preview-admin'}, expires_delta=timedelta(seconds=-5))}"
+            },
+            "observer": observer,
+        }
+    finally:
+        await monitor.printer_preview_monitor.close()
+
+
+async def test_probes_require_active_beta_and_authenticated_admin(async_client, preview_users):
+    payload = {"url": "http://192.168.21.15:7125", "api_key": "test-key"}
+    for headers, expected in (
+        ({}, 401),
+        ({"Authorization": "Bearer invalid"}, 401),
+        (preview_users["expired"], 401),
+        (preview_users["viewer"], 403),
+        ({"X-API-Key": "any-key"}, 403),
+    ):
+        result = await async_client.post(BASE + "/test", headers=headers, json=payload)
+        assert result.status_code == expected
+    result = await async_client.put(
+        "/api/v1/settings/moonraker-beta", headers=preview_users["admin"], json={"enabled": False}
+    )
+    assert result.status_code == 200
+    result = await async_client.post(BASE + "/test", headers=preview_users["admin"], json=payload)
+    assert result.status_code == 403
+    preview_users["observer"].assert_not_called()
+
+
+async def test_auth_disabled_blocks_probe(async_client):
+    response = await async_client.get(BASE + "/configuration")
+    assert response.status_code == 200 and response.json() == {"enabled": False}
+    response = await async_client.post(BASE + "/test", json={"url": "http://192.168.21.15:7125"})
+    assert response.status_code == 403
+    assert (await async_client.put("/api/v1/settings/moonraker-beta", json={"enabled": True})).status_code == 403
+    assert (await async_client.get(BASE + "/42/status")).status_code == 403
+    assert (await async_client.get(BASE + "/42/camera/snapshot")).status_code == 403
+    response = await async_client.put(
+        BASE + "/42/gcode-profile/approval", json={"profile_sha256": "a" * 64, "approved": True}
+    )
+    assert response.status_code == 403
+
+
+async def test_profile_approval_requires_scoped_admin_and_exact_saved_version(async_client, db_session, preview_users):
+    admin = preview_users["admin"]
+    key, digest, prefix = generate_api_key()
+    db_session.add_all(
+        [
+            User(username="approval-outsider", role="admin", allowed_printer_ids=[]),
+            APIKey(name="approval-denied", key_hash=digest, key_prefix=prefix, can_read_status=True, enabled=True),
+        ]
+    )
+    await db_session.commit()
+    enrolled = await async_client.post(
+        BASE + "/", headers=admin, json={"name": "Profile", "url": "http://192.168.21.15:7125"}
+    )
+    assert enrolled.status_code == 201
+    profile_path = f"{BASE}/{enrolled.json()['id']}/gcode-profile"
+    approval_path = profile_path + "/approval"
+    data = {"profile_sha256": "a" * 64, "approved": True}
+    outsider = {"Authorization": f"Bearer {create_access_token({'sub': 'approval-outsider'})}"}
+    for headers, status in (
+        ({}, 401),
+        ({"Authorization": "Bearer invalid"}, 401),
+        (preview_users["expired"], 401),
+        (preview_users["viewer"], 403),
+        ({"X-API-Key": key}, 403),
+        (outsider, 404),
+    ):
+        for approved in (True, False):
+            result = await async_client.put(approval_path, headers=headers, json={**data, "approved": approved})
+            assert result.status_code == status, result.text
+    result = await async_client.put(approval_path, headers=admin, json=data)
+    assert (result.status_code, result.json()["detail"]["code"]) == (409, "profile_required")
+    assert (await async_client.put(approval_path, headers=admin, json={**data, "approved": 1})).status_code == 422
+
+    profile = {"name": "Saved", "printer_model": "Sample", "nozzle_mm": 0.4}
+    saved = await async_client.put(profile_path, headers=admin, json=profile)
+    assert saved.status_code == 200 and saved.json()["can_dispatch_raw_gcode"] is False
+    data["profile_sha256"] = saved.json()["raw_gcode_profile"]["sha256"]
+    for _ in range(2):
+        result = await async_client.put(approval_path, headers=admin, json=data)
+        assert result.status_code == 200 and result.json() == data
+
+    changed = await async_client.put(profile_path, headers=admin, json={**profile, "nozzle_mm": 0.6})
+    assert changed.status_code == 200 and changed.json()["can_dispatch_raw_gcode"] is False
+    for approved in (True, False):
+        result = await async_client.put(approval_path, headers=admin, json={**data, "approved": approved})
+        assert (result.status_code, result.json()["detail"]["code"]) == (409, "profile_changed")
+    data["profile_sha256"] = changed.json()["raw_gcode_profile"]["sha256"]
+    assert (await async_client.put(approval_path, headers=admin, json=data)).status_code == 200
+
+    switch = await async_client.put("/api/v1/settings/moonraker-beta", headers=admin, json={"enabled": False})
+    assert switch.status_code == 200
+    data["approved"] = False
+    for _ in range(2):
+        result = await async_client.put(approval_path, headers=admin, json=data)
+        assert result.status_code == 200 and result.json() == data
+    result = await async_client.put(approval_path, headers=admin, json={**data, "approved": True})
+    assert (result.status_code, result.json()["detail"]["code"]) == (403, "preview_disabled")
+    assert await db_session.scalar(select(PrinterPreview.approved_dispatch_profile_sha256)) is None
+
+
+async def test_preview_key_is_encrypted_and_not_reused_for_another_endpoint(
+    async_client,
+    db_session,
+    preview_users,
+    monkeypatch,
+    tmp_path,
+):
+    from backend.app.core import encryption
+
+    monkeypatch.setattr(encryption, "_fernet_instance", None)
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    headers = preview_users["admin"]
+    response = await async_client.post(
+        BASE + "/",
+        headers=headers,
+        json={
+            "name": "Klipper",
+            "url": "http://192.168.21.15:7125",
+            "api_key": "test-key",
+        },
+    )
+    assert response.status_code == 201, response.text
+    result = response.json()
+    assert result["has_api_key"] is True
+    assert "test-key" not in response.text
+    stored = await db_session.scalar(select(PrinterPreview).where(PrinterPreview.printer_id == result["id"]))
+    assert stored is not None and stored.encrypted_key.startswith("fernet:")
+    assert (await async_client.get(BASE + "/", headers=headers)).json()[0]["id"] == result["id"]
+
+    edit = {"name": "Klipper", "url": "http://192.168.21.16:7125"}
+    response = await async_client.patch(f"{BASE}/{result['id']}", headers=headers, json=edit)
+    assert response.status_code == 400
+    assert response.json()["detail"]["code"] == "credentials_required"
+    response = await async_client.patch(f"{BASE}/{result['id']}", headers=headers, json={**edit, "api_key": None})
+    assert response.status_code == 200
+    assert response.json()["has_api_key"] is False
+    for call in preview_users["observer"].call_args_list:
+        target, key = call.args
+        if target.address == "192.168.21.16":
+            assert key is None
+
+    assert (await async_client.delete(f"{BASE}/{result['id']}", headers=headers)).status_code == 204
+    assert await db_session.scalar(select(PrinterPreview.id)) is None
+
+
+async def test_shared_id_is_scoped_and_excluded_from_bambu_operations(
+    async_client,
+    db_session,
+    preview_users,
+    printer_factory,
+):
+    bambu = await printer_factory()
+    admin = preview_users["admin"]
+    viewer = preview_users["viewer"]
+    response = await async_client.post(
+        BASE + "/",
+        headers=admin,
+        json={"name": "Klipper", "url": "http://192.168.21.15:7125"},
+    )
+    assert response.status_code == 201, response.text
+    preview_id = response.json()["id"]
+    assert preview_id != bambu.id
+    assert await db_session.get(MoonrakerPrinter, preview_id) is not None
+    assert await db_session.get(Printer, preview_id) is None
+
+    assert (await async_client.get(BASE + "/", headers=viewer)).json() == []
+    assert (await async_client.get(f"{BASE}/{preview_id}/status", headers=viewer)).status_code == 404
+    assert (await async_client.post(f"/api/v1/printers/{preview_id}/connect", headers=admin)).status_code == 404
+    assert (await async_client.get(f"/api/v1/printers/{preview_id}", headers=admin)).status_code == 404
+
+    options = (await async_client.get("/api/v1/printers/scope-options", headers=admin)).json()
+    assert {row["id"] for row in options} == {bambu.id, preview_id}
+    legacy = (await async_client.get("/api/v1/printers/", headers=admin)).json()
+    assert {row["id"] for row in legacy} == {bambu.id}
+
+    target_user = await db_session.scalar(select(User).where(User.username == "preview-viewer"))
+    assert target_user is not None
+    updated = await async_client.patch(
+        f"/api/v1/users/{target_user.id}",
+        headers=admin,
+        json={"allowed_printer_ids": [preview_id]},
+    )
+    assert updated.status_code == 200, updated.text
+    viewer = {"Authorization": f"Bearer {create_access_token({'sub': 'preview-viewer'})}"}
+    for scope, read, enabled, expected in (
+        ([preview_id], True, True, 200),
+        ([bambu.id], True, True, 404),
+        ([preview_id], False, True, 403),
+        ([preview_id], True, False, 401),
+    ):
+        token, token_hash, prefix = generate_api_key()
+        db_session.add(
+            APIKey(
+                name=f"preview-{expected}",
+                key_hash=token_hash,
+                key_prefix=prefix,
+                can_read_status=read,
+                printer_ids=scope,
+                enabled=enabled,
+            )
+        )
+        await db_session.commit()
+        key_access = {"Authorization": f"Bearer {token}"}
+        result = await async_client.get(f"{BASE}/{preview_id}/status", headers=key_access)
+        assert result.status_code == expected
+        if expected == 200:
+            assert "url" not in result.json() and "has_api_key" not in result.json()
+
+    scoped = await async_client.get(BASE + "/", headers=viewer)
+    assert [row["id"] for row in scoped.json()] == [preview_id]
+    assert "url" not in scoped.json()[0]
+    assert (await async_client.patch(f"{BASE}/{preview_id}", headers=viewer, json={"name": "Other"})).status_code == 403
+    assert (await async_client.delete(f"{BASE}/{preview_id}", headers=admin)).status_code == 204
+
+    await db_session.refresh(target_user)
+    assert target_user.allowed_printer_ids == []
+    assert await db_session.get(MoonrakerPrinter, preview_id) is None
+
+
+async def test_overview_applies_scope_and_live_beta(async_client, db_session, preview_users, printer_factory):
+    bambu, hidden_bambu = await printer_factory(), await printer_factory()
+    moonraker, hidden_moonraker = [
+        MoonrakerPrinter(**moonraker_identity_fields(name)) for name in ("Visible", "Hidden")
+    ]
+    db_session.add_all([moonraker, hidden_moonraker])
+    await db_session.flush()
+    for index, printer in enumerate((moonraker, hidden_moonraker), start=15):
+        db_session.add(
+            PrinterPreview(
+                printer_id=printer.id,
+                provider="moonraker",
+                name=printer.name,
+                url=f"http://192.168.21.{index}:7125",
+                address=f"192.168.21.{index}",
+            )
+        )
+    viewer = await db_session.scalar(select(User).where(User.username == "preview-viewer"))
+    viewer.allowed_printer_ids = [bambu.id, hidden_bambu.id, moonraker.id]
+    key, digest, prefix = generate_api_key()
+    row = APIKey(
+        name="Overview scoped key",
+        key_hash=digest,
+        key_prefix=prefix,
+        user_id=viewer.id,
+        can_read_status=True,
+        printer_ids=[bambu.id, moonraker.id, hidden_moonraker.id],
+    )
+    db_session.add(row)
+    await db_session.commit()
+    path = f"/api/v1/bulk/printer-overview?ids={bambu.id},{hidden_bambu.id},{moonraker.id},{hidden_moonraker.id}"
+    for headers in ({}, {"X-API-Key": "invalid"}, preview_users["expired"]):
+        assert (await async_client.get(path, headers=headers)).status_code == 401
+
+    headers = {"X-API-Key": key}
+    response = await async_client.get(path, headers=headers)
+    assert response.status_code == 200, response.text
+    overview = response.json()
+    assert overview["moonraker_enabled"] is True
+    assert [item["id"] for item in overview["bambu"]] == [bambu.id]
+    assert [item["id"] for item in overview["moonraker"]] == [moonraker.id]
+    assert "url" not in overview["moonraker"][0] and "has_api_key" not in overview["moonraker"][0]
+    assert (await async_client.get(f"{BASE}/{hidden_moonraker.id}/status", headers=headers)).status_code == 404
+    legacy = (await async_client.get(BASE + "/", headers=headers)).json()
+    assert [item["id"] for item in legacy] == [moonraker.id]
+
+    admin = preview_users["admin"]
+    admin_overview = (await async_client.get(path, headers=admin)).json()
+    assert {item["id"] for item in admin_overview["bambu"]} == {bambu.id, hidden_bambu.id}
+    assert {item["id"] for item in admin_overview["moonraker"]} == {moonraker.id, hidden_moonraker.id}
+    assert all(item["url"] and item["has_api_key"] is False for item in admin_overview["moonraker"])
+
+    disabled = await async_client.put("/api/v1/settings/moonraker-beta", headers=admin, json={"enabled": False})
+    assert disabled.status_code == 200
+    disabled_overview = (await async_client.get(path, headers=headers)).json()
+    assert disabled_overview == {
+        "bambu": overview["bambu"],
+        "moonraker_enabled": False,
+        "moonraker": [],
+        "prusalink_enabled": False,
+        "prusalink": [],
+        "octoprint_enabled": False,
+        "octoprint": [],
+    }
+    assert not monitor.printer_preview_monitor._entries
+
+    row.can_read_status = False
+    await db_session.commit()
+    assert (await async_client.get(path, headers=headers)).status_code == 403
+    row.enabled = False
+    await db_session.commit()
+    assert (await async_client.get(path, headers=headers)).status_code == 401
+
+
+def _camera_jpeg(color: str) -> bytes:
+    buffer = BytesIO()
+    Image.new("RGB", (12, 12), color).save(buffer, format="JPEG")
+    return buffer.getvalue()
+
+
+async def test_preview_camera_uses_its_own_scoped_lan_source(
+    async_client, db_session, preview_users, printer_factory, monkeypatch
+):
+    frames = {"a": _camera_jpeg("red"), "b": _camera_jpeg("blue")}
+    requested = []
+
+    async def serve_image(request):
+        name = request.match_info["name"]
+        requested.append(name)
+        assert "Authorization" not in request.headers and "X-Api-Key" not in request.headers
+        if name == "a":
+            return web.Response(body=frames[name], content_type="image/jpeg")
+        return web.Response(body=frames["a"] + frames[name], content_type="multipart/x-mixed-replace; boundary=fixture")
+
+    app = web.Application()
+    app.router.add_get("/{name}", serve_image)
+    addresses = {"camera.lan": ("127.0.0.1",)}
+
+    async def resolve_camera(host, _port):
+        return addresses.get(host)
+
+    monkeypatch.setattr(camera_source_security, "_resolve_allowed_address", resolve_camera)
+    monkeypatch.setattr(transport, "_allowed_address", lambda address: address.startswith(("192.168.", "127.0.0.1")))
+    bambu = await printer_factory()
+    admin = preview_users["admin"]
+    viewer = preview_users["viewer"]
+    base = f"{BASE}/"
+
+    async with TestServer(app, host="127.0.0.1") as server:
+
+        async def create(name, address, camera):
+            result = await async_client.post(
+                base,
+                headers=admin,
+                json={
+                    "name": name,
+                    "url": f"http://{address}:7125",
+                    "camera": camera,
+                },
+            )
+            assert result.status_code == 201, result.text
+            return result.json()
+
+        origin = f"http://camera.lan:{server.port}"
+        first = await create("First", "192.168.21.15", {"url": f"{origin}/a?action=snapshot", "kind": "snapshot"})
+        second = await create("Second", "192.168.21.16", {"url": f"{origin}/b?action=stream", "kind": "mjpeg"})
+        first_id, second_id = first["id"], second["id"]
+        assert first["has_camera"] and first["camera"]["url"].endswith("/a?action=snapshot")
+        viewer_row = await db_session.scalar(select(User).where(User.username == "preview-viewer"))
+        viewer_row.allowed_printer_ids = [first_id]
+        key_value, digest, prefix = generate_api_key()
+        camera_key = APIKey(
+            name="Scoped camera test",
+            key_hash=digest,
+            key_prefix=prefix,
+            user_id=viewer_row.id,
+            can_read_status=True,
+            printer_ids=[first_id, second_id],
+        )
+        status_only = Group(name="Status only", permissions=[Permission.PRINTERS_READ.value])
+        db_session.add_all([camera_key, User(username="no-camera", groups=[status_only])])
+        await db_session.commit()
+        key_headers = {"X-API-Key": key_value}
+        no_camera = {"Authorization": f"Bearer {create_access_token({'sub': 'no-camera'})}"}
+
+        def snapshot(printer_id):
+            return f"{BASE}/{printer_id}/camera/snapshot"
+
+        for headers, status in (
+            ({}, 401),
+            ({"X-API-Key": "invalid"}, 401),
+            (preview_users["expired"], 401),
+            (no_camera, 403),
+        ):
+            assert (await async_client.get(snapshot(first_id), headers=headers)).status_code == status
+        assert (await async_client.get(snapshot(second_id), headers=key_headers)).status_code == 404
+        assert (await async_client.get(snapshot(bambu.id), headers=admin)).status_code == 404
+        assert requested == []
+        visible = (await async_client.get(f"{BASE}/{first_id}/status", headers=viewer)).json()
+        assert visible["has_camera"] and "camera" not in visible
+        response = await async_client.get(snapshot(first_id), headers=key_headers)
+        assert response.status_code == 200 and response.content == frames["a"]
+        assert response.headers["content-type"] == "image/jpeg" and response.headers["cache-control"] == "no-store"
+        response = await async_client.get(snapshot(second_id), headers=admin)
+        assert response.status_code == 200 and response.content == frames["b"]
+        assert requested == ["a", "b"]
+
+        # A DNS answer may have changed since enrollment. Revalidate it before dialing.
+        addresses["camera.lan"] = ("93.184.216.34",)
+        assert (await async_client.get(snapshot(first_id), headers=admin)).status_code == 503
+        assert requested == ["a", "b"]
+        invalid = await async_client.patch(
+            f"{BASE}/{first_id}",
+            headers=admin,
+            json={
+                "name": "First",
+                "camera": {"url": f"{origin}/a", "kind": "snapshot"},
+            },
+        )
+        assert invalid.status_code == 400 and invalid.json()["detail"]["code"] == "invalid_camera_target"
+        addresses["camera.lan"] = ("127.0.0.1",)
+        preserved = await async_client.patch(f"{BASE}/{first_id}", headers=admin, json={"name": "Renamed"})
+        assert preserved.json()["camera"] == first["camera"]
+        removed = await async_client.patch(
+            f"{BASE}/{first_id}", headers=admin, json={"name": "Renamed", "camera": None}
+        )
+        assert removed.json()["has_camera"] is False
+        assert (await async_client.get(snapshot(first_id), headers=key_headers)).status_code == 404
+        camera_key.enabled = False
+        await db_session.commit()
+        assert (await async_client.get(snapshot(first_id), headers=key_headers)).status_code == 401
+
+
+async def test_live_switch_cancels_camera_snapshot(async_client, preview_users, monkeypatch):
+    admin = preview_users["admin"]
+    validate = AsyncMock(side_effect=lambda url: url)
+    monkeypatch.setattr("backend.app.api.routes.printer_previews.validate_local_http_camera", validate)
+    create = await async_client.post(
+        BASE + "/",
+        headers=admin,
+        json={
+            "name": "Camera preview",
+            "url": "http://192.168.21.15:7125",
+            "camera": {"url": "http://camera.lan/snapshot", "kind": "snapshot"},
+        },
+    )
+    assert create.status_code == 201, create.text
+    started = asyncio.Event()
+    cancelled = asyncio.Event()
+
+    async def hold(*_):
+        started.set()
+        try:
+            await asyncio.Future()
+        finally:
+            cancelled.set()
+
+    camera = AsyncMock(side_effect=hold)
+    monkeypatch.setattr(external_camera, "capture_local_http_frame", camera)
+    path = f"{BASE}/{create.json()['id']}/camera/snapshot"
+    snapshot = asyncio.create_task(async_client.get(path, headers=admin))
+    await asyncio.wait_for(started.wait(), timeout=3)
+    disabled = await async_client.put("/api/v1/settings/moonraker-beta", headers=admin, json={"enabled": False})
+    assert disabled.status_code == 200
+    assert cancelled.is_set()
+    assert (await snapshot).status_code == 403
+    assert (await async_client.get(path, headers=admin)).status_code == 403
+    camera.assert_awaited_once()
+
+
+async def test_live_switch_cancels_running_probe(async_client, preview_users):
+    admin = preview_users["admin"]
+    viewer = preview_users["viewer"]
+    path = "/api/v1/settings/moonraker-beta"
+    assert (await async_client.put(path, headers=viewer, json={"enabled": False})).status_code == 403
+
+    started = asyncio.Event()
+    cancelled = asyncio.Event()
+
+    async def hold(*_):
+        started.set()
+        try:
+            await asyncio.Future()
+        finally:
+            cancelled.set()
+
+    preview_users["observer"].side_effect = hold
+    payload = {"url": "http://192.168.21.15:7125"}
+    probe = asyncio.create_task(async_client.post(BASE + "/test", headers=admin, json=payload))
+    await asyncio.wait_for(started.wait(), timeout=3)
+    response = await async_client.put(path, headers=admin, json={"enabled": False})
+    assert response.status_code == 200
+    assert cancelled.is_set()
+    assert (await probe).status_code == 403
+    assert (await async_client.get(BASE + "/configuration", headers=viewer)).json() == {"enabled": False}
+    assert (await async_client.get(BASE + "/", headers=viewer)).status_code == 403
+    assert (await async_client.put(path, headers=admin, json={"enabled": True})).status_code == 200
+    assert (await async_client.get(BASE + "/configuration", headers=viewer)).json() == {"enabled": True}
+
+
+async def test_existing_preview_gets_one_shared_identity_on_repeated_startup(db_session, test_engine, printer_factory):
+    bambu = await printer_factory()
+    preview = PrinterPreview(
+        id=bambu.id,
+        name="Legacy preview",
+        provider="moonraker",
+        url="http://printer.local:7125",
+        address="192.168.21.15",
+        encrypted_key="fernet:fixture",
+    )
+    db_session.add(preview)
+    await db_session.commit()
+
+    async with test_engine.begin() as conn:
+        await backfill_preview_printer_ids(conn)
+        await backfill_preview_printer_ids(conn)
+
+    await db_session.refresh(preview)
+    assert preview.printer_id is not None and preview.printer_id != bambu.id
+    assert preview.encrypted_key == "fernet:fixture"
+    assert (await db_session.get(Printer, bambu.id)).name == bambu.name
+    assert (await db_session.scalars(select(MoonrakerPrinter.id))).all() == [preview.printer_id]
+
+
+@pytest.mark.sqlite_only
+async def test_provider_columns_upgrade_the_original_sqlite_schema():
+    engine = create_async_engine("sqlite+aiosqlite://")
+    try:
+        async with engine.begin() as conn:
+            await conn.exec_driver_sql("CREATE TABLE printers (id INTEGER PRIMARY KEY)")
+            await conn.exec_driver_sql("CREATE TABLE printer_previews (id INTEGER PRIMARY KEY)")
+            await conn.exec_driver_sql("CREATE TABLE provider_dispatch_attempts (id INTEGER PRIMARY KEY)")
+            await conn.exec_driver_sql("INSERT INTO printers VALUES (1)")
+            await conn.exec_driver_sql("INSERT INTO printer_previews VALUES (1)")
+            await conn.exec_driver_sql("INSERT INTO provider_dispatch_attempts VALUES (1)")
+
+            await migrate_printer_provider_columns(conn, _safe_execute)
+            await migrate_printer_provider_columns(conn, _safe_execute)
+
+            assert (await conn.exec_driver_sql("SELECT id, provider FROM printers")).one() == (1, "bambu")
+            assert (await conn.exec_driver_sql("SELECT id, printer_id FROM printer_previews")).one() == (1, None)
+            assert (
+                await conn.exec_driver_sql("SELECT remote_file_alias, approval_revoked FROM provider_dispatch_attempts")
+            ).one() == (None, 0)
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.parametrize("provider", ["prusalink", "octoprint"])
+async def test_provider_preview_has_independent_live_gate_and_shared_permissions(
+    async_client, preview_users, monkeypatch, db_session, provider
+):
+    admin = preview_users["admin"]
+    viewer = preview_users["viewer"]
+    switch = f"/api/v1/settings/{provider}-beta"
+    payload = {"name": "Beta printer", "url": "http://192.168.21.25", "api_key": "fixture-key", "provider": provider}
+    probe = AsyncMock(return_value=PrinterObservation(activity="idle", api_version="1.0.0"))
+    monkeypatch.setattr(monitor, f"probe_{provider}", probe)
+    monkeypatch.setitem(monitor._OBSERVERS, provider, probe)
+    assert (await async_client.post(BASE + "/", headers=admin, json=payload)).status_code == 403
+    assert (await async_client.put(switch, headers=viewer, json={"enabled": True})).status_code == 403
+    probe.assert_not_called()
+    assert (await async_client.put(switch, headers=admin, json={"enabled": True})).status_code == 200
+    assert (await async_client.post(BASE + "/test", headers=viewer, json=payload)).status_code == 403
+    created = await async_client.post(BASE + "/", headers=admin, json=payload)
+    assert created.status_code == 201, created.text
+    data = created.json()
+    printer_id = data["id"]
+    assert data["provider"] == provider and data["has_api_key"]
+    assert payload["api_key"] not in created.text
+    assert (await async_client.get(f"{BASE}/{printer_id}/status", headers=viewer)).status_code == 404
+    user = await db_session.scalar(select(User).where(User.username == "preview-viewer"))
+    user.allowed_printer_ids = [printer_id]
+    await db_session.commit()
+    scoped = await async_client.get(f"{BASE}/{printer_id}/status", headers=viewer)
+    assert scoped.status_code == 200 and "url" not in scoped.json() and "has_api_key" not in scoped.json()
+    overview_path = "/api/v1/bulk/printer-overview?ids="
+    assert [row["id"] for row in (await async_client.get(overview_path, headers=viewer)).json()[provider]] == [
+        printer_id
+    ]
+    switches = (await async_client.get(BASE + "/configuration?provider=all", headers=viewer)).json()["providers"]
+    assert {key for key, active in switches.items() if active} == {"moonraker", provider}
+    assert (await async_client.put(switch, headers=admin, json={"enabled": False})).status_code == 200
+    assert (await async_client.get(f"{BASE}/{printer_id}/status", headers=viewer)).status_code == 403
+    result = (await async_client.get(overview_path, headers=viewer)).json()
+    assert result["moonraker_enabled"] is True
+    assert result[f"{provider}_enabled"] is False and result[provider] == []

@@ -16,7 +16,7 @@ interface CreateUserAdvancedAuthModalProps {
   formData: AdvancedAuthFormData;
   setFormData: (data: AdvancedAuthFormData) => void;
   groups: Group[];
-  printers?: Printer[];
+  printers?: Pick<Printer, 'id' | 'name'>[];
   onClose: () => void;
   onCreate: () => void;
   isCreating: boolean;

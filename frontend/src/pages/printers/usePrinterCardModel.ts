@@ -189,7 +189,7 @@ const [plateCheckLightWasOff, setPlateCheckLightWasOff] = useState(false);
 
 const { data: status, isError: statusFailed } = useQuery({
     queryKey: ['printerStatus', printer.id],
-    queryFn: () => api.getPrinterStatus(printer.id),
+    queryFn: () => (props.readStatus ?? api.getPrinterStatus)(printer.id),
     refetchInterval: 30000, // Fallback polling, WebSocket handles real-time
   });
 

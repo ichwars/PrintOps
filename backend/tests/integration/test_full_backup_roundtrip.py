@@ -20,9 +20,12 @@ from backend.app.api.routes.settings import _import_sqlite_to_postgres, create_b
 from backend.app.core import auth_sessions, database, db_dialect
 from backend.app.core.config import settings
 from backend.app.core.db_dialect import is_sqlite
+from backend.app.core.printer_provider_migration import moonraker_identity_fields
 from backend.app.models.archive import PrintArchive
 from backend.app.models.equipment import Equipment
 from backend.app.models.library import LibraryFile, LibraryFolder
+from backend.app.models.printer import MoonrakerPrinter
+from backend.app.models.printer_preview import PrinterPreview
 from backend.app.models.warehouse_article import WarehouseArticle
 from backend.app.services import full_backup_files
 
@@ -71,6 +74,17 @@ async def test_full_backup_roundtrips_wal_and_custom_archive_off_event_loop(tmp_
     try:
         with closing(sqlite3.connect(source)) as writer:
             writer.execute("PRAGMA journal_mode = WAL")
+            writer.execute("CREATE TABLE settings (id INTEGER PRIMARY KEY, key TEXT, value TEXT)")
+            writer.execute("INSERT INTO settings (key, value) VALUES ('moonraker_beta_enabled', 'true')")
+            writer.execute("INSERT INTO settings (key, value) VALUES ('prusalink_beta_enabled', 'true')")
+            writer.execute("INSERT INTO settings (key, value) VALUES ('octoprint_beta_enabled', 'true')")
+            writer.execute("CREATE TABLE printer_previews (approved_dispatch_profile_sha256 TEXT)")
+            writer.execute("INSERT INTO printer_previews VALUES ('prior-approval')")
+            writer.execute("CREATE TABLE provider_dispatch_attempts (phase TEXT, approval_revoked BOOLEAN)")
+            writer.executemany(
+                "INSERT INTO provider_dispatch_attempts VALUES (?, TRUE)",
+                [(phase,) for phase in ("printing", "unknown", "uploaded")],
+            )
             writer.execute("CREATE TABLE backup_sample (name TEXT)")
             writer.execute("INSERT INTO backup_sample VALUES ('committed in WAL')")
             writer.commit()
@@ -93,6 +107,18 @@ async def test_full_backup_roundtrips_wal_and_custom_archive_off_event_loop(tmp_
             assert hashlib.file_digest(file, "sha256").hexdigest() == digest
         with closing(sqlite3.connect(source)) as restored_db:
             assert restored_db.execute("SELECT name FROM backup_sample").fetchall() == [("committed in WAL",)]
+            assert restored_db.execute(
+                "SELECT phase, approval_revoked FROM provider_dispatch_attempts ORDER BY phase"
+            ).fetchall() == [("printing", 0), ("unknown", 0), ("uploaded", 1)]
+            assert restored_db.execute("SELECT approved_dispatch_profile_sha256 FROM printer_previews").fetchone() == (
+                None,
+            )
+            assert (
+                restored_db.execute(
+                    "SELECT value FROM settings WHERE key IN ('moonraker_beta_enabled', 'prusalink_beta_enabled', 'octoprint_beta_enabled')"
+                ).fetchall()
+                == []
+            )
         assert writer_threads and loop_thread not in writer_threads
         assert extractor_threads and loop_thread not in extractor_threads
     finally:
@@ -155,6 +181,19 @@ async def test_postgres_backup_and_restore_preserves_cyclic_archive_links(
             sale_price=Decimal("2.000001"),
         )
     )
+    printer = MoonrakerPrinter(**moonraker_identity_fields("Klipper backup fixture"))
+    db_session.add(printer)
+    await db_session.flush()
+    preview_printer_id = printer.id
+    preview = PrinterPreview(
+        printer_id=preview_printer_id,
+        name="Klipper backup fixture",
+        provider="moonraker",
+        url="http://printer.local:7125",
+        address="192.168.21.15",
+        encrypted_key="fernet:test-ciphertext",
+    )
+    db_session.add(preview)
     folder = LibraryFolder(name="Backup library")
     db_session.add(folder)
     await db_session.flush()
@@ -202,6 +241,19 @@ async def test_postgres_backup_and_restore_preserves_cyclic_archive_links(
             )
         )
         assert restored.one() == (archive_id, file_id, folder_id, {"fixture": ["kept"]})
+        previews = await connection.execute(
+            text("SELECT printer_id, url, address, encrypted_key FROM printer_previews")
+        )
+        assert previews.one() == (
+            preview_printer_id,
+            "http://printer.local:7125",
+            "192.168.21.15",
+            "fernet:test-ciphertext",
+        )
+        provider = await connection.execute(
+            text("SELECT provider FROM printers WHERE id=:id"), {"id": preview_printer_id}
+        )
+        assert provider.scalar_one() == "moonraker"
         equipment = await connection.execute(text("SELECT acquisition_date, acquisition_value FROM equipment"))
         assert equipment.one() == (acquired, Decimal("1234.56"))
         warehouse = await connection.execute(text("SELECT sale_price, stock_checked_at FROM warehouse_articles"))

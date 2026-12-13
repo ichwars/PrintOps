@@ -17,10 +17,19 @@ All notable changes to PrintOps will be documented in this file.
 - SpoolBuddy Quick Add previews filament details from OpenSpool, FilaMan System, and OpenTag3D after scanning a supported NTAG. Confirm the preview to add the spool to the selected inventory. [#466](https://github.com/ichwars/PrintOps/issues/466)
 - Print spool and project labels directly with the supported Brother QL-600 and QL-820NWB media. The PDF workflow remains available. [#462](https://github.com/ichwars/PrintOps/issues/462)
 
+- Administrators can enable the read-only Moonraker beta under device settings without restarting PrintOps. Moonraker printers use the same device IDs and access assignments as Bambu printers. Authorized users can see connectivity, temperatures and print progress for their assigned devices. [#506](https://github.com/ichwars/PrintOps/issues/506) · [#507](https://github.com/ichwars/PrintOps/issues/507)
+
+- With the printer beta enabled, authorized users can store raw G-code in the managed library and stage it for a specific printer, file revision and profile. Physical dispatch remains gated per printer profile. The queue retains uncertain device jobs for review after a restart. [#508](https://github.com/ichwars/PrintOps/issues/508) · [#509](https://github.com/ichwars/PrintOps/issues/509)
+
+- A second local printer provider can be enabled independently in device settings. Its read-only preview uses the same printer access assignments. Authorized users can stage raw G-code for a device and profile with the existing queue tools. Device starts still require profile approval. [#511](https://github.com/ichwars/PrintOps/issues/511)
+
+- A third local printer integration adds an independent read-only preview and stages host-local raw G-code in the same queue. A lost start response keeps the attempt reserved. The queue checks matching evidence before recording the result. Administrators with device access can approve the saved profile for print starts and controls, or revoke it. Previously sent and unresolved jobs continue to reconcile against their original profile. [#512](https://github.com/ichwars/PrintOps/issues/512)
+
 ### Fixed
 
 - Local spool assignments reject unknown printers. A pending preset for an offline X1C can be sent after a fresh report confirms the untagged AMS slot on reconnect. [#296](https://github.com/ichwars/PrintOps/issues/296)
 - H3C distinguishes an AMS connected to the AMS 3H from a rack slot with the same number. Active and runout slot indicators use printer telemetry and leave an ambiguous slot unmarked. [#312](https://github.com/ichwars/PrintOps/issues/312)
+- Reduce status latency spikes during Moonraker polling by reusing the verified TLS context, moving API-key hash checks outside the event loop, and staggering background polls. [#507](https://github.com/ichwars/PrintOps/issues/507)
 - Built-in maintenance tasks, durations, and summary counts follow the selected interface language in the status view, settings and dialogs. Custom task names are preserved. [#502](https://github.com/ichwars/PrintOps/issues/502)
 - AMS weight synchronization in the built-in inventory and Spoolman keeps a precise stored weight when it agrees with the printer's whole-percent reading. [#312](https://github.com/ichwars/PrintOps/issues/312)
 

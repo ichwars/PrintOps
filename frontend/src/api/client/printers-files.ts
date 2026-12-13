@@ -34,6 +34,7 @@ const printerStatusBatch = batchedList(
 export const printersFilesMethods = {
   // Printers
   getPrinters: () => request<Printer[]>('/printers/'),
+  getPrinterScopeOptions: () => request<Pick<Printer, 'id' | 'name'>[]>('/printers/scope-options'),
   listUsbCameras: () => request<{ cameras: { device: string; name: string }[] }>('/printers/usb-cameras'),
 
   getPrinter: (id: number) => request<Printer>(`/printers/${id}`),

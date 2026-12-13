@@ -23,6 +23,7 @@ import { compareQueueOrder } from '../utils/queueOrder';
 import { queueItemDisplayName } from '../utils/queueItemName';
 import { materialPolicyMessage } from '../utils/materialPolicyMessage';
 import { useQueueHistory } from '../hooks/useQueueHistory';
+import { RawGcodeQueueActions } from '../components/RawGcodeQueueActions';
 import { QueueDuplicateButton } from '../components/QueueDuplicateButton';
 import { QueueMaterialsSummary } from '../components/QueueMaterialsSummary';
 import {
@@ -687,10 +688,14 @@ function SortableQueueItem({
 
           <QueueFilamentNotes item={item} printerStatus={status} t={t} />
 
-          {item.waiting_reason && item.status === 'pending' && (
+          {((item.waiting_reason && item.status === 'pending') || item.raw_gcode_phase === 'unknown') && (
             <p className="text-[10px] sm:text-xs text-purple-700 dark:text-purple-400 mt-1.5 sm:mt-2 flex items-start gap-1">
               <AlertCircle className="w-3 h-3 mt-0.5 flex-shrink-0" />
-              <span>{materialPolicyMessage(item.waiting_reason, t) ?? item.waiting_reason}</span>
+              <span>{item.raw_gcode_staged
+                ? t(item.raw_gcode_phase === 'unknown' ? 'rawGcodeBeta.needsReview'
+                    : item.raw_gcode_phase && item.raw_gcode_phase !== 'not_started' ? 'rawGcodeBeta.awaitingObservation'
+                    : item.raw_gcode_dispatch_available ? 'rawGcodeBeta.ready' : 'rawGcodeBeta.staged')
+                : materialPolicyMessage(item.waiting_reason ?? '', t) ?? item.waiting_reason}</span>
             </p>
           )}
 
@@ -717,7 +722,7 @@ function SortableQueueItem({
           {item.queue_preheat ? <QueuePreheatBadge phase={item.queue_preheat} /> : <StatusBadge status={item.status} waitingReason={item.waiting_reason} printerState={printerState} t={t} />}
 
           <div className="flex items-center gap-0.5 sm:gap-1">
-            {isPrinting && (
+            {isPrinting && !item.raw_gcode_staged && (
               <Button
                 variant="ghost"
                 size="sm"
@@ -729,11 +734,12 @@ function SortableQueueItem({
                 <StopCircle className="w-4 h-4" />
               </Button>
             )}
-            <QueueDuplicateButton item={item} canCreate={hasPermission('queue:create')} />
+            {item.raw_gcode_staged && item.printer_id !== null && <RawGcodeQueueActions item={item} printerId={item.printer_id} />}
+            {!item.raw_gcode_staged && <QueueDuplicateButton item={item} canCreate={hasPermission('queue:create')} />}
             {isPending && (
               <>
                 {item.queue_preheat && canModify('queue', 'update', item.created_by_id) && <QueuePreheatStartButton itemId={item.id} />}
-                {item.manual_start && !item.queue_preheat && (
+                {item.manual_start && !item.raw_gcode_staged && !item.queue_preheat && (
                   <Button
                     variant="ghost"
                     size="sm"
@@ -745,7 +751,7 @@ function SortableQueueItem({
                     <Play className="w-4 h-4" />
                   </Button>
                 )}
-                <Button
+                {!item.raw_gcode_staged && <Button
                   variant="ghost"
                   size="sm"
                   onClick={onEdit}
@@ -754,12 +760,12 @@ function SortableQueueItem({
                   className="p-1.5 sm:p-2"
                 >
                   <Pencil className="w-4 h-4" />
-                </Button>
+                </Button>}
                 <Button
                   variant="ghost"
                   size="sm"
                   onClick={onCancel}
-                  disabled={!canModify('queue', 'delete', item.created_by_id)}
+                  disabled={!canModify('queue', 'delete', item.created_by_id) || ['start_window', 'acknowledged', 'unknown'].includes(item.raw_gcode_phase ?? '')}
                   title={!canModify('queue', 'delete', item.created_by_id) ? t('queue.permissions.noCancel') : t('common.cancel')}
                   className="text-red-600 dark:text-red-400 hover:text-red-700 dark:hover:text-red-300 hover:bg-red-50 dark:hover:bg-red-500/10 p-1.5 sm:p-2"
                 >
@@ -769,7 +775,7 @@ function SortableQueueItem({
             )}
             {isHistory && (
               <>
-                <Button
+                {(!item.raw_gcode_staged || item.archive_id !== null) && <Button
                   variant="ghost"
                   size="sm"
                   onClick={onRequeue}
@@ -778,7 +784,7 @@ function SortableQueueItem({
                   className="text-bambu-green hover:text-bambu-green/80 hover:bg-bambu-green/10 p-1.5 sm:p-2"
                 >
                   <RefreshCw className="w-4 h-4" />
-                </Button>
+                </Button>}
                 <Button
                   variant="ghost"
                   size="sm"

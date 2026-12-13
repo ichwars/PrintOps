@@ -20,6 +20,7 @@ async def write_log_entry(
     *,
     status: str,
     run_id: int | None = None,
+    provider_attempt_id: str | None = None,
     archive_id: int | None = None,
     queue_item_id: int | None = None,
     print_name: str | None = None,
@@ -73,6 +74,7 @@ async def write_log_entry(
     )
     fields = {
         "archive_id": archive_id,
+        "provider_attempt_id": provider_attempt_id,
         "project_id": item.project_id
         if item and item.project_id is not None
         else archive.project_id

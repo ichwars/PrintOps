@@ -11,6 +11,7 @@ import zipfile
 from collections.abc import Sequence
 from datetime import date, datetime, timezone
 from pathlib import Path
+from typing import TYPE_CHECKING
 from uuid import uuid4
 
 from defusedxml import ElementTree as ET
@@ -21,12 +22,16 @@ from sqlalchemy.sql.elements import ColumnElement
 from backend.app.core.config import settings
 from backend.app.core.tasks import spawn_background_task
 from backend.app.models.archive import PrintArchive
-from backend.app.models.printer import Printer
+from backend.app.models.printer import Printer, PrinterIdentity
 from backend.app.services.archive_timelapse import ANY_RUN
 from backend.app.utils.archive_budget import MAX_3MF_PLATES
 from backend.app.utils.local_time import calendar_bounds
 from backend.app.utils.safe_path import PathTraversalError, safe_join_under
 from backend.app.utils.threemf_tools import bed_temperature_from_config
+
+if TYPE_CHECKING:
+    from backend.app.services.queue_source_metadata import VerifiedRawGcode
+
 
 logger = logging.getLogger(__name__)
 
@@ -1556,6 +1561,54 @@ class ArchiveService:
             raise
         await self.db.refresh(archive)
 
+        return archive
+
+    async def archive_raw_gcode(
+        self,
+        source: "VerifiedRawGcode",
+        *,
+        printer_id: int,
+        owner_id: int,
+        project_id: int | None,
+    ) -> PrintArchive:
+        """Store the checked bytes as an original artifact without recording a print outcome."""
+        from backend.app.utils.library_files import RawGcodeError
+
+        supported = await self.db.scalar(
+            select(PrinterIdentity.id)
+            .where(PrinterIdentity.id == printer_id, PrinterIdentity.provider != "bambu")
+            .with_for_update()
+        )
+        if supported is None:
+            raise RawGcodeError("Raw G-code requires a non-Bambu printer identity.")
+        directory = safe_join_under(settings.archive_dir, str(printer_id), uuid4().hex, http=False)
+        directory.mkdir(parents=True)
+        destination = safe_join_under(directory, "source.gcode", http=False)
+        archive = PrintArchive(
+            printer_id=printer_id,
+            filename=source.filename,
+            file_path=destination.relative_to(settings.base_dir.resolve()).as_posix(),
+            file_size=len(source.content),
+            content_hash=source.sha256,
+            print_name=resolve_display_stem(source.filename),
+            status="archived",
+            extra_data={"raw_gcode": source.metadata},
+            project_id=project_id,
+            created_by_id=owner_id,
+            source_library_file_id=source.library_file_id,
+        )
+        try:
+            with destination.open("xb") as payload:
+                payload.write(source.content)
+                payload.flush()
+                os.fsync(payload.fileno())
+            self.db.add(archive)
+            await self.db.commit()
+        except Exception:
+            shutil.rmtree(directory, ignore_errors=True)
+            await self.db.rollback()
+            raise
+        await self.db.refresh(archive)
         return archive
 
     async def get_archive(self, archive_id: int) -> PrintArchive | None:

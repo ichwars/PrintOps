@@ -98,7 +98,9 @@ from backend.app.services.library_queue_references import (
     release_queue_references,
 )
 from backend.app.services.plate_thumbnail import inject_plate_thumbnails_if_missing
+from backend.app.services.printer_providers.beta import enabled_beta_providers
 from backend.app.services.queue_announcements import announce_queue_jobs_added
+from backend.app.services.raw_gcode_upload import store_beta_gcode
 from backend.app.services.slice_formats import (
     is_server_sliceable_filename,
     unsliceable_detail,
@@ -130,7 +132,10 @@ from backend.app.utils.archive_budget import (
     validate_zip_archive,
 )
 from backend.app.utils.filename import InvalidFilenameError, validate_print_filename
-from backend.app.utils.library_files import classify_file_type, is_sliced_file
+from backend.app.utils.library_files import (
+    classify_file_type,
+    is_sliced_file,
+)
 from backend.app.utils.library_paths import library_photos_dir, remove_library_photos_dir
 from backend.app.utils.safe_path import safe_join_under
 from backend.app.utils.threemf_tools import (
@@ -1690,6 +1695,7 @@ async def upload_file(
     file: UploadFile = File(...),
     folder_id: int | None = None,
     generate_stl_thumbnails: bool = Query(default=True),
+    beta_raw_gcode: bool = Query(default=False),
     db: AsyncSession = DB_SESSION,
     access: OwnershipAccess = Depends(require_permission_with_key(Permission.LIBRARY_UPLOAD)),
 ):
@@ -1712,6 +1718,15 @@ async def upload_file(
         # The compound-aware `file_type` is decided after the bytes are on
         # disk, because a plain-named `.3mf` may still carry G-code (#132).
 
+        owner = visibility.user
+        if beta_raw_gcode:
+            if owner is None or not visibility.has_permission(Permission.LIBRARY_UPLOAD):
+                raise HTTPException(403, "Raw G-code upload requires an authenticated library user.")
+            if not await enabled_beta_providers(db):
+                raise HTTPException(403, "Raw G-code upload requires the active printer beta.")
+            if ext != ".gcode":
+                raise HTTPException(400, "Use a .gcode file for the raw G-code beta upload.")
+
         # Verify folder exists if specified
         target_folder = None
         if folder_id is not None:
@@ -1727,6 +1742,14 @@ async def upload_file(
         # (403 read-only, 400 missing path, 409 collision) still surface
         # before any "bad file format" 400 — preserves existing error
         # ordering / tests.
+        if beta_raw_gcode and owner is not None:
+            if target_folder is not None and target_folder.is_external:
+                raise HTTPException(400, "Use a managed library folder for raw G-code.")
+            file_path, _ = _resolve_upload_destination(target_folder, filename)
+            return await store_beta_gcode(
+                db, file, filename, file_path, folder_id, owner.id, _stored_file_path(file_path, False)
+            )
+
         file_path, is_external_upload = _resolve_upload_destination(target_folder, filename)
 
         # Read upload now so the validation can sniff magic bytes; the file

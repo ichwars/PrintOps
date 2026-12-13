@@ -8,10 +8,10 @@ from pydantic import BaseModel
 from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.app.api.routes.cloud import resolve_api_key_cloud_owner
 from backend.app.api.routes.firmware import FirmwareUpdateInfo, printer_firmware_update
 from backend.app.api.routes.ha_sensors import card_sensors, serialize_sensor_reading
 from backend.app.api.routes.print_queue import enrich_queue_items, queue_read_query
+from backend.app.api.routes.printer_previews import read_preview_overview
 from backend.app.api.routes.printers_ams import read_ams_labels
 from backend.app.api.routes.printers_operations import serialize_slot_presets
 from backend.app.api.routes.printers_status import build_printer_status, printer_cloud_configured
@@ -29,13 +29,13 @@ from backend.app.models.print_queue import PrintQueueItem
 from backend.app.models.printer import Printer
 from backend.app.models.slot_preset import SlotPresetMapping
 from backend.app.models.smart_plug import SmartPlug
-from backend.app.models.user import User
 from backend.app.schemas.library import FolderResponse
 from backend.app.schemas.print_queue import PrintQueueItemResponse
 from backend.app.schemas.printer import PrinterStatus
 from backend.app.schemas.printer_ha_sensor import PrinterHASensorReading
 from backend.app.schemas.smart_plug import SmartPlugResponse
 from backend.app.services.library_archive_folders import read_archive_folders
+from backend.app.services.printer_providers.monitor import printer_preview_monitor
 from backend.app.services.queue_model_candidates import queue_models_match
 from backend.app.services.smart_plug_selection import pick_power_plug, rank_power_plugs
 
@@ -77,19 +77,51 @@ async def _printers(db: AsyncSession, visibility: RowVisibility, ids: list[int])
     return {printer_id: found[printer_id] for printer_id in wanted if printer_id in found}
 
 
-@router.get("/printer-statuses", response_model=list[PrinterStatus])
-async def get_printer_statuses(
-    ids: BulkIds,
-    access: OwnershipAccess = _PRINTERS_READ,
-    cloud_owner: User | None = Depends(resolve_api_key_cloud_owner),
-    db: AsyncSession = DB_SESSION,
-):
-    visibility = await resolve_printer_visibility(db, access, Permission.PRINTERS_READ)
+async def _bambu_statuses(db: AsyncSession, visibility: RowVisibility, ids: list[int]) -> list[PrinterStatus]:
     printers = await _printers(db, visibility, ids)
     if not printers:
         return []
-    cloud_configured = await printer_cloud_configured(db, visibility, cloud_owner)
+    cloud_configured = await printer_cloud_configured(db, visibility)
     return [await build_printer_status(db, printer, cloud_configured) for printer in printers.values()]
+
+
+@router.get("/printer-statuses", response_model=list[PrinterStatus])
+async def get_printer_statuses(ids: BulkIds, access: OwnershipAccess = _PRINTERS_READ, db: AsyncSession = DB_SESSION):
+    visibility = await resolve_printer_visibility(db, access, Permission.PRINTERS_READ)
+    return await _bambu_statuses(db, visibility, ids)
+
+
+class PrinterOverview(BaseModel):
+    bambu: list[PrinterStatus]
+    moonraker_enabled: bool
+    moonraker: list[dict]
+    prusalink_enabled: bool
+    prusalink: list[dict]
+    octoprint_enabled: bool
+    octoprint: list[dict]
+
+
+@router.get("/printer-overview", response_model=PrinterOverview)
+async def get_printer_overview(ids: BulkIds, access: OwnershipAccess = _PRINTERS_READ, db: AsyncSession = DB_SESSION):
+    visibility = await resolve_printer_visibility(db, access, Permission.PRINTERS_READ)
+    bambu = await _bambu_statuses(db, visibility, ids)
+    async with printer_preview_monitor.activation_lock:
+        authenticated = access.user is not None or access.api_key is not None
+        can_manage = access.api_key is None and access.user is not None and access.user.is_admin
+        enabled, previews = (
+            await read_preview_overview(db, visibility.printer_ids, can_manage=can_manage)
+            if authenticated
+            else (set(), {})
+        )
+        return PrinterOverview(
+            bambu=bambu,
+            moonraker_enabled="moonraker" in enabled,
+            moonraker=previews.get("moonraker", []),
+            prusalink_enabled="prusalink" in enabled,
+            prusalink=previews.get("prusalink", []),
+            octoprint_enabled="octoprint" in enabled,
+            octoprint=previews.get("octoprint", []),
+        )
 
 
 @router.get("/slot-presets")
