@@ -9021,6 +9021,8 @@ export default {
     delayMinutes: 'Delay (minutes)',
     tempThreshold: 'Temperature threshold (°C)',
     tempThresholdDescription: 'Turns off when nozzle cools below this temperature',
+    tempSource: 'Wait for',
+    tempSourceBedDescription: 'Turns off when the bed cools below its threshold',
     edit: 'Edit',
     deleteConfirm: 'Are you sure you want to delete "{{name}}"? This cannot be undone.',
     turnOnConfirm: 'Are you sure you want to turn on "{{name}}"?',

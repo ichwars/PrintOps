@@ -87,7 +87,7 @@ from backend.app.services.mqtt_print_provenance import (
     request_topic_probe_rejected,
 )
 from backend.app.services.mqtt_state_fields import update_fan_fields, update_hardware_fields, update_stage_fields
-from backend.app.services.nozzle_cooldown_telemetry import begin_nozzle_report, record_nozzle_report
+from backend.app.services.nozzle_cooldown_telemetry import begin_nozzle_report, record_bed_report, record_nozzle_report
 from backend.app.services.skip_object_verification import (
     SKIP_CONFIRM_TIMEOUT_S as SKIP_CONFIRM_TIMEOUT_S,
     handle_skip_answer,
@@ -1804,6 +1804,8 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
         observe_printer_state(self.state, data)
         if "gcode_state" in data:
             self.state.state = data["gcode_state"]
+            if live_report:
+                self.state.cooldown_gcode_report = (self.state.connection_generation, self.state.state)
         update_job_identity(self, data, _previous_state)
         if "mc_percent" in data:
             # Save last non-zero progress for usage tracking (firmware resets to 0 on cancel)
@@ -1860,17 +1862,16 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
 
         update_stage_fields(self, data, logger, get_stage_name)
 
-        # Temperature data
         temps = {}
         nozzle_report = live_report and begin_nozzle_report(self.state, data)
-
         update_hardware_fields(self, data, logger, FilaSwitchState)
 
         if "bed_temper" in data:
-            temps["bed"] = float(data["bed_temper"])
+            bed_temperature = record_bed_report(self.state, data["bed_temper"], live_report=live_report)
+            if bed_temperature is not None:
+                temps["bed"] = bed_temperature
         if "bed_target_temper" in data:
             temps["bed_target"] = float(data["bed_target_temper"])
-        # Check if this is H2D (has device.extruder.info with 2 extruders)
         has_h2d_extruder_info = (
             "device" in data
             and isinstance(data.get("device"), dict)
@@ -1878,7 +1879,6 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
             and isinstance(data["device"]["extruder"].get("info"), list)
             and len(data["device"]["extruder"]["info"]) >= 2
         )
-
         # A rack printer (H3C, #3442) swaps hotends on its one extruder, and
         # nozzle_temper keeps reporting the one just put back in the rack. The
         # mounted one's temperature is in device.extruder.info, which Bambu

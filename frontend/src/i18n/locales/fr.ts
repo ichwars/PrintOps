@@ -8924,6 +8924,8 @@ useEmbeddedHint: 'Découpe comme le concepteur l\'a configuré (parois, rempliss
     delayMinutes: 'Délai (minutes)',
     tempThreshold: 'Seuil de température (°C)',
     tempThresholdDescription: 'S\'éteint lorsque la buse refroidit en dessous de cette température',
+    tempSource: 'Attendre',
+    tempSourceBedDescription: 'S\'éteint lorsque le plateau refroidit sous son seuil',
     edit: 'Modifier',
     deleteConfirm: 'Êtes-vous sûr de vouloir supprimer "{{name}}" ? Cette action est irréversible.',
     turnOnConfirm: 'Êtes-vous sûr de vouloir allumer "{{name}}" ?',

@@ -8897,6 +8897,8 @@ useEmbeddedHint: 'Yukarıdaki profiller yerine tasarımcının ayarlarıyla (duv
     delayMinutes: 'Gecikme (dakika)',
     tempThreshold: 'Sıcaklık eşiği (°C)',
     tempThresholdDescription: 'Nozul bu sıcaklığın altına soğuduğunda kapanır',
+    tempSource: 'Bekle',
+    tempSourceBedDescription: 'Tabla eşiğinin altına soğuduğunda kapanır',
     edit: 'Düzenle',
     deleteConfirm: '"{{name}}" silmek istediğinizden emin misiniz? Bu geri alınamaz.',
     turnOnConfirm: '"{{name}}" açmak istediğinizden emin misiniz?',

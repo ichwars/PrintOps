@@ -1,4 +1,4 @@
-"""Nozzle observations that can safely be used for automatic power-off."""
+"""Live temperature observations used for automatic power-off."""
 
 from dataclasses import dataclass
 from time import monotonic
@@ -9,7 +9,7 @@ if TYPE_CHECKING:
 
 
 @dataclass(frozen=True)
-class NozzleCooldownReading:
+class CooldownReading:
     temperature: float
     generation: int
     observed_at: float
@@ -18,6 +18,22 @@ class NozzleCooldownReading:
         if self.generation == generation and 0 <= monotonic() - self.observed_at <= max_age:
             return self.temperature
         return None
+
+
+def record_bed_report(state: "PrinterState", raw: object, *, live_report: bool) -> float | None:
+    if live_report:
+        state.bed_cooldown_reading = None
+    if isinstance(raw, bool) or not isinstance(raw, (int, float, str)):
+        return None
+    try:
+        temperature = float(raw)
+    except (ValueError, OverflowError):
+        return None
+    if not 0 < temperature < 200:
+        return None
+    if live_report:
+        state.bed_cooldown_reading = CooldownReading(temperature, state.connection_generation, monotonic())
+    return temperature
 
 
 _NOZZLE_REPORT_KEYS = frozenset({"nozzle_temper", "nozzle_temper_2", "left_nozzle_temper", "right_nozzle_temper"})
@@ -77,4 +93,4 @@ def record_nozzle_report(
         if not _matches_measurement(secondary, raw_secondary, encoded=structured):
             return
         primary = max(primary, secondary)
-    state.nozzle_cooldown_reading = NozzleCooldownReading(primary, state.connection_generation, monotonic())
+    state.nozzle_cooldown_reading = CooldownReading(primary, state.connection_generation, monotonic())
