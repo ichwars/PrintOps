@@ -58,6 +58,10 @@ def parse_extruder_position(self, data: dict) -> bool:
                 feed = self.state.h3c_shared_slot_feed
                 if feed is not None and feed[2] != tray and not _h3c_tool_swapping(self):
                     self.state.h3c_shared_slot_feed = None
+                    ams = data.get("ams")
+                    if self.state.tray_now == feed[2] and not (isinstance(ams, dict) and "tray_now" in ams):
+                        self.state.tray_now = NO_TRAY
+                        self._h3c_zero_external_tray = None
                 return True
         return False
     if not isinstance(extruder_info, list) or len(extruder_info) < 2:

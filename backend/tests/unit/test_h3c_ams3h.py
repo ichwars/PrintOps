@@ -443,6 +443,7 @@ class TestIngest:
     def test_extruder_only_push_invalidates_a_contradicted_mixed_feed(self):
         client = _ingested(frame=_mixed_ams_frame())
         client._process_message({"print": {"device": _mixed_ams_frame(snow=0x2002)["device"]}})
+        assert client.state.tray_now == 255
         client._process_message({"print": {"ams": {"tray_now": "2"}}})
         assert client.state.tray_now == 255
 
