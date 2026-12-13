@@ -9024,6 +9024,8 @@ export default {
     delayMinutes: "Vertraging (minuten)",
     tempThreshold: "Temperatuurdrempel (°C)",
     tempThresholdDescription: "Schakelt uit wanneer de nozzle onder deze temperatuur is afgekoeld",
+    tempSource: 'Wachten op',
+    tempSourceBedDescription: 'Schakelt uit wanneer het printbed onder zijn drempel is afgekoeld',
     edit: "Bewerken",
     deleteConfirm: "Weet je zeker dat je \"{{name}}\" wilt verwijderen? Dit kan niet ongedaan worden gemaakt.",
     turnOnConfirm: "Weet je zeker dat je \"{{name}}\" wilt inschakelen?",

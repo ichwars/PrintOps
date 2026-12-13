@@ -1,8 +1,10 @@
-"""Schema upgrades for MQTT smart plug settings."""
+"""Schema upgrades for smart plug settings."""
 
 
-async def migrate_mqtt_smart_plug_fields(conn, execute):
+async def migrate_smart_plug_fields(conn, execute):
     for definition in (
+        "off_temp_source VARCHAR(20) NOT NULL DEFAULT 'nozzle'",
+        "off_bed_temp_threshold INTEGER NOT NULL DEFAULT 35",
         "mqtt_topic VARCHAR(200)",
         "mqtt_power_path VARCHAR(100)",
         "mqtt_energy_path VARCHAR(100)",

@@ -8924,6 +8924,8 @@ useEmbeddedHint: 'Esegue lo slicing come impostato dal designer (pareti, riempim
     delayMinutes: 'Ritardo (minuti)',
     tempThreshold: 'Soglia temperatura (°C)',
     tempThresholdDescription: 'Si spegne quando l\'ugello si raffredda sotto questa temperatura',
+    tempSource: 'Attendi',
+    tempSourceBedDescription: 'Si spegne quando il piatto si raffredda sotto la sua soglia',
     edit: 'Modifica',
     deleteConfirm: 'Sei sicuro di voler eliminare "{{name}}"? Questa azione non può essere annullata.',
     turnOnConfirm: 'Sei sicuro di voler accendere "{{name}}"?',

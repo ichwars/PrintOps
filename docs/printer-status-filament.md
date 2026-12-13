@@ -182,3 +182,13 @@ Filamentauswahl verfügbar.
 Die Rotationsoption beim Trocknen berücksichtigt zusätzlich zum Fachzustand
 den aktiven Tray und die vorhandenen Filamentpfade beider Düsen. Ein geladener
 Pfad der inaktiven Düse verhindert damit ebenfalls eine Spulenrotation.
+
+## Temperaturgesteuertes Ausschalten
+
+Wähle bei einer dem Drucker zugeordneten Steckdose unter **Automatisch
+ausschalten** die Verzögerung **Temperatur**. Du kannst auf die Düse oder
+das Heizbett warten. Für das Heizbett gilt ein eigener Grenzwert (Standard
+35 °C). Für das Heizbett müssen Leerlauf und eine Messung unterhalb des
+Grenzwerts aus der aktuellen Druckerverbindung vorliegen. Änderungen am
+Temperaturmodus beenden einen bereits laufenden Ausschaltvorgang. Der neue
+Wert gilt ab dem nächsten Druckende.

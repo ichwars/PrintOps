@@ -1109,3 +1109,28 @@ class TestSmartPlugsAPI:
         # Should attempt to send the request (may fail with 503 since URL is not real,
         # but should NOT return 400 "monitor-only")
         assert response.status_code != 400
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+async def test_bed_cooldown_settings_persist_separately_and_cancel_pending_off(
+    async_client, smart_plug_factory, db_session
+):
+    plug = await smart_plug_factory(name="Cooldown plug", off_delay_mode="temperature", auto_off_pending=True)
+    endpoint = f"/api/v1/smart-plugs/{plug.id}"
+
+    original = (await async_client.get(endpoint)).json()
+    assert original["off_temp_source"] == "nozzle"
+    assert original["off_bed_temp_threshold"] == 35
+
+    updated = await async_client.patch(endpoint, json={"off_temp_source": "bed", "off_bed_temp_threshold": 42})
+    assert updated.status_code == 200
+    saved = (await async_client.get(endpoint)).json()
+    assert saved["off_temp_source"] == "bed"
+    assert saved["off_bed_temp_threshold"] == 42
+    assert saved["off_temp_threshold"] == original["off_temp_threshold"]
+    await db_session.refresh(plug)
+    assert plug.auto_off_pending is False
+
+    invalid = await async_client.patch(endpoint, json={"off_bed_temp_threshold": 101})
+    assert invalid.status_code == 422

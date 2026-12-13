@@ -716,6 +716,18 @@ class PrinterManager:
             return None
         return reading.fresh_temperature(state.connection_generation, BambuMQTTClient.STALE_TIMEOUT)
 
+    def get_cooldown_bed_temperature(self, printer_id: int) -> float | None:
+        state = self.get_status(printer_id)
+        if (
+            state is None
+            or not state.connected
+            or (reading := state.bed_cooldown_reading) is None
+            or state.state not in ("IDLE", "FINISH", "FAILED")
+            or state.cooldown_gcode_report != (state.connection_generation, state.state)
+        ):
+            return None
+        return reading.fresh_temperature(state.connection_generation, BambuMQTTClient.STALE_TIMEOUT)
+
     # Gcode states in which a job is loaded / in progress and cutting power
     # would ruin the print. PAUSE is included on purpose — a paused print is
     # still loaded on the bed. Used by the smart-plug auto-off guard (#1890) so
