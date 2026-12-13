@@ -74,7 +74,7 @@ export function PrinterCardMenu({ open, onOpenChange, children }: {
       trigger.current?.focus();
     }}>
       <Button ref={trigger} type="button" variant="secondary" size="sm" onClick={() => onOpenChange(!open)}
-        title={t('common.more', 'More')} aria-expanded={open} className="!h-8 !min-h-8 !w-8 !px-0 !py-0">
+        title={t('printers.toolbar.actions', 'Actions')} aria-expanded={open} className="!h-8 !min-h-8 !w-8 !px-0 !py-0">
         <MoreVertical className="h-4 w-4" aria-hidden="true" />
       </Button>
       {open && (
