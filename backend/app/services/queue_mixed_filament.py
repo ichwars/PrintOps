@@ -10,6 +10,7 @@ import defusedxml.ElementTree as ET
 from defusedxml.common import DefusedXmlException
 
 from backend.app.services.bambu_state import PrinterState
+from backend.app.services.material_feed_evidence import p3c_ams_units
 from backend.app.utils.printer_models import normalize_printer_model, normalize_printer_model_id
 from backend.app.utils.tray_ids import AMS3P_SLOT_COUNT, AMS3P_UNIT_ID, EXTERNAL_DEPUTY_ID, AmsType, TrayLayout
 
@@ -37,10 +38,11 @@ def pad_p3c_mixed_ams_mapping(
     if not isinstance(units, list) or not units:
         return mapping
     layout = TrayLayout.from_units(unit for unit in units if isinstance(unit, dict))
-    if len(layout.units) != len(units) or (layout.rack and layout.units != ((AMS3P_UNIT_ID, AmsType.ZMULTI_B),)):
+    if len(layout.units) != len(units) or any(not 0 <= unit_id < EXTERNAL_DEPUTY_ID for unit_id, _ in layout.units):
         return mapping
-    if any(not 0 <= unit_id < EXTERNAL_DEPUTY_ID for unit_id, _ in layout.units):
-        return mapping
+    if layout.rack or any(unit_id == AMS3P_UNIT_ID for unit_id, _ in layout.units):
+        if layout.rack_units != ((AMS3P_UNIT_ID, AmsType.ZMULTI_B),) or p3c_ams_units(units) is None:
+            return mapping
 
     try:
         with zipfile.ZipFile(source_path) as archive:

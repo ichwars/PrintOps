@@ -64,9 +64,12 @@ damit keine andere Quelldatei unbemerkt an ihre Stelle tritt.
 Bei bereits in Bambu Studio geslicten Platten mit einer AMS 3P am P3C
 enthält der Druckbefehl Platzhalter für die eindeutig ausgewiesenen
 Mischfilamente. PrintOps gleicht das Projekt und die gewählte Platte ab.
-Die physischen Zuordnungen brauchen einen aktuellen AMS-Bericht. Der
-Filamentbedarf und die gespeicherte Spulenzuordnung verwenden die
-physischen Slots.
+Für die Platzhalter müssen alle verwendeten physischen Steckplätze in der
+AMS 3P liegen und durch einen aktuellen Bericht belegt sein. Zusätzlich
+angeschlossene Standard-AMS oder AMS-HT können im Status erscheinen. Bei
+Meldungen dieser Einheiten behält der AMS-3P-Bericht seinen ursprünglichen
+Zeitstempel. Der Filamentbedarf und die gespeicherte Spulenzuordnung
+verwenden die physischen Steckplätze.
 
 ## Fehlendes Filament bestätigen
 

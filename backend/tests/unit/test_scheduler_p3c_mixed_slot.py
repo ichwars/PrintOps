@@ -1,6 +1,7 @@
 """Dispatch a synthetic cube's Bambu Studio 02.09.02.65 P3C slice metadata."""
 
 import json
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import MagicMock
 from xml.etree import ElementTree as ET
@@ -191,9 +192,9 @@ def _write_rack_archive(path, case="native"):
             archive.writestr("Metadata/project_settings.config", config)
 
 
-def _report_rack(mqtt, *, bad_report=None):
-    # The AMS 3P report in Bambuddy's #3737 capture supplies full trays and type
-    # without AMS presence bits. Only five of its seven trays are filled.
+def _report_rack(mqtt, *, bad_report=None, extra_units=False):
+    # #3737 reports AMS 3P unit 33, plus AMS 2 Pro unit 0 and AMS-HT unit
+    # 128 with mask 4011. Material observations only confirm five rack trays.
     filled = range(4 if bad_report == "empty" else 5)
     unit = {
         "id": "33",
@@ -205,14 +206,36 @@ def _report_rack(mqtt, *, bad_report=None):
     }
     if bad_report == "partial":
         unit["tray"].pop()
+    if bad_report == "missing_type":
+        unit.pop("info")
     report = {"ams": [unit]}
+    if extra_units:
+        report["ams"].extend(
+            [
+                {"id": "0", "info": "10001003", "tray": [{"id": "0", "tray_type": "PETG"}]},
+                {"id": "128", "info": "10001004", "tray": [{"id": "0", "tray_type": "ASA"}]},
+            ]
+        )
+        report["ams_exist_bits"] = "4011"
+        report["tray_exist_bits"] = "fe000010001"
     if bad_report == "mask":
         report["tray_exist_bits"] = f"{sum(1 << (37 + slot) for slot in range(4)):x}"
+    if bad_report == "missing_rack_presence":
+        report["ams_exist_bits"] = "11"
+    if bad_report == "duplicate":
+        report["ams"].append({"id": "033", "info": "140001007"})
+    if bad_report == "unknown_unit":
+        report["ams"].append({"id": "9"})
+    if bad_report == "other_rack":
+        report["ams"].append({"id": "32", "info": "140001006"})
+    if bad_report == "wrong_ht_type":
+        report["ams"].append({"id": "129", "info": "10001003"})
     mqtt._process_message({"print": {"command": "push_status", "ams": report}})
 
 
 @pytest.mark.asyncio
-async def test_mixed_ams_3p_dispatch_matches_the_native_p3c_mapping_shape(queue_factory):
+@pytest.mark.parametrize("extra_units", [False, True])
+async def test_mixed_ams_3p_dispatch_matches_the_native_p3c_mapping_shape(queue_factory, extra_units):
     ctx = await queue_factory()
     _write_rack_archive(ctx.archive_path)
     mapping = [37, 38, 39, 40, 41]
@@ -227,7 +250,7 @@ async def test_mixed_ams_3p_dispatch_matches_the_native_p3c_mapping_shape(queue_
     mqtt = BambuMQTTClient("127.0.0.1", "SYNTHETIC-P3C", "test", model="N11")
     mqtt._client = MagicMock()
     mqtt.state.connected = True
-    _report_rack(mqtt)
+    _report_rack(mqtt, extra_units=extra_units)
     ctx.start_print.side_effect = lambda _printer_id, filename, **opts: mqtt.start_print(filename, **opts)
     await _dispatch(ctx, printer_status=mqtt.state)
 
@@ -259,6 +282,14 @@ async def test_mixed_ams_3p_dispatch_matches_the_native_p3c_mapping_shape(queue_
         ("native", "P3C", "empty", [37, 38, 39, 40, 41]),
         ("native", "P3C", "mask", [37, 38, 39, 40, 41]),
         ("native", "P3C", "type", [37, 38, 39, 40, 41]),
+        ("native", "P3C", "missing_type", [37, 38, 39, 40, 41]),
+        ("native", "P3C", "missing_rack_presence", [37, 38, 39, 40, 41]),
+        ("native", "P3C", "duplicate", [37, 38, 39, 40, 41]),
+        ("native", "P3C", "unknown_unit", [37, 38, 39, 40, 41]),
+        ("native", "P3C", "other_rack", [37, 38, 39, 40, 41]),
+        ("native", "P3C", "wrong_ht_type", [37, 38, 39, 40, 41]),
+        ("native", "P3C", None, [37, 38, 39, 40, 0]),
+        ("native", "P3C", None, [37, 38, 39, 40, 128]),
         ("native", "P3C", None, [37, 38, 39, 40, 44]),
         ("native", "P3C", None, [37, 38, 39, 40, 249]),
         ("native", "P3C", None, [37, 38, 39, 40, 40]),
@@ -270,7 +301,87 @@ def test_mixed_ams_3p_keeps_existing_mapping_without_matching_evidence(tmp_path,
     _write_rack_archive(path, case)
     mqtt = BambuMQTTClient("127.0.0.1", "SYNTHETIC-P3C", "test", model=model)
     mqtt.state.connected = True
-    _report_rack(mqtt, bad_report=bad_report)
+    _report_rack(mqtt, bad_report=bad_report, extra_units=True)
     if bad_report == "stale":
         mqtt.state.connection_generation += 1
     assert pad_p3c_mixed_ams_mapping(mapping, path, 1, model, True, mqtt.state) is mapping
+
+
+def _push_ams_delta(mqtt, frame):
+    mqtt._process_message({"print": {"command": "push_status", "ams": frame}})
+
+
+def test_other_ams_deltas_do_not_refresh_3p_evidence(tmp_path):
+    path = tmp_path / "p3c.3mf"
+    _write_rack_archive(path)
+    mapping = [37, 38, 39, 40, 41]
+    mqtt = BambuMQTTClient("127.0.0.1", "SYNTHETIC-P3C", "test", model="N11")
+    mqtt.state.connected = True
+    _report_rack(mqtt, extra_units=True)
+    evidence = mqtt.state.material_feed_evidence
+    full = evidence.ams3p
+    delta = {"ams": [{"id": "0", "humidity": "3"}], "ams_exist_bits": "4011"}
+    _push_ams_delta(mqtt, delta)
+    assert evidence.ams3p is full
+    assert pad_p3c_mixed_ams_mapping(mapping, path, 1, "N11", True, mqtt.state) == [*mapping, *([-1] * 26)]
+
+    evidence.ams3p = replace(full, at=full.at - 61)
+    _push_ams_delta(mqtt, delta)
+    assert pad_p3c_mixed_ams_mapping(mapping, path, 1, "N11", True, mqtt.state) is mapping
+
+    _report_rack(mqtt, extra_units=True)
+    mqtt.state.connection_generation += 1
+    _push_ams_delta(mqtt, delta)
+    assert pad_p3c_mixed_ams_mapping(mapping, path, 1, "N11", True, mqtt.state) is mapping
+
+
+def test_a_tray_mask_can_only_narrow_the_previous_3p_report(tmp_path):
+    path = tmp_path / "p3c.3mf"
+    _write_rack_archive(path)
+    mapping = [37, 38, 39, 40, 41]
+    mqtt = BambuMQTTClient("127.0.0.1", "SYNTHETIC-P3C", "test", model="N11")
+    mqtt.state.connected = True
+    _report_rack(mqtt, extra_units=True)
+    evidence = mqtt.state.material_feed_evidence
+    full = evidence.ams3p
+    generation = mqtt.state.connection_generation
+
+    _push_ams_delta(mqtt, {"ams": [{"id": "128", "temp": "22.0"}], "tray_exist_bits": "1e000010001"})
+    assert evidence.ams3p.at == full.at
+    assert evidence.ams3p.get(generation, 33, 3) == "PLA"
+    assert evidence.ams3p.get(generation, 33, 4) is None
+    assert pad_p3c_mixed_ams_mapping(mapping, path, 1, "N11", True, mqtt.state) is mapping
+
+    _push_ams_delta(mqtt, {"tray_exist_bits": "fe000010001"})
+    assert evidence.ams3p.get(generation, 33, 4) is None
+    assert evidence.ams3p.at == full.at
+
+    _report_rack(mqtt, extra_units=True)
+    assert evidence.ams3p.get(generation, 33, 4) == "PLA"
+
+
+@pytest.mark.parametrize(
+    "delta",
+    [
+        {"ams_exist_bits": "11"},
+        {"ams_exist_bits": "6011"},
+        {"ams_exist_bits": "invalid"},
+        {"tray_exist_bits": "-1"},
+        {"tray_exist_bits": "invalid"},
+        {"ams": []},
+        {"ams": [{"id": "33", "info": "140001007", "tray": [{"id": "4", "tray_type": ""}]}]},
+        {"ams": [{"id": "128"}, {"id": 128}]},
+        {"ams": [{"id": "12"}]},
+    ],
+)
+def test_ambiguous_or_contradictory_deltas_invalidate_3p_evidence(delta):
+    mqtt = BambuMQTTClient("127.0.0.1", "SYNTHETIC-P3C", "test", model="N11")
+    _report_rack(mqtt, extra_units=True)
+    evidence = mqtt.state.material_feed_evidence
+    generation = mqtt.state.connection_generation
+    assert evidence.ams3p.get(generation, 33, 0) == "PLA"
+
+    evidence.observe_ams(delta, generation)
+    assert evidence.ams3p.get(generation, 33, 0) is None
+    evidence.observe_ams({"ams_exist_bits": "4011", "tray_exist_bits": "fe000010001"}, generation)
+    assert evidence.ams3p.get(generation, 33, 0) is None
