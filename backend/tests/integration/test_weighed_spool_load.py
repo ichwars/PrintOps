@@ -163,11 +163,18 @@ async def test_committed_assignment_is_reported_when_the_followup_fails(
     _report(mqtt)
     await _status(async_client, url, "armed")
     _report(mqtt, missing=(6,))
-    _report(mqtt)
+    _report(mqtt, material="")
     receipt = await _status(async_client, url, "assigned")
     assert receipt["configured"] is False
     assert (await async_client.delete(url)).json()["status"] == "assigned"
     assert await db_session.scalar(select(SpoolAssignment.id).where(SpoolAssignment.spool_id == spool_id)) is not None
+    apply_preset.assert_awaited_once()
+
+    from backend.app.main import on_ams_change
+
+    await on_ams_change(printer_id, mqtt.state.raw_data["ams"])
+    assignment_id = await db_session.scalar(select(SpoolAssignment.id).where(SpoolAssignment.spool_id == spool_id))
+    assert assignment_id is not None
     apply_preset.assert_awaited_once()
 
 

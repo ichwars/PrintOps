@@ -1487,7 +1487,6 @@ async def _unlink_stale_assignments(printer_id: int, ams_data: list, _print_acti
 
     from backend.app.utils.color_utils import colors_similar as _colors_similar
 
-    # Auto-unlink spool assignments with stale fingerprints
     try:
         async with get_ams_assignment_lock(printer_id), async_session() as db:
             from sqlalchemy.orm import selectinload
@@ -1639,9 +1638,11 @@ async def _unlink_stale_assignments(printer_id: int, ams_data: list, _print_acti
                             assignment.fingerprint_color, assignment.fingerprint_type = cur_color, cur_type
                         continue
 
+                    if present is True and not cur_type.strip():
+                        continue
                     if not _colors_similar(cur_color, fp_color) or cur_type.upper() != fp_type.upper():
                         if not cur_color.strip() and not cur_type.strip():
-                            if _print_active or present is True:
+                            if _print_active:
                                 continue
                             if not slot_unlink_grace.removal_confirmed(printer_id, hold_key):
                                 held.add(hold_key)
@@ -1680,7 +1681,6 @@ async def _unlink_stale_assignments(printer_id: int, ams_data: list, _print_acti
                 await db.delete(a)
             if stale:
                 logger.info("Auto-unlinked %d stale spool assignments for printer %d", len(stale), printer_id)
-            # Commit any changes (stale deletions and/or fingerprint updates)
             await db.commit()
             for ams_id, tray_id in unlinked_slots:
                 await ws_manager.broadcast(
