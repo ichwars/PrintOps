@@ -2798,7 +2798,7 @@ export default {
       loadInitiated: 'Caricamento filamento…',
       unloadInitiated: 'Scaricamento filamento…',
       unloadAms3h: 'Scaricamento dello slot {{n}}. Quando la stampante lo chiede, estrai a mano il filamento dall\'AMS 3H.',
-      unloadAllAms3h: "Scaricamento di tutti gli slot caricati. Quando la stampante lo chiede, estrai a mano il filamento dall'AMS 3H.",
+      unloadAllAms3h: "Scaricamento di tutti gli slot caricati. Quando la stampante lo chiede, estrai a mano il filamento dall'{{unit}}.",
       failedToLoad: 'Caricamento filamento fallito',
       failedToUnload: 'Scaricamento filamento fallito',
     },
@@ -2834,7 +2834,7 @@ export default {
       unload: 'Scarica',
       unloadAll: "Scarica tutto",
       unloadAllTitle: "Scaricare tutti gli slot?",
-      unloadAllMessage: "La stampante scarica uno dopo l'altro tutti gli slot caricati dell'AMS 3H. Quando lo chiede, estrai a mano il filamento dall'AMS 3H, quindi resta vicino alla stampante.",
+      unloadAllMessage: "La stampante scarica uno dopo l'altro tutti gli slot caricati dell'{{unit}}. Quando lo chiede, estrai a mano il filamento dall'{{unit}}, quindi resta vicino alla stampante.",
     },
     bedJog: {
       limitWarning: 'I limiti di corsa non vengono applicati durante i movimenti manuali: un bug del firmware Bambu ignora i finecorsa software per i comandi remoti. Muovi con cautela per evitare collisioni.',

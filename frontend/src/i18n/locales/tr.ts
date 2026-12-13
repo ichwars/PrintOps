@@ -2797,7 +2797,7 @@ export default {
       loadInitiated: 'Filament yükleniyor…',
       unloadInitiated: 'Filament çıkarılıyor…',
       unloadAms3h: '{{n}} numaralı yuva boşaltılıyor. Yazıcı istediğinde filamenti AMS 3H\'ten elle geri çekin.',
-      unloadAllAms3h: "Yüklü tüm yuvalar boşaltılıyor. Yazıcı istediğinde filamenti AMS 3H'ten elle geri çekin.",
+      unloadAllAms3h: "Yüklü tüm yuvalar boşaltılıyor. Yazıcı istediğinde filamenti {{unit}}'ten elle geri çekin.",
       failedToLoad: 'Filament yüklenemedi',
       failedToUnload: 'Filament çıkarılamadı',
     },
@@ -2833,7 +2833,7 @@ export default {
       unload: 'Çıkar',
       unloadAll: "Tümünü çıkar",
       unloadAllTitle: "Tüm yuvalar boşaltılsın mı?",
-      unloadAllMessage: "Yazıcı, AMS 3H'in yüklü tüm yuvalarını sırayla boşaltır. İstediğinde filamenti AMS 3H'ten elle geri çekmeniz gerektiği için yazıcının yanında kalın.",
+      unloadAllMessage: "Yazıcı, {{unit}}'in yüklü tüm yuvalarını sırayla boşaltır. İstediğinde filamenti {{unit}}'ten elle geri çekmeniz gerektiği için yazıcının yanında kalın.",
     },
     bedJog: {
       limitWarning: 'Manuel hareketlerde hareket sınırları uygulanmaz — bir Bambu donanım yazılımı hatası, uzaktan komutlarda yazılım limit anahtarlarını yok sayar. Çarpışmayı önlemek için dikkatlice hareket ettirin.',

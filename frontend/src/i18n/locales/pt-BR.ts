@@ -2798,7 +2798,7 @@ export default {
       loadInitiated: 'Carregando filamento…',
       unloadInitiated: 'Descarregando filamento…',
       unloadAms3h: 'Descarregando o slot {{n}}. Quando a impressora pedir, puxe o filamento de volta do AMS 3H com a mão.',
-      unloadAllAms3h: "Descarregando todos os slots carregados. Quando a impressora pedir, puxe o filamento de volta do AMS 3H com a mão.",
+      unloadAllAms3h: "Descarregando todos os slots carregados. Quando a impressora pedir, puxe o filamento de volta do {{unit}} com a mão.",
       failedToLoad: 'Falha ao carregar filamento',
       failedToUnload: 'Falha ao descarregar filamento',
     },
@@ -2834,7 +2834,7 @@ export default {
       unload: 'Descarregar',
       unloadAll: "Descarregar tudo",
       unloadAllTitle: "Descarregar todos os slots?",
-      unloadAllMessage: "A impressora descarrega um após o outro todos os slots carregados do AMS 3H. Quando ela pedir, puxe o filamento de volta do AMS 3H com a mão, então fique perto da impressora.",
+      unloadAllMessage: "A impressora descarrega um após o outro todos os slots carregados do {{unit}}. Quando ela pedir, puxe o filamento de volta do {{unit}} com a mão, então fique perto da impressora.",
     },
     bedJog: {
       limitWarning: 'Os limites de curso não são aplicados durante movimentos manuais — um bug do firmware da Bambu ignora os fins de curso por software em comandos remotos. Mova com cuidado para evitar colisões.',

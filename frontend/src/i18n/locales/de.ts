@@ -2835,7 +2835,7 @@ export default {
       loadInitiated: 'Filament wird geladen…',
       unloadInitiated: 'Filament wird entladen…',
       unloadAms3h: 'Slot {{n}} wird entladen. Sobald der Drucker dazu auffordert, das Filament von Hand aus dem AMS 3H zurückziehen.',
-      unloadAllAms3h: "Alle geladenen Slots werden entladen. Sobald der Drucker dazu auffordert, das Filament von Hand aus dem AMS 3H zurückziehen.",
+      unloadAllAms3h: "Alle geladenen Slots werden entladen. Sobald der Drucker dazu auffordert, das Filament von Hand aus dem {{unit}} zurückziehen.",
       failedToLoad: 'Filament konnte nicht geladen werden',
       failedToUnload: 'Filament konnte nicht entladen werden',
     },
@@ -2871,7 +2871,7 @@ export default {
       unload: 'Entladen',
       unloadAll: "Alle entladen",
       unloadAllTitle: "Alle Slots entladen?",
-      unloadAllMessage: "Der Drucker entlädt alle geladenen Slots des AMS 3H nacheinander. Sobald er dazu auffordert, das Filament von Hand aus dem AMS 3H zurückziehen. Bleib dafür am Drucker.",
+      unloadAllMessage: "Der Drucker entlädt alle geladenen Slots des {{unit}} nacheinander. Sobald er dazu auffordert, das Filament von Hand aus dem {{unit}} zurückziehen. Bleib dafür am Drucker.",
     },
     bedJog: {
       limitWarning: 'Verfahrwege werden bei manuellen Bewegungen nicht begrenzt – ein Firmware-Fehler von Bambu ignoriert die Software-Endschalter bei Remote-Befehlen. Bewegen Sie vorsichtig, um Kollisionen zu vermeiden.',

@@ -20,7 +20,6 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from backend.app.services.ams3h_unload import unload_ams3h
 from backend.app.services.bambu_mqtt import (
     BambuMQTTClient,
     ams3h_drying_cooling_temp,
@@ -28,6 +27,7 @@ from backend.app.services.bambu_mqtt import (
 )
 from backend.app.services.printer_manager import resolve_expected_tray
 from backend.app.services.printer_status_ams import serialize_ams_state
+from backend.app.services.rack_ams_unload import unload_rack_ams
 from backend.app.utils.tray_ids import AmsType, TrayLayout
 
 FRAME = {
@@ -580,15 +580,15 @@ class TestWire:
         client._process_message({"print": frame}, live_report=True)
 
         client.state.connection_generation += 1
-        assert unload_ams3h(client, 32) == 0
+        assert unload_rack_ams(client, 32) == 0
         client._process_message({"print": frame}, live_report=False)
-        assert unload_ams3h(client, 32) == 0
+        assert unload_rack_ams(client, 32) == 0
         client._process_message({"print": {"gcode_state": "IDLE"}}, live_report=True)
-        assert unload_ams3h(client, 32) == 0
+        assert unload_rack_ams(client, 32) == 0
         client._client.publish.assert_not_called()
 
         client._process_message({"print": {"ams": frame["ams"]}}, live_report=True)
-        assert unload_ams3h(client, 32) > 0
+        assert unload_rack_ams(client, 32) > 0
 
     def test_unload_all_addresses_only_filament_in_this_units_hotends(self):
         frame = _frame()
@@ -602,7 +602,7 @@ class TestWire:
         client._process_message({"print": frame}, live_report=True)
         client._client.publish.return_value.rc = 0
 
-        assert unload_ams3h(client, 32) == 2
+        assert unload_rack_ams(client, 32) == 2
 
         sent = _last_payload(client)
         assert sent["command"] == "multi_slot_ams_change_filament"

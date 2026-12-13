@@ -5,7 +5,8 @@ from dataclasses import asdict
 
 from backend.app.schemas.printer import AMSTray, AMSUnit
 from backend.app.services.calibration_context import slot_context
-from backend.app.utils.tray_ids import RACK_SLOT_COUNT, unit_ams_type
+from backend.app.services.rack_ams_unload import ams3p_loaded_slots
+from backend.app.utils.tray_ids import RACK_SLOT_COUNT, AmsType, unit_ams_type
 
 
 def _ams_temp(raw: object) -> float | None:
@@ -57,6 +58,13 @@ def serialize_ams_state(state, model=None, drying_targets=None, raw_data=None) -
         for ams_data in ams_data_list:
             if not isinstance(ams_data, dict):
                 continue
+            unit_id = int(ams_data.get("id", 0))
+            kind = unit_ams_type(unit_id, ams_data.get("info"))
+            p3c_loaded = (
+                ams3p_loaded_slots(state.rack_ams_reports, state.connection_generation, unit_id)
+                if kind == AmsType.ZMULTI_B and state.connected
+                else []
+            )
             trays = []
             for tray in ams_data.get("tray", []):
                 if not isinstance(tray, dict):
@@ -108,6 +116,7 @@ def serialize_ams_state(state, model=None, drying_targets=None, raw_data=None) -
                         "drying_temp": tray.get("drying_temp"),
                         "drying_time": tray.get("drying_time"),
                         "state": state_val,
+                        "in_hotend": int(tray.get("id", 0)) in p3c_loaded if kind == AmsType.ZMULTI_B else None,
                         "exists": tray.get("exists"),
                     }
                 )
@@ -187,7 +196,7 @@ def serialize_ams_state(state, model=None, drying_targets=None, raw_data=None) -
                     "dry_target_temp": dry_target_temp,
                     "dry_filament": dry_filament,
                     # Module type: "ams", "n3f", "n3s" (from get_version)
-                    "ams_type": int(unit_ams_type(int(ams_data.get("id", 0)), ams_data.get("info"))),
+                    "ams_type": int(kind),
                     **_dryer_fields(ams_data),
                     "module_type": str(ams_data.get("module_type") or ""),
                 }

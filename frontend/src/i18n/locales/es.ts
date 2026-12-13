@@ -2804,7 +2804,7 @@ export default {
       loadInitiated: 'Cargando filamento…',
       unloadInitiated: 'Descargando filamento…',
       unloadAms3h: 'Descargando la ranura {{n}}. Cuando la impresora lo pida, retira a mano el filamento del AMS 3H.',
-      unloadAllAms3h: "Descargando todas las ranuras cargadas. Cuando la impresora lo pida, retira a mano el filamento del AMS 3H.",
+      unloadAllAms3h: "Descargando todas las ranuras cargadas. Cuando la impresora lo pida, retira a mano el filamento del {{unit}}.",
       failedToLoad: 'Error al cargar el filamento',
       failedToUnload: 'Error al descargar el filamento',
     },
@@ -2840,7 +2840,7 @@ export default {
       unload: 'Descargar',
       unloadAll: "Descargar todo",
       unloadAllTitle: "¿Descargar todas las ranuras?",
-      unloadAllMessage: "La impresora descarga una tras otra todas las ranuras cargadas del AMS 3H. Cuando lo pida, retira a mano el filamento del AMS 3H, así que quédate junto a la impresora.",
+      unloadAllMessage: "La impresora descarga una tras otra todas las ranuras cargadas del {{unit}}. Cuando lo pida, retira a mano el filamento del {{unit}}, así que quédate junto a la impresora.",
     },
     bedJog: {
       limitWarning: 'Los límites de recorrido no se aplican en los movimientos manuales: un error del firmware de Bambu ignora los finales de carrera por software en los comandos remotos. Muévelo con cuidado para evitar colisiones.',
