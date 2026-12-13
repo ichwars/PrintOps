@@ -2798,6 +2798,8 @@ export default {
       unloadInitiated: 'Filament çıkarılıyor…',
       unloadAms3h: '{{n}} numaralı yuva boşaltılıyor. Yazıcı istediğinde filamenti AMS 3H\'ten elle geri çekin.',
       unloadAllAms3h: "Yüklü tüm yuvalar boşaltılıyor. Yazıcı istediğinde filamenti {{unit}}'ten elle geri çekin.",
+      loadAms3p: 'Yazıcı istediğinde filamenti elle besleyin.',
+      unloadAms3p: 'Yazıcı istediğinde filamenti elle geri çekin.',
       failedToLoad: 'Filament yüklenemedi',
       failedToUnload: 'Filament çıkarılamadı',
     },

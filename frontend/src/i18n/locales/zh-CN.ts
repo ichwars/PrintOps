@@ -2799,6 +2799,8 @@ export default {
       unloadInitiated: '卸载耗材中…',
       unloadAms3h: '正在退出槽位 {{n}} 的耗材。打印机提示时，请手动将耗材从 AMS 3H 拉出。',
       unloadAllAms3h: "正在退出所有已装载槽位的耗材。打印机提示时，请手动将耗材从 {{unit}} 拉出。",
+      loadAms3p: '打印机提示后，请手动送入耗材。',
+      unloadAms3p: '打印机提示后，请手动拉出耗材。',
       failedToLoad: '加载耗材失败',
       failedToUnload: '卸载耗材失败',
     },

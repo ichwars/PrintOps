@@ -16,7 +16,11 @@ pytestmark = [pytest.mark.asyncio, pytest.mark.integration]
     ("action", "params", "expected_status", "expected_slot"),
     [
         ("load", {"tray_id": 41}, 200, 4),
+        ("load", {"tray_id": 40}, 409, None),
         ("unload", {"tray_id": 41}, 200, 251),
+        ("unload", {}, 200, 251),
+        ("unload", {"running": True}, 409, None),
+        ("unload", {"no_matching_hotend": True}, 409, None),
         ("unload", {"tray_id": 42}, 409, None),
         ("load", {"tray_id": 44}, 400, None),
         ("unload-all", {"ams_id": 33}, 200, 251),
@@ -55,7 +59,11 @@ async def test_manual_rack_commands(
     monkeypatch.setattr(printers_ams.printer_manager, "get_client", lambda _printer_id: device)
     units, _ = serialize_ams_state(device.state, "N11")
     assert [t["id"] for t in units[0]["tray"] if t["in_hotend"]] == [4]
+    assert [t["id"] for t in units[0]["tray"] if t["hotend_installed"]] == [4, 5]
 
+    device.state.tray_now = 42 if params.pop("no_matching_hotend", False) else 41
+    if params.pop("running", False):
+        device._process_message({"print": {"gcode_state": "RUNNING"}}, live_report=True)
     response = await async_client.post(f"/api/v1/printers/{printer.id}/ams/{action}", params=params)
 
     assert response.status_code == expected_status, response.text

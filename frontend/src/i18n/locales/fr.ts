@@ -2799,6 +2799,8 @@ export default {
       unloadInitiated: 'Déchargement du filament…',
       unloadAms3h: 'Déchargement de l\'emplacement {{n}}. Quand l\'imprimante le demande, retirez le filament de l\'AMS 3H à la main.',
       unloadAllAms3h: "Déchargement de tous les emplacements chargés. Quand l'imprimante le demande, retirez le filament de l'{{unit}} à la main.",
+      loadAms3p: 'Insérez le filament à la main lorsque l’imprimante le demande.',
+      unloadAms3p: 'Retirez le filament à la main lorsque l’imprimante le demande.',
       failedToLoad: 'Échec du chargement du filament',
       failedToUnload: 'Échec du déchargement du filament',
     },

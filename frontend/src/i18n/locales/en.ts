@@ -2839,6 +2839,8 @@ export default {
       unloadInitiated: 'Unloading filament…',
       unloadAms3h: 'Unloading slot {{n}}. When the printer asks, pull the filament back out of the AMS 3H by hand.',
       unloadAllAms3h: "Unloading all loaded slots. When the printer asks, pull the filament back out of the {{unit}} by hand.",
+      loadAms3p: 'Feed the filament by hand when the printer prompts you.',
+      unloadAms3p: 'Pull the filament back by hand when the printer prompts you.',
       failedToLoad: 'Failed to load filament',
       failedToUnload: 'Failed to unload filament',
     },

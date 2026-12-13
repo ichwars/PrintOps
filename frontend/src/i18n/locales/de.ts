@@ -2836,6 +2836,8 @@ export default {
       unloadInitiated: 'Filament wird entladen…',
       unloadAms3h: 'Slot {{n}} wird entladen. Sobald der Drucker dazu auffordert, das Filament von Hand aus dem AMS 3H zurückziehen.',
       unloadAllAms3h: "Alle geladenen Slots werden entladen. Sobald der Drucker dazu auffordert, das Filament von Hand aus dem {{unit}} zurückziehen.",
+      loadAms3p: 'Das Filament von Hand zuführen, sobald der Drucker dazu auffordert.',
+      unloadAms3p: 'Das Filament von Hand zurückziehen, sobald der Drucker dazu auffordert.',
       failedToLoad: 'Filament konnte nicht geladen werden',
       failedToUnload: 'Filament konnte nicht entladen werden',
     },

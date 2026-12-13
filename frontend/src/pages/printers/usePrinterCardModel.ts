@@ -1,4 +1,4 @@
-import { isAms3hUnit, isAmsHtUnit, rackExternalLabel } from '../../utils/amsHelpers';
+import { isAms3hUnit, isAms3pUnit, isAmsHtUnit, rackExternalLabel } from '../../utils/amsHelpers';
 import { isExternalTray, layoutAmsType, locateTray, trayLayoutOf } from '../../utils/trayIds';
 import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from 'react';
 import { formatPrintName } from '../../utils/printName';
@@ -1056,7 +1056,13 @@ const refreshAmsSlotMutation = useMutation({
 // AMS load/unload mutations (#891)
 const loadAmsTrayMutation = useMutation({
     mutationFn: ({ trayId }: { trayId: number }) => api.loadAmsTray(printer.id, trayId),
-    onSuccess: (data) => {
+    onSuccess: (data, { trayId }) => {
+      const slot = locateTray(trayLayout, trayId);
+      const unit = slot && status?.ams?.find(ams => ams.id === slot[0]);
+      if (unit && isAms3pUnit(unit)) {
+        showToast(t('printers.toast.loadAms3p'), 'warning');
+        return;
+      }
       showToast(data.message || t('printers.toast.loadInitiated'));
     },
     onError: (error: Error) => {
@@ -1072,6 +1078,11 @@ const unloadAmsMutation = useMutation({
       const ams3hSlot = trayId !== undefined ? locateTray(trayLayout, trayId) : null;
       if (ams3hSlot && isAms3hUnit(status?.ams?.find((unit) => unit.id === ams3hSlot[0]))) {
         showToast(t('printers.toast.unloadAms3h', { n: ams3hSlot[1] + 1 }), 'warning');
+        return;
+      }
+      const unit = ams3hSlot && status?.ams?.find(ams => ams.id === ams3hSlot[0]);
+      if (unit && isAms3pUnit(unit)) {
+        showToast(t('printers.toast.unloadAms3p'), 'warning');
         return;
       }
       showToast(data.message || t('printers.toast.unloadInitiated'));

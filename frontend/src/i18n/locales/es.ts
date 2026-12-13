@@ -2805,6 +2805,8 @@ export default {
       unloadInitiated: 'Descargando filamento…',
       unloadAms3h: 'Descargando la ranura {{n}}. Cuando la impresora lo pida, retira a mano el filamento del AMS 3H.',
       unloadAllAms3h: "Descargando todas las ranuras cargadas. Cuando la impresora lo pida, retira a mano el filamento del {{unit}}.",
+      loadAms3p: 'Introduce el filamento a mano cuando la impresora lo solicite.',
+      unloadAms3p: 'Retira el filamento a mano cuando la impresora lo solicite.',
       failedToLoad: 'Error al cargar el filamento',
       failedToUnload: 'Error al descargar el filamento',
     },

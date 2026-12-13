@@ -2772,6 +2772,8 @@ export default {
       unloadInitiated: '필라멘트 언로딩 중…',
       unloadAms3h: '슬롯 {{n}} 언로드 중입니다. 프린터가 요청하면 AMS 3H에서 필라멘트를 손으로 빼내세요.',
       unloadAllAms3h: "로드된 모든 슬롯을 언로드 중입니다. 프린터가 요청하면 {{unit}}에서 필라멘트를 손으로 빼내세요.",
+      loadAms3p: '프린터가 요청하면 필라멘트를 손으로 밀어 넣으세요.',
+      unloadAms3p: '프린터가 요청하면 필라멘트를 손으로 빼내세요.',
       failedToLoad: '필라멘트 로드 실패',
       failedToUnload: '필라멘트 언로드 실패',
       connectionFailedNotAdded: '프린터에 연결할 수 없습니다. IP, 시리얼 번호, 액세스 코드를 확인하세요. 프린터가 추가되지 않았습니다.'

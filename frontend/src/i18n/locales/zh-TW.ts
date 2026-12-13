@@ -2799,6 +2799,8 @@ export default {
       unloadInitiated: '卸載耗材中…',
       unloadAms3h: '正在退出槽位 {{n}} 的線材。印表機提示時，請手動將線材從 AMS 3H 拉出。',
       unloadAllAms3h: "正在退出所有已裝載槽位的線材。印表機提示時，請手動將線材從 {{unit}} 拉出。",
+      loadAms3p: '印表機提示後，請手動送入線材。',
+      unloadAms3p: '印表機提示後，請手動拉出線材。',
       failedToLoad: '載入耗材失敗',
       failedToUnload: '卸載耗材失敗',
     },

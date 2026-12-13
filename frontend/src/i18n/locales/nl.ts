@@ -2841,6 +2841,8 @@ export default {
       unloadInitiated: "Filament ontladen…",
       unloadAms3h: 'Sleuf {{n}} wordt ontladen. Trek het filament met de hand uit de AMS 3H terug zodra de printer daarom vraagt.',
       unloadAllAms3h: "Alle geladen sleuven worden ontladen. Trek het filament met de hand uit de {{unit}} terug zodra de printer daarom vraagt.",
+      loadAms3p: 'Voer het filament met de hand in zodra de printer daarom vraagt.',
+      unloadAms3p: 'Trek het filament met de hand terug zodra de printer daarom vraagt.',
       failedToLoad: "Filament laden mislukt",
       failedToUnload: "Filament ontladen mislukt",
     },

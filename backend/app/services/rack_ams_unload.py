@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from paho.mqtt.client import MQTT_ERR_SUCCESS
 
 from backend.app.services.bambu_ams_telemetry import _mqtt_int
+from backend.app.utils.printer_models import has_ams3p
 from backend.app.utils.tray_ids import AMS3P_SLOT_COUNT, RACK_SLOT_COUNT, AmsType
 
 if TYPE_CHECKING:
@@ -70,16 +71,18 @@ def bulk_unload_ready(printer: "BambuMQTTClient") -> bool:
         and state.connection_generation == reports.generation
         and state.state in AMS_UNLOAD_IDLE_STATES
         and reports.print_state in AMS_UNLOAD_IDLE_STATES
-        and state.ams_status_main == 0
+        and (state.ams_status == 0 if has_ams3p(printer.model) else state.ams_status_main == 0)
     )
 
 
+def ams3p_hotends(reports: RackAmsReports, generation: int) -> dict[int, int | None]:
+    return reports.nozzle_feeds.copy() if reports.generation == generation else {}
+
+
 def ams3p_loaded_slots(reports: RackAmsReports, generation: int, ams_id: int) -> list[int]:
-    if reports.generation != generation:
-        return []
     return [
         slot
-        for slot, feed in sorted(reports.nozzle_feeds.copy().items())
+        for slot, feed in sorted(ams3p_hotends(reports, generation).items())
         if 0 <= slot < AMS3P_SLOT_COUNT and feed == ((ams_id << 8) | slot)
     ]
 

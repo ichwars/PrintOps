@@ -5,7 +5,7 @@ from dataclasses import asdict
 
 from backend.app.schemas.printer import AMSTray, AMSUnit
 from backend.app.services.calibration_context import slot_context
-from backend.app.services.rack_ams_unload import ams3p_loaded_slots
+from backend.app.services.rack_ams_unload import ams3p_hotends, ams3p_loaded_slots
 from backend.app.utils.tray_ids import RACK_SLOT_COUNT, AmsType, unit_ams_type
 
 
@@ -65,6 +65,11 @@ def serialize_ams_state(state, model=None, drying_targets=None, raw_data=None) -
                 if kind == AmsType.ZMULTI_B and state.connected
                 else []
             )
+            installed = (
+                ams3p_hotends(state.rack_ams_reports, state.connection_generation)
+                if kind == AmsType.ZMULTI_B and state.connected
+                else {}
+            )
             trays = []
             for tray in ams_data.get("tray", []):
                 if not isinstance(tray, dict):
@@ -116,6 +121,7 @@ def serialize_ams_state(state, model=None, drying_targets=None, raw_data=None) -
                         "drying_temp": tray.get("drying_temp"),
                         "drying_time": tray.get("drying_time"),
                         "state": state_val,
+                        "hotend_installed": int(tray.get("id", 0)) in installed if kind == AmsType.ZMULTI_B else None,
                         "in_hotend": int(tray.get("id", 0)) in p3c_loaded if kind == AmsType.ZMULTI_B else None,
                         "exists": tray.get("exists"),
                     }

@@ -29,7 +29,7 @@ from backend.app.services.orca_filament_lookup import (
     orca_cloud_caller,
     valid_filament_id,
 )
-from backend.app.services.rack_ams_unload import bulk_unload_ready, rack_loaded_slots, unload_rack_ams
+from backend.app.services.rack_ams_unload import ams3p_hotends, bulk_unload_ready, rack_loaded_slots, unload_rack_ams
 from backend.app.services.slicer_filament_resolver import normalize_slot_preset, reusable_slot_filament_id
 from backend.app.utils.filament_finish import finish_generic_id
 from backend.app.utils.filament_ids import filament_id_to_setting_id, setting_id_to_filament_id
@@ -908,6 +908,9 @@ async def ams_load(
             raise HTTPException(400, "Tray is not in this printer's AMS 3P")
         if not bulk_unload_ready(client):
             raise HTTPException(409, "Wait for the printer and AMS to report idle")
+        state = client.state
+        if rack_slot[1] not in ams3p_hotends(state.rack_ams_reports, state.connection_generation):
+            raise HTTPException(409, "This AMS 3P tray has no reported hotend")
     if rack_slot is not None and not client.rack_tray_has_filament(tray_id):
         if has_ams3p(printer.model):
             raise HTTPException(409, f"AMS 3P slot {rack_slot[1] + 1} has no filament selected.")
@@ -944,9 +947,6 @@ async def ams_unload(
     _drying_guard=Depends(printer_operation_guard, scope="function"),
 ):
     """Unload the currently loaded filament."""
-    if tray_id is not None and not _is_valid_load_tray_id(tray_id):
-        raise HTTPException(400, _LOAD_TRAY_ID_ERROR)
-
     result = await db.execute(select(Printer).where(Printer.id == printer_id))
     printer = result.scalar_one_or_none()
     if not printer:
@@ -956,6 +956,12 @@ async def ams_unload(
     if not client:
         raise HTTPException(400, "Printer not connected")
 
+    if tray_id is not None and has_ams3p(printer.model) and not _is_valid_load_tray_id(tray_id):
+        raise HTTPException(400, _LOAD_TRAY_ID_ERROR)
+    if tray_id is None and has_ams3p(printer.model):
+        tray_id = client.state.tray_now
+        if not is_ams3p_tray_id(tray_id):
+            raise HTTPException(409, "No active AMS 3P tray")
     if is_ams3p_tray_id(tray_id):
         rack_slot = _client_tray_layout(client).rack_slot(tray_id)
         if not has_ams3p(printer.model) or rack_slot is None:

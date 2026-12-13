@@ -2799,6 +2799,8 @@ export default {
       unloadInitiated: 'Descarregando filamento…',
       unloadAms3h: 'Descarregando o slot {{n}}. Quando a impressora pedir, puxe o filamento de volta do AMS 3H com a mão.',
       unloadAllAms3h: "Descarregando todos os slots carregados. Quando a impressora pedir, puxe o filamento de volta do {{unit}} com a mão.",
+      loadAms3p: 'Insira o filamento manualmente quando a impressora solicitar.',
+      unloadAms3p: 'Puxe o filamento manualmente quando a impressora solicitar.',
       failedToLoad: 'Falha ao carregar filamento',
       failedToUnload: 'Falha ao descarregar filamento',
     },
