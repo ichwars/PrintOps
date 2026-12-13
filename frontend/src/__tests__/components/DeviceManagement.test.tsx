@@ -139,20 +139,22 @@ describe('DeviceManagement cards', () => {
     const model = screen.getByRole('combobox', { name: 'Modell (optional)' });
     expect(save).toBeEnabled();
 
-    await user.click(model);
+    await user.clear(model);
+    await user.type(model, 'H2C');
     await user.click(screen.getByRole('option', { name: 'H2C', exact: true }));
     expect(save).toBeDisabled();
     await user.click(screen.getByRole('combobox', { name: /Modellcode/i }));
     await user.click(screen.getByRole('option', { name: 'O1C', exact: true }));
     expect(save).toBeEnabled();
 
-    await user.click(model);
+    await user.clear(model);
+    await user.type(model, 'P2S');
     await user.click(screen.getByRole('option', { name: 'P2S', exact: true }));
     expect(screen.queryByRole('combobox', { name: /Modellcode/i })).not.toBeInTheDocument();
     await user.click(save);
     expect(await screen.findByRole('alert')).toHaveTextContent('Prüfen Sie IP-Adresse, Seriennummer und Zugangscode.');
     expect(screen.getByLabelText('Bezeichnung')).toHaveValue('Testdrucker');
-    expect(model).toHaveTextContent('P2S');
+    expect(model).toHaveValue('P2S');
 
     await user.click(save);
     await waitFor(() => expect(screen.queryByLabelText('Seriennummer')).not.toBeInTheDocument());
