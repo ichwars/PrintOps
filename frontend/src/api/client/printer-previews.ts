@@ -31,6 +31,8 @@ export interface PreviewPrinter {
   raw_gcode_profile?: RawGcodeProfile & { sha256: string };
   id: number;
   name: string;
+  model?: string | null;
+  location?: string | null;
   provider: PreviewProvider;
   url?: string;
   has_api_key?: boolean;
@@ -57,6 +59,7 @@ export interface PrinterOverview {
 }
 
 type Connection = { url: string; api_key?: string | null };
+type PrinterDetails = { name: string; model?: string | null; location?: string | null; camera?: PreviewCamera | null };
 
 export const previewConfigurationKey = (provider: PreviewProvider, session: number) => [
   `${provider}-preview-configuration`, session,
@@ -95,9 +98,9 @@ export const printerPreviews = {
   },
   test: (data: Connection & { provider?: PreviewProvider }) =>
     request<PreviewObservation>('/printer-previews/test', { method: 'POST', body: JSON.stringify(data) }),
-  create: (data: Connection & { provider?: PreviewProvider; name: string; camera?: PreviewCamera | null }) =>
+  create: (data: Connection & PrinterDetails & { provider?: PreviewProvider }) =>
     request<PreviewPrinter>('/printer-previews/', { method: 'POST', body: JSON.stringify(data) }),
-  update: (id: number, data: Partial<Connection> & { name: string; camera?: PreviewCamera | null }) =>
+  update: (id: number, data: Partial<Connection> & PrinterDetails) =>
     request<PreviewPrinter>(`/printer-previews/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
   setRawGcodeProfile: (id: number, profile: RawGcodeProfile) =>
     request<PreviewPrinter>(`/printer-previews/${id}/gcode-profile`, { method: 'PUT', body: JSON.stringify(profile) }),

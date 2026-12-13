@@ -4,10 +4,21 @@ import { http, HttpResponse } from 'msw';
 import { expect, it, vi } from 'vitest';
 import type { PreviewPrinter } from '../../api/client/printer-previews';
 import { PrinterProviderBetaSettings } from '../../components/settings/PrinterProviderBetaSettings';
-import { PrinterProviderPreview } from '../../pages/printers/PrinterProviderPreview';
+import { PrinterProviderCard } from '../../pages/printers/PrinterProviderPreview';
+import { AddPrinterModal } from '../../pages/printers/AddPrinterModal';
 import { usePrinterOverview } from '../../pages/printers/usePrinterOverview';
 import { server } from '../mocks/server';
 import { createTestQueryClient, render } from '../utils';
+
+function renderCard(printer: PreviewPrinter, canManage = true, canViewCamera = false) {
+  return <PrinterProviderCard key={printer.id} printer={printer} canManage={canManage}
+    canViewCamera={canViewCamera} cardSize={1} viewMode="expanded" />;
+}
+
+function openEditor() {
+  fireEvent.click(screen.getByRole('button', { name: 'Actions' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+}
 
 function OverviewPreview({ canManage }: { canManage: boolean }) {
   const { readBambuStatus, ...preview } = usePrinterOverview([7], true);
@@ -18,7 +29,7 @@ function OverviewPreview({ canManage }: { canManage: boolean }) {
   });
   return <>
     {status.data?.connected && <span>Bambu online</span>}
-    <PrinterProviderPreview canManage={canManage} {...preview} />
+    {preview.enabled && preview.previews?.map((printer) => renderCard(printer, canManage))}
   </>;
 }
 
@@ -57,12 +68,13 @@ it('loads both statuses in one request and exposes the preview configuration act
 
   expect(await screen.findByText('Klipper test printer')).toBeInTheDocument();
   expect(await screen.findByText('Bambu online')).toBeInTheDocument();
+  expect(screen.getByRole('img', { name: 'Printer' })).toHaveAttribute('src', '/img/printers/default.png');
   expect(overviewReads).toBe(1);
   expect(screen.getByText(/Status is stale/)).toBeInTheDocument();
   expect(screen.getByText('60%')).toBeInTheDocument();
   expect(screen.getByText('Moonraker could not be reached.')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /start print/i })).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+  openEditor();
   expect(screen.getByLabelText('API key (optional)')).toHaveValue('');
   expect(screen.getByRole('button', { name: 'Test connection' })).toBeDisabled();
 });
@@ -129,14 +141,14 @@ it('lets an admin grant and revoke only the saved profile version', async () => 
     return HttpResponse.json(payload);
   }));
 
-  render(<PrinterProviderPreview canManage enabled failed={false} previews={[{
+  render(renderCard({
     ...scopedCameraPrinter,
     url: 'http://printer.local:7125',
     raw_gcode_profile: { name: 'Saved profile', printer_model: 'Test', nozzle_mm: 0.4, sha256: digest },
     can_dispatch_raw_gcode: false,
-  }]} />);
+  }));
 
-  fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+  openEditor();
   for (const action of ['Approve profile', 'Revoke profile approval']) {
     fireEvent.click(await screen.findByRole('button', { name: action }));
     const dialog = screen.getByRole('dialog', { name: action });
@@ -160,7 +172,7 @@ it('requests the scoped camera image on demand and releases it on close', async 
     return new HttpResponse(null, { headers: { 'Content-Type': 'image/jpeg' } });
   }));
   try {
-    render(<PrinterProviderPreview canManage={false} canViewCamera enabled previews={[scopedCameraPrinter]} failed={false} />);
+    render(renderCard(scopedCameraPrinter, false, true));
     expect(requests).toBe(0);
     fireEvent.click(screen.getByRole('button', { name: 'Snapshot' }));
     const picture = await screen.findByRole('img', { name: 'Snapshot' });
@@ -186,9 +198,9 @@ it('lets an admin remove the manually assigned camera from the same printer', as
     url: 'http://printer.local:7125',
     camera: { url: 'http://camera.local/webcam?action=snapshot', kind: 'snapshot' },
   };
-  render(<PrinterProviderPreview canManage enabled previews={[configured]} failed={false} />);
+  render(renderCard(configured));
   expect(screen.queryByRole('button', { name: 'Snapshot' })).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+  openEditor();
   const field = screen.getByLabelText('Camera URL (optional)');
   expect(field).toHaveValue(configured.camera?.url);
   fireEvent.change(field, { target: { value: '' } });
@@ -202,13 +214,21 @@ it('requires a separate API key when enrolling a PrusaLink printer', async () =>
     input = await request.json();
     return HttpResponse.json({ activity: 'idle', provider_version: '6.4.0' });
   }));
-  render(<PrinterProviderPreview provider="prusalink" canManage enabled previews={[]} failed={false} />);
-  fireEvent.click(screen.getByRole('button', { name: 'Add Prusa printer' }));
-  fireEvent.change(screen.getByLabelText(/Printer name/), { target: { value: 'Prusa fixture' } });
+  render(<AddPrinterModal betaProviders={['moonraker', 'prusalink', 'octoprint']} existingSerials={[]}
+    onAdd={vi.fn()} onClose={vi.fn()} />);
+  fireEvent.click(screen.getByRole('combobox', { name: 'Connection type' }));
+  fireEvent.click(await screen.findByRole('option', { name: 'PrusaLink' }));
+  fireEvent.change(screen.getByLabelText(/^Name/), { target: { value: 'Prusa fixture' } });
   fireEvent.change(screen.getByLabelText(/PrusaLink URL/), { target: { value: 'http://printer.local' } });
   const test = screen.getByRole('button', { name: 'Test connection' });
   expect(test).toBeDisabled();
-  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Add Printer' })).toBeDisabled();
+  const model = screen.getByRole('combobox', { name: /Model/ });
+  fireEvent.change(model, { target: { value: 'mk4s' } });
+  expect(screen.queryByRole('option', { name: 'Prusa XL' })).not.toBeInTheDocument();
+  fireEvent.keyDown(model, { key: 'ArrowDown' });
+  fireEvent.keyDown(model, { key: 'Enter' });
+  expect(model).toHaveValue('Prusa MK4S');
   fireEvent.change(screen.getByLabelText(/API key/), { target: { value: 'fixture-key' } });
   fireEvent.click(test);
   expect(await screen.findByText(/PrusaLink 6\.4\.0/)).toBeInTheDocument();
@@ -243,8 +263,7 @@ it('loads the third provider and Bambu through the same overview request', async
     });
     return <>
       {status.data?.connected && <span>Bambu online</span>}
-      <PrinterProviderPreview provider="octoprint" canManage={false}
-        enabled={overview.octoprintEnabled} previews={overview.octoprintPreviews} failed={overview.failed} />
+      {overview.octoprintEnabled && overview.octoprintPreviews?.map((printer) => renderCard(printer, false))}
     </>;
   }
   render(<OctoPrintOverview />);

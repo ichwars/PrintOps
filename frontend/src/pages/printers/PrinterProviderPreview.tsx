@@ -4,9 +4,17 @@ import { useTranslation } from 'react-i18next';
 import { ApiError, getAuthSessionId } from '../../api/client/core';
 import { previewProviderNames, printerOverviewKey, printerPreviews, rawGcodeTargetsKey, type PreviewCamera, type PreviewPrinter, type PreviewProvider, type RawGcodeApproval } from '../../api/client/printer-previews';
 import { Button } from '../../components/Button';
-import { Card, CardContent } from '../../components/Card';
+import { Card } from '../../components/Card';
+import { PrinterModelSearch } from '../../components/PrinterModelFields';
+import { MoreHorizontal } from 'lucide-react';
+import { ToolbarMenu } from './printer-toolbar';
+import { PrinterCardScaledContent } from './PrinterCardTextScale';
+import { PrinterCardModelImage, PrinterCardProgress } from './printer-card-shared';
+import { CoverImage, HeaterTemperatureReadings, PrinterConnectionIndicator } from './printer-card-visuals';
+import type { ViewMode } from './types';
+import { printerCardSizes } from './printer-card-constants';
 import { ConfirmModal } from '../../components/ConfirmModal';
-import { Checkbox, NumberField, Select, TextField } from '../../components/ui';
+import { Checkbox, Modal, NumberField, Select, TextField } from '../../components/ui';
 
 function PreviewSnapshot({ printerId }: { printerId: number }) {
   const { t } = useTranslation();
@@ -43,71 +51,110 @@ function PreviewSnapshot({ printerId }: { printerId: number }) {
   );
 }
 
-function PreviewCard({ printer, canViewCamera, onEdit, onRemove }: {
+function PreviewCard({ printer, canViewCamera, onEdit, onRemove, cardSize, viewMode }: {
   printer: PreviewPrinter;
   canViewCamera: boolean;
   onEdit?: () => void;
   onRemove?: () => void;
+  cardSize: number;
+  viewMode: ViewMode;
 }) {
   const { t, i18n } = useTranslation();
   const [cameraOpen, setCameraOpen] = useState(false);
   const showCamera = canViewCamera && printer.has_camera;
-  const { status } = printer;
-  const prefix = `${printer.provider}Preview`;
-  const providerName = previewProviderNames[printer.provider];
+  const { status, provider } = printer;
+  const prefix = `${provider}Preview`;
   const data = status.observation;
-  const stale = status.freshness !== 'fresh';
+  const connected = status.freshness === 'connecting' ? undefined : status.freshness !== 'offline';
+  const compact = viewMode === 'compact';
+  const sizes = printerCardSizes(cardSize);
+  const activity = status.freshness !== 'fresh' || !data
+    ? t(`moonrakerPreview.${status.freshness}`)
+    : t(provider !== 'moonraker' && data.activity === 'not_ready' ? `${prefix}.not_ready` : `moonrakerPreview.${data.activity}`);
+  const temperature = [
+    { label: 'moonrakerPreview.nozzle', actual: data?.nozzle_temperature },
+    { label: 'moonrakerPreview.bed', actual: data?.bed_temperature },
+  ];
 
   return (
-    <Card>
-      <CardContent className="space-y-3">
-        <h3 className="text-base font-medium text-white break-words">{printer.name}</h3>
-        <p className="text-sm break-words text-bambu-gray">
-          {t(`moonrakerPreview.${status.freshness}`)}
-          {!stale && data && ` · ${t(printer.provider !== 'moonraker' && data.activity === 'not_ready' ? `${prefix}.not_ready` : `moonrakerPreview.${data.activity}`)}`}
-          {status.observed_at && ` · ${new Date(status.observed_at).toLocaleTimeString(i18n.language)}`}
-        </p>
-        {status.error && <p className="text-sm text-red-500">{t(`${prefix}.errors.${status.error}`, {
+    <Card id={`printer-card-${printer.id}`} className="relative flex h-full flex-col">
+      <PrinterCardScaledContent className={`${cardSize >= 3 ? 'p-5' : ''} flex flex-1 flex-col`}>
+        <div className={sizes.spacing}>
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex min-w-0 flex-1 items-center gap-3">
+              <PrinterCardModelImage bambu={false} model={printer.model} className={sizes.image} />
+              <div className="min-w-0 flex-1">
+                <div className="flex min-w-0 items-center gap-2">
+                  <h3 className={`font-semibold text-white ${sizes.title}`}>{printer.name}</h3>
+                  {compact && <PrinterConnectionIndicator connected={connected} failed={Boolean(status.error)} compact />}
+                </div>
+                <p className="truncate text-sm text-bambu-gray">
+                  {printer.model ? `${printer.model} · ` : ''}{previewProviderNames[provider]}
+                </p>
+              </div>
+            </div>
+            {(onEdit || onRemove) && (
+              <ToolbarMenu closeOnSelect label={t('printers.toolbar.actions')} icon={<MoreHorizontal className="h-4 w-4" />}>
+                <div className="flex w-36 flex-col gap-1">
+                  {onEdit && <Button size="sm" variant="ghost" onClick={onEdit}>{t('common.edit')}</Button>}
+                  {onRemove && <Button size="sm" variant="ghost" onClick={onRemove}>{t('common.delete')}</Button>}
+                </div>
+              </ToolbarMenu>
+            )}
+          </div>
+          {!compact && <div className="mt-2 flex flex-wrap items-center gap-2">
+            <PrinterConnectionIndicator connected={connected} failed={Boolean(status.error)} />
+          </div>}
+        </div>
+
+        {!compact && <div className="mb-2 flex items-center gap-2">
+          <span className="text-[10px] font-medium text-bambu-gray">{t('printers.status.title')}</span>
+          <div className="h-[2px] flex-1 bg-bambu-dark-tertiary" />
+        </div>}
+        <div className="flex min-w-0 items-center gap-3 rounded-[10px] bg-bambu-dark p-3">
+          {!compact && <CoverImage url={null} printName={data?.filename ?? undefined} className="h-20 w-20" />}
+          <div className="min-w-0 flex-1 space-y-2">
+            <p className="truncate text-sm text-bambu-gray">{activity}</p>
+            <p className="truncate text-sm text-white">{data?.filename ?? t('printers.noActiveJob')}</p>
+            {data?.progress != null && <PrinterCardProgress progress={data.progress} paused={data.activity === 'paused'} />}
+            {!compact && status.observed_at && (
+              <p className="text-xs text-bambu-gray">{new Date(status.observed_at).toLocaleTimeString(i18n.language)}</p>
+            )}
+          </div>
+        </div>
+        {!compact && data && <div className="mt-2 grid grid-cols-2 gap-2">
+          {temperature.map(({ label, actual }) => <div key={label} className="space-y-1 rounded-lg bg-bambu-dark p-2 text-center">
+            <p className="text-xs text-bambu-gray">{t(label)}</p>
+            <HeaterTemperatureReadings actual={actual ?? undefined} />
+          </div>)}
+        </div>}
+        {status.error && <p className="mt-2 text-sm text-status-error">{t(`${prefix}.errors.${status.error}`, {
           defaultValue: t('moonrakerPreview.errors.generic'),
         })}</p>}
-        {data && (
-          <dl className="grid grid-cols-2 gap-2 text-sm">
-            <dt className="text-bambu-gray">{t('moonrakerPreview.nozzle')}</dt>
-            <dd>{data.nozzle_temperature === null ? '—' : `${data.nozzle_temperature.toFixed(1)} °C`}</dd>
-            <dt className="text-bambu-gray">{t('moonrakerPreview.bed')}</dt>
-            <dd>{data.bed_temperature === null ? '—' : `${data.bed_temperature.toFixed(1)} °C`}</dd>
-            <dt className="text-bambu-gray">{t('moonrakerPreview.progress')}</dt>
-            <dd>{data.progress === null ? '—' : `${data.progress}%`}</dd>
-            {data.filename && <dd className="col-span-2 break-all">{data.filename}</dd>}
-            {!!data.api_version && <dd className="col-span-2 break-words text-xs text-bambu-gray">
-              {providerName} {data.provider_version} · API {data.api_version}
-            </dd>}
-          </dl>
-        )}
-        {(showCamera || (onEdit && onRemove)) && (
-          <div className="flex flex-wrap gap-2">
-            {showCamera && <Button size="sm" variant="secondary" aria-expanded={cameraOpen}
-              onClick={() => setCameraOpen((open) => !open)}>{t(cameraOpen ? 'common.close' : 'camera.snapshot')}</Button>}
-            {onEdit && <Button size="sm" variant="secondary" onClick={onEdit}>{t('common.edit')}</Button>}
-            {onRemove && <Button size="sm" variant="ghost" onClick={onRemove}>{t('common.delete')}</Button>}
-          </div>
-        )}
-        {showCamera && cameraOpen && <PreviewSnapshot key={getAuthSessionId()} printerId={printer.id} />}
-      </CardContent>
+        {showCamera && <div className="mt-2 space-y-2">
+          <Button size="sm" variant="secondary" aria-expanded={cameraOpen} onClick={() => setCameraOpen((open) => !open)}>
+            {t(cameraOpen ? 'common.close' : 'camera.snapshot')}
+          </Button>
+          {cameraOpen && <PreviewSnapshot key={getAuthSessionId()} printerId={printer.id} />}
+        </div>}
+      </PrinterCardScaledContent>
     </Card>
   );
 }
 
-function PreviewForm({ provider, printer, onClose, onSaved }: {
+export function PreviewForm({ provider, printer, onClose, onSaved, onBusyChange }: {
   provider: PreviewProvider;
   printer: PreviewPrinter | null;
   onClose: () => void;
-  onSaved: () => void;
+  onSaved: (updated: PreviewPrinter) => void;
+  onBusyChange?: (busy: boolean) => void;
 }) {
   const { t } = useTranslation();
   const prefix = `${provider}Preview`;
   const requiresKey = provider !== 'moonraker';
   const [name, setName] = useState(printer?.name ?? '');
+  const [model, setModel] = useState(printer?.model ?? '');
+  const [location, setLocation] = useState(printer?.location ?? '');
   const [url, setUrl] = useState(printer?.url ?? '');
   const [key, setKey] = useState('');
   const [clearKey, setClearKey] = useState(false);
@@ -121,9 +168,10 @@ function PreviewForm({ provider, printer, onClose, onSaved }: {
   const needsKey = requiresKey && (!printer?.has_api_key || urlChanged);
   const save = useMutation({
     mutationFn: () => {
-      if (!printer) return printerPreviews.create({ name: name.trim(), ...enrollment, ...(camera && { camera }) });
+      const details = { name: name.trim(), model: model.trim() || null, location: location.trim() || null };
+      if (!printer) return printerPreviews.create({ ...details, ...enrollment, ...(camera && { camera }) });
       return printerPreviews.update(printer.id, {
-        name: name.trim(),
+        ...details,
         url: connection.url,
         ...(cameraChanged && { camera }),
         ...(clearKey ? { api_key: null } : key ? { api_key: key } : {}),
@@ -133,6 +181,7 @@ function PreviewForm({ provider, printer, onClose, onSaved }: {
   });
   const test = useMutation({ mutationFn: () => printerPreviews.test(enrollment) });
   const pending = save.isPending || test.isPending;
+  useEffect(() => { onBusyChange?.(pending); }, [onBusyChange, pending]);
   const error = save.error ?? test.error;
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -142,8 +191,10 @@ function PreviewForm({ provider, printer, onClose, onSaved }: {
   }
 
   return (
-    <form onSubmit={submit} className="space-y-3 rounded-lg border border-bambu-dark-tertiary p-4">
-      <TextField label={t('moonrakerPreview.name')} value={name} onValueChange={setName} maxLength={100} required />
+    <form onSubmit={submit} className="space-y-3">
+      <TextField label={t('printers.name')} value={name} onValueChange={setName} maxLength={100} required />
+      <PrinterModelSearch label={t('printers.modal.modelOptional')} value={model} onChange={setModel} provider={provider} disabled={pending} />
+      <TextField label={t('printers.modal.locationGroup')} value={location} onValueChange={setLocation} maxLength={100} />
       <TextField label={t(`${prefix}.url`)} value={url} onValueChange={(value) => { setUrl(value); test.reset(); }} type="url" required />
       <TextField
         label={t(`${prefix}.key`)}
@@ -171,7 +222,7 @@ function PreviewForm({ provider, printer, onClose, onSaved }: {
           ]} />
       )}
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" disabled={pending || !name.trim() || !url.trim() || (needsKey && !key)}>{t('common.save')}</Button>
+        <Button type="submit" disabled={pending || !name.trim() || !url.trim() || (needsKey && !key)}>{t(printer ? 'common.save' : 'printers.addPrinter')}</Button>
         <Button
           type="button"
           variant="secondary"
@@ -205,7 +256,7 @@ function RawGcodeProfileForm({ printer, onUpdated }: {
   const [confirmation, setConfirmation] = useState<(RawGcodeApproval & { name: string }) | null>(null);
   const profile = printer.raw_gcode_profile;
   const [name, setName] = useState(profile?.name ?? '');
-  const [model, setModel] = useState(printer.raw_gcode_profile?.printer_model ?? '');
+  const [model, setModel] = useState(printer.raw_gcode_profile?.printer_model ?? printer.model ?? '');
   const [nozzle, setNozzle] = useState(printer.raw_gcode_profile?.nozzle_mm.toString() ?? '');
   const refresh = () => {
     void client.invalidateQueries({ queryKey: printerOverviewKey });
@@ -276,6 +327,7 @@ function RawGcodeProfileForm({ printer, onUpdated }: {
             name: confirmation.name,
           })}
           confirmText={approvalAction(confirmation.approved)}
+          overlayZIndex="z-[110]"
           variant={confirmation.approved ? 'warning' : 'default'}
           isLoading={approval.isPending}
           onCancel={() => setConfirmation(null)}
@@ -286,81 +338,51 @@ function RawGcodeProfileForm({ printer, onUpdated }: {
   );
 }
 
-export function PrinterProviderPreview({ provider = 'moonraker', canManage, canViewCamera = false, enabled, previews, failed }: {
-  provider?: PreviewProvider;
+export function PrinterProviderCard({ printer, canManage, canViewCamera, cardSize, viewMode }: {
+  printer: PreviewPrinter;
   canManage: boolean;
-  canViewCamera?: boolean;
-  enabled: boolean;
-  previews: PreviewPrinter[] | undefined;
-  failed: boolean;
+  canViewCamera: boolean;
+  cardSize: number;
+  viewMode: ViewMode;
 }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const prefix = `${provider}Preview`;
-  const titleId = `${provider}-preview-title`;
-  const [editing, setEditing] = useState<PreviewPrinter | null | undefined>();
-  const [removing, setRemoving] = useState<PreviewPrinter | null>(null);
+  const [editing, setEditing] = useState<PreviewPrinter | null>(null);
+  const [editingBusy, setEditingBusy] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const refresh = () => {
+    void queryClient.invalidateQueries({ queryKey: printerOverviewKey });
+    void queryClient.invalidateQueries({ queryKey: ['printer-scope-options'] });
+    void queryClient.invalidateQueries({ queryKey: rawGcodeTargetsKey });
+  };
   const remove = useMutation({
     mutationFn: printerPreviews.remove,
-    onSuccess: () => {
-      setRemoving(null);
-      void queryClient.invalidateQueries({ queryKey: printerOverviewKey });
-      void queryClient.invalidateQueries({ queryKey: ['printer-scope-options'] });
-      void queryClient.invalidateQueries({ queryKey: rawGcodeTargetsKey });
-    },
+    onSuccess: () => { setRemoving(false); refresh(); },
   });
-
-  if (!enabled || (previews?.length === 0 && !canManage)) return null;
+  const editable = canManage && Boolean(printer.url);
+  const closeEditor = () => { if (!editingBusy) setEditing(null); };
 
   return (
-    <section aria-labelledby={titleId} className="mb-6 space-y-3">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 id={titleId} className="text-lg font-semibold text-white">{t(`${prefix}.title`)}</h2>
-          <p className="text-sm text-bambu-gray">{t(`${prefix}.description`)}</p>
-        </div>
-        {canManage && (
-          <Button variant="secondary" disabled={editing !== undefined} onClick={() => setEditing(null)}>
-            {t(`${prefix}.add`)}
-          </Button>
-        )}
-      </div>
-      {canManage && editing !== undefined && (
-        <PreviewForm
-          provider={provider}
-          key={editing?.id ?? 'new'}
-          printer={editing}
-          onClose={() => setEditing(undefined)}
-          onSaved={() => {
-            setEditing(undefined);
-            void queryClient.invalidateQueries({ queryKey: printerOverviewKey });
-            void queryClient.invalidateQueries({ queryKey: ['printer-scope-options'] });
-            void queryClient.invalidateQueries({ queryKey: rawGcodeTargetsKey });
-          }}
-        />
-      )}
-      {canManage && editing && <RawGcodeProfileForm key={`profile-${editing.id}`} printer={editing}
-        onUpdated={(updated) => setEditing((current) => current?.id === updated.id ? updated : current)} />}
-      {failed && <p role="alert" className="text-sm text-red-500">{t('moonrakerPreview.errors.generic')}</p>}
-      {previews && (
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {previews.map((printer) => (
-            <PreviewCard key={printer.id} printer={printer} canViewCamera={canViewCamera}
-              onEdit={canManage && printer.url ? () => setEditing(printer) : undefined}
-              onRemove={canManage && printer.url ? () => { remove.reset(); setRemoving(printer); } : undefined} />
-          ))}
-        </div>
-      )}
-      {remove.isError && <p role="alert" className="text-sm text-red-500">{t('moonrakerPreview.errors.generic')}</p>}
-      {canManage && removing && <ConfirmModal
-        onCancel={() => setRemoving(null)}
+    <>
+      <PreviewCard printer={printer} canViewCamera={canViewCamera} cardSize={cardSize} viewMode={viewMode}
+        onEdit={editable ? () => setEditing(printer) : undefined}
+        onRemove={editable ? () => { remove.reset(); setRemoving(true); } : undefined} />
+      {editing && <Modal open onClose={closeEditor} closeLabel={t('common.close')} closeDisabled={editingBusy}
+        title={t('printers.editPrinter')} className="max-w-md">
+        <PreviewForm provider={editing.provider} printer={editing} onClose={closeEditor}
+          onBusyChange={setEditingBusy} onSaved={(updated) => { setEditing(updated); refresh(); }} />
+        <div className="mt-4"><RawGcodeProfileForm printer={editing} onUpdated={setEditing} /></div>
+      </Modal>}
+      {remove.isError && <p role="alert" className="text-sm text-status-error">{t('moonrakerPreview.errors.generic')}</p>}
+      {removing && <ConfirmModal
+        onCancel={() => setRemoving(false)}
         variant="danger"
         isLoading={remove.isPending}
-        onConfirm={() => { if (removing && !remove.isPending) remove.mutate(removing.id); }}
+        onConfirm={() => { if (!remove.isPending) remove.mutate(printer.id); }}
         title={t('common.delete')}
-        message={t('moonrakerPreview.remove', { name: removing.name })}
+        message={t('moonrakerPreview.remove', { name: printer.name })}
         confirmText={t('common.delete')}
       />}
-    </section>
+    </>
   );
 }

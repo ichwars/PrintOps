@@ -66,10 +66,12 @@ export function ToolbarMenu({
   label,
   icon,
   children,
+  closeOnSelect = false,
 }: {
   label: string;
   icon: React.ReactNode;
   children: React.ReactNode;
+  closeOnSelect?: boolean;
 }) {
   const [isOpen, setIsOpen] = useState(false);
 
@@ -88,7 +90,8 @@ export function ToolbarMenu({
       {isOpen && (
         <>
           <div className="fixed inset-0 z-10" onClick={() => setIsOpen(false)} />
-          <div className="absolute right-0 top-full z-20 mt-1 min-w-40 rounded-lg border border-bambu-dark-tertiary bg-bambu-dark-secondary p-2 shadow-xl">
+          <div className="absolute right-0 top-full z-20 mt-1 min-w-40 rounded-lg border border-bambu-dark-tertiary bg-bambu-dark-secondary p-2 shadow-xl"
+            onClick={closeOnSelect ? () => setIsOpen(false) : undefined}>
             {children}
           </div>
         </>

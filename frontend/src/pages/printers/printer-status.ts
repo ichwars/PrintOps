@@ -1,6 +1,27 @@
+import type { PreviewPrinter } from '../../api/client/printer-previews';
+import type { Printer } from '../../api/client';
 import type { HMSError } from '../../api/client';
 import { type PrinterState } from '../../components/BulkPrinterToolbar';
 import { filterKnownHMSErrors } from '../../components/HMSErrorModal';
+
+export type GridPrinter = Printer | PreviewPrinter;
+
+export function isPreviewPrinter(printer: GridPrinter): printer is PreviewPrinter {
+  return !('serial_number' in printer);
+}
+
+export function previewStatusGroup({ status }: PreviewPrinter): PrinterState {
+  if (status.freshness === 'connecting' || status.freshness === 'offline') return 'offline';
+  if (status.freshness === 'stale') return 'idle';
+  switch (status.observation?.activity) {
+    case 'printing': return 'printing';
+    case 'paused': return 'paused';
+    case 'complete':
+    case 'cancelled': return 'finished';
+    case 'error': return 'error';
+    default: return 'idle';
+  }
+}
 
 export const STATUS_GROUP_ORDER: string[] = ['error', 'printing', 'paused', 'finished', 'idle', 'offline'];
 

@@ -3015,6 +3015,8 @@ export default {
       addTitle: "Printer toevoegen",
       editTitle: "Printer bewerken",
       myPrinter: "Mijn printer",
+      connectionType: 'Verbindingstype',
+      modelSearchPlaceholder: 'Model zoeken…',
       selectModel: "Model selecteren...",
       locationGroup: "Locatie / groep (optioneel)",
       locationPlaceholder: "bijv. Werkplaats, kantoor, kelder",

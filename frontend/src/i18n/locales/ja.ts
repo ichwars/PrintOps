@@ -2972,6 +2972,8 @@ export default {
       addTitle: 'プリンターを追加',
       editTitle: 'プリンターを編集',
       myPrinter: 'マイプリンター',
+      connectionType: '接続方式',
+      modelSearchPlaceholder: 'モデルを検索…',
       selectModel: 'モデルを選択...',
       locationGroup: 'ロケーション / グループ',
       locationPlaceholder: '例: 工房、オフィス、地下室',

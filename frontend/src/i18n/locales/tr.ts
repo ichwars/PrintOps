@@ -2972,6 +2972,8 @@ export default {
       addTitle: 'Yazıcı Ekle',
       editTitle: 'Yazıcıyı Düzenle',
       myPrinter: 'Yazıcım',
+      connectionType: 'Bağlantı türü',
+      modelSearchPlaceholder: 'Model ara…',
       selectModel: 'Model seç...',
       locationGroup: 'Konum / Grup (isteğe bağlı)',
       locationPlaceholder: 'örn., Atölye, Ofis, Bodrum',

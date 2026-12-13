@@ -2940,6 +2940,8 @@ export default {
       addTitle: '프린터 추가',
       editTitle: '프린터 편집',
       myPrinter: '내 프린터',
+      connectionType: '연결 유형',
+      modelSearchPlaceholder: '모델 검색…',
       selectModel: '모델 선택...',
       locationGroup: '위치 / 그룹 (선택사항)',
       locationPlaceholder: '예: 작업실, 사무실, 지하실',

@@ -5,7 +5,7 @@ Die Lesevorschau zeigt Zustand, Temperaturen, Dateipfad und Fortschritt, soweit 
 ## Lesevorschau einrichten
 
 1. Schalte als Administrator unter **Einstellungen → Geräteverwaltung → Geräte** die **OctoPrint-Beta** ein. Der Schalter ist ab Werk aus und wirkt sofort.
-2. Wähle unter **Drucker → OctoPrint-Beta** die Aktion **OctoPrint-Drucker hinzufügen**. Gib die vollständige lokale HTTP(S)-Basisadresse einschließlich eines gegebenenfalls eingerichteten Proxy-Pfads ein. Die App prüft die Kompatibilitäts-API `0.1` und verlangt einen zur Statusabfrage berechtigten API-Schlüssel. Teste die Verbindung und speichere den Eintrag.
+2. Wähle unter **Drucker → Drucker hinzufügen** die Anbindung **OctoPrint**. Gib die vollständige lokale HTTP(S)-Basisadresse einschließlich eines gegebenenfalls eingerichteten Proxy-Pfads ein. Die App prüft die Kompatibilitäts-API `0.1` und verlangt einen zur Statusabfrage berechtigten API-Schlüssel. Teste die Verbindung und speichere den Eintrag. Das optionale Modell lässt sich per Texteingabe suchen oder frei eintragen. Das Gerät erscheint im gemeinsamen Druckerraster.
 3. Weise den Drucker in der Benutzerverwaltung den berechtigten Konten zu. Eine optionale lokale Snapshot- oder MJPEG-Kamera wird am Druckereintrag separat hinterlegt. Für ihren Abruf gelten Druckerzuweisung und Kamera-Leserecht.
 
 Beim Adresswechsel ist der API-Schlüssel erneut einzugeben. Ein Schlüssel für ein eigenes Konto oder eine eigene Anwendung erleichtert den gezielten Widerruf auf dem Host.

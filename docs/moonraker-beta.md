@@ -5,7 +5,7 @@ Die Vorschau zeigt lokale Klipper-Drucker in der Druckerübersicht an. Sie umfas
 ## Aktivieren und verbinden
 
 1. PrintOps-Authentifizierung einschalten. Als Administrator unter **Einstellungen → Geräteverwaltung → Geräte** den Schalter **Moonraker-Beta aktivieren** einschalten. Der Schalter ist standardmäßig ausgeschaltet und wirkt sofort.
-2. Auf **Drucker → Moonraker-Beta** den Drucker hinzufügen und die Verbindung testen. Trage die lokale HTTP(S)-Adresse von Moonraker ein. Der native HTTP-Port ist häufig 7125. Ein lokaler Reverse-Proxy mit HTTPS und festem Pfad ist ebenfalls möglich. Wenn Moonraker einen API-Schlüssel verlangt, trage ihn im separaten Formularfeld ein.
+2. Auf **Drucker → Drucker hinzufügen** die Anbindung **Moonraker** wählen und die Verbindung testen. Trage die lokale HTTP(S)-Adresse von Moonraker ein. Der native HTTP-Port ist häufig 7125. Ein lokaler Reverse-Proxy mit HTTPS und festem Pfad ist ebenfalls möglich. Wenn Moonraker einen API-Schlüssel verlangt, trage ihn im separaten Formularfeld ein. Das optionale Modell lässt sich per Texteingabe suchen oder frei eintragen. Das Gerät erscheint im gemeinsamen Druckerraster.
 3. Bei sichtbarem Status die Angaben mit der Geräteoberfläche vergleichen. Ein erreichbarer Moonraker-Server kann einen noch nicht betriebsbereiten Klipper melden.
 
 Geräte erhalten eine feste PrintOps-Drucker-ID. Beim Upgrade werden bestehende Einträge aus der ersten Vorschau automatisch in die gemeinsame ID-Vergabe übernommen. Ein vorher genutzter Schalter `ENABLE_MOONRAKER_BETA` wird durch die Einstellung in der App ersetzt.

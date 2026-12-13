@@ -196,7 +196,9 @@ describe('EditPrinterModal pre-flight', () => {
 
     await openEditModal();
     if (model !== mockPrinter.model) {
-      await userEvent.click(screen.getByRole('combobox', { name: /model/i }));
+      const modelSearch = screen.getByRole('combobox', { name: /model/i });
+      await userEvent.clear(modelSearch);
+      await userEvent.type(modelSearch, model);
       await userEvent.click(await screen.findByRole('option', { name: model }));
     }
     await userEvent.click(screen.getByRole('button', { name: /save changes/i }));

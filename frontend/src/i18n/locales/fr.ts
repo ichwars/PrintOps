@@ -2973,6 +2973,8 @@ export default {
       addTitle: 'Ajouter une imprimante',
       editTitle: 'Modifier l\'imprimante',
       myPrinter: 'Mon imprimante',
+      connectionType: 'Type de connexion',
+      modelSearchPlaceholder: 'Rechercher un modèle…',
       selectModel: 'Choisir un modèle...',
       locationGroup: 'Emplacement / Groupe (optionnel)',
       locationPlaceholder: 'ex: Atelier, Bureau',

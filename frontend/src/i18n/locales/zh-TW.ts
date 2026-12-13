@@ -2973,6 +2973,8 @@ export default {
       addTitle: '新增印表機',
       editTitle: '編輯印表機',
       myPrinter: '我的印表機',
+      connectionType: '連線類型',
+      modelSearchPlaceholder: '搜尋型號…',
       selectModel: '選擇型號...',
       locationGroup: '位置 / 分組（可選）',
       locationPlaceholder: '例如：工作室、辦公室、地下室',

@@ -1,3 +1,4 @@
+import { printerCardSizes } from './printer-card-constants';
 import { isAms3hUnit, isAms3pUnit, isAmsHtUnit, rackExternalLabel } from '../../utils/amsHelpers';
 import { isExternalTray, layoutAmsType, locateTray, trayLayoutOf } from '../../utils/trayIds';
 import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from 'react';
@@ -1296,36 +1297,10 @@ if (shouldHide) {
     return null;
   }
 
-// Size-based styling helpers
-const getImageSize = () => {
-    switch (cardSize) {
-      case 1: return 'w-10 h-10';
-      case 2: return 'w-14 h-14';
-      case 3: return 'w-16 h-16';
-      case 4: return 'w-20 h-20';
-      default: return 'w-14 h-14';
-    }
-  };
-
-const getTitleSize = () => {
-    switch (cardSize) {
-      case 1: return 'text-base truncate';
-      case 2: return 'text-lg';
-      case 3: return 'text-xl';
-      case 4: return 'text-2xl';
-      default: return 'text-lg';
-    }
-  };
-
-const getSpacing = () => {
-    switch (cardSize) {
-      case 1: return 'mb-2';
-      case 2: return 'mb-4';
-      case 3: return 'mb-5';
-      case 4: return 'mb-6';
-      default: return 'mb-4';
-    }
-  };
+const { image, title, spacing } = printerCardSizes(cardSize);
+const getImageSize = () => image;
+const getTitleSize = () => title;
+const getSpacing = () => spacing;
 
 const canDrop = isConnected && status?.state !== 'RUNNING' && status?.state !== 'PAUSE' && hasPermission('printers:control');
 

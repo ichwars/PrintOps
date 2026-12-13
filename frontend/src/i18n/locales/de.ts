@@ -3010,6 +3010,8 @@ export default {
       addTitle: 'Drucker hinzufügen',
       editTitle: 'Drucker bearbeiten',
       myPrinter: 'Mein Drucker',
+      connectionType: 'Anbindung',
+      modelSearchPlaceholder: 'Modell suchen …',
       selectModel: 'Modell auswählen...',
       locationGroup: 'Standort / Gruppe (optional)',
       locationPlaceholder: 'z.B. Werkstatt, Büro, Keller',

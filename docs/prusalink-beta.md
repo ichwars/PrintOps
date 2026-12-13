@@ -5,7 +5,7 @@ Ein lokaler PrusaLink-Drucker bekommt eine gemeinsame PrintOps-Drucker-ID für d
 ## Lesevorschau einrichten
 
 1. Schalte als Administrator unter **Einstellungen → Geräteverwaltung → Geräte** die **PrusaLink-Beta** ein. Der Schalter ist ab Werk aus und wirkt sofort.
-2. Wähle unter **Drucker → PrusaLink-Beta** die Aktion **Prusa-Drucker hinzufügen**. Gib die lokale HTTP(S)-Adresse und den API-Schlüssel des Druckers ein. Teste die Verbindung und speichere den Eintrag.
+2. Wähle unter **Drucker → Drucker hinzufügen** die Anbindung **PrusaLink**. Gib die lokale HTTP(S)-Adresse und den API-Schlüssel des Druckers ein. Teste die Verbindung und speichere den Eintrag. Das optionale Modell lässt sich per Texteingabe suchen oder frei eintragen. Das Gerät erscheint im gemeinsamen Druckerraster.
 3. Weise den Drucker in der Benutzerverwaltung den berechtigten Konten zu. Für eine optionale lokale Snapshot- oder MJPEG-Kamera verwende das Kamerafeld dieses Druckereintrags. Ein Schnappschuss erfordert den Gerätescope und das Kamera-Leserecht.
 
 Die Adresse und der Hinweis auf den hinterlegten Schlüssel stehen Administratoren in der Verwaltung zur Verfügung. Beim Wechsel der Adresse musst du den API-Schlüssel erneut eingeben. Die App-Einrichtung verwendet einen API-Schlüssel für die moderne lokale Schnittstelle.

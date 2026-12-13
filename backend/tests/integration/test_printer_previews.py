@@ -171,6 +171,7 @@ async def test_preview_key_is_encrypted_and_not_reused_for_another_endpoint(
         headers=headers,
         json={
             "name": "Klipper",
+            "model": "Creality Ender-3 V3 KE",
             "url": "http://192.168.21.15:7125",
             "api_key": "test-key",
         },
@@ -178,6 +179,7 @@ async def test_preview_key_is_encrypted_and_not_reused_for_another_endpoint(
     assert response.status_code == 201, response.text
     result = response.json()
     assert result["has_api_key"] is True
+    assert result["model"] == "Creality Ender-3 V3 KE"
     assert "test-key" not in response.text
     stored = await db_session.scalar(select(PrinterPreview).where(PrinterPreview.printer_id == result["id"]))
     assert stored is not None and stored.encrypted_key.startswith("fernet:")
@@ -190,6 +192,7 @@ async def test_preview_key_is_encrypted_and_not_reused_for_another_endpoint(
     response = await async_client.patch(f"{BASE}/{result['id']}", headers=headers, json={**edit, "api_key": None})
     assert response.status_code == 200
     assert response.json()["has_api_key"] is False
+    assert response.json()["model"] == "Creality Ender-3 V3 KE"
     for call in preview_users["observer"].call_args_list:
         target, key = call.args
         if target.address == "192.168.21.16":
@@ -588,7 +591,14 @@ async def test_provider_preview_has_independent_live_gate_and_shared_permissions
     admin = preview_users["admin"]
     viewer = preview_users["viewer"]
     switch = f"/api/v1/settings/{provider}-beta"
-    payload = {"name": "Beta printer", "url": "http://192.168.21.25", "api_key": "fixture-key", "provider": provider}
+    payload = {
+        "name": "Beta printer",
+        "url": "http://192.168.21.25",
+        "api_key": "fixture-key",
+        "provider": provider,
+        "model": "Prusa MK4S",
+        "location": "Workshop",
+    }
     probe = AsyncMock(return_value=PrinterObservation(activity="idle", api_version="1.0.0"))
     monkeypatch.setattr(monitor, f"probe_{provider}", probe)
     monkeypatch.setitem(monitor._OBSERVERS, provider, probe)
@@ -610,9 +620,13 @@ async def test_provider_preview_has_independent_live_gate_and_shared_permissions
     scoped = await async_client.get(f"{BASE}/{printer_id}/status", headers=viewer)
     assert scoped.status_code == 200 and "url" not in scoped.json() and "has_api_key" not in scoped.json()
     overview_path = "/api/v1/bulk/printer-overview?ids="
-    assert [row["id"] for row in (await async_client.get(overview_path, headers=viewer)).json()[provider]] == [
-        printer_id
-    ]
+    [row] = (await async_client.get(overview_path, headers=viewer)).json()[provider]
+    assert (row["id"], row["model"], row["location"]) == (printer_id, "Prusa MK4S", "Workshop")
+    edited = await async_client.patch(
+        f"{BASE}/{printer_id}", headers=admin, json={"name": "Beta printer", "model": None}
+    )
+    assert edited.status_code == 200 and edited.json()["model"] is None
+    assert edited.json()["location"] == "Workshop"
     switches = (await async_client.get(BASE + "/configuration?provider=all", headers=viewer)).json()["providers"]
     assert {key for key, active in switches.items() if active} == {"moonraker", provider}
     assert (await async_client.put(switch, headers=admin, json={"enabled": False})).status_code == 200

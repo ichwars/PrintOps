@@ -9,6 +9,7 @@ import { Signal, Clock, RefreshCw, HardDrive, AlertTriangle, Zap, Wrench, Chevro
 import { formatDateOnly, formatETA, formatDuration } from '../../utils/date';
 import { Card, CardContent } from '../../components/Card';
 import { PrinterCardScaledContent } from './PrinterCardTextScale';
+import { PrinterCardModelImage, PrinterCardProgress } from './printer-card-shared';
 import { Button } from '../../components/Button';
 import { filterKnownHMSErrors, isSevereHMSError } from '../../components/HMSErrorModal';
 import { PrinterQueueWidget } from '../../components/PrinterQueueWidget';
@@ -19,7 +20,7 @@ import { ChamberLight } from '../../components/icons/ChamberLight';
 import { PlateClearedIcon } from '../../components/icons/PlateClearedIcon';
 import { SkipObjectsIcon } from '../../components/SkipObjectsModal';
 import { pendingSlotSpool, isAmsHtUnit, trayForSlot, getAmsLabel, getGlobalTrayId, getFillBarColor, getSpoolmanFillLevel, getFallbackSpoolTag, isBambuLabSpool, slotPresetDescribesTray } from '../../utils/amsHelpers';
-import { getPrinterImage, getWifiStrength, IDLE_PRINTER_STATES } from '../../utils/printer';
+import { getWifiStrength, IDLE_PRINTER_STATES } from '../../utils/printer';
 import { isBedSlinger } from '../../utils/bedSlinger';
 import { PRINTER_CONTROL_CAPABILITIES, isCloudControlCandidate, isCloudControlUncertain, isPrintOpsCloudControlImplemented, type PrinterControlAction } from '../../utils/printerControlCapabilities';
 import { FilamentSlotCircle } from '../../components/FilamentSlotCircle';
@@ -155,11 +156,7 @@ return (
           <div className="flex items-start justify-between gap-2">
             <div className="flex items-center gap-3 min-w-0 flex-1">
               {/* Printer Model Image */}
-              <img
-                src={getPrinterImage(printer.model)}
-                alt={printer.model || t('common.printer')}
-                className={`object-contain rounded-lg flex-shrink-0 ${getImageSize()}`}
-              />
+              <PrinterCardModelImage model={printer.model} className={getImageSize()} />
               <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-2">
@@ -650,15 +647,8 @@ return (
                           <p className={`min-h-[18px] truncate pr-8 text-sm ${printName ? 'text-white' : 'text-bambu-gray/70'}`}>
                             {printName || t('printers.noActiveJob', 'No active job')}
                           </p>
-                          <div className="flex h-3 items-center gap-2 text-sm">
-                            <div className="h-1.5 min-w-0 flex-1 rounded-full bg-bambu-dark-tertiary">
-                              <div
-                                className={`${isActivePrint ? (status.state === 'PAUSE' ? 'bg-status-warning' : 'bg-bambu-green') : showRetainedPrint ? 'bg-bambu-green' : 'bg-bambu-dark-tertiary'} h-1.5 rounded-full transition-all`}
-                                style={{ width: `${progress}%` }}
-                              />
-                            </div>
-                            <span className={`w-9 shrink-0 pr-1 text-right text-[11px] leading-none ${isActivePrint || showRetainedPrint ? 'text-white' : 'text-bambu-gray'}`}>{isActivePrint || showRetainedPrint ? `${Math.round(progress)}%` : '---%'}</span>
-                          </div>
+                          <PrinterCardProgress progress={progress} active={Boolean(isActivePrint || showRetainedPrint)}
+                            paused={isActivePrint && status.state === 'PAUSE'} />
                           <div className="flex min-h-[16px] items-center gap-2 text-xs text-bambu-gray">
                             {isActivePrint ? (
                               <>

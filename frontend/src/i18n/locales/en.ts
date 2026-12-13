@@ -3013,6 +3013,8 @@ export default {
       addTitle: 'Add Printer',
       editTitle: 'Edit Printer',
       myPrinter: 'My Printer',
+      connectionType: 'Connection type',
+      modelSearchPlaceholder: 'Search for a model…',
       selectModel: 'Select model...',
       locationGroup: 'Location / Group (optional)',
       locationPlaceholder: 'e.g., Workshop, Office, Basement',

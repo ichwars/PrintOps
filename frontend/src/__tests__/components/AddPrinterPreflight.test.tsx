@@ -159,7 +159,9 @@ describe('AddPrinterModal pre-flight', () => {
     await user.type(screen.getByPlaceholderText('01P00A000000000'), '01P00A000000000');
     await user.type(screen.getByPlaceholderText('From printer settings'), '12345678');
     if (model) {
-      await user.click(screen.getByRole('combobox', { name: /model/i }));
+      const modelSearch = screen.getByRole('combobox', { name: /model/i });
+      await user.clear(modelSearch);
+      await user.type(modelSearch, model);
       await user.click(await screen.findByRole('option', { name: model }));
     }
 

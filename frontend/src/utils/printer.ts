@@ -13,9 +13,25 @@ export function supportsNozzleOffsetCali(printer: { model?: string | null; nozzl
   return printer.nozzle_count === 2 || NOZZLE_OFFSET_MODELS.has(model);
 }
 
-export function getPrinterImage(model: string | null | undefined): string {
-  if (!model) return '/img/printers/default.png';
+const extraPrinterImages = new Map([
+  ['crealityender3v3ke', 'creality-ender-3-v3-ke.webp'],
+  ['ender3v3ke', 'creality-ender-3-v3-ke.webp'],
+  ['prusamk4s', 'prusa-mk4s.webp'],
+  ['originalprusamk4s', 'prusa-mk4s.webp'],
+  ['mk4s', 'prusa-mk4s.webp'],
+  ['prusamk3s+', 'prusa-mk3s-plus.webp'],
+  ['prusai3mk3s+', 'prusa-mk3s-plus.webp'],
+  ['originalprusai3mk3s+', 'prusa-mk3s-plus.webp'],
+  ['mk3s+', 'prusa-mk3s-plus.webp'],
+]);
+
+export function getPrinterImage(model: string | null | undefined, bambu = true): string {
+  const fallback = '/img/printers/default.png';
+  if (!model) return fallback;
   const m = model.toLowerCase().replace(/\s+/g, '');
+  const extraImage = extraPrinterImages.get(m.replaceAll('-', ''));
+  if (extraImage) return '/img/printers/' + extraImage;
+  if (!bambu) return fallback;
   if (m.includes('x1e')) return '/img/printers/x1e.png';
   if (m.includes('x1c') || m.includes('x1carbon')) return '/img/printers/x1c.png';
   if (m.includes('x1')) return '/img/printers/x1c.png';

@@ -2973,6 +2973,8 @@ export default {
       addTitle: '添加打印机',
       editTitle: '编辑打印机',
       myPrinter: '我的打印机',
+      connectionType: '连接类型',
+      modelSearchPlaceholder: '搜索型号…',
       selectModel: '选择型号...',
       locationGroup: '位置 / 分组（可选）',
       locationPlaceholder: '例如：工作室、办公室、地下室',

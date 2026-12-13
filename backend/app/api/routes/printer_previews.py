@@ -64,10 +64,14 @@ class PreviewCameraInput(BaseModel):
 class PreviewPrinterInput(ConnectionDetails):
     camera: PreviewCameraInput | None = None
     name: str = Field(min_length=1, max_length=100)
+    model: str | None = Field(default=None, max_length=50)
+    location: str | None = Field(default=None, max_length=100)
 
 
 class PreviewPrinterUpdate(BaseModel):
     name: str = Field(min_length=1, max_length=100)
+    model: str | None = Field(default=None, max_length=50)
+    location: str | None = Field(default=None, max_length=100)
     url: SecretStr | None = None
     api_key: SecretStr | None = None
     camera: PreviewCameraInput | None = None
@@ -197,6 +201,8 @@ def _view_fields(
     *,
     printer_id: int,
     name: str,
+    model: str | None,
+    location: str | None,
     connection: MonitorConnection,
     camera: tuple[str, str] | None,
     raw_profile: dict | None,
@@ -207,6 +213,8 @@ def _view_fields(
     result = {
         "id": printer_id,
         "name": name,
+        "model": model,
+        "location": location,
         "provider": connection.provider,
         "has_camera": camera is not None,
         "status": {
@@ -235,6 +243,8 @@ def _view(printer: PrinterIdentity, preview: PrinterPreview, *, can_manage: bool
     return _view_fields(
         printer_id=printer.id,
         name=printer.name,
+        model=printer.model,
+        location=printer.location,
         connection=_connection(preview),
         camera=_camera_source(printer),
         raw_profile=preview.raw_gcode_profile,
@@ -285,6 +295,8 @@ async def read_preview_overview(
             PrinterIdentity.provider,
             PrinterIdentity.id,
             PrinterIdentity.name,
+            PrinterIdentity.model,
+            PrinterIdentity.location,
             PrinterIdentity.external_camera_enabled,
             PrinterIdentity.external_camera_url,
             PrinterIdentity.external_camera_type,
@@ -313,6 +325,8 @@ async def read_preview_overview(
             provider,
             printer_id,
             name,
+            model,
+            location,
             has_camera,
             camera_url,
             camera_type,
@@ -331,6 +345,8 @@ async def read_preview_overview(
             _view_fields(
                 printer_id=printer_id,
                 name=name,
+                model=model,
+                location=location,
                 connection=MonitorConnection(provider, PrinterTarget(url, address), key),
                 camera=camera,
                 raw_profile=profile,
@@ -436,7 +452,11 @@ async def create_preview(data: PreviewPrinterInput, admin: Admin, db: AsyncSessi
     async with printer_preview_monitor.activation_lock:
         await prepare_printer_scope_write(db)
         await _require_enabled(db, True, provider, generation)
-        identity = _PREVIEW_PRINTERS[provider](**preview_identity_fields(name, provider))
+        identity = _PREVIEW_PRINTERS[provider](
+            **preview_identity_fields(name, provider),
+            model=(data.model or "").strip() or None,
+            location=(data.location or "").strip() or None,
+        )
         _set_camera(identity, camera)
         db.add(identity)
         await db.flush()
@@ -468,7 +488,7 @@ async def update_preview(
         printer, preview = await _get_printer(printer_id, db)
         provider = preview.provider
         generation = await _require_enabled(db, True, provider)
-        previous_name = printer.name
+        previous_details = (printer.name, printer.model, printer.location)
         previous = _connection(preview)
         previous_camera = _camera_source(printer)
         await db.rollback()
@@ -489,7 +509,7 @@ async def update_preview(
         printer, preview = await _get_printer(printer_id, db, lock=True)
         if (
             _connection(preview) != previous
-            or printer.name != previous_name
+            or (printer.name, printer.model, printer.location) != previous_details
             or _camera_source(printer) != previous_camera
         ):
             raise HTTPException(409, detail={"code": "preview_changed"})
@@ -502,6 +522,10 @@ async def update_preview(
             preview.raw_gcode_profile = None
             preview.approved_dispatch_profile_sha256 = None
         printer.name = preview.name = name
+        if "model" in data.model_fields_set:
+            printer.model = (data.model or "").strip() or None
+        if "location" in data.model_fields_set:
+            printer.location = (data.location or "").strip() or None
         _set_camera(printer, camera)
         await _commit(db)
         await db.refresh(printer)
