@@ -4068,6 +4068,7 @@ export default {
     historyForTask: "기록: {{task}}",
     historyCsv: "CSV 다운로드",
     fleetHistoryCsv: "유지보수 기록 CSV 다운로드",
+    historyCsvForPrinter: "{{printer}}의 이력을 CSV로 다운로드",
     historyPrintHours: "인쇄 시간 {{hours}}시간",
     resetDescription: "“{{task}}”의 유지 관리 카운터를 초기화할까요?",
     resetNote: "선택 메모",

@@ -277,12 +277,16 @@ function PrinterSection({
   onPerform,
   onToggle,
   onSetHours,
+  onExportHistory,
+  isExportingHistory,
   hasPermission,
 }: {
   overview: PrinterMaintenanceOverview;
   onPerform: (item: MaintenanceStatus) => void;
   onToggle: (id: number, enabled: boolean) => void;
   onSetHours: (printerId: number, hours: number) => void;
+  onExportHistory: () => void;
+  isExportingHistory: boolean;
   hasPermission: (permission: Permission) => boolean;
 }) {
   const { t } = useTranslation();
@@ -420,6 +424,19 @@ function PrinterSection({
       {/* Maintenance items */}
       {expanded && (
         <CardContent className="pt-0 border-t border-bambu-dark-tertiary">
+          {hasPermission('maintenance:read') && (
+            <Button
+              variant="secondary"
+              size="sm"
+              className="mt-4"
+              aria-label={t('maintenance.historyCsvForPrinter', { printer: overview.printer_name })}
+              onClick={onExportHistory}
+              loading={isExportingHistory}
+            >
+              {!isExportingHistory && <Download className="h-4 w-4" aria-hidden="true" />}
+              {t('maintenance.historyCsv')}
+            </Button>
+          )}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 pt-4">
             {sortedItems.map((item) => (
               <MaintenanceCard
@@ -1084,7 +1101,10 @@ export function MaintenancePage() {
 
   const exportHistory = useMutation({
     mutationFn: api.getMaintenanceHistoryCsv,
-    onSuccess: csv => downloadBlob(csv, 'maintenance-history.csv'),
+    onSuccess: (csv, printerId) => {
+      const filename = printerId === undefined ? 'maintenance-history.csv' : `maintenance-history-${printerId}.csv`;
+      downloadBlob(csv, filename);
+    },
     onError: (error: Error) => showToast(error.message, 'error'),
   });
 
@@ -1266,10 +1286,10 @@ export function MaintenancePage() {
             <Button
               variant="secondary"
               className="max-[768px]:min-h-[44px]!"
-              onClick={() => exportHistory.mutate()}
-              loading={exportHistory.isPending}
+              onClick={() => exportHistory.mutate(undefined)}
+              loading={exportHistory.isPending && exportHistory.variables === undefined}
             >
-              {!exportHistory.isPending && <Download className="h-4 w-4" aria-hidden="true" />}
+              {!(exportHistory.isPending && exportHistory.variables === undefined) && <Download className="h-4 w-4" aria-hidden="true" />}
               {t('maintenance.fleetHistoryCsv')}
             </Button>
           )}
@@ -1287,6 +1307,8 @@ export function MaintenancePage() {
                 onPerform={setPendingReset}
                 onToggle={handleToggle}
                 onSetHours={handleSetHours}
+                onExportHistory={() => exportHistory.mutate(printerOverview.printer_id)}
+                isExportingHistory={exportHistory.isPending && exportHistory.variables === printerOverview.printer_id}
                 hasPermission={hasPermission}
               />
             ))

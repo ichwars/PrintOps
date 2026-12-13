@@ -4197,6 +4197,7 @@ export default {
     historyForTask: "Geschiedenis: {{task}}",
     historyCsv: "CSV downloaden",
     fleetHistoryCsv: "Onderhoudsgeschiedenis downloaden als CSV",
+    historyCsvForPrinter: "Geschiedenis van {{printer}} als CSV downloaden",
     historyPrintHours: "{{hours}} printuren",
     resetDescription: "De onderhoudsteller voor ‘{{task}}’ terugzetten?",
     resetNote: "Optionele notitie",

@@ -81,6 +81,11 @@ async def test_fleet_csv_only_contains_retained_visible_resets(async_client, db_
         },
     ]
 
+    assert rows(await async_client.get(EXPORT, params={"printer_id": first.id})) == report[1:]
+    assert rows(await async_client.get(EXPORT, params={"printer_id": inactive.id})) == []
+    assert rows(await async_client.get(EXPORT, params={"printer_id": 987654})) == []
+    assert (await async_client.get(EXPORT, params={"printer_id": 0})).status_code == 422
+
 
 async def test_fleet_csv_restricts_credentials_and_printer_scope(async_client, db_session, printer_factory):
     allowed = await printer_factory(name="Visible")
@@ -120,4 +125,8 @@ async def test_fleet_csv_restricts_credentials_and_printer_scope(async_client, d
     for headers in (bearer(reader), {"X-API-Key": key}):
         report = rows(await async_client.get(EXPORT, headers=headers))
         assert [(row["printer_id"], row["printer_name"]) for row in report] == [(str(allowed.id), "Visible")]
+        assert rows(await async_client.get(EXPORT, headers=headers, params={"printer_id": allowed.id})) == report
+        response = await async_client.get(EXPORT, headers=headers, params={"printer_id": hidden.id})
+        assert rows(response) == []
+        assert "Private fixture" not in response.text
     assert rows(await async_client.get(EXPORT, headers=bearer(no_printers))) == []
