@@ -9819,6 +9819,15 @@ export default {
 
   // SpoolBuddy Kiosk
   spoolbuddy: {
+    weighedLoad: {
+      reserve: "Toewijzen bij plaatsen",
+      waiting: "Wachten op de AMS-slotstatus.",
+      insert: "Plaats de gewogen spoel. Verwijder eerst de spoel als het slot bezet is.",
+      settling: "Wachten tot de AMS klaar is met laden.",
+      assigned: "Spoel toegewezen aan {{slot}}.",
+      assignedWithoutPreset: "Spoel toegewezen aan {{slot}}. Preset onbevestigd.",
+      failed: "Toewijzing mislukt. Controleer het gewicht, de printer en de AMS.",
+    },
     nav: {
       dashboard: "Dashboard",
       ams: "AMS",

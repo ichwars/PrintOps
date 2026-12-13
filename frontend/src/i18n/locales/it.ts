@@ -9719,6 +9719,15 @@ useEmbeddedHint: 'Esegue lo slicing come impostato dal designer (pareti, riempim
 
   // SpoolBuddy Kiosk
   spoolbuddy: {
+    weighedLoad: {
+      reserve: "Assegna all’inserimento",
+      waiting: "In attesa dello stato degli slot AMS.",
+      insert: "Inserisci la bobina pesata. Se lo slot è occupato, rimuovi prima la bobina.",
+      settling: "In attesa del completamento del caricamento AMS.",
+      assigned: "Bobina assegnata a {{slot}}.",
+      assignedWithoutPreset: "Bobina assegnata a {{slot}}. Preset non confermato.",
+      failed: "Assegnazione non riuscita. Controlla peso, stampante e AMS.",
+    },
     nav: {
       dashboard: 'Dashboard',
       ams: 'AMS',

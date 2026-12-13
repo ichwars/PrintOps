@@ -9745,6 +9745,15 @@ useEmbedded: 'Usar los ajustes integrados del archivo',
 
   // SpoolBuddy Kiosk
   spoolbuddy: {
+    weighedLoad: {
+      reserve: "Asignar al insertar",
+      waiting: "Esperando el informe de ranuras del AMS.",
+      insert: "Inserta la bobina pesada. Si la ranura está ocupada, retira primero la bobina.",
+      settling: "Esperando a que termine la carga del AMS.",
+      assigned: "Bobina asignada a {{slot}}.",
+      assignedWithoutPreset: "Bobina asignada a {{slot}}. Preajuste sin confirmar.",
+      failed: "Error de asignación. Comprueba el peso, la impresora y el AMS.",
+    },
     nav: {
       dashboard: 'Panel',
       ams: 'AMS',

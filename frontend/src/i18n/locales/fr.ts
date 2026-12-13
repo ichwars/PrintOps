@@ -9720,6 +9720,15 @@ useEmbeddedHint: 'Découpe comme le concepteur l\'a configuré (parois, rempliss
 
   // SpoolBuddy Kiosk
   spoolbuddy: {
+    weighedLoad: {
+      reserve: "Affecter à l’insertion",
+      waiting: "En attente de l’état des emplacements AMS.",
+      insert: "Insérez la bobine pesée. Si l’emplacement est occupé, retirez d’abord la bobine.",
+      settling: "En attente de la fin du chargement AMS.",
+      assigned: "Bobine affectée à {{slot}}.",
+      assignedWithoutPreset: "Bobine affectée à {{slot}}. Préréglage non confirmé.",
+      failed: "Échec de l’affectation. Vérifiez le poids, l’imprimante et l’AMS.",
+    },
     nav: {
       dashboard: 'Tableau de bord',
       ams: 'AMS',

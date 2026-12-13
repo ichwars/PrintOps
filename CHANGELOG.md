@@ -17,6 +17,10 @@ All notable changes to PrintOps will be documented in this file.
 
 - H3C and P3C print options can request automatic nozzle offset calibration, using the same mode as Bambu Studio. [#410](https://github.com/ichwars/PrintOps/issues/410)
 
+### Added
+
+- SpoolBuddy can assign a recently weighed local spool when it is inserted into a confirmed AMS 2 Pro slot on an H2C. [#469](https://github.com/ichwars/PrintOps/issues/469)
+
 ### Fixed
 
 - H3C distinguishes an AMS connected to the AMS 3H from a rack slot with the same number. Active and runout slot indicators use printer telemetry and leave an ambiguous slot unmarked. [#312](https://github.com/ichwars/PrintOps/issues/312)

@@ -9817,6 +9817,15 @@ export default {
 
   // SpoolBuddy Kiosk
   spoolbuddy: {
+    weighedLoad: {
+      reserve: "Assign on insertion",
+      waiting: "Waiting for the AMS slot report.",
+      insert: "Insert the weighed spool. If the target slot is occupied, remove the spool first.",
+      settling: "Waiting for the AMS slot to finish loading.",
+      assigned: "Spool assigned to {{slot}}.",
+      assignedWithoutPreset: "Spool assigned to {{slot}}. Preset unconfirmed.",
+      failed: "Assignment failed. Check the weight, printer and AMS.",
+    },
     nav: {
       dashboard: 'Dashboard',
       ams: 'AMS',

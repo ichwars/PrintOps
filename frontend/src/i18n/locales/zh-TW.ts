@@ -9718,6 +9718,15 @@ useEmbedded: '使用檔案內建設定',
 
   // SpoolBuddy Kiosk
   spoolbuddy: {
+    weighedLoad: {
+      reserve: "裝入時指派",
+      waiting: "正在等待 AMS 槽位狀態。",
+      insert: "裝入已秤重的料盤。如果槽位已被占用，請先取出料盤。",
+      settling: "正在等待 AMS 完成載入。",
+      assigned: "已將料盤指派至 {{slot}}。",
+      assignedWithoutPreset: "已指派至 {{slot}}。尚未確認預設。",
+      failed: "指派失敗。請檢查重量、印表機和 AMS。",
+    },
     nav: {
       dashboard: '儀表板',
       ams: 'AMS',

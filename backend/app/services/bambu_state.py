@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from backend.app.services.drying_telemetry import DryingTelemetry
 from backend.app.services.material_feed_evidence import MaterialFeedEvidence
 from backend.app.services.rack_ams_unload import RackAmsReports
+from backend.app.services.weighed_spool_presence import WeighedSpoolPresence
 
 
 @dataclass
@@ -158,6 +159,7 @@ class PrinterState:
     material_feed_evidence: MaterialFeedEvidence = field(default_factory=MaterialFeedEvidence, repr=False)
     rack_ams_reports: RackAmsReports = field(default_factory=RackAmsReports, repr=False)
     h3c_shared_slot_feed: tuple[int, int, int] | None = field(default=None, repr=False)
+    weighed_spool_presence: WeighedSpoolPresence = field(default_factory=WeighedSpoolPresence, repr=False)
     connected: bool = False
     state: str = "unknown"
     plate_detection_paused: bool = False

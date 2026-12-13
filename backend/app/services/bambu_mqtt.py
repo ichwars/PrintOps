@@ -762,8 +762,8 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
     def _process_message(self, payload: dict, *, live_report: bool = False):
         """Process incoming MQTT message from printer."""
         self._snow_in_frame = False
-        # Handle top-level AMS data (comes outside of "print" key)
-        # Wrap in try/except to prevent breaking the MQTT connection
+        self.state.weighed_spool_presence.observe(payload, live_report, self.state.connection_generation)
+        # Top-level AMS reports are separate from print-status packets.
         if "ams" in payload:
             try:
                 self._handle_ams_data(payload["ams"])

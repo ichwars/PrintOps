@@ -9731,6 +9731,15 @@ useEmbedded: 'ファイル内蔵設定を使用',
 
   // SpoolBuddy Kiosk
   spoolbuddy: {
+    weighedLoad: {
+      reserve: "装着時に割り当てる",
+      waiting: "AMSスロットの状態を待っています。",
+      insert: "計量したスプールを装着します。スロットにスプールがある場合は、先に取り外してください。",
+      settling: "AMSの読み込みが終わるまで待っています。",
+      assigned: "{{slot}}にスプールを割り当てました。",
+      assignedWithoutPreset: "{{slot}}に割り当てました。プリセットは未確認です。",
+      failed: "割り当てに失敗しました。重量、プリンター、AMSを確認してください。",
+    },
     nav: {
       dashboard: 'ダッシュボード',
       ams: 'AMS',

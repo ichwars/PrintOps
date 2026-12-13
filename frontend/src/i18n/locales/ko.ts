@@ -9378,6 +9378,15 @@ useEmbedded: '파일의 내장 설정 사용',
     inDays: '{{count}}일 후'
   },
   spoolbuddy: {
+    weighedLoad: {
+      reserve: "삽입 시 할당",
+      waiting: "AMS 슬롯 상태를 기다리는 중입니다.",
+      insert: "무게를 잰 스풀을 넣으세요. 슬롯에 있는 스풀은 먼저 빼세요.",
+      settling: "AMS 로드 완료를 기다리는 중입니다.",
+      assigned: "{{slot}}에 스풀을 할당했습니다.",
+      assignedWithoutPreset: "{{slot}}에 할당했습니다. 프리셋은 확인되지 않았습니다.",
+      failed: "할당하지 못했습니다. 무게, 프린터 및 AMS를 확인하세요.",
+    },
     nav: {
       dashboard: '대시보드',
       ams: 'AMS',

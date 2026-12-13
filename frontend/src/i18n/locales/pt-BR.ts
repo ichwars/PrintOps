@@ -9719,6 +9719,15 @@ useEmbedded: 'Usar as configurações internas do arquivo',
 
   // SpoolBuddy Kiosk
   spoolbuddy: {
+    weighedLoad: {
+      reserve: "Atribuir ao inserir",
+      waiting: "Aguardando o estado dos slots do AMS.",
+      insert: "Insira o carretel pesado. Se o slot estiver ocupado, retire primeiro o carretel.",
+      settling: "Aguardando o fim do carregamento no AMS.",
+      assigned: "Carretel atribuído a {{slot}}.",
+      assignedWithoutPreset: "Carretel atribuído a {{slot}}. Predefinição não confirmada.",
+      failed: "Falha na atribuição. Confira o peso, a impressora e o AMS.",
+    },
     nav: {
       dashboard: 'Painel',
       ams: 'AMS',
