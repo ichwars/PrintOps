@@ -18,6 +18,7 @@ All notable changes to PrintOps will be documented in this file.
 
 ### Fixed
 
+- Local spool assignments reject unknown printers. A pending preset for an offline X1C can be sent after a fresh report confirms the untagged AMS slot on reconnect. [#296](https://github.com/ichwars/PrintOps/issues/296)
 - H3C distinguishes an AMS connected to the AMS 3H from a rack slot with the same number. Active and runout slot indicators use printer telemetry and leave an ambiguous slot unmarked. [#312](https://github.com/ichwars/PrintOps/issues/312)
 - Built-in maintenance tasks, durations, and summary counts follow the selected interface language in the status view, settings and dialogs. Custom task names are preserved. [#502](https://github.com/ichwars/PrintOps/issues/502)
 - AMS weight synchronization in the built-in inventory and Spoolman keeps a precise stored weight when it agrees with the printer's whole-percent reading. [#312](https://github.com/ichwars/PrintOps/issues/312)

@@ -259,7 +259,8 @@ class SpoolAssignmentResponse(BaseModel):
     created_at: datetime
     spool: SpoolResponse | None = None
     configured: bool = False
-    pending_config: bool = False  # True when slot was empty at assign time; will configure on insert
+    pending_config: bool = False  # The preset has not been sent to the printer.
+    printer_offline: bool | None = None  # Connection state observed when saving an assignment.
     ams_label: str | None = None  # User-defined friendly name for the AMS unit
     printer_model: str | None = None  # e.g. "H3C": labels its AMS 3H slots "3H-n" and its external inputs "Ext-n"
 

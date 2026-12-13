@@ -230,7 +230,8 @@ export interface SpoolAssignment {
   fingerprint_type: string | null;
   spool?: InventorySpool | null;
   configured: boolean;
-  pending_config?: boolean;  // Slot was empty at assign time; will configure on insert
+  pending_config?: boolean;  // The slot preset has not been sent to the printer.
+  printer_offline?: boolean | null;
   created_at: string;
   ams_label?: string | null;  // User-defined friendly name for the AMS unit
   printer_model?: string | null;  // names a rack printer's external inputs "Ext-n" (utils/trayIds)

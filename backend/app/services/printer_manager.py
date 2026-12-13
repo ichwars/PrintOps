@@ -18,7 +18,8 @@ from backend.app.services.runout_tray import (
     paused_trays,
     resolve_expected_tray as resolve_expected_tray,
 )
-from backend.app.utils.printer_models import has_ams3h
+from backend.app.services.spool_assignment_reconnect import LocalAmsReconnect, replay_local_ams_assignments
+from backend.app.utils.printer_models import has_ams3h, normalize_printer_model, normalize_printer_model_id
 from backend.app.utils.tray_ids import (
     TrayLayout,
 )
@@ -668,6 +669,12 @@ class PrinterManager:
         )
 
         client.on_assignment_verified = on_assignment_verified
+        if normalize_printer_model(normalize_printer_model_id(printer.model)) == "X1C":
+            client.local_ams_reconnect = LocalAmsReconnect(
+                lambda generation, slots: self._schedule_async(
+                    replay_local_ams_assignments(printer_id, client, generation, slots)
+                )
+            )
         client.connect()
         self._clients[printer_id] = client
         self._models[printer_id] = printer.model  # Cache model for feature detection
