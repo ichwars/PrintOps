@@ -4757,7 +4757,7 @@ export default {
     plateClear: 'Confirmação de placa livre',
     requirePlateClear: 'Exigir confirmação de placa livre',
     plateClearUseAppSetting: 'Usar a configuração do aplicativo',
-    requirePlateClearDescription: 'Por padrão, a fila aguarda a confirmação de que a mesa está livre antes da próxima impressão. Cada impressora pode substituir essa configuração.',
+    requirePlateClearDescription: 'Quando a opção está ativada, a fila aguarda a confirmação de que a mesa está livre antes da próxima impressão. Cada impressora pode substituir essa configuração.',
     gcodeInjection: 'Injeção de G-code',
     gcodeInjectionDescription: 'Configure G-code personalizado para injetar no início e/ou no final das impressões para sistemas de impressão automática como Farmloop, SwapMod, AutoClear e Printflow 3D. Os snippets são configurados por modelo de impressora e aplicados quando "Injetar G-code" está ativado em um item da fila.',
     gcodeInjectionNoPrinters: 'Nenhuma impressora encontrada. Adicione impressoras para configurar snippets de G-code.',

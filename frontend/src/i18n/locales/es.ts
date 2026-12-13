@@ -5012,7 +5012,7 @@ export default {
     plateClear: 'Confirmación de cama despejada',
     requirePlateClear: 'Requerir confirmación de cama despejada',
     plateClearUseAppSetting: 'Usar el ajuste de la aplicación',
-    requirePlateClearDescription: 'De forma predeterminada, la cola espera la confirmación de que la placa está libre antes de la siguiente impresión. Cada impresora puede cambiar este ajuste.',
+    requirePlateClearDescription: 'Al activar esta opción, la cola espera la confirmación de que la placa está libre antes de la siguiente impresión. Cada impresora puede cambiar este ajuste.',
     gcodeInjection: 'Inyección de G-code',
     gcodeInjectionDescription: 'Configure G-code personalizado para inyectar al inicio o al final de las impresiones para sistemas de impresión automática como Farmloop, SwapMod, AutoClear y Printflow 3D. Los fragmentos se configuran por modelo de impresora y se aplican cuando se activa "Inyectar G-code" en un elemento de la cola.',
     gcodeInjectionNoPrinters: 'No se encontraron impresoras. Añada impresoras para configurar fragmentos de G-code.',

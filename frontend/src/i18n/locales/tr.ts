@@ -5006,7 +5006,7 @@ export default {
     plateClear: 'Plaka Temizleme Onayı',
     requirePlateClear: 'Plaka temizleme onayı gerektir',
     plateClearUseAppSetting: 'Uygulama ayarını kullan',
-    requirePlateClearDescription: 'Varsayılan olarak kuyruk, sıradaki baskıdan önce plakanın boşaltıldığının onaylanmasını bekler. Her yazıcı bu ayarı geçersiz kılabilir.',
+    requirePlateClearDescription: 'Etkinleştirildiğinde kuyruk, sıradaki baskıdan önce plakanın boşaltıldığının onaylanmasını bekler. Her yazıcı bu ayarı geçersiz kılabilir.',
     gcodeInjection: 'G-kod Enjeksiyonu',
     gcodeInjectionDescription: 'Farmloop, SwapMod, AutoClear ve Printflow 3D gibi otomatik baskı sistemleri için baskıların başlangıcında ve/veya sonunda enjekte edilecek özel G-kodu yapılandırın. Parçacıklar yazıcı modeli başına yapılandırılır ve bir kuyruk öğesinde "G-kod Enjekte Et" etkinleştirildiğinde uygulanır.',
     gcodeInjectionNoPrinters: 'Yazıcı bulunamadı. G-kod parçacıklarını yapılandırmak için yazıcı ekleyin.',

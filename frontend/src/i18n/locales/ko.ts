@@ -4883,7 +4883,7 @@ export default {
     plateClear: '플레이트 비움 확인',
     requirePlateClear: '플레이트 비움 확인 필요',
     plateClearUseAppSetting: '앱 설정 사용',
-    requirePlateClearDescription: '기본적으로 대기열의 다음 인쇄를 시작하기 전에 플레이트가 비워졌는지 확인을 기다립니다. 프린터별로 이 설정을 변경할 수 있습니다.',
+    requirePlateClearDescription: '이 설정을 켜면 대기열의 다음 인쇄를 시작하기 전에 플레이트가 비워졌는지 확인을 기다립니다. 프린터별로 이 설정을 변경할 수 있습니다.',
     gcodeInjection: 'G코드 주입',
     gcodeInjectionDescription: '자동 인쇄 시스템을 위한 인쇄 시작 및/또는 종료 시 주입할 사용자 지정 G코드를 설정하세요.',
     gcodeInjectionNoPrinters: '프린터가 없습니다. G코드 스니펫을 설정하려면 프린터를 추가하세요.',

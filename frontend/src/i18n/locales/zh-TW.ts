@@ -5004,7 +5004,7 @@ export default {
     plateClear: '熱床清空確認',
     requirePlateClear: '需要熱床清空確認',
     plateClearUseAppSetting: '使用應用程式設定',
-    requirePlateClearDescription: '佇列預設會在開始下一項列印前等待確認列印板已清空。每台印表機都可以覆寫此設定。',
+    requirePlateClearDescription: '啟用此選項後，佇列會在開始下一項列印前等待確認列印板已清空。每台印表機都可以覆寫此設定。',
     gcodeInjection: 'G-code注入',
     gcodeInjectionDescription: '為Farmloop、SwapMod、AutoClear和Printflow 3D等自動列印系統設定自訂G-code，在列印開始和/或結束時注入。程式碼片段按印表機型號設定，在佇列項目上啟用"注入G-code"時套用。',
     gcodeInjectionNoPrinters: '未找到印表機。新增印表機以設定G-code程式碼片段。',

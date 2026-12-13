@@ -4310,7 +4310,7 @@ export function SettingsPage() {
                     {t('settings.requirePlateClear', 'Require plate-clear confirmation')}
                   </p>
                   <p className="text-xs text-table-secondary mt-1">
-                    {t('settings.requirePlateClearDescription', 'By default, the scheduler waits for plate-clear confirmation before the next queued print. Individual printers can override this setting.')}
+                    {t('settings.requirePlateClearDescription', 'When enabled, the scheduler waits for plate-clear confirmation before the next queued print. Individual printers can override this setting.')}
                   </p>
                 </div>
                 <label className="relative inline-flex items-center cursor-pointer">
