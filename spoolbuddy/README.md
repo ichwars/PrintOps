@@ -5,6 +5,12 @@ the new configuration. The **Restart Daemon** action becomes available when
 the device acknowledges the configuration command. Use it to load the new
 settings into the running daemon.
 
+## Materialdaten aus NFC-Tags / Filament details from NFC tags
+
+Bei einer unbekannten Spule kann ein SpoolBuddy-Client die NTAG-Nutzdaten ab Seite 4 als `ndef_hex` an den bestehenden Scan-Endpunkt `/api/v1/spoolbuddy/nfc/tag-scanned` senden. **Zum Inventar hinzufügen** zeigt bei OpenSpool, FilaMan System und OpenTag3D die gelesenen Materialangaben. Erst die Bestätigung legt die Spule im ausgewählten Inventar an. Bereits verknüpfte Spulen werden anhand der bisherigen Kennungen gefunden. Leere und unbekannte Tags behalten den Standardablauf. Der Raspberry-Pi-Daemon verwendet beim Scan weiterhin die Kennungen.
+
+For an unknown spool, a SpoolBuddy client can send NTAG user data from page 4 as `ndef_hex` to the existing scan endpoint `/api/v1/spoolbuddy/nfc/tag-scanned`. **Add to Inventory** previews the filament details read from OpenSpool, FilaMan System, and OpenTag3D. Confirm the preview to create the spool in the selected inventory. The existing identifiers find already linked spools. Blank and unknown tags use the standard workflow. The Raspberry Pi daemon continues to report identifiers when scanning.
+
 ## PN5180 NFC Reader (SPI)
 
 ### Wiring

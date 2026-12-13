@@ -9816,6 +9816,7 @@ useEmbedded: 'Datei-eigene Einstellungen verwenden',
 
       "cancel": "Abbrechen",
       "quickAddHint": "Für beste Ergebnisse die Spule zuerst in der PrintOps-Weboberfläche mit Material, Farbe und Marke anlegen. Anschließend hier „Spule zuweisen“ verwenden, um den NFC-Tag zuzuweisen.",
+      "quickAddFromTag": "Spule mit den Angaben vom NFC-Tag hinzufügen.",
       "quickAddDesc": "Dadurch wird eine einfache PLA-Spule mit diesem NFC-Tag angelegt. Sie können die Details später in PrintOps bearbeiten.",
       "addAnyway": "Trotzdem hinzufügen",
     },

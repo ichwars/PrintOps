@@ -4,6 +4,10 @@ All notable changes to PrintOps will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- SpoolBuddy Quick Add previews filament details from OpenSpool, FilaMan System, and OpenTag3D when a compatible client sends the NTAG data. Confirm the preview to add the spool to the selected inventory. [#466](https://github.com/ichwars/PrintOps/issues/466)
+
 ### Fixed
 
 - Built-in maintenance tasks, durations, and summary counts follow the selected interface language in the status view, settings and dialogs. Custom task names are preserved. [#502](https://github.com/ichwars/PrintOps/issues/502)

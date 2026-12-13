@@ -44,6 +44,7 @@ from backend.app.schemas.spoolbuddy import (
 )
 from backend.app.services.inventory_mode import spoolman_owns_assignments
 from backend.app.services.spool_tag_matcher import get_spool_by_tag
+from backend.app.services.spoolbuddy_ndef import decode_spoolbuddy_ndef
 from backend.app.services.spoolman import SpoolmanClientError, SpoolmanNotFoundError, SpoolmanUnavailableError
 
 logger = logging.getLogger(__name__)
@@ -502,6 +503,11 @@ async def nfc_tag_scanned(
             logger.info("SpoolBuddy tag matched (local): %s -> spool %d", req.tag_uid, spool.id)
             return {"status": "ok", "matched": True, "spool_id": spool.id}
 
+    preview: dict = {}
+    if req.ndef_hex and not req.raw_blocks:
+        decoded = decode_spoolbuddy_ndef(bytes.fromhex(req.ndef_hex))
+        preview = {"tag_data": decoded.data if decoded else None, "tag_format": decoded.tag_format if decoded else None}
+
     await ws_manager.broadcast(
         {
             "type": "spoolbuddy_unknown_tag",
@@ -510,6 +516,7 @@ async def nfc_tag_scanned(
             "tray_uuid": req.tray_uuid,
             "sak": req.sak,
             "tag_type": req.tag_type,
+            **preview,
         }
     )
     logger.info(
@@ -521,7 +528,7 @@ async def nfc_tag_scanned(
         req.tag_type,
         req.sak,
     )
-    return {"status": "ok", "matched": False, "spool_id": None}
+    return {"status": "ok", "matched": False, "spool_id": None, **preview}
 
 
 @router.post("/nfc/tag-removed")

@@ -14,6 +14,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, Outlet } from 'react-router';
 import { SpoolBuddyDashboard } from '../../pages/spoolbuddy/SpoolBuddyDashboard';
 import { ToastProvider } from '../../contexts/ToastContext';
+import type { UnknownTagData } from '../../hooks/useSpoolBuddyState';
 
 const mockShowToast = vi.fn();
 vi.mock('../../contexts/ToastContext', async (importOriginal) => {
@@ -72,6 +73,7 @@ const mockOutletContext = {
     matchedSpool: null,
     unknownTagUid: null,
     unknownTrayUuid: null,
+    unknownTagData: null as UnknownTagData | null,
     deviceOnline: true,
     deviceId: 'dev-1',
     remainingWeight: null,
@@ -111,6 +113,42 @@ function renderPage(overrides: Partial<typeof mockOutletContext['sbState']> = {}
 describe('SpoolBuddyDashboard', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it.each([false, true])('previews NFC details and adds the spool to the selected inventory mode (%s)', async (spoolmanMode) => {
+    const { api } = await import('../../api/client');
+    vi.mocked(api.getSpoolmanSettings).mockResolvedValueOnce({
+      spoolman_enabled: spoolmanMode ? 'true' : 'false',
+      spoolman_url: spoolmanMode ? 'http://localhost:7912' : '',
+      spoolman_sync_mode: 'off',
+      spoolman_disable_weight_sync: 'false',
+      spoolman_report_partial_usage: 'false',
+    });
+    const data = {
+      material: 'PETG',
+      subtype: 'Matte',
+      brand: 'Sunlu',
+      color_name: 'Black',
+      rgba: '3F4141FF',
+      label_weight: 1000,
+      core_weight: 250,
+      nozzle_temp_min: 225,
+    };
+    renderPage({ unknownTagUid: '04A1B2C3D4E5F6', unknownTagData: data });
+    await waitFor(() => expect(spoolmanMode ? api.getSpoolmanInventorySpools : api.getSpools).toHaveBeenCalled());
+    fireEvent.click(await screen.findByRole('button', { name: 'Add to Inventory' }));
+    expect(screen.getByText('PETG · Matte · Sunlu · Black')).toBeInTheDocument();
+    expect(api.createSpool).not.toHaveBeenCalled();
+    expect(api.createSpoolmanInventorySpool).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Add Anyway' }));
+    if (spoolmanMode) {
+      await waitFor(() => expect(api.linkTagToSpoolmanSpool).toHaveBeenCalledWith(4, { tag_uid: '04A1B2C3D4E5F6' }));
+      expect(api.createSpoolmanInventorySpool).toHaveBeenCalledWith(expect.objectContaining({ ...data, tag_uid: null }));
+      expect(api.createSpool).not.toHaveBeenCalled();
+    } else {
+      await waitFor(() => expect(api.createSpool).toHaveBeenCalledWith(expect.objectContaining({ ...data, tag_uid: '04A1B2C3D4E5F6' })));
+      expect(api.createSpoolmanInventorySpool).not.toHaveBeenCalled();
+    }
   });
 
   it('shows stats bar with spool count, materials, and brands', async () => {
