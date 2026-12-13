@@ -566,10 +566,11 @@ export const inventoryMaintenanceMethods = {
   getMaintenanceHistory: (itemId: number) =>
     request<MaintenanceHistory[]>(`/maintenance/items/${itemId}/history`),
 
-  getMaintenanceHistoryCsv: async (): Promise<Blob> => {
+  getMaintenanceHistoryCsv: async (printerId?: number): Promise<Blob> => {
     const headers: Record<string, string> = {};
     if (authToken) headers.Authorization = `Bearer ${authToken}`;
-    const response = await fetch(`${API_BASE}/maintenance/history/export`, { headers });
+    const filter = printerId === undefined ? '' : `?${new URLSearchParams({ printer_id: String(printerId) })}`;
+    const response = await fetch(`${API_BASE}/maintenance/history/export${filter}`, { headers });
     if (!response.ok) {
       const error = await response.json().catch(() => ({}));
       throw new Error(typeof error.detail === 'string' ? error.detail : `HTTP ${response.status}`);

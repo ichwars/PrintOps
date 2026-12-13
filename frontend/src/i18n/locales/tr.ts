@@ -4142,6 +4142,7 @@ export default {
     historyForTask: "Geçmiş: {{task}}",
     historyCsv: "CSV indir",
     fleetHistoryCsv: "Bakım geçmişini CSV olarak indir",
+    historyCsvForPrinter: "{{printer}} bakım geçmişini CSV olarak indir",
     historyPrintHours: "{{hours}} saat baskı",
     resetDescription: "“{{task}}” için bakım sayacı sıfırlansın mı?",
     resetNote: "İsteğe bağlı not",

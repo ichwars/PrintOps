@@ -125,6 +125,25 @@ describe('MaintenancePage', () => {
     );
   });
 
+  it('downloads the reset history of the selected printer', async () => {
+    const report = vi.fn(({ request }: { request: Request }) => new HttpResponse(
+      `printer_id,notes\r\n${new URL(request.url).searchParams.get('printer_id')},Done\r\n`,
+      { headers: { 'Content-Type': 'text/csv; charset=utf-8' } },
+    ));
+    server.use(http.get('/api/v1/maintenance/history/export', report));
+    const download = vi.spyOn(downloads, 'downloadBlob').mockImplementation(() => undefined);
+    try {
+      render(<MaintenancePage />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Expand' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Download history CSV for X1 Carbon' }));
+      await waitFor(() => expect(download).toHaveBeenCalledWith(expect.anything(), 'maintenance-history-1.csv'));
+      expect(new URL(report.mock.calls[0][0].request.url).searchParams.get('printer_id')).toBe('1');
+      expect(report).toHaveBeenCalledTimes(1);
+    } finally {
+      download.mockRestore();
+    }
+  });
+
   it('localizes system tasks and durations across the overview, dialogs and settings', async () => {
     const name = 'Lubricate Steel Rods';
     const types = [
