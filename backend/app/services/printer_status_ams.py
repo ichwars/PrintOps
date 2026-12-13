@@ -254,6 +254,8 @@ def serialize_ams_state(state, model=None, drying_targets=None, raw_data=None) -
                     "drying_temp": vt_data.get("drying_temp"),
                     "drying_time": vt_data.get("drying_time"),
                     "state": vt_data.get("state"),
+                    "hotend_installed": None,
+                    "in_hotend": None,
                     "exists": vt_data.get("exists"),
                 }
             )
