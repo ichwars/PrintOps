@@ -53,9 +53,9 @@ Go to **Settings → Users & Security → SSO / OIDC → Add Provider** and ente
 | Client ID | Your Application (client) ID |
 | Client Secret | The secret you created |
 | Scopes | `openid email profile` |
-| **Email Claim** | `preferred_username` ← **important for Entra ID** |
-| Require Email Verified | **Off** ← Entra ID never sends `email_verified` |
-| Auto-link existing accounts | Keep **Off** unless you fully trust the IdP and have verified all existing user emails |
+| **Email Claim** | `preferred_username` when your tenant supplies a value in email address format |
+| Require Email Verified | Keep enabled. This setting governs the standard `email` claim. |
+| Auto-link existing accounts | Keep **Off** unless you intend to link existing accounts and the provider supplies a matching verified email. |
 
 PrintOps encrypts the saved OIDC client secret at rest by default. Under the
 default configuration, PrintOps refuses new secret writes if encryption is
@@ -63,16 +63,17 @@ unavailable.
 
 ### Why `preferred_username`?
 
-Azure Entra ID does **not** include an `email_verified` claim in its ID tokens. Using the standard `email` claim with *Require Email Verified* enabled would block every login. Two safe alternatives exist:
+According to the [Microsoft Entra ID token claims reference](https://learn.microsoft.com/en-us/entra/identity-platform/id-token-claims-reference), `preferred_username` can contain an email address, a phone number, or another username. PrintOps uses a configured custom claim as an email identifier only when its value is in email address format.
 
-- **`preferred_username`** (recommended) — Entra ID always populates this with the UPN (e.g. `user@contoso.com`). PrintOps treats it as an email-shaped identifier and skips the `email_verified` check entirely.
-- **`email`** with *Require Email Verified* disabled — works but accepts the claim unconditionally; only appropriate when the Entra ID tenant is fully under your control.
+For automatic linking of an existing account, PrintOps also requires the provider's standard `email` claim to match the custom claim and `email_verified` to be true. With **Require Email Verified** enabled, accepting the standard `email` claim also requires `email_verified` to be true.
 
 ---
 
 ## 5. (Optional) Token Lifetime
 
-Azure Entra ID issues access tokens that expire after 1 hour by default. PrintOps exchanges the OIDC code for its own JWT at callback time, so the Entra token lifetime does not affect the PrintOps session length. You can adjust PrintOps's `JWT_ACCESS_TOKEN_EXPIRE_MINUTES` env var independently.
+Microsoft Entra ID generally assigns access tokens a default lifetime of 60 to 90 minutes. See [Microsoft's access token documentation](https://learn.microsoft.com/en-us/entra/identity-platform/access-tokens#token-lifetime).
+
+PrintOps issues its own session token after OIDC sign-in. Set the maximum lifetime for new sessions under **Settings → Users & Security → Authentication → Session Policy**. The default is 24 hours.
 
 ---
 
@@ -81,6 +82,6 @@ Azure Entra ID issues access tokens that expire after 1 hour by default. PrintOp
 | Symptom | Likely cause |
 |---|---|
 | Login redirects to Entra but returns "OIDC login failed" | Redirect URI mismatch — check the URI registered in Azure exactly matches PrintOps's callback URL, including scheme and trailing path. |
-| User created but email is empty | The `preferred_username` claim was not populated by Entra. Try the `email` claim with *Require Email Verified* off. |
+| User created but email is empty | Check that Entra supplies the configured claim in email address format. If the standard `email` claim is used with **Require Email Verified** enabled, check that `email_verified` is true. |
 | "Invalid client" error from Azure | Client secret has expired or was copied incorrectly. Rotate the secret in Azure and update the provider in PrintOps. |
-| Login works but wrong user is linked | `auto_link_existing_accounts` should remain **Off** until all local user emails are verified to match the Entra UPNs. |
+| Login works but wrong user is linked | Review the existing account link and keep **Auto-link existing accounts** off while you check it. |

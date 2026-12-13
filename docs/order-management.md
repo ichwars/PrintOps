@@ -74,7 +74,7 @@ Sichtbarkeit von Kunden nicht automatisch ein.
 ## Standardprofil
 
 Das erste aktive Unternehmensprofil wird zum Standardprofil. Zu jedem Zeitpunkt
-gibt es hoechstens ein Standardprofil. Wird ein anderes Profil als Standard
+gibt es höchstens ein Standardprofil. Wird ein anderes Profil als Standard
 gesetzt, verliert das bisherige Profil diese Eigenschaft atomar.
 
 Das aktuelle Standardprofil kann nicht deaktiviert oder geloescht werden. Setzen
@@ -180,8 +180,8 @@ enthaelt Ersatzwerte fuer Maschine, Arbeit, Energie, Risiko, Mindestpreis,
 Nebenkosten und Preisverfahren. Konkrete Drucker- und Materialdaten haben
 Vorrang. Die Beispielrechnung zeigt die Auswirkung der aktuellen Vorgaben.
 
-Drucker und Trockner werden zentral unter `Einstellungen > Drucker & Produktion
-> Geräteverwaltung` gepflegt. Dort hinterlegte Anschaffungs-, Restwert-,
+Drucker und Trockner verwaltest du zentral unter
+**Einstellungen → Geräteverwaltung → Geräte**. Dort hinterlegte Anschaffungs-, Restwert-,
 Nutzungs-, Wartungs-, Leistungs- und Betriebsdaten ergeben den berechneten
 Maschinenstundensatz. In Kalkulationen werden diese Geräte lediglich zugeordnet;
 eine doppelte Gerätepflege ist nicht erforderlich. Ein 3MF-Upload übernimmt
