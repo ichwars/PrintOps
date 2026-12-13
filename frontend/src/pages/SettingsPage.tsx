@@ -4717,11 +4717,9 @@ export function SettingsPage() {
       {activeTab === 'warehouse-material' && warehouseMaterialSubTab === 'filament' && localSettings && (
         <>
         <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
-          {/* Left Column - Filament and AMS settings */}
           <div className="min-w-0 space-y-4">
             <SpoolmanSettings />
             {authEnabled && hasPermission('settings:update') && <BrotherQLSettingsCard />}
-
             <Card id="card-filamentchecks">
               <CardHeader>
                 <h2 className="text-lg font-semibold text-white">{t('settings.filamentChecks')}</h2>

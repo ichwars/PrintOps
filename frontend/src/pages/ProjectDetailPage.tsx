@@ -520,7 +520,6 @@ export function ProjectDetailPage() {
         />
       </div>
 
-      {/* Progress bars (if targets set) */}
       {(project.target_count || project.target_parts_count) && (
         <Card>
           <CardContent className="p-4 space-y-4">
