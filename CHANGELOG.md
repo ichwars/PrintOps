@@ -4,6 +4,10 @@ All notable changes to PrintOps will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- The queue sends the complete virtual filament mapping for supported Bambu Studio mixed-colour plates on a P3C with a reported AMS 3P. Material requirements use the physical spools. [#434](https://github.com/ichwars/PrintOps/issues/434)
+
 ### Fixed
 
 - Built-in maintenance tasks, durations, and summary counts follow the selected interface language in the status view, settings and dialogs. Custom task names are preserved. [#502](https://github.com/ichwars/PrintOps/issues/502)

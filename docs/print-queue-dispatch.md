@@ -59,6 +59,15 @@ inaktiver Ersteller und eine leere Druckerfreigabe erlauben keinen solchen Wechs
 Aufträge mit mehreren Modellvarianten bleiben bei einer Mengenbestätigung stehen,
 damit keine andere Quelldatei unbemerkt an ihre Stelle tritt.
 
+## Mischfilamente am P3C
+
+Bei bereits in Bambu Studio geslicten Platten mit einer AMS 3P am P3C
+enthält der Druckbefehl Platzhalter für die eindeutig ausgewiesenen
+Mischfilamente. PrintOps gleicht das Projekt und die gewählte Platte ab.
+Die physischen Zuordnungen brauchen einen aktuellen AMS-Bericht. Der
+Filamentbedarf und die gespeicherte Spulenzuordnung verwenden die
+physischen Slots.
+
 ## Fehlendes Filament bestätigen
 
 Kann ein benötigter Slot auf dem gewählten Drucker nicht zugeordnet werden,

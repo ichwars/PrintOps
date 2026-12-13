@@ -47,6 +47,8 @@ RACK_SLOT_COUNT = 9  # one slot per hotend of the H3C's rack
 AMS_LITE_MIXED_TRAY_BASE = 24
 # The H3C reports its AMS 3H as unit 32; tells the type when ``info`` is missing.
 AMS3H_UNIT_ID = 32
+AMS3P_UNIT_ID = 33
+AMS3P_SLOT_COUNT = 7
 _AMS3H_TRAY_IDS = range(RACK_TRAY_BASE[AmsType.ZMULTI_A], RACK_TRAY_BASE[AmsType.ZMULTI_A] + RACK_SLOT_COUNT)
 
 AMS_HT_IDS = range(128, 136)

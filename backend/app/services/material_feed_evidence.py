@@ -3,7 +3,14 @@
 import time
 from dataclasses import dataclass, field
 
-from backend.app.utils.tray_ids import tray_flag_bit, unit_ams_type
+from backend.app.utils.tray_ids import (
+    AMS3P_SLOT_COUNT,
+    AMS3P_UNIT_ID,
+    AmsType,
+    ams_type_from_info,
+    tray_flag_bit,
+    unit_ams_type,
+)
 
 # A live connection outlasts individual spool reports. Give those reports the
 # same maximum age as the printer's normal connection staleness window.
@@ -30,13 +37,16 @@ class _Report:
 @dataclass
 class MaterialFeedEvidence:
     ams: _Report = field(default_factory=_Report)
+    ams3p: _Report = field(default_factory=_Report)
     external: _Report = field(default_factory=_Report)
 
     def observe_ams(self, frame: object, generation: int) -> None:
         if isinstance(frame, dict) and not {"ams", "tray_exist_bits", "ams_exist_bits"} & frame.keys():
             return
         materials, colors = _ams_feeds(frame)
-        self.ams = _Report(generation, time.monotonic(), materials, colors)
+        at = time.monotonic()
+        self.ams = _Report(generation, at, materials, colors)
+        self.ams3p = _Report(generation, at, _ams3p_feeds(frame, materials))
 
     def observe_external(self, frame: dict, generation: int) -> None:
         if "vir_slot" not in frame and "vt_tray" not in frame:
@@ -58,6 +68,39 @@ class MaterialFeedEvidence:
                 if isinstance(material := tray.get("tray_type"), str) and material.strip():
                     entries.append(((255, tray_id), material))
         self.external = _Report(generation, time.monotonic(), _unique(entries))
+
+
+def _ams3p_feeds(frame: object, confirmed: dict[tuple[int, int], str]) -> dict[tuple[int, int], str]:
+    """The AMS 3P can report all seven tray identities without a presence mask."""
+    units = frame.get("ams") if isinstance(frame, dict) else frame
+    if not isinstance(units, list) or len(units) != 1:
+        return {}
+    unit = units[0]
+    if (
+        not isinstance(unit, dict)
+        or unit.get("id") not in (AMS3P_UNIT_ID, str(AMS3P_UNIT_ID))
+        or ams_type_from_info(unit.get("info")) != AmsType.ZMULTI_B
+        or not isinstance(trays := unit.get("tray"), list)
+        or len(trays) != AMS3P_SLOT_COUNT
+    ):
+        return {}
+    slots = set()
+    materials = {}
+    for tray in trays:
+        if not isinstance(tray, dict) or not isinstance(material := tray.get("tray_type"), str):
+            return {}
+        try:
+            slot = int(str(tray.get("id")))
+        except ValueError:
+            return {}
+        slots.add(slot)
+        if material.strip():
+            materials[(AMS3P_UNIT_ID, slot)] = material.strip()
+    if slots != set(range(AMS3P_SLOT_COUNT)):
+        return {}
+    if isinstance(frame, dict) and "tray_exist_bits" in frame:
+        return {key: value for key, value in materials.items() if key in confirmed}
+    return materials
 
 
 def _unique(entries: list[tuple[tuple[int, int], str]]) -> dict[tuple[int, int], str]:

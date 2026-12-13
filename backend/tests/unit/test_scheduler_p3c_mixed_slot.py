@@ -155,3 +155,122 @@ def test_missing_or_ambiguous_ams_report_keeps_wire_mapping(tmp_path, status):
     _write_archive(path, "native")
     mapping = [8, 3]
     assert pad_p3c_mixed_ams_mapping(mapping, path, 1, "P3C", True, status) is mapping
+
+
+def _write_rack_archive(path, case="native"):
+    from itertools import cycle, islice
+
+    physical_colors = ["#FFFFFF", "#0090DA", "#E24585", "#FCE300", "#000000"]
+    mix_components = list(islice(cycle(("2,3", "3,4", "4,2", "1,5", "2,5")), 26))
+    root = ET.Element("config")
+    plate = ET.SubElement(root, "plate")
+    ET.SubElement(plate, "metadata", key="index", value="1")
+    ET.SubElement(plate, "metadata", key="filament_maps", value=" ".join(["1"] * 31))
+    for slot, color in enumerate(physical_colors, start=1):
+        ET.SubElement(plate, "filament", id=str(slot), type="PLA", color=color, used_g="2.1")
+    for slot in (6, 9, 31):
+        ET.SubElement(plate, "mixed_filament", id=str(slot), type="PLA", components=mix_components[slot - 6])
+
+    project = {
+        "filament_colour": [*physical_colors, *(["#6F517D"] * 26)],
+        "filament_is_mixed": ["0"] * 5 + ["1"] * 26,
+        "filament_mixed_components": [""] * 5 + mix_components,
+    }
+    if case == "physical_suffix":
+        project["filament_is_mixed"][26] = "0"
+    if case == "mismatched_recipe":
+        project["filament_mixed_components"][5] = "1,2"
+
+    with ZipFile(path, "w") as archive:
+        archive.writestr("Metadata/plate_1.gcode", "; scheduler fixture\n")
+        archive.writestr("Metadata/slice_info.config", ET.tostring(root))
+        if case != "missing_config":
+            config = json.dumps(project)
+            if case == "duplicate_config":
+                config = '{"filament_is_mixed": [],' + config[1:]
+            archive.writestr("Metadata/project_settings.config", config)
+
+
+def _report_rack(mqtt, *, bad_report=None):
+    # The AMS 3P report in Bambuddy's #3737 capture supplies full trays and type
+    # without AMS presence bits. Only five of its seven trays are filled.
+    filled = range(4 if bad_report == "empty" else 5)
+    unit = {
+        "id": "33",
+        "info": "140001007" if bad_report != "type" else "140001006",
+        "tray": [
+            {"id": str(slot), "state": 283 if slot in filled else 27, "tray_type": "PLA" if slot in filled else ""}
+            for slot in range(7)
+        ],
+    }
+    if bad_report == "partial":
+        unit["tray"].pop()
+    report = {"ams": [unit]}
+    if bad_report == "mask":
+        report["tray_exist_bits"] = f"{sum(1 << (37 + slot) for slot in range(4)):x}"
+    mqtt._process_message({"print": {"command": "push_status", "ams": report}})
+
+
+@pytest.mark.asyncio
+async def test_mixed_ams_3p_dispatch_matches_the_native_p3c_mapping_shape(queue_factory):
+    ctx = await queue_factory()
+    _write_rack_archive(ctx.archive_path)
+    mapping = [37, 38, 39, 40, 41]
+    stored = json.dumps(mapping)
+    async with ctx.session_maker() as db:
+        item = await db.get(PrintQueueItem, ctx.queue_item_id)
+        item.ams_mapping, item.plate_id, item.use_ams = stored, 1, True
+        printer = await db.get(Printer, ctx.printer_id)
+        printer.model = "N11"
+        await db.commit()
+
+    mqtt = BambuMQTTClient("127.0.0.1", "SYNTHETIC-P3C", "test", model="N11")
+    mqtt._client = MagicMock()
+    mqtt.state.connected = True
+    _report_rack(mqtt)
+    ctx.start_print.side_effect = lambda _printer_id, filename, **opts: mqtt.start_print(filename, **opts)
+    await _dispatch(ctx, printer_status=mqtt.state)
+
+    command = json.loads(mqtt._client.publish.call_args.args[1])["print"]
+    assert command["use_ams"]
+    assert command["ams_mapping"] == [*mapping, *([-1] * 26)]
+    assert command["ams_mapping2"] == [
+        *({"ams_id": 33, "slot_id": slot} for slot in range(5)),
+        *([{"ams_id": 255, "slot_id": 255}] * 26),
+    ]
+    assert "nozzle_mapping" not in command
+    assert command["param"] == "Metadata/plate_1.gcode"
+    required = extract_filament_requirements(ctx.archive_path, plate_id=1)
+    assert [part["slot_id"] for part in required] == [1, 2, 3, 4, 5]
+    async with ctx.session_maker() as db:
+        assert (await db.get(PrintQueueItem, ctx.queue_item_id)).ams_mapping == stored
+
+
+@pytest.mark.parametrize(
+    "case,model,bad_report,mapping",
+    [
+        ("missing_config", "P3C", None, [37, 38, 39, 40, 41]),
+        ("duplicate_config", "P3C", None, [37, 38, 39, 40, 41]),
+        ("physical_suffix", "P3C", None, [37, 38, 39, 40, 41]),
+        ("mismatched_recipe", "P3C", None, [37, 38, 39, 40, 41]),
+        ("native", "H3C", None, [37, 38, 39, 40, 41]),
+        ("native", "P3C", "stale", [37, 38, 39, 40, 41]),
+        ("native", "P3C", "partial", [37, 38, 39, 40, 41]),
+        ("native", "P3C", "empty", [37, 38, 39, 40, 41]),
+        ("native", "P3C", "mask", [37, 38, 39, 40, 41]),
+        ("native", "P3C", "type", [37, 38, 39, 40, 41]),
+        ("native", "P3C", None, [37, 38, 39, 40, 44]),
+        ("native", "P3C", None, [37, 38, 39, 40, 249]),
+        ("native", "P3C", None, [37, 38, 39, 40, 40]),
+        ("native", "P3C", None, [37, 38, 39, 40, 41, 43]),
+    ],
+)
+def test_mixed_ams_3p_keeps_existing_mapping_without_matching_evidence(tmp_path, case, model, bad_report, mapping):
+    path = tmp_path / "p3c.3mf"
+    _write_rack_archive(path, case)
+    mqtt = BambuMQTTClient("127.0.0.1", "SYNTHETIC-P3C", "test", model=model)
+    mqtt.state.connected = True
+    _report_rack(mqtt, bad_report=bad_report)
+    if bad_report == "stale":
+        mqtt.state.connection_generation += 1
+    assert pad_p3c_mixed_ams_mapping(mapping, path, 1, model, True, mqtt.state) is mapping
