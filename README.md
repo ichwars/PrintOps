@@ -77,8 +77,8 @@ primary need is printer control and automation.
   inventory that can grow with the workshop.
 - **Print-farm operators** get a shared view of printers, queues, files,
   materials, maintenance, and production work.
-- **Small businesses** get the foundation for connecting stock, purchasing,
-  costing, customers, quotations, orders, and documents.
+- **Small businesses** can manage stock, purchasing, costing, customers,
+  quotations, orders, and business documents in PrintOps.
 - **Developers** get an AGPL-licensed, self-hosted Python and TypeScript codebase
   with automated tests, API-oriented services, and room for integrations.
 
@@ -101,14 +101,23 @@ primary need is printer control and automation.
   and auditable stock movements.
 - Central supplier records with preferred and alternative procurement offers,
   package quantities, prices, links, and lead times for material and filament.
+- Stock forecasts and replenishment needs for materials and finished goods,
+  saved shopping lists, purchase orders, and partial goods receipts.
 
-### Commercial foundation
+### Orders and business documents
 
 - Business profiles, customer records, and permissions.
-- Costing workspaces that connect project, material, machine, labor, and overhead
-  data.
-- Foundations for quotations, orders, reservations, and related
-  commercial workflows.
+- Capture customer enquiries and calculate material, machine, labor, and overhead
+  costs in a shared costing workspace.
+- Create quotations from approved costing revisions. Accepting a quotation
+  creates an order, a draft order confirmation, and stock reservations.
+  The order tracks confirmed production quantities.
+- Business documents include quotations, order confirmations, delivery notes,
+  invoices, corrections, credit notes, and reminders. Version history and
+  audit logs record changes and approvals.
+- Generate XRechnung and ZUGFeRD e-invoices with offline validation before
+  issuance.
+- The Business Dashboard shows order values, payments, and costs.
 
 ### Platform
 
@@ -119,25 +128,16 @@ primary need is printer control and automation.
   printer-control surface maintainable as the fork grows.
 - Role-based permissions, API keys, integrations, responsive layouts, and a
   multilingual interface.
+- TOTP secrets and OIDC client secrets are encrypted at rest by default.
+  Writing new secrets in plaintext requires an explicit recovery opt-in.
 
 ## Where PrintOps is going
 
-This is product direction, not a claim that every workflow below is complete in
-the current release.
-
-- **One connected operating flow:** enquiry → costing → quotation → order →
-  purchasing and reservation → production → delivery → invoicing.
-- **Complete business documents:** quotations, order confirmations, delivery
-  notes, invoices, corrections, credit notes, reminders, and related records.
-- **Standards-compliant electronic invoicing:** structured formats and validation
-  for increasingly digital accounting workflows.
-- **Safer self-hosted secrets:** TOTP and OIDC client secrets are encrypted at
-  rest by default, and new plaintext secret writes require an explicit recovery
-  opt-in.
-- **Deeper planning and traceability:** purchasing, production capacity,
-  material demand, document history, reporting, and auditability.
-- **A coherent product experience:** consistent workflows and visual language
-  across printer operations, projects, warehouse, orders, and settings.
+- Link order requirements more closely to purchasing and carry confirmed
+  production quantities through to delivery and invoicing.
+- Expand production capacity planning across printers, projects, and orders.
+- Make navigation and recurring actions more consistent across printers,
+  projects, warehouse, orders, and settings.
 
 ## Quick start
 
@@ -235,11 +235,8 @@ documentation updates.
 
 ## Project status
 
-PrintOps is under active development. The printer-management foundation is
-broad and proven; the warehouse and commercial domains are evolving quickly.
-Sections under **Available today** describe shipped capabilities. Sections under
-**Where PrintOps is going** describe intended outcomes and must not be read as a
-promise that every workflow is finished in the current release.
+PrintOps is under active development. The [release notes](https://github.com/ichwars/PrintOps/releases)
+list changes in each published version.
 
 ## Documentation and contributing
 
