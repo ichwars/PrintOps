@@ -368,6 +368,9 @@ export interface MaintenanceHistory {
   performed_at: string;
   hours_at_maintenance: number;
   notes: string | null;
+  performed_by?: string | null;
+  printer_name_at_reset?: string | null;
+  task_name_at_reset?: string | null;
 }
 
 export interface MaintenanceSummary {

@@ -82,6 +82,9 @@ class MaintenanceHistory(Base):
     performed_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     hours_at_maintenance: Mapped[float] = mapped_column(Float, default=0.0)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    performed_by: Mapped[str | None] = mapped_column(String(100))
+    printer_name_at_reset: Mapped[str | None] = mapped_column(String(100))
+    task_name_at_reset: Mapped[str | None] = mapped_column(String(100))
 
     # Relationships
     printer_maintenance: Mapped["PrinterMaintenance"] = relationship(back_populates="history")

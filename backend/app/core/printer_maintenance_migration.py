@@ -6,6 +6,11 @@ from sqlalchemy import inspect, text
 async def migrate_printer_maintenance(conn) -> None:
     if conn.dialect.name == "postgresql":
         await conn.execute(text("LOCK TABLE printer_maintenance IN SHARE ROW EXCLUSIVE MODE"))
+    history_columns = await conn.run_sync(lambda sync: inspect(sync).get_columns("maintenance_history"))
+    existing = {column["name"] for column in history_columns}
+    for column in ("performed_by", "printer_name_at_reset", "task_name_at_reset"):
+        if column not in existing:
+            await conn.execute(text(f"ALTER TABLE maintenance_history ADD COLUMN {column} VARCHAR(100)"))
     columns = await conn.run_sync(lambda sync: inspect(sync).get_columns("printer_maintenance"))
     if not any(column["name"] == "last_performed_prints" for column in columns):
         await conn.execute(

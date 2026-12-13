@@ -241,6 +241,7 @@ describe('MaintenancePage', () => {
     const history = vi.fn(() => HttpResponse.json([
       {
         id: 8, printer_maintenance_id: 1, performed_at: '2026-03-15T10:20:00',
+        performed_by: '@fixture-technician',
         hours_at_maintenance: 112.5, notes: '=example,"quoted"\nsecond line',
       },
       {
@@ -258,6 +259,7 @@ describe('MaintenancePage', () => {
       const dialog = await screen.findByRole('dialog', { name: 'History' });
       expect(within(dialog).getByText('X1 Carbon · Clean Nozzle')).toBeInTheDocument();
       expect(await within(dialog).findByText(/second line/)).toBeInTheDocument();
+      expect(within(dialog).getByText('Username · @fixture-technician')).toBeInTheDocument();
       expect(history).toHaveBeenCalledTimes(1);
 
       fireEvent.click(within(dialog).getByRole('button', { name: 'Download CSV' }));
@@ -266,7 +268,8 @@ describe('MaintenancePage', () => {
         'maintenance-history-1.csv',
         'text/csv;charset=utf-8',
       );
-      expect(download.mock.calls[0][0]).toContain('"2026-03-12T10:20:00.000Z","101",""');
+      expect(download.mock.calls[0][0]).toContain('"2026-03-12T10:20:00.000Z","101","",""');
+      expect(download.mock.calls[0][0]).toContain("\"'@fixture-technician\"");
     } finally {
       download.mockRestore();
     }

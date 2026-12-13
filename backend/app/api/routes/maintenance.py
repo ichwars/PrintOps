@@ -786,7 +786,7 @@ async def perform_maintenance(
     item_id: int,
     data: PerformMaintenanceRequest,
     db: AsyncSession = DB_SESSION,
-    _: User | None = RequirePermissionIfAuthEnabled(Permission.MAINTENANCE_UPDATE),
+    user: User | None = RequirePermissionIfAuthEnabled(Permission.MAINTENANCE_UPDATE),
 ):
     """Mark maintenance as performed (reset the counter)."""
     result = await db.execute(
@@ -810,6 +810,9 @@ async def perform_maintenance(
         printer_maintenance_id=item.id,
         hours_at_maintenance=current_hours,
         notes=data.notes,
+        performed_by=user.username if user is not None else None,
+        printer_name_at_reset=printer.name,
+        task_name_at_reset=item.maintenance_type.name,
     )
     db.add(history)
 
@@ -869,15 +872,18 @@ async def perform_maintenance(
 async def get_maintenance_history(
     item_id: int,
     db: AsyncSession = DB_SESSION,
-    _: User | None = RequirePermissionIfAuthEnabled(Permission.MAINTENANCE_READ),
+    access: OwnershipAccess = Depends(require_permission_with_key(Permission.MAINTENANCE_READ)),
 ):
-    """Get maintenance history for a specific item."""
-    result = await db.execute(
+    """Get maintenance history for a specific item on a permitted printer."""
+    query = (
         select(MaintenanceHistory)
-        .where(MaintenanceHistory.printer_maintenance_id == item_id)
-        .order_by(MaintenanceHistory.performed_at.desc())
+        .join(PrinterMaintenance)
+        .where(PrinterMaintenance.id == item_id)
+        .order_by(MaintenanceHistory.performed_at.desc(), MaintenanceHistory.id.desc())
     )
-    return result.scalars().all()
+    if access.printer_ids is not None:
+        query = query.where(PrinterMaintenance.printer_id.in_(access.printer_ids))
+    return (await db.scalars(query)).all()
 
 
 def _literal_csv_text(value: str | None) -> str:
@@ -906,6 +912,9 @@ async def export_maintenance_history(
             MaintenanceHistory.performed_at,
             MaintenanceHistory.hours_at_maintenance,
             MaintenanceHistory.notes,
+            MaintenanceHistory.performed_by,
+            MaintenanceHistory.printer_name_at_reset,
+            MaintenanceHistory.task_name_at_reset,
         )
         .select_from(MaintenanceHistory)
         .join(PrinterMaintenance, PrinterMaintenance.id == MaintenanceHistory.printer_maintenance_id)
@@ -933,6 +942,7 @@ async def export_maintenance_history(
             "performed_at_utc",
             "print_hours",
             "notes",
+            "performed_by",
         ]
     )
     rows = await db.stream(query.execution_options(yield_per=100))
@@ -946,13 +956,14 @@ async def export_maintenance_history(
                 [
                     row.id,
                     row.printer_id,
-                    _literal_csv_text(row.printer_name),
+                    _literal_csv_text(row.printer_name_at_reset or row.printer_name),
                     row.maintenance_item_id,
                     row.maintenance_type_id,
-                    _literal_csv_text(row.maintenance_type_name),
+                    _literal_csv_text(row.task_name_at_reset or row.maintenance_type_name),
                     utc.isoformat().removesuffix("+00:00") + "Z",
                     row.hours_at_maintenance,
                     _literal_csv_text(row.notes),
+                    _literal_csv_text(row.performed_by),
                 ]
             )
     finally:

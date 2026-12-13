@@ -47,6 +47,8 @@ async def test_upgrade_keeps_the_latest_performed_row_and_all_history(test_engin
     await db_session.commit()
 
     async with test_engine.begin() as conn:
+        for column in ("performed_by", "printer_name_at_reset", "task_name_at_reset"):
+            await conn.execute(text(f"ALTER TABLE maintenance_history DROP COLUMN {column}"))
         await migrate_printer_maintenance(conn)
         await migrate_printer_maintenance(conn)
 
@@ -56,6 +58,10 @@ async def test_upgrade_keeps_the_latest_performed_row_and_all_history(test_engin
     ).all()
     assert item_ids == {latest.id, separate.id}
     assert set(history) == {(latest.id, "Earlier"), (latest.id, "Latest")}
+    for entry in await db_session.scalars(select(MaintenanceHistory)):
+        assert entry.performed_by is None
+        assert entry.printer_name_at_reset is None
+        assert entry.task_name_at_reset is None
 
 
 async def test_concurrent_assignment_creates_one_row(test_engine, tmp_path):

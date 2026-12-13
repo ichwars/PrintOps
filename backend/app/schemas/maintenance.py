@@ -91,6 +91,9 @@ class MaintenanceHistoryResponse(MaintenanceHistoryBase):
     printer_maintenance_id: int
     performed_at: datetime
     hours_at_maintenance: float
+    performed_by: str | None = None
+    printer_name_at_reset: str | None = None
+    task_name_at_reset: str | None = None
 
     class Config:
         from_attributes = True

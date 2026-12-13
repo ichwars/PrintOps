@@ -25,11 +25,12 @@ export function MaintenanceHistoryModal({ item, onClose }: MaintenanceModalProps
   const exportHistory = () => {
     if (!history?.length) return;
     const rows = [
-      ['performed_at_utc', 'print_hours', 'notes'],
+      ['performed_at_utc', 'print_hours', 'notes', 'performed_by'],
       ...history.map(entry => [
         parseUTCDate(entry.performed_at)?.toJSON() ?? entry.performed_at,
         entry.hours_at_maintenance,
         entry.notes ?? '',
+        entry.performed_by ?? '',
       ]),
     ];
     const csv = rows.map(row => row.map(formatSpreadsheetCsvCell).join(',')).join('\r\n');
@@ -70,6 +71,11 @@ export function MaintenanceHistoryModal({ item, onClose }: MaintenanceModalProps
                   {t('maintenance.historyPrintHours', { hours: hourFormat.format(entry.hours_at_maintenance) })}
                 </span>
               </div>
+              {entry.performed_by && (
+                <p className="break-words text-sm text-table-secondary">
+                  {t('login.username')} · {entry.performed_by}
+                </p>
+              )}
               {entry.notes && <p className="whitespace-pre-wrap break-words text-sm text-table-secondary">{entry.notes}</p>}
             </li>
           ))}

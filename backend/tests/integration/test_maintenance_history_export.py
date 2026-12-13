@@ -67,6 +67,7 @@ async def test_fleet_csv_only_contains_retained_visible_resets(async_client, db_
             "performed_at_utc": "2025-02-03T04:05:00Z",
             "print_hours": "12.5",
             "notes": "",
+            "performed_by": "",
         },
         {
             "history_id": str(earlier.id),
@@ -78,6 +79,7 @@ async def test_fleet_csv_only_contains_retained_visible_resets(async_client, db_
             "performed_at_utc": "2025-01-02T03:04:00Z",
             "print_hours": "12.5",
             "notes": '\'=Test,"quoted"\nsecond line',
+            "performed_by": "",
         },
     ]
 
@@ -103,8 +105,8 @@ async def test_fleet_csv_restricts_credentials_and_printer_scope(async_client, d
         [task, reader_group, reader, no_printers, outsider, api_key, Settings(key="auth_enabled", value="true")]
     )
     await db_session.flush()
-    await add_history(db_session, allowed, task)
-    await add_history(db_session, hidden, task)
+    visible_history = await add_history(db_session, allowed, task)
+    private_history = await add_history(db_session, hidden, task)
     await db_session.commit()
 
     def bearer(user, expiry=None):
@@ -130,3 +132,52 @@ async def test_fleet_csv_restricts_credentials_and_printer_scope(async_client, d
         assert rows(response) == []
         assert "Private fixture" not in response.text
     assert rows(await async_client.get(EXPORT, headers=bearer(no_printers))) == []
+    history_route = "/api/v1/maintenance/items/{}/history"
+    allowed_history = await async_client.get(
+        history_route.format(visible_history.printer_maintenance_id), headers=bearer(reader)
+    )
+    assert [entry["id"] for entry in allowed_history.json()] == [visible_history.id]
+    denied_history = await async_client.get(
+        history_route.format(private_history.printer_maintenance_id), headers=bearer(reader)
+    )
+    assert denied_history.status_code == 200 and denied_history.json() == []
+
+
+async def test_user_and_names_are_recorded_at_reset(async_client, db_session, printer_factory):
+    printer = await printer_factory(name="Virtual H3C before rename", model="H3C")
+    task = MaintenanceType(name="Fixture maintenance before rename")
+    group = Group(name="Fixture technicians", permissions=[Permission.MAINTENANCE_UPDATE.value])
+    operator = User(username="@fixture-technician", groups=[group])
+    db_session.add_all([task, operator, Settings(key="auth_enabled", value="true")])
+    await db_session.flush()
+    item = PrinterMaintenance(printer_id=printer.id, maintenance_type_id=task.id)
+    db_session.add(item)
+    await db_session.commit()
+
+    url = f"/api/v1/maintenance/items/{item.id}"
+    token = create_access_token({"sub": operator.username})
+    reset = await async_client.post(
+        url + "/perform", headers={"Authorization": f"Bearer {token}"}, json={"notes": "Synthetic reset"}
+    )
+    assert reset.status_code == 200, reset.text
+    printer.name = "Renamed H3C"
+    task.name = "Renamed fixture maintenance"
+    await db_session.delete(operator)
+    await db_session.commit()
+
+    reader_group = Group(name="Fixture readers", permissions=[Permission.MAINTENANCE_READ.value])
+    reader = User(username="fixture-maintenance-reader", groups=[reader_group])
+    db_session.add(reader)
+    await db_session.commit()
+    headers = {"Authorization": f"Bearer {create_access_token({'sub': reader.username})}"}
+    response = await async_client.get(url + "/history", headers=headers)
+    assert response.status_code == 200
+    [entry] = response.json()
+    assert entry["notes"] == "Synthetic reset"
+    assert entry["performed_by"] == "@fixture-technician"
+    assert entry["printer_name_at_reset"] == "Virtual H3C before rename"
+    assert entry["task_name_at_reset"] == "Fixture maintenance before rename"
+    [row] = rows(await async_client.get(EXPORT, headers=headers, params={"printer_id": printer.id}))
+    assert row["printer_name"] == entry["printer_name_at_reset"]
+    assert row["maintenance_type_name"] == entry["task_name_at_reset"]
+    assert row["performed_by"] == "'@fixture-technician"
