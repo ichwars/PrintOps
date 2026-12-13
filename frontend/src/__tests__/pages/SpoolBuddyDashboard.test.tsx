@@ -140,7 +140,7 @@ describe('SpoolBuddyDashboard', () => {
     expect(screen.getByText('PETG · Matte · Sunlu · Black')).toBeInTheDocument();
     expect(api.createSpool).not.toHaveBeenCalled();
     expect(api.createSpoolmanInventorySpool).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Add Anyway' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
     if (spoolmanMode) {
       await waitFor(() => expect(api.linkTagToSpoolmanSpool).toHaveBeenCalledWith(4, { tag_uid: '04A1B2C3D4E5F6' }));
       expect(api.createSpoolmanInventorySpool).toHaveBeenCalledWith(expect.objectContaining({ ...data, tag_uid: null }));
@@ -149,6 +149,17 @@ describe('SpoolBuddyDashboard', () => {
       await waitFor(() => expect(api.createSpool).toHaveBeenCalledWith(expect.objectContaining({ ...data, tag_uid: '04A1B2C3D4E5F6' })));
       expect(api.createSpoolmanInventorySpool).not.toHaveBeenCalled();
     }
+  });
+
+  it('retains the generic confirmation for a blank NFC tag', async () => {
+    const { api } = await import('../../api/client');
+    renderPage({ unknownTagUid: '04A1B2C3D4E5F6' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Add to Inventory' }));
+    expect(screen.getByText(/create a basic PLA spool/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Add Anyway' }));
+    await waitFor(() => expect(api.createSpool).toHaveBeenCalledWith(expect.objectContaining({
+      material: 'PLA', brand: null, tag_uid: '04A1B2C3D4E5F6',
+    })));
   });
 
   it('shows stats bar with spool count, materials, and brands', async () => {
