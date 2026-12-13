@@ -78,6 +78,17 @@ async def require_queue_materials(allowed, path: Path | None, plate_id: int | No
         )
 
 
+async def require_manual_start_materials(
+    db: AsyncSession, item: PrintQueueItem, user_id: int | None, overrides: list | None
+) -> None:
+    # The scheduler picks the actual source for variant jobs and checks its materials before dispatch.
+    if item.variants:
+        return
+    allowed = await material_allowlist(db, item.created_by_id or user_id)
+    if allowed is not None:
+        await require_queue_materials(allowed, await resolve_queue_source_path(db, item), item.plate_id, overrides)
+
+
 def _feed_materials(model, status, mapping, requirements, options) -> set[str] | None:
     if status is None or not status.connected or not isinstance(status.raw_data, Mapping):
         return None

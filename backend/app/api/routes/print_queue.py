@@ -88,7 +88,11 @@ from backend.app.services.queue_announcements import announce_queue_jobs_added
 from backend.app.services.queue_failure_gate import resume_model, resume_printers
 from backend.app.services.queue_item_printer import PRINTER_RESOLVED_DEFAULTS
 from backend.app.services.queue_item_updates import apply_bulk_queue_updates
-from backend.app.services.queue_material_policy import material_allowlist, require_queue_materials
+from backend.app.services.queue_material_policy import (
+    material_allowlist,
+    require_manual_start_materials,
+    require_queue_materials,
+)
 from backend.app.services.queue_model_candidates import queue_models_match
 from backend.app.services.queue_position import lock_queue_positions, reorder_queue_positions
 from backend.app.services.queue_source_metadata import (
@@ -1921,8 +1925,6 @@ async def start_queue_item(
     if not item:
         raise HTTPException(404, "Queue item not found")
 
-    # Starting an unowned VP upload claims it for the first permitted user.
-    # Another user's existing job requires all-item permission.
     if not can_modify_all and user is not None:
         if item.created_by_id is not None and item.created_by_id != user.id:
             raise HTTPException(403, "You can only start your own queue items")
@@ -1931,9 +1933,7 @@ async def start_queue_item(
     if item.status != "pending":
         raise HTTPException(400, f"Can only start pending items, current status: '{item.status}'")
 
-    # Live deficit check — re-evaluated against current spool state, so a
-    # spool swap between scheduler flagging and the user clicking ▶ clears
-    # the block automatically.
+    await require_manual_start_materials(db, item, user.id if user else None, _queue_json_list(item.filament_overrides))
     if not skip_filament_check:
         deficit = await compute_deficit_for_queue_item(db, item)
         if deficit:

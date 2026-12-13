@@ -91,6 +91,12 @@ wenn für den neuen Drucker keine neue Bestätigung mitgesendet wird. Andere Spe
 etwa Druckerzustand, Plattenfreigabe, Trocknungsreservierung und Berechtigungen,
 gelten weiterhin.
 
+Beim manuellen Start prüft PrintOps die bekannten Materialien der
+ausgewählten Platte gegen die aktuellen Gruppenfreigaben des
+Auftragskontos. Bei Modellvarianten prüft die Warteschlange die gewählte
+Quelldatei vor dem Start. Die Bestätigung einer Filamentabweichung
+ändert die Gruppenfreigaben nicht.
+
 ## Externe Spule und Virtual Printer
 
 Für einen Druck von der externen Spule zählt ausschließlich der Materialbedarf der
@@ -168,6 +174,11 @@ manual release. That choice is carried over when switching from **Queue**.
 Clear the checkbox to allow an automatic start at the scheduled time. When it
 is selected, the queue still shows the scheduled time and waits for manual
 release. Releasing the job does not remove other dispatch conditions.
+
+For a manual start, PrintOps checks known materials on the selected
+plate against the job account’s current group allowlist. For model variants,
+the queue checks the chosen source file before dispatch. Confirming a
+filament mismatch leaves group permissions in force.
 
 ## API-Hinweise
 
