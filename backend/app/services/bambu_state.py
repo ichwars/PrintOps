@@ -157,6 +157,7 @@ class PrinterState:
     connection_generation: int = 0
     material_feed_evidence: MaterialFeedEvidence = field(default_factory=MaterialFeedEvidence, repr=False)
     rack_ams_reports: RackAmsReports = field(default_factory=RackAmsReports, repr=False)
+    h3c_shared_slot_feed: tuple[int, int, int] | None = field(default=None, repr=False)
     connected: bool = False
     state: str = "unknown"
     plate_detection_paused: bool = False

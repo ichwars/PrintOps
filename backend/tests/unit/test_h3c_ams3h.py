@@ -261,6 +261,26 @@ def _client(model: str = "H3C") -> BambuMQTTClient:
     return BambuMQTTClient(ip_address="10.0.0.1", serial_number="H3C", access_code="c", model=model)
 
 
+def _mixed_ams_frame(snow: int | None = 2) -> dict:
+    """H3C 01.01.03.00 with an AMS 2 Pro on AMS 3H input 1 (Bambuddy #3906)."""
+    return {
+        "command": "push_status",
+        "ams": {
+            "tray_now": "2",
+            "tray_tar": "2",
+            "tray_pre": "2",
+            "ams_exist_bits": "2001",
+            "tray_exist_bits": "1de000000f",
+            "ams": [
+                {"id": "0", "info": "50002003", "tray": [{"id": "2", "tray_type": "PETG"}]},
+                {"id": "32", "info": "240002006", "tray": [{"id": "2", "tray_type": "PLA"}]},
+            ],
+        },
+        "mapping": [65535, 2],
+        "device": {"extruder": {"state": 1, "info": [{"id": 0, **({"snow": snow} if snow is not None else {})}]}},
+    }
+
+
 def _wired(client: BambuMQTTClient) -> BambuMQTTClient:
     client._client = MagicMock()
     client.state.connected = True
@@ -396,6 +416,70 @@ class TestIngest:
         client._process_message({"print": {"ams": {"tray_now": "2"}}})
         assert client.state.tray_now == 30
 
+    @pytest.mark.parametrize("model", ["H3C", "N10"])
+    def test_connected_regular_ams_supplies_the_loaded_slot(self, model):
+        client = _ingested(model=model, frame=_mixed_ams_frame())
+
+        assert client.state.tray_now == 2
+        client._process_message({"print": {"ams": {"tray_now": "2"}}})
+        assert client.state.tray_now == 2
+
+        client._process_message({"print": {"ams": {"tray_now": "3"}}})
+        assert client.state.tray_now == 255
+        client._process_message({"print": {"ams": {"tray_now": "2"}}})
+        assert client.state.tray_now == 255
+
+    def test_a_known_rack_slot_can_replace_the_connected_ams_slot(self):
+        client = _ingested(frame=_mixed_ams_frame())
+
+        client._process_message({"print": _mixed_ams_frame(snow=0x2002)})
+        assert client.state.tray_now == 30
+        client._process_message({"print": {"ams": {"tray_now": "2"}}})
+        assert client.state.tray_now == 30
+
+    @pytest.mark.parametrize("snow", [None, 0xFFFF, 0x102, 3])
+    def test_mixed_ams_without_matching_evidence_has_no_active_slot(self, snow):
+        assert _ingested(frame=_mixed_ams_frame(snow=snow)).state.tray_now == 255
+
+    def test_extruder_only_push_invalidates_a_contradicted_mixed_feed(self):
+        client = _ingested(frame=_mixed_ams_frame())
+        client._process_message({"print": {"device": _mixed_ams_frame(snow=0x2002)["device"]}})
+        assert client.state.tray_now == 255
+        client._process_message({"print": {"ams": {"tray_now": "2"}}})
+        assert client.state.tray_now == 255
+
+    def test_a_tool_swap_retains_the_confirmed_mixed_feed_until_it_settles(self):
+        client = _ingested(frame=_mixed_ams_frame())
+        frame = _mixed_ams_frame(snow=0x2002)
+        frame["device"]["nozzle"] = {"src_id": 16, "tar_id": 23}
+        client._process_message({"print": copy.deepcopy(frame)})
+        assert client.state.tray_now == 2
+
+        frame["device"]["nozzle"] = {"src_id": 23}
+        client._process_message({"print": frame})
+        assert client.state.tray_now == 30
+
+    def test_explicit_empty_snow_invalidates_a_previous_mixed_feed(self):
+        client = _ingested(frame=_mixed_ams_frame())
+        client._process_message({"print": _mixed_ams_frame(snow=0xFFFF)})
+        assert client.state.tray_now == 255
+
+    def test_cached_mixed_feed_does_not_survive_reconnection(self):
+        client = _wired(_ingested(frame=_mixed_ams_frame()))
+        assert client.state.tray_now == 2
+
+        client._client.subscribe.return_value = (0, 1)
+        client._on_connect(client._client, None, {}, 0)
+        client._process_message({"print": {"ams": {"tray_now": "2"}}})
+        assert client.state.tray_now == 255
+
+    def test_mixed_ams_print_start_records_the_proven_tray(self):
+        client = _ingested(frame=_mixed_ams_frame())
+        frame = _mixed_ams_frame()
+        frame.update(gcode_state="RUNNING", gcode_file="part.3mf", subtask_name="part", layer_num=0)
+        client._process_message({"print": frame})
+        assert client.state.tray_change_log == [(2, 0)]
+
     def test_a_partial_state_27_push_keeps_the_slots_spool(self):
         # The AMS 3H reports a loaded slot as state 27. The "state != 11 is not
         # loaded" rule for partial {id, state} pushes (#784) must not empty it,
@@ -466,6 +550,13 @@ class TestIngest:
         layout = TrayLayout.from_units(units)
         assert resolve_expected_tray(6, [(32, False)], None, tray_layout=layout) == 34
         assert resolve_expected_tray(255, [(32, False)], None, tray_layout=layout) is None
+
+    @pytest.mark.parametrize(
+        ("mapping", "expected"), [([65535, 2], 2), ([0x2002], 30), (None, None), ([2, 0x2002], None), ([0x102], None)]
+    )
+    def test_mixed_ams_runout_uses_only_an_unambiguous_connected_tray(self, mapping, expected):
+        layout = _ingested(frame=_mixed_ams_frame()).tray_layout
+        assert resolve_expected_tray(2, [(0, False), (32, False)], mapping, tray_layout=layout) == expected
 
     def test_tray_layout_is_rebuilt_only_when_the_units_change(self):
         client = _ingested()
