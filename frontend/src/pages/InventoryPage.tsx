@@ -2163,6 +2163,8 @@ function InventoryPage({ spoolmanMode = false, spoolmanModeReady = true }: { spo
         availableSpools={filteredSpools}
         initialSelectedIds={labelPickerSpoolIds ?? []}
         spoolmanMode={spoolmanMode}
+        brotherQL={!authLoading && hasPermission('inventory:read') && hasPermission('inventory:update')
+          ? settings?.brother_ql : null}
       />
 
       <BulkEditSpoolsModal

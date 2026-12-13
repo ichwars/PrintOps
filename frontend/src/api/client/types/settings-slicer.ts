@@ -1,3 +1,4 @@
+import type { BrotherQLSettings } from '../brother-ql';
 // Settings types
 export interface AppSettings {
   auto_archive: boolean;
@@ -793,7 +794,7 @@ export type AppUiFlags = Pick<AppSettings,
   | 'ams_humidity_fair'
   | 'ams_temp_good'
   | 'ams_temp_fair'
-> & { has_gcode_snippets: boolean };
+> & { has_gcode_snippets: boolean; brother_ql?: BrotherQLSettings | null };
 
 
 export interface LoadedSpoolPreset {
