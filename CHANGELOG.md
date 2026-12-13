@@ -8,26 +8,12 @@ All notable changes to PrintOps will be documented in this file.
 
 - On an idle H3C, unload the occupied hotends of one AMS 3H from the printer card after confirmation. The printer prompts you to pull the filament back by hand. [#470](https://github.com/ichwars/PrintOps/issues/470)
 - The P3C shows the seven AMS 3P slots in two rows on the printer card and supports confirmed per-slot and bulk filament changes. Follow the printer prompt to feed or pull filament by hand. [#313](https://github.com/ichwars/PrintOps/issues/313)
-
-### Added
-
 - Add a second filament for support interfaces when slicing a supported single-plate, single-filament 3MF. PrintOps saves the slice separately and preserves the source. [#437](https://github.com/ichwars/PrintOps/issues/437)
-
-### Added
-
 - H3C and P3C print options can request automatic nozzle offset calibration, using the same mode as Bambu Studio. [#410](https://github.com/ichwars/PrintOps/issues/410)
-
-### Added
-
 - SpoolBuddy can assign a recently weighed local spool when it is inserted into a confirmed AMS 2 Pro slot on an H2C. [#469](https://github.com/ichwars/PrintOps/issues/469)
-
-### Added
-
 - The queue sends the complete virtual filament mapping for supported Bambu Studio mixed-colour plates on a P3C with a reported AMS 3P. Material requirements use the physical spools. [#434](https://github.com/ichwars/PrintOps/issues/434)
-
-### Added
-
-- SpoolBuddy Quick Add previews filament details from OpenSpool, FilaMan System, and OpenTag3D when a compatible client sends the NTAG data. Confirm the preview to add the spool to the selected inventory. [#466](https://github.com/ichwars/PrintOps/issues/466)
+- SpoolBuddy Quick Add previews filament details from OpenSpool, FilaMan System, and OpenTag3D after scanning a supported NTAG. Confirm the preview to add the spool to the selected inventory. [#466](https://github.com/ichwars/PrintOps/issues/466)
+- Print spool and project labels directly with the supported Brother QL-600 and QL-820NWB media. The PDF workflow remains available. [#462](https://github.com/ichwars/PrintOps/issues/462)
 
 ### Fixed
 
