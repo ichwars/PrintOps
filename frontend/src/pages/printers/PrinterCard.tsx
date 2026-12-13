@@ -19,7 +19,7 @@ import { ChamberLight } from '../../components/icons/ChamberLight';
 import { PlateClearedIcon } from '../../components/icons/PlateClearedIcon';
 import { SkipObjectsIcon } from '../../components/SkipObjectsModal';
 import { pendingSlotSpool, isAmsHtUnit, trayForSlot, getAmsLabel, getGlobalTrayId, getFillBarColor, getSpoolmanFillLevel, getFallbackSpoolTag, isBambuLabSpool, slotPresetDescribesTray } from '../../utils/amsHelpers';
-import { getPrinterImage, getWifiStrength } from '../../utils/printer';
+import { getPrinterImage, getWifiStrength, IDLE_PRINTER_STATES } from '../../utils/printer';
 import { isBedSlinger } from '../../utils/bedSlinger';
 import { PRINTER_CONTROL_CAPABILITIES, isCloudControlCandidate, isCloudControlUncertain, isPrintOpsCloudControlImplemented, type PrinterControlAction } from '../../utils/printerControlCapabilities';
 import { FilamentSlotCircle } from '../../components/FilamentSlotCircle';
@@ -28,6 +28,7 @@ import { QueuePreheatBadge } from '../../components/QueuePreheatBadge';
 import { MODELS_WITH_CHAMBER_FAN, getStatusDisplay, mapModelCode } from './printer-status';
 import { CoverImage, DualNozzleHoverCard, HeaterTemperatureReadings, HeaterThermometer, HumidityIndicator, NozzleBadge, NozzleIcon, NozzleRackCard, NozzleSlotHoverCard, PrinterConnectionIndicator, PrinterPauseDetails, TemperatureIndicator } from './printer-card-visuals';
 import { IndicatorControlPopover, NozzleTemperatureControlBox } from './printer-toolbar';
+import { Ams3hUnloadAllButton } from './Ams3hUnloadAllButton';
 import { AmsNameHoverCard } from './AmsNameHoverCard';
 import { DRYING_POPOVER_ESTIMATED_HEIGHT, DRYING_POPOVER_WIDTH } from './printer-card-constants';
 import { formatKValue, getEmptySlotKind } from './printer-card-utils';
@@ -1483,7 +1484,6 @@ return (
                 <div className="mt-3">
                   <PrinterFilamentHeader backupState={status.ams_filament_backup} onBackupClick={() => setAmsBackupModalOpen(true)} canToggleExternal={hasLiveAms && status.vt_tray.length > 0} externalDisplay={externalDisplay} />
 
-                  {/* AMS Content */}
                   <div className="flex flex-wrap gap-2">
                     {/* Regular AMS units */}
                     {regularAms.map((ams) => {
@@ -1510,10 +1510,8 @@ return (
                       return (
                         // The AMS 3H card is ten half-slot columns wide: five slots, nine gaps.
                         <div key={ams.id} style={cardAms3h ? getAmsCardStyle(5, 9) : getAmsCardStyle(4)} className="min-w-0 p-2 bg-bambu-dark rounded-[10px] space-y-1">
-                            {/* Header: Label + Stats (no icon) */}
                             <div className="flex w-full min-h-7 items-center justify-between gap-2 rounded-lg bg-bambu-dark-secondary px-2 py-1">
                               <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                                {/* AMS name — hover to see serial, firmware, and edit friendly name */}
                                 <AmsNameHoverCard
                                   ams={ams}
                                   printerId={printer.id}
@@ -1530,6 +1528,10 @@ return (
                                   <NozzleBadge side={isLeftNozzle ? 'L' : 'R'} />
                                 )}
                               </div>
+                              {cardAms3h && hasPrinterControlPermission && ams.tray.some(tray => tray.state === 27) && (
+                                <Ams3hUnloadAllButton printerId={printer.id} amsId={ams.id}
+                                  disabled={!canUsePrinterControl || !IDLE_PRINTER_STATES.has(status.state ?? '') || Boolean(status.ams_status_main)} />
+                              )}
                               {(ams.humidity != null || ams.temp != null) && (
                                 <div className="flex shrink-0 items-center gap-1.5">
                                   {ams.humidity != null && (
@@ -1560,7 +1562,6 @@ return (
                                       />
                                     </div>
                                   )}
-                                  {/* Drying button — only for AMS 2 Pro (n3f) and AMS-HT (n3s) */}
                                   {(status.supports_drying || status.drying_screen_only) && (ams.module_type === 'n3f' || ams.module_type === 'n3s' || cardAms3h) && hasPrinterControlPermission && (
                                     <button
                                       disabled={localPrinterControlUnavailable || status.drying_screen_only || !!(ams.dry_sf_reason?.length && ams.dry_time === 0)}
@@ -1784,7 +1785,6 @@ return (
                                     <div className="text-[9px] text-white font-bold truncate">
                                       {tray?.tray_type || pending?.material || t(emptyKind === 'reset' ? 'ams.slotUnconfigured' : 'ams.slotEmpty')}
                                     </div>
-                                    {/* Fill bar */}
                                     <div className="mt-1 h-1.5 bg-black/30 rounded-full overflow-hidden">
                                       {effectiveFill !== null && effectiveFill >= 0 && !isEmpty && tray && (
                                         <div

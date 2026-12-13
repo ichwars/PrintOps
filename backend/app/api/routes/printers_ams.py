@@ -17,6 +17,7 @@ from backend.app.models.user import User
 from backend.app.schemas.printer import (
     AmsLabelBody,
 )
+from backend.app.services.ams3h_unload import bulk_unload_ready, rack_loaded_slots, unload_ams3h
 from backend.app.services.ams_slot_presence import tray_for_slot
 from backend.app.services.assignment_verification import register_sent_assignment
 from backend.app.services.drying_ownership import printer_operation_guard
@@ -38,7 +39,7 @@ from backend.app.utils.filament_types import (
     support_slot_identity,
 )
 from backend.app.utils.printer_models import has_ams3h
-from backend.app.utils.tray_ids import TrayLayout, calibration_tray_index, is_ams_ht_id
+from backend.app.utils.tray_ids import AmsType, TrayLayout, calibration_tray_index, is_ams_ht_id
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["printers"])
@@ -942,3 +943,31 @@ async def ams_unload(
         raise HTTPException(500, "Failed to send unload command")
 
     return {"success": True, "message": "Unloading filament"}
+
+
+@router.post("/{printer_id}/ams/unload-all")
+async def ams_unload_all(
+    printer_id: int,
+    ams_id: int,
+    _=RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
+    db: AsyncSession = DB_SESSION,
+    _drying_guard=Depends(printer_operation_guard, scope="function"),
+):
+    """Unload the hotends of a single AMS 3H on an idle H3C."""
+    printer = await db.get(Printer, printer_id)
+    if printer is None:
+        raise HTTPException(404, "Printer not found")
+    client = printer_manager.get_client(printer_id)
+    if client is None or not client.state.connected:
+        raise HTTPException(400, "Printer not connected")
+    if not has_ams3h(printer.model) or (ams_id, AmsType.ZMULTI_A) not in _client_tray_layout(client).rack_units:
+        raise HTTPException(400, "Unload all needs an AMS 3H on an H3C")
+    if not bulk_unload_ready(client):
+        raise HTTPException(409, "Wait for the printer and AMS to report idle")
+    if not rack_loaded_slots(client, ams_id):
+        raise HTTPException(409, "No AMS 3H slot is loaded")
+
+    count = unload_ams3h(client, ams_id)
+    if not count:
+        raise HTTPException(500, "Failed to send unload command")
+    return {"success": True, "count": count}

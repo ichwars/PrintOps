@@ -2840,6 +2840,7 @@ export default {
       loadInitiated: "Filament laden…",
       unloadInitiated: "Filament ontladen…",
       unloadAms3h: 'Sleuf {{n}} wordt ontladen. Trek het filament met de hand uit de AMS 3H terug zodra de printer daarom vraagt.',
+      unloadAllAms3h: "Alle geladen sleuven worden ontladen. Trek het filament met de hand uit de AMS 3H terug zodra de printer daarom vraagt.",
       failedToLoad: "Filament laden mislukt",
       failedToUnload: "Filament ontladen mislukt",
     },
@@ -2873,6 +2874,9 @@ export default {
     ams: {
       load: "Laden",
       unload: "Ontladen",
+      unloadAll: "Alles ontladen",
+      unloadAllTitle: "Alle sleuven ontladen?",
+      unloadAllMessage: "De printer ontlaadt alle geladen sleuven van de AMS 3H na elkaar. Trek het filament met de hand uit de AMS 3H terug zodra de printer daarom vraagt, dus blijf bij de printer.",
     },
     bedJog: {
       limitWarning: 'Bewegingslimieten worden niet afgedwongen tijdens handmatige verplaatsingen — door een bug in Bambu-firmware worden software-eindstops bij externe opdrachten genegeerd. Verplaats voorzichtig om een botsing te voorkomen.',

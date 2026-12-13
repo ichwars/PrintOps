@@ -20,6 +20,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from backend.app.services.ams3h_unload import unload_ams3h
 from backend.app.services.bambu_mqtt import (
     BambuMQTTClient,
     ams3h_drying_cooling_temp,
@@ -569,6 +570,48 @@ class TestWire:
         assert client.ams_unload_filament(36)
         sent = _last_payload(client)
         assert (sent["ams_id"], sent["target"], sent["slot_id"], sent["extruder_id"]) == (32, 255, 247, 0)
+
+    def test_bulk_unload_waits_for_current_status_and_slots_after_reconnect(self):
+        client = _wired(_client())
+        frame = _frame()
+        frame["gcode_state"] = "IDLE"
+        frame["ams"]["ams"][0]["tray"][0]["state"] = 27
+        client._client.publish.return_value.rc = 0
+        client._process_message({"print": frame}, live_report=True)
+
+        client.state.connection_generation += 1
+        assert unload_ams3h(client, 32) == 0
+        client._process_message({"print": frame}, live_report=False)
+        assert unload_ams3h(client, 32) == 0
+        client._process_message({"print": {"gcode_state": "IDLE"}}, live_report=True)
+        assert unload_ams3h(client, 32) == 0
+        client._client.publish.assert_not_called()
+
+        client._process_message({"print": {"ams": frame["ams"]}}, live_report=True)
+        assert unload_ams3h(client, 32) > 0
+
+    def test_unload_all_addresses_only_filament_in_this_units_hotends(self):
+        frame = _frame()
+        trays = frame["ams"]["ams"][0]["tray"]
+        for tray in trays:
+            tray["state"] = 26
+        for slot in (1, 8):
+            next(tray for tray in trays if tray["id"] == str(slot))["state"] = "27"
+        client = _wired(_client())
+        frame["gcode_state"] = "IDLE"
+        client._process_message({"print": frame}, live_report=True)
+        client._client.publish.return_value.rc = 0
+
+        assert unload_ams3h(client, 32) == 2
+
+        sent = _last_payload(client)
+        assert sent["command"] == "multi_slot_ams_change_filament"
+        assert not sent["is_load"]
+        assert sent["request_array"] == [
+            {"ams_id": 32, "slot_id": 254, "soft_temp": 0},
+            {"ams_id": 32, "slot_id": 247, "soft_temp": 0},
+        ]
+        client._client.publish.assert_called_once()
 
     def test_unload_without_a_slot_takes_the_hotend_on_the_toolhead(self):
         client = _wired(_ingested())  # FRAME: tray_now "6" -> 34

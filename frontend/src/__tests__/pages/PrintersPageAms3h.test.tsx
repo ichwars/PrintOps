@@ -5,7 +5,7 @@
  */
 
 import { describe, it, expect, beforeEach } from 'vitest';
-import { screen, waitFor, fireEvent } from '@testing-library/react';
+import { screen, waitFor, fireEvent, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render } from '../utils';
 import { PrintersPage } from '../../pages/PrintersPage';
@@ -108,6 +108,43 @@ describe('PrintersPage - H3C AMS 3H', () => {
     expect(screen.getByText('AMS 3H')).toBeInTheDocument();
     expect(screen.getByTestId('ams3h-dryer')).toBeInTheDocument();
     expect(screen.getByTestId('rack-externals-empty')).toHaveTextContent('9');
+  });
+
+  it('unloads only the selected AMS 3H after confirmation', async () => {
+    const user = userEvent.setup();
+    const requests: string[] = [];
+    server.use(
+      http.get('/api/v1/printers/:id/status', () => HttpResponse.json(h3cStatus)),
+      http.post('/api/v1/printers/2/ams/unload-all', ({ request }) => {
+        requests.push(new URL(request.url).searchParams.get('ams_id') ?? '');
+        return HttpResponse.json({ success: true, count: 8 });
+      }),
+    );
+    render(<PrintersPage />);
+
+    const button = await screen.findByRole('button', { name: 'Unload all' });
+    await user.click(button);
+    let dialog = screen.getByRole('dialog', { name: 'Unload all slots?' });
+    expect(dialog).toHaveTextContent('stay at the printer');
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(requests).toEqual([]);
+
+    await user.click(button);
+    dialog = screen.getByRole('dialog', { name: 'Unload all slots?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Unload all' }));
+    await waitFor(() => expect(requests).toEqual(['32']));
+  });
+
+  it('offers bulk unload only if a slot has filament in a hotend', async () => {
+    const inletOnly = ams3h.tray.map(slot => ({ ...slot, state: 26 }));
+    server.use(http.get('/api/v1/printers/:id/status', () => HttpResponse.json({
+      ...h3cStatus,
+      ams: [{ ...ams3h, tray: inletOnly }],
+    })));
+    render(<PrintersPage />);
+
+    expect(await screen.findByText('AMS 3H')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Unload all' })).not.toBeInTheDocument();
   });
 
   it('loads an AMS 3H slot by its global tray id 28 + slot', async () => {
