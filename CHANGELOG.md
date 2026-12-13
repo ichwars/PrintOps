@@ -7,6 +7,7 @@ All notable changes to PrintOps will be documented in this file.
 ### Fixed
 
 - Built-in maintenance tasks, durations, and summary counts follow the selected interface language in the status view, settings and dialogs. Custom task names are preserved. [#502](https://github.com/ichwars/PrintOps/issues/502)
+- AMS weight synchronization in the built-in inventory and Spoolman keeps a precise stored weight when it agrees with the printer's whole-percent reading. [#312](https://github.com/ichwars/PrintOps/issues/312)
 
 ## [1.2.8.7] - 2026-12-12
 

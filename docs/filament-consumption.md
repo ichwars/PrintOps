@@ -58,6 +58,13 @@ noch laufende Verbrauchsbuchungen werden ausgelassen. Die Ergebnismeldung
 nennt die deshalb unveränderten Spulen; nach dem Druck kann erneut
 synchronisiert werden. Dieselbe Drucksperre gilt für Spoolman.
 
+Der AMS-Abgleich behält ein genaueres gespeichertes Gewicht, wenn es zum
+abgerundeten Gerätewert passt. Bei 1.000 g Nenngewicht entsprechen 965 g
+Restgewicht einer AMS-Meldung von 96 %. Das gilt für den manuellen Abgleich
+in beiden Inventarmodi und den automatischen Abgleich im integrierten Inventar.
+Die manuelle Aktion hebt eine vorhandene Gewichtssperre auch bei einem
+übereinstimmenden Wert auf.
+
 Archivierte und gelöschte Spulen geben ihre Slotzuordnungen frei. Eine während
 des Drucks archivierte Spoolman-Spule behält ihre Zuordnung bis zum Abschluss
 der Verbrauchsbuchung. Danach wird der Slot freigegeben. Der Tag einer
