@@ -5,7 +5,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from backend.app.api.routes import printers_ams
+from backend.app.api.routes import printers
 from backend.app.services.bambu_mqtt import BambuMQTTClient
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.integration]
@@ -60,7 +60,7 @@ async def test_bulk_unload_api(
     device.state.connected = True
     device._client = Mock()
     device._client.publish.return_value.rc = publish_rc
-    monkeypatch.setattr(printers_ams.printer_manager, "get_client", lambda _printer_id: device)
+    monkeypatch.setattr(printers, "printer_manager", Mock(get_client=Mock(return_value=device)))
 
     response = await async_client.post(f"/api/v1/printers/{printer.id}/ams/unload-all", params={"ams_id": ams_id})
 
