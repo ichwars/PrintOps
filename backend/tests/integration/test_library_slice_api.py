@@ -404,6 +404,119 @@ class TestSliceLibraryFile:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
+    @pytest.mark.parametrize("outcome", ["with_support", "no_support", "wrong_assignment", "slicer_error"])
+    async def test_add_support_interface_uses_second_slot_without_changing_source(
+        self, async_client: AsyncClient, db_session, slice_test_setup, outcome
+    ):
+        project = {
+            "version": "02.06.00.51",
+            "printer_model": "Bambu Lab X1 Carbon",
+            "filament_settings_id": ["Model PETG"],
+            "filament_ids": ["PETG_ID"],
+            "filament_self_index": ["1"],
+            "filament_extruder_variant": ["Direct Drive Standard"],
+            "filament_type": ["PETG"],
+            "filament_colour": ["#222222"],
+            "filament_map": ["1"],
+            "single_extruder_multi_material": "1",
+            "chamber_temperature": ["0"],
+            "different_settings_to_system": ["", "", ""],
+            "inherits_group": ["", "", ""],
+        }
+        source_buffer = io.BytesIO()
+        with zipfile.ZipFile(source_buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("Metadata/project_settings.config", json.dumps(project))
+            archive.writestr(
+                "Metadata/model_settings.config",
+                '<config><plate><metadata key="plater_id" value="1"/></plate></config>',
+            )
+            archive.writestr("3D/3dmodel.model", "<model/>")
+        source = source_buffer.getvalue()
+        src_path = slice_test_setup["tmp_path"] / "library" / "files" / "support.3mf"
+        src_path.write_bytes(source)
+        row = LibraryFile(
+            filename=src_path.name,
+            file_path=str(src_path.relative_to(slice_test_setup["tmp_path"])),
+            file_type="3mf",
+            file_size=len(source),
+        )
+        db_session.add(row)
+        printer = await db_session.get(LocalPreset, slice_test_setup["printer_id"])
+        printer.setting = json.dumps({"name": "X1C", "printer_model": "Bambu Lab X1 Carbon"})
+        await db_session.commit()
+        await db_session.refresh(row)
+        captured = {}
+        slice_calls = 0
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            nonlocal slice_calls
+            if not _is_slice_post(request):
+                return httpx.Response(404)
+            slice_calls += 1
+            message = BytesParser(policy=policy.default).parsebytes(
+                f"Content-Type: {request.headers['content-type']}\r\n\r\n".encode() + request.content
+            )
+            for part in message.iter_parts():
+                if filename := part.get_filename():
+                    captured[filename] = part.get_payload(decode=True)
+            if outcome == "slicer_error":
+                return httpx.Response(500, json={"message": "simulated sidecar crash"})
+            output = io.BytesIO()
+            support_marker = "false" if outcome == "no_support" else "true"
+            support_slot = "1" if outcome == "wrong_assignment" else "2"
+            with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
+                archive.writestr("3D/3dmodel.model", "<model/>")
+                archive.writestr(
+                    "Metadata/project_settings.config",
+                    json.dumps({"enable_support": "1", "support_interface_filament": support_slot}),
+                )
+                archive.writestr(
+                    "Metadata/slice_info.config",
+                    '<config><plate><filament id="1" used_g="5"/>'
+                    f'<filament id="2" used_g="1.25" used_for_support="{support_marker}"/>'
+                    "</plate></config>",
+                )
+            return httpx.Response(200, content=output.getvalue())
+
+        _install_mock_sidecar(handler)
+        response = await async_client.post(
+            f"/api/v1/library/files/{row.id}/slice",
+            json={
+                "printer_preset_id": printer.id,
+                "process_preset_id": slice_test_setup["process_id"],
+                "filament_presets": [
+                    {"source": "local", "id": str(slice_test_setup["filament_id"])},
+                    {"source": "standard", "id": "Generic PLA"},
+                ],
+                "filament_colours": ["#222222", "#ABCDEF"],
+                "nozzle_temperatures": [None, 215],
+                "add_support_interface_filament": True,
+            },
+        )
+        assert response.status_code == 202, response.text
+        final = await _wait_for_job(async_client, response.json()["job_id"])
+        if outcome == "with_support":
+            assert final["status"] == "completed", final
+            assert final["result"]["used_embedded_settings"] is False
+        else:
+            assert final["status"] == "failed", final
+            assert final["error_status"] == (502 if outcome == "slicer_error" else 422)
+        assert slice_calls == 1
+        assert src_path.read_bytes() == source
+        with zipfile.ZipFile(io.BytesIO(captured[src_path.name])) as archive:
+            settings = json.loads(archive.read("Metadata/project_settings.config"))
+            assert settings["filament_settings_id"] == ["Model PETG", "Generic PLA"]
+            assert settings["filament_colour"] == ["#222222", "#ABCDEF"]
+            assert archive.read("3D/3dmodel.model") == b"<model/>"
+        process = json.loads(captured["preset.json"])
+        assert process["enable_support"] == "1"
+        assert process["support_interface_filament"] == "2"
+        filament = json.loads(captured["filament_2.json"])
+        assert filament["inherits"] == "Generic PLA"
+        assert filament["nozzle_temperature"] == ["215"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
     @pytest.mark.parametrize(
         ("bed_type", "expected"),
         [("Textured PEI Plate", "Textured PEI Plate"), ("Cool Plate (SuperTack)", "Supertack Plate")],

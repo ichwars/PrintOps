@@ -7256,6 +7256,8 @@ export default {
 
   // Slice (slicer-API integration via SliceModal)
   slice: {
+    addSupportInterfaceFilament: 'Aggiungi filamento per l’interfaccia di supporto',
+    supportInterfaceFilament: 'Filamento per l’interfaccia di supporto (slot 2)',
     searchPresets: "Cerca profili",
     closeSearch: "Chiudi ricerca",
     noPresetMatches: "Nessun profilo corrispondente.",

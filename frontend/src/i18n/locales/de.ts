@@ -7305,6 +7305,8 @@ export default {
 
   // Slice (slicer-API integration via SliceModal)
   slice: {
+    addSupportInterfaceFilament: 'Filament für die Stützschnittstelle hinzufügen',
+    supportInterfaceFilament: 'Filament für die Stützschnittstelle (Slot 2)',
     searchPresets: "Profile durchsuchen",
     closeSearch: "Suche schließen",
     noPresetMatches: "Keine passenden Profile.",

@@ -7341,6 +7341,8 @@ export default {
 
   // Slice (slicer-API integration via SliceModal)
   slice: {
+    addSupportInterfaceFilament: 'Filament voor het steuncontactvlak toevoegen',
+    supportInterfaceFilament: 'Filament voor het steuncontactvlak (slot 2)',
     searchPresets: "Profielen zoeken",
     closeSearch: "Zoeken sluiten",
     noPresetMatches: "Geen overeenkomende profielen.",

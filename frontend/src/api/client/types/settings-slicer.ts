@@ -418,6 +418,7 @@ export interface SliceRequest {
   filament_colours?: string[];
   // Whole °C for normal layers, aligned with filament_presets. Null inherits.
   nozzle_temperatures?: (number | null)[];
+  add_support_interface_filament?: boolean;
   // Whole °C for the first layer and flow multipliers, aligned with filament_presets.
   initial_layer_nozzle_temperatures?: (number | null)[];
   filament_flow_ratios?: (number | null)[];

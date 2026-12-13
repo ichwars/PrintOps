@@ -7256,6 +7256,8 @@ export default {
 
   // Slice (slicer-API integration via SliceModal)
   slice: {
+    addSupportInterfaceFilament: '新增支撐接觸面線材',
+    supportInterfaceFilament: '支撐接觸面線材（槽位 2）',
     searchPresets: "搜尋設定檔",
     closeSearch: "關閉搜尋",
     noPresetMatches: "沒有符合的設定檔。",

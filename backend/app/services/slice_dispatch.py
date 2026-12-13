@@ -17,6 +17,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Literal
+from uuid import uuid4
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +55,30 @@ class SliceJob:
 # always sees a terminal state on its next tick. After that, the next access
 # sweep prunes them.
 _RETENTION_SECONDS = 30 * 60
+
+
+def slicer_job_progress(job_id: int | None) -> tuple[str | None, Callable[[dict], None] | None]:
+    """Allocate a sidecar request ID and feed its progress to a tracked job."""
+    if job_id is None:
+        return None, None
+
+    def on_progress(snapshot: dict) -> None:
+        slice_dispatch.set_progress(job_id, snapshot)
+
+    return str(uuid4()), on_progress
+
+
+def progress_for_slice_plate(
+    callback: Callable[[dict], None] | None, plate: int, total: int
+) -> Callable[[dict], None] | None:
+    """Label an arranged slice-all sub-call without mutating its progress frame."""
+    if callback is None:
+        return None
+
+    def on_progress(snapshot: dict) -> None:
+        callback({**snapshot, "multi_plate_index": plate, "multi_plate_count": total})
+
+    return on_progress
 
 
 class SliceDispatchService:
