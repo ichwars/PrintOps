@@ -422,7 +422,7 @@ export function EditArchiveModal({ archive, onClose, existingTags = [] }: EditAr
               className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
             >
               {!ARCHIVE_STATUS_KEYS.includes(status) && (
-                <option value={status} disabled>{t(`editArchive.statuses.${status}`, { defaultValue: status })}</option>
+                <option value={status} disabled>{t(`archives.runLog.status.${status}`, { defaultValue: status })}</option>
               )}
               {ARCHIVE_STATUS_KEYS.map((statusKey) => (
                 <option key={statusKey} value={statusKey}>

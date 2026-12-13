@@ -3,6 +3,7 @@ import { splitFilamentTypes } from '../utils/filamentTypes';
 import { ColumnConfigModal, type ColumnConfig } from '../components/ColumnConfigModal';
 import { ArchiveMergeButton } from '../components/ArchiveMergeButton';
 import { useArchiveHighlight } from './archives/useArchiveHighlight';
+import { ArchiveStatusBadge } from './archives/ArchiveStatusBadge';
 import { unfinishedArchiveStatus } from './archives/unfinishedArchiveStatus';
 import { ArchiveVideosButton } from './archives/ArchiveVideosButton';
 import { ArchiveLogCell } from './archives/ArchiveLogCell';
@@ -837,11 +838,7 @@ function ArchiveCard({
           />
         </button>
         <div className="absolute bottom-2 left-2"><ArchiveOutcomeBadge archive={archive} /></div>
-        {unfinishedArchiveStatus(archive.status) && (
-          <div className="absolute top-2 left-12 px-2 py-1 rounded text-xs bg-status-error/80 text-white">
-            {t(`archives.card.${unfinishedArchiveStatus(archive.status)}`)}
-          </div>
-        )}
+        <ArchiveStatusBadge status={archive.status} className="absolute top-2 left-12 px-2 py-1 rounded text-xs" />
         {/* Duplicate badge */}
         {archive.duplicate_count > 0 && duplicateSequence > 0 && originalArchiveId && (
           <button
@@ -1263,6 +1260,7 @@ function ArchiveCard({
         <PrintLogModal
           archiveId={archive.id}
           archiveName={archive.print_name || archive.filename}
+          canEdit={canModify('archives', 'update', archive.created_by_id)}
           onClose={() => setShowPrintLog(false)}
         />
       )}
@@ -2100,11 +2098,7 @@ function ArchiveListRow({
           <div className="flex items-center gap-2">
             <p className="text-white text-sm truncate">{archiveDisplayName(archive, t)}</p>
             <ArchiveOutcomeBadge archive={archive} />
-            {unfinishedArchiveStatus(archive.status) && (
-              <span className="px-1.5 py-0.5 rounded text-[10px] leading-tight bg-status-error/80 text-white flex-shrink-0">
-                {t(`archives.card.${unfinishedArchiveStatus(archive.status)}`)}
-              </span>
-            )}
+            <ArchiveStatusBadge status={archive.status} className="px-1.5 py-0.5 rounded text-[10px] leading-tight flex-shrink-0" />
             {archive.duplicate_count > 0 && duplicateSequence > 0 && originalArchiveId && (
               <button
                 onClick={(e) => {
@@ -2281,6 +2275,7 @@ function ArchiveListRow({
         <PrintLogModal
           archiveId={archive.id}
           archiveName={archive.print_name || archive.filename}
+          canEdit={canModify('archives', 'update', archive.created_by_id)}
           onClose={() => setShowPrintLog(false)}
         />
       )}
@@ -3947,6 +3942,7 @@ export function ArchivesPage() {
                   <option value="stopped">{t('archives.status.stopped')}</option>
                   <option value="cancelled">{t('archives.log.cancelled')}</option>
                   <option value="skipped">{t('archives.log.skipped')}</option>
+                  <option value="outcome_unknown">{t('archives.runLog.status.outcome_unknown')}</option>
                 </LegacySelect>
                 {/* Date range */}
                 <div className="flex items-center gap-2">

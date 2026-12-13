@@ -6,6 +6,7 @@ from sqlalchemy.orm import Mapped, ORMExecuteState, Session, mapped_column, with
 from backend.app.core.database import Base
 
 RUN_OPEN = "printing"
+RUN_OUTCOME_UNKNOWN = "outcome_unknown"
 INCLUDE_OPEN_RUNS = "include_open_runs"
 
 

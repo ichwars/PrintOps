@@ -1,8 +1,16 @@
 """Keep AMS weight estimates off while completed prints are being charged."""
 
+from asyncio import Lock
 from functools import wraps
+from weakref import WeakValueDictionary
 
 _completing: dict[int, int] = {}
+_outcome_locks: WeakValueDictionary[int, Lock] = WeakValueDictionary()
+
+
+def printer_outcome_lock(printer_id: int) -> Lock:
+    # Serialize completion callbacks and manual closure for the same printer.
+    return _outcome_locks.setdefault(printer_id, Lock())
 
 
 def printer_is_charging(printer_id: int) -> bool:
@@ -18,7 +26,8 @@ def hold_completion_charges(callback):
         # arriving while an earlier completion is still awaiting its writes.
         _completing[printer_id] = _completing.get(printer_id, 0) + 1
         try:
-            return await callback(printer_id, data)
+            async with printer_outcome_lock(printer_id):
+                return await callback(printer_id, data)
         finally:
             remaining = _completing[printer_id] - 1
             if remaining:

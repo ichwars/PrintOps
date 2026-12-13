@@ -107,7 +107,6 @@ function StatusBadge({ status, waitingReason, printerState, t }: { status: Print
     );
   }
 
-  // Special case: printing but printer is paused
   if (status === 'printing' && printerState === 'PAUSE') {
     return (
       <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border text-yellow-700 dark:text-yellow-400 bg-yellow-50 dark:bg-yellow-400/10 border-yellow-200 dark:border-yellow-400/20">
@@ -124,6 +123,7 @@ function StatusBadge({ status, waitingReason, printerState, t }: { status: Print
     failed: { icon: XCircle, color: 'text-status-error bg-status-error/10 border-status-error/20', label: t('queue.status.failed') },
     skipped: { icon: SkipForward, color: 'text-orange-700 dark:text-orange-400 bg-orange-50 dark:bg-orange-400/10 border-orange-200 dark:border-orange-400/20', label: t('queue.status.skipped') },
     cancelled: { icon: X, color: 'text-gray-400 bg-gray-400/10 border-gray-400/20', label: t('queue.status.cancelled') },
+    outcome_unknown: { icon: Clock, color: 'text-bambu-gray-light bg-bambu-dark-tertiary', label: t('archives.runLog.status.outcome_unknown') },
   };
 
   const { icon: Icon, color, label } = config[status];
@@ -136,7 +136,6 @@ function StatusBadge({ status, waitingReason, printerState, t }: { status: Print
   );
 }
 
-// Bulk edit modal for multiple queue items
 function BulkEditModal({
   selectedCount,
   printers,
@@ -2210,6 +2209,7 @@ export function QueuePage() {
           <option value="failed">{t('queue.status.failed')}</option>
           <option value="skipped">{t('queue.status.skipped')}</option>
           <option value="cancelled">{t('queue.status.cancelled')}</option>
+          <option value="outcome_unknown">{t('archives.runLog.status.outcome_unknown')}</option>
         </LegacySelect>
 
         {uniqueLocations.length > 0 && (

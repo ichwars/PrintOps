@@ -4,6 +4,7 @@ from sqlalchemy import select
 
 from backend.app.models.archive import PrintArchive
 from backend.app.models.print_log import INCLUDE_OPEN_RUNS, RUN_OPEN, PrintLogEntry
+from backend.app.services.neutral_print_closure import is_neutrally_closed_completion
 from backend.app.services.print_completion_identity import (
     _event_subtask_id,
     subtask_name_from_filename,
@@ -59,6 +60,9 @@ def completion_lookup_keys(
 
 async def is_recorded_slicer_completion(db, printer_id: int, data: dict) -> bool:
     """A duplicate terminal frame must not repeat usage, notifications or queue updates."""
+    if await is_neutrally_closed_completion(db, printer_id, data):
+        return True
+
     subtask_id = _event_subtask_id(data)
     if subtask_id is None or data.get("_reconciled"):
         return False

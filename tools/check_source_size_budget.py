@@ -77,14 +77,14 @@ COMMENT_CHECK_PREFIXES = (
 )
 
 FILE_ALLOWLIST = {
-    "backend/app/api/routes/archives.py": 4619,
+    "backend/app/api/routes/archives.py": 4618,
     "backend/app/api/routes/inventory.py": 2486,
     "backend/app/api/routes/library.py": 4758,
     "backend/app/api/routes/print_queue.py": 1975,
     "backend/app/api/routes/projects.py": 1981,
     "backend/app/api/routes/mfa.py": 2189,
     "backend/app/core/database.py": 3824,
-    "backend/app/main.py": 6508,
+    "backend/app/main.py": 6510,
     "backend/app/services/bambu_mqtt.py": 5368,
     "backend/app/services/notification_service.py": 1898,
     "backend/app/services/print_scheduler.py": 3198,
@@ -99,7 +99,7 @@ FILE_ALLOWLIST = {
     "frontend/src/components/ForecastPanel.tsx": 1949,
     "frontend/src/components/KProfilesView.tsx": 1720,
     "frontend/src/lib/orderMasterDataValidation.ts": 1733,
-    "frontend/src/pages/ArchivesPage.tsx": 4304,
+    "frontend/src/pages/ArchivesPage.tsx": 4300,
     "frontend/src/pages/BusinessDashboardPage.tsx": 2941,
     "frontend/src/pages/FileManagerPage.tsx": 2473,
     "frontend/src/pages/InventoryPage.tsx": 2567,

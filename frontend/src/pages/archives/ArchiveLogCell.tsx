@@ -55,7 +55,7 @@ export function ArchiveLogCell({ colId, entry, currency, timeFormat, t }: Props)
             entry.status === 'skipped' ? 'bg-blue-100 dark:bg-blue-500/20 text-blue-700 dark:text-blue-400' :
             'bg-gray-500/20 text-gray-400'
           }`}>
-            {entry.status}
+            {t(`archives.runLog.status.${entry.status}`, { defaultValue: entry.status })}
           </span>
           {entry.failure_reason && (
             <span className="block text-[10px] text-bambu-gray mt-0.5">

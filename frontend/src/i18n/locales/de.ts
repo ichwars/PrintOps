@@ -3493,7 +3493,15 @@ export default {
         filament: 'Filament',
         cost: 'Kosten',
       },
+      closeUnknown: {
+        action: "Ohne Ergebnis abschließen",
+        confirm: "Druckende bestätigen",
+        confirmation: "Bestätigen Sie den Abschluss nur, wenn der Druck beendet ist. Ergebnis, Dauer und Filamentverbrauch bleiben unbekannt.",
+        error: "Der Lauf konnte nicht abgeschlossen werden. Prüfen Sie seinen aktuellen Status und versuchen Sie es erneut.",
+      },
       status: {
+        outcome_unknown: "Beendet, Ergebnis unbekannt",
+        aborted: "Abgebrochen",
         completed: 'Abgeschlossen',
         failed: 'Fehlgeschlagen',
         cancelled: 'Abgebrochen',
