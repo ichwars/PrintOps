@@ -1055,12 +1055,12 @@ export function PrintModal(props: PrintModalProps) {
   // Cross-model items have no targetModel by design — their candidates each
   // carry their own — so gate on having somewhere to source choices from.
   // Separate jobs send no overrides: the slots listed are the first file's.
+  const canPickInventorySpool = !isCrossModel && !!settings && !settings.spoolman_enabled && hasPermission('inventory:read');
   const showFilamentOverride =
     assignmentMode === 'model'
     && !isSeparateJobs
     && (isCrossModel || !!targetModel)
-    && !!effectiveAvailableFilaments
-    && effectiveAvailableFilaments.length > 0;
+    && (canPickInventorySpool || !!effectiveAvailableFilaments?.length);
   const showNozzleOffsetCali = assignmentMode === 'model'
     ? supportsNozzleOffsetCali({ model: targetModel })
     : (printers ?? []).some(printer => selectedPrinters.includes(printer.id) && supportsNozzleOffsetCali(printer));
@@ -1232,7 +1232,8 @@ export function PrintModal(props: PrintModalProps) {
             {showFilamentOverride && effectiveFilamentReqs && (
               <FilamentOverride
                 filamentReqs={effectiveFilamentReqs}
-                availableFilaments={effectiveAvailableFilaments!}
+                availableFilaments={effectiveAvailableFilaments ?? []}
+                canPickInventorySpool={canPickInventorySpool}
                 overrides={filamentOverrides}
                 onChange={setFilamentOverrides}
                 forceColorMatch={forceColorMatch}

@@ -19,6 +19,7 @@ from backend.app.services.notification_service import notification_service
 from backend.app.services.queue_color_substitutions import reported_rgb
 from backend.app.services.queue_dispatch_state import edited_since_loaded
 from backend.app.services.queue_item_printer import drop_printer_resolved
+from backend.app.services.queue_spool_selection import PINNED_SPOOL_UNAVAILABLE, queue_spool_ids
 from backend.app.utils.color_utils import forced_colors_match
 from backend.app.utils.printer_models import is_dual_nozzle_model
 from backend.app.utils.tray_ids import TrayLayout
@@ -249,7 +250,11 @@ class QueueFilamentMapping:
         # as "resolved *here*" — check the mapping still fits the printer that
         # is about to run this item before trusting it (#2799). "Print anyway"
         # is the user overriding exactly this judgement, so it short-circuits.
-        if item.ams_mapping and not _mapping_is_all_unresolved(stored_mapping):
+        if (
+            item.ams_mapping
+            and not _mapping_is_all_unresolved(stored_mapping)
+            and not queue_spool_ids(item.filament_overrides)
+        ):
             if item.skip_filament_check:
                 return None
             conflict = await self._stored_mapping_conflict(db, printer_id, item, stored_mapping)
@@ -595,6 +600,8 @@ class QueueFilamentMapping:
                     # `_get_missing_force_color_slots` does, never by a similar
                     # colour or the type alone (#3280).
                     req["force_color_match"] = bool(override.get("force_color_match"))
+                    if "inventory_spool_id" in override:
+                        req["inventory_spool_id"] = override["inventory_spool_id"]
                     logger.debug(
                         "Queue item %s: Override slot %d -> %s %s",
                         item.id,
@@ -793,13 +800,18 @@ class QueueFilamentMapping:
         Empty when the hold would let the item through, including "Print
         Anyway" and a match that fails: the printer is then chosen as before.
         """
-        if item.skip_filament_check:
+        selected = queue_spool_ids(item.filament_overrides)
+        if item.skip_filament_check and not selected:
             return []
         key = (item.id, item.archive_id, item.library_file_id, item.plate_id, item.filament_overrides, printer_id)
         if key in self._unmatched_memo:
             return list(self._unmatched_memo[key])
         try:
             mapping = await self._compute_ams_mapping_for_printer(db, printer_id, item)
+            if any(not mapping or slot > len(mapping) or mapping[slot - 1] < 0 for slot in selected):
+                return [PINNED_SPOOL_UNAVAILABLE]
+            if item.skip_filament_check:
+                return []
             unmatched = await self._unmatched_requirements(db, item, printer_id, mapping)
         except Exception as e:
             logger.warning("Filament match check failed for item %s on printer %s: %s", item.id, printer_id, e)

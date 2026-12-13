@@ -88,7 +88,11 @@ from backend.app.services.queue_announcements import announce_queue_jobs_added
 from backend.app.services.queue_failure_gate import resume_model, resume_printers
 from backend.app.services.queue_item_printer import PRINTER_RESOLVED_DEFAULTS
 from backend.app.services.queue_item_updates import apply_bulk_queue_updates
-from backend.app.services.queue_material_policy import material_allowlist, require_queue_materials
+from backend.app.services.queue_material_policy import (
+    material_allowlist,
+    require_manual_start_materials,
+    require_queue_materials,
+)
 from backend.app.services.queue_model_candidates import queue_models_match
 from backend.app.services.queue_position import lock_queue_positions, reorder_queue_positions
 from backend.app.services.queue_source_metadata import (
@@ -97,6 +101,7 @@ from backend.app.services.queue_source_metadata import (
     resolve_queue_source_path,
     saved_slicer_ams_mapping,
 )
+from backend.app.services.queue_spool_selection import require_queue_spool_selection
 from backend.app.services.queue_upload_refusal import asks_nothing_new
 from backend.app.utils.local_time import to_naive_utc
 from backend.app.utils.printer_models import is_gcode_compatible
@@ -676,18 +681,14 @@ async def create_queue_items(
             raise HTTPException(400, "Printer not found")
         assigned_printer_model = assigned_printer.model
 
-    # Cross-model validation has already found an active candidate.
     if target_model_norm and not data.variants:
         target_model_norm = await require_active_model(db, target_model_norm, visibility.printer_ids)
 
-    # Validate archive exists (if provided) and get it for filament extraction
     archive = await require_archive_source(db, archive_id, visibility) if archive_id else None
     library_file = None
     if library_file_id:
         library_file = await require_library_source(db, library_file_id, visibility)
-        # Bambu SD card is FAT32/exFAT — illegal filename chars would 553 at
-        # FTP upload time (#1540). Reject at queue time so the user gets the
-        # actionable error before waiting in queue.
+        # Reject filenames the printer cannot store before adding the job (#1540).
         from backend.app.utils.filename import InvalidFilenameError, validate_print_filename
 
         try:
@@ -703,10 +704,8 @@ async def create_queue_items(
             f"File was sliced for {sliced_for_model} and cannot be dispatched to {target_hardware_model} printers",
         )
 
-    # Extract filament types for model-based assignment (used by scheduler for validation)
     required_filament_types = None
     file_path = None
-    # Both concrete-printer and model jobs need the source for plate filtering.
     source = archive or library_file
     if source:
         file_path = _print_source_path(source.file_path)
@@ -720,24 +719,27 @@ async def create_queue_items(
                 required_filament_types = json.dumps(filament_types)
                 logger.info("Extracted filament types for model-based queue: %s", filament_types)
 
-    # If filament overrides are provided, update required_filament_types to match override types
     filament_overrides_json = None
     if data.filament_overrides:
         plate_overrides = overrides_for_plate(data.filament_overrides, file_path, plate_id)
         if plate_overrides:
             filament_overrides_json = json.dumps(plate_overrides)
-            # Update required_filament_types from overrides so scheduler validates against overridden types
             override_types = sorted({o["type"] for o in plate_overrides if "type" in o})
             if override_types:
-                # Merge with existing types (overrides may only cover some slots)
                 existing_types = set(json.loads(required_filament_types)) if required_filament_types else set()
-                # Replace types for overridden slots, keep others
                 all_types = existing_types | set(override_types)
                 required_filament_types = json.dumps(sorted(all_types))
 
     allowed = await material_allowlist(db, current_user.id if current_user else None)
     await require_queue_materials(allowed, file_path, plate_id, _queue_json_list(filament_overrides_json))
+    await require_queue_spool_selection(
+        db,
+        current_user,
+        data.filament_overrides,
+        supported=bool(target_model_norm and not variant_specs and data.use_ams and access.api_key is None),
+    )
     for spec, variant_file, _model in variant_specs:
+        await require_queue_spool_selection(db, current_user, spec.filament_overrides, supported=False)
         await require_queue_materials(
             allowed, _print_source_path(variant_file.file_path), spec.plate_id, spec.filament_overrides
         )
@@ -1584,13 +1586,17 @@ async def update_queue_item(
     if new_target_model and not new_printer_id:
         update_data["ams_mapping"] = None
 
-    # Serialize ams_mapping to JSON for TEXT column storage
     if "ams_mapping" in update_data:
         update_data["ams_mapping"] = json.dumps(update_data["ams_mapping"]) if update_data["ams_mapping"] else None
 
-    # Serialize filament_overrides to JSON for TEXT column storage
     if "filament_overrides" in update_data:
         overrides = update_data["filament_overrides"]
+        await require_queue_spool_selection(
+            db,
+            user,
+            overrides,
+            supported=bool(new_target_model and not item.variants and update_data.get("use_ams", item.use_ams)),
+        )
         if overrides:
             overrides = overrides_for_plate(
                 overrides,
@@ -1599,8 +1605,7 @@ async def update_queue_item(
             )
         update_data["filament_overrides"] = json.dumps(overrides) if overrides else None
 
-    # Serialize H2C rack-swap nozzle pick (#1780) to JSON for TEXT column
-    # storage; same Text-as-opaque-blob convention as ams_mapping above.
+    # Serialize the H2C rack choice for storage.
     if "nozzle_mapping" in update_data:
         update_data["nozzle_mapping"] = (
             json.dumps(update_data["nozzle_mapping"]) if update_data["nozzle_mapping"] else None
@@ -1921,8 +1926,6 @@ async def start_queue_item(
     if not item:
         raise HTTPException(404, "Queue item not found")
 
-    # Starting an unowned VP upload claims it for the first permitted user.
-    # Another user's existing job requires all-item permission.
     if not can_modify_all and user is not None:
         if item.created_by_id is not None and item.created_by_id != user.id:
             raise HTTPException(403, "You can only start your own queue items")
@@ -1931,9 +1934,7 @@ async def start_queue_item(
     if item.status != "pending":
         raise HTTPException(400, f"Can only start pending items, current status: '{item.status}'")
 
-    # Live deficit check — re-evaluated against current spool state, so a
-    # spool swap between scheduler flagging and the user clicking ▶ clears
-    # the block automatically.
+    await require_manual_start_materials(db, item, user.id if user else None, _queue_json_list(item.filament_overrides))
     if not skip_filament_check:
         deficit = await compute_deficit_for_queue_item(db, item)
         if deficit:
@@ -1956,7 +1957,6 @@ async def start_queue_item(
     # "scheduler re-blocked on same deficit" forever.
     if skip_filament_check:
         item.skip_filament_check = True
-    # Credit the clicker as the item's owner when no prior owner is set —
     # VP-uploaded queue items arrive over FTP unattributed, so without this
     # the print log's User column stays blank even when auth is on
     # (#1670). An item that already has a creator (UI-added queue items)

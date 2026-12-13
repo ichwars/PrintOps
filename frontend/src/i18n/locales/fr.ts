@@ -4142,6 +4142,7 @@ export default {
     historyCsv: "Télécharger le CSV",
     fleetHistoryCsv: "Télécharger l’historique de maintenance en CSV",
     historyCsvForPrinter: "Télécharger l’historique de {{printer}} au format CSV",
+    recentPrinterHistory: "Les 50 dernières réinitialisations de cette imprimante. Le CSV contient l’historique complet.",
     historyPrintHours: "{{hours}} heures d’impression",
     resetDescription: "Réinitialiser le compteur de maintenance de « {{task}} » ?",
     resetNote: "Note facultative",
@@ -6128,6 +6129,7 @@ export default {
       scope: "S’applique aux travaux lancés par PrintOps pour un compte connu. Les connexions proxy des imprimantes virtuelles et les impressions en cours sont hors de cette règle.",
       restricted: "Le compte du travail ne peut pas utiliser un matériau requis.",
       unverified: "Le matériau du plateau ou de l’alimentation n’a pas pu être vérifié.",
+      pinnedSpoolUnavailable: "La bobine sélectionnée dans le stock doit être confirmée dans un emplacement AMS.",
     },
     form: {
       groupName: 'Nom du groupe',

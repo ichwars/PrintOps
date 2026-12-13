@@ -18,12 +18,13 @@ from backend.app.services.queue_external_feed import consumed_mapping_entries, e
 from backend.app.services.queue_filament_mapping import _might_be_dual_nozzle
 from backend.app.services.queue_model_candidates import dispatch_mapping
 from backend.app.services.queue_source_metadata import effective_dispatch_plate_id, resolve_queue_source_path
+from backend.app.services.queue_spool_selection import PINNED_SPOOL_UNAVAILABLE, has_selected_spools, queue_spool_ids
 from backend.app.utils.printer_models import has_ams3h
 from backend.app.utils.tray_ids import TrayLayout
 
 MATERIAL_RESTRICTED = "material_policy_restricted"
 MATERIAL_UNVERIFIED = "material_policy_unverified"
-MATERIAL_HOLDS = (MATERIAL_RESTRICTED, MATERIAL_UNVERIFIED)
+MATERIAL_HOLDS = (MATERIAL_RESTRICTED, MATERIAL_UNVERIFIED, PINNED_SPOOL_UNAVAILABLE)
 
 
 def _normalize_material_type(value: object) -> str:
@@ -76,6 +77,17 @@ async def require_queue_materials(allowed, path: Path | None, plate_id: int | No
                 "message": "The job account is not permitted to use a required material.",
             },
         )
+
+
+async def require_manual_start_materials(
+    db: AsyncSession, item: PrintQueueItem, user_id: int | None, overrides: list | None
+) -> None:
+    # The scheduler picks the actual source for variant jobs and checks its materials before dispatch.
+    if item.variants:
+        return
+    allowed = await material_allowlist(db, item.created_by_id or user_id)
+    if allowed is not None:
+        await require_queue_materials(allowed, await resolve_queue_source_path(db, item), item.plate_id, overrides)
 
 
 def _feed_materials(model, status, mapping, requirements, options) -> set[str] | None:
@@ -175,7 +187,11 @@ async def set_material_hold(db: AsyncSession, item: PrintQueueItem, reason: str 
 async def preflight_print_material(db: AsyncSession, item: PrintQueueItem, manager) -> bool:
     allowed = await material_allowlist(db, getattr(item, "created_by_id", None))
     reason = None
-    if allowed is not None:
+    if queue_spool_ids(getattr(item, "filament_overrides", None)) and not await has_selected_spools(
+        db, item, manager.get_status(item.printer_id), dispatch_mapping(item)
+    ):
+        reason = PINNED_SPOOL_UNAVAILABLE
+    elif allowed is not None:
         path = await resolve_queue_source_path(db, item)
         plate_id = effective_dispatch_plate_id(item.plate_id, path) if path is not None else item.plate_id
         model = manager.get_model(item.printer_id)

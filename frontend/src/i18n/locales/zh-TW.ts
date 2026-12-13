@@ -4142,6 +4142,7 @@ export default {
     historyCsv: "下載 CSV",
     fleetHistoryCsv: "下載維護記錄 CSV",
     historyCsvForPrinter: "將 {{printer}} 的維護記錄下載為 CSV",
+    recentPrinterHistory: "此印表機最近的 50 筆重設記錄。完整歷史記錄可在 CSV 中查看。",
     historyPrintHours: "列印 {{hours}} 小時",
     resetDescription: "重設「{{task}}」的維護計數器？",
     resetNote: "選填備註",
@@ -6127,6 +6128,7 @@ export default {
       scope: "適用於 PrintOps 為已知帳號啟動的工作。虛擬印表機代理連線及進行中的列印不受此規則約束。",
       restricted: "此工作帳號無權使用所需材料。",
       unverified: "無法確認此列印板或進料通道的材料。",
+      pinnedSpoolUnavailable: "需要在 AMS 槽位中確認選取的庫存耗材卷。",
     },
     form: {
       groupName: '群組名稱',

@@ -4149,6 +4149,7 @@ export default {
     historyCsv: "Descargar CSV",
     fleetHistoryCsv: "Descargar el historial de mantenimiento en CSV",
     historyCsvForPrinter: "Descargar el historial de {{printer}} en CSV",
+    recentPrinterHistory: "Los 50 restablecimientos más recientes de esta impresora. El historial completo está en el CSV.",
     historyPrintHours: "{{hours}} horas de impresión",
     resetDescription: "¿Restablecer el contador de mantenimiento de «{{task}}»?",
     resetNote: "Nota opcional",
@@ -6148,6 +6149,7 @@ export default {
       scope: "Se aplica a los trabajos que PrintOps inicia para una cuenta conocida. Las conexiones proxy de impresoras virtuales y las impresiones en curso quedan fuera de esta regla.",
       restricted: "La cuenta del trabajo no tiene acceso a un material requerido.",
       unverified: "No se pudo verificar el material de esta placa o alimentación.",
+      pinnedSpoolUnavailable: "La bobina de inventario seleccionada debe confirmarse en una ranura AMS.",
     },
     form: {
       groupName: 'Nombre del grupo',

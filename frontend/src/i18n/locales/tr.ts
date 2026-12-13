@@ -4143,6 +4143,7 @@ export default {
     historyCsv: "CSV indir",
     fleetHistoryCsv: "Bakım geçmişini CSV olarak indir",
     historyCsvForPrinter: "{{printer}} bakım geçmişini CSV olarak indir",
+    recentPrinterHistory: "Bu yazıcının son 50 sıfırlaması. Tam geçmiş CSV dosyasında yer alır.",
     historyPrintHours: "{{hours}} saat baskı",
     resetDescription: "“{{task}}” için bakım sayacı sıfırlansın mı?",
     resetNote: "İsteğe bağlı not",
@@ -6142,6 +6143,7 @@ export default {
       scope: "PrintOps’un bilinen bir hesap için başlattığı işlere uygulanır. Sanal yazıcı proxy bağlantıları ve devam eden baskılar bu kuralın kapsamı dışındadır.",
       restricted: "İş hesabı gerekli bir malzemeyi kullanamaz.",
       unverified: "Bu tabla veya besleme için malzeme doğrulanamadı.",
+      pinnedSpoolUnavailable: "Seçilen stok makarası bir AMS yuvasında doğrulanmalıdır.",
     },
     form: {
       groupName: 'Grup Adı',

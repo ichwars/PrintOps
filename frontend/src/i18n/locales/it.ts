@@ -4142,6 +4142,7 @@ export default {
     historyCsv: "Scarica CSV",
     fleetHistoryCsv: "Scarica la cronologia della manutenzione in CSV",
     historyCsvForPrinter: "Scarica la cronologia di {{printer}} in formato CSV",
+    recentPrinterHistory: "Le ultime 50 reimpostazioni di questa stampante. Il CSV contiene la cronologia completa.",
     historyPrintHours: "{{hours}} ore di stampa",
     resetDescription: "Azzerare il contatore di manutenzione per «{{task}}»?",
     resetNote: "Nota facoltativa",
@@ -6127,6 +6128,7 @@ export default {
       scope: "Si applica ai lavori avviati da PrintOps per un account noto. Le connessioni proxy delle stampanti virtuali e le stampe in corso sono escluse.",
       restricted: "L’account del lavoro non può usare un materiale richiesto.",
       unverified: "Impossibile verificare il materiale per questo piatto o alimentatore.",
+      pinnedSpoolUnavailable: "La bobina selezionata dall’inventario deve essere confermata in uno slot AMS.",
     },
     form: {
       groupName: 'Nome gruppo',

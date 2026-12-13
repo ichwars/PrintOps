@@ -65,3 +65,17 @@ class TestMaterialOwnedQueue(TestOwnershipPermissionsSetup):
         release = await async_client.patch(url, headers=admin, json={"filament_type_allowlist": None})
         assert release.status_code == 200
         assert (await async_client.patch(job_url, headers=admin, json={"plate_id": 2})).status_code == 200
+
+        tightened = await async_client.patch(url, headers=admin, json={"filament_type_allowlist": ["ASA"]})
+        assert tightened.status_code == 200
+        denied = await async_client.post(job_url + "/start?skip_filament_check=true", headers=admin)
+        assert denied.status_code == 403
+        assert denied.json()["detail"]["code"] == "material_policy_restricted"
+        staged = await async_client.get(job_url, headers=admin)
+        assert staged.json()["manual_start"] is True
+
+        widened = await async_client.patch(url, headers=admin, json={"filament_type_allowlist": ["PA"]})
+        assert widened.status_code == 200
+        started = await async_client.post(job_url + "/start?skip_filament_check=true", headers=admin)
+        assert started.status_code == 200
+        assert started.json()["manual_start"] is False

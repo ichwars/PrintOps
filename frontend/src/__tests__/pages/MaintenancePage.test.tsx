@@ -241,6 +241,7 @@ describe('MaintenancePage', () => {
     const history = vi.fn(() => HttpResponse.json([
       {
         id: 8, printer_maintenance_id: 1, performed_at: '2026-03-15T10:20:00',
+        performed_by: '@fixture-technician',
         hours_at_maintenance: 112.5, notes: '=example,"quoted"\nsecond line',
       },
       {
@@ -258,6 +259,7 @@ describe('MaintenancePage', () => {
       const dialog = await screen.findByRole('dialog', { name: 'History' });
       expect(within(dialog).getByText('X1 Carbon · Clean Nozzle')).toBeInTheDocument();
       expect(await within(dialog).findByText(/second line/)).toBeInTheDocument();
+      expect(within(dialog).getByText('Username · @fixture-technician')).toBeInTheDocument();
       expect(history).toHaveBeenCalledTimes(1);
 
       fireEvent.click(within(dialog).getByRole('button', { name: 'Download CSV' }));
@@ -266,7 +268,39 @@ describe('MaintenancePage', () => {
         'maintenance-history-1.csv',
         'text/csv;charset=utf-8',
       );
-      expect(download.mock.calls[0][0]).toContain('"2026-03-12T10:20:00.000Z","101",""');
+      expect(download.mock.calls[0][0]).toContain('"2026-03-12T10:20:00.000Z","101","",""');
+      expect(download.mock.calls[0][0]).toContain("\"'@fixture-technician\"");
+    } finally {
+      download.mockRestore();
+    }
+  });
+
+  it('opens the latest printer history and exports the same printer on demand', async () => {
+    const history = vi.fn(({ request }: { request: Request }) => {
+      expect(new URL(request.url).searchParams.get('printer_id')).toBe('1');
+      return HttpResponse.json([{
+        id: 8, printer_maintenance_id: 1, printer_id: 1, printer_name: 'X1 Carbon',
+        maintenance_type_name: 'Historic task', maintenance_type_is_system: false,
+        performed_at: '2026-03-15T10:20:00', hours_at_maintenance: 45, notes: 'First task',
+        performed_by: 'fixture-worker',
+      }]);
+    });
+    const report = vi.fn(({ request }: { request: Request }) => {
+      expect(new URL(request.url).searchParams.get('printer_id')).toBe('1');
+      return new HttpResponse('printer_id,notes\r\n1,Done\r\n');
+    });
+    server.use(http.get('/api/v1/maintenance/history', history), http.get('/api/v1/maintenance/history/export', report));
+    const download = vi.spyOn(downloads, 'downloadBlob').mockImplementation(() => undefined);
+    try {
+      render(<MaintenancePage />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Expand' }));
+      expect(history).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: 'History · X1 Carbon' }));
+      const dialog = await screen.findByRole('dialog', { name: 'History' });
+      expect(await within(dialog).findByText('Historic task')).toBeInTheDocument();
+      expect(within(dialog).getByText('Username · fixture-worker')).toBeInTheDocument();
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Download CSV' }));
+      await waitFor(() => expect(report).toHaveBeenCalledTimes(1));
     } finally {
       download.mockRestore();
     }

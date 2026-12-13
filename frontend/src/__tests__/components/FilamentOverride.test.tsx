@@ -6,7 +6,7 @@
  */
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { screen, cleanup, waitFor } from '@testing-library/react';
+import { screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { openComboboxOptions, render, selectComboboxOption } from '../utils';
 import { server } from '../mocks/server';
@@ -33,6 +33,32 @@ afterEach(() => {
 });
 
 describe('FilamentOverride', () => {
+  it('distinguishes identical inventory types and colors by the selected RFID spool', async () => {
+    const baseStock = { material: 'PLA', rgba: 'FF0000FF', brand: 'Fixture', color_name: 'Red', archived_at: null };
+    server.use(http.get('/api/v1/inventory/spools', () => HttpResponse.json([
+      { ...baseStock, id: 8, spool_number: 'Stock 8', tray_uuid: 'AB'.repeat(16) },
+      { ...baseStock, id: 9, spool_number: 'Stock 9', tray_uuid: 'CD'.repeat(16) },
+      { ...baseStock, id: 10, spool_number: 'Stock 10', tray_uuid: '0'.repeat(32) },
+    ])));
+    render(
+      <FilamentOverride
+        filamentReqs={defaultFilamentReqs}
+        availableFilaments={[]}
+        canPickInventorySpool
+        overrides={{}}
+        onChange={mockOnChange}
+      />
+    );
+
+    const combo = await screen.findByRole('combobox', { name: 'Filament Override 1' });
+    const options = openComboboxOptions(combo);
+    expect(options.some(option => option.textContent?.includes('Stock 8'))).toBe(true);
+    expect(options.some(option => option.textContent?.includes('Stock 10'))).toBe(false);
+    fireEvent.click(screen.getByRole('option', { name: 'Stock 9 · Fixture · PLA · Red' }));
+    expect(mockOnChange).toHaveBeenLastCalledWith({
+      1: { type: 'PLA', color: 'FF0000FF', inventory_spool_id: 9 },
+    });
+  });
   describe('rendering', () => {
     it('returns null when filamentReqs is undefined', () => {
       render(

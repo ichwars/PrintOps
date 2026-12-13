@@ -368,6 +368,16 @@ export interface MaintenanceHistory {
   performed_at: string;
   hours_at_maintenance: number;
   notes: string | null;
+  performed_by?: string | null;
+  printer_name_at_reset?: string | null;
+  task_name_at_reset?: string | null;
+}
+
+export interface PrinterMaintenanceHistory extends MaintenanceHistory {
+  printer_id: number;
+  printer_name: string;
+  maintenance_type_name: string;
+  maintenance_type_is_system: boolean;
 }
 
 export interface MaintenanceSummary {

@@ -36,7 +36,7 @@ export function maintenanceTypeLabel(type: MaintenanceType, t: TFunction): strin
   return taskLabel(type.name, type.is_system, t);
 }
 
-export function maintenanceStatusLabel(item: MaintenanceStatus, t: TFunction): string {
+export function maintenanceStatusLabel(item: Pick<MaintenanceStatus, 'maintenance_type_name' | 'maintenance_type_is_system'>, t: TFunction): string {
   return taskLabel(item.maintenance_type_name, item.maintenance_type_is_system, t);
 }
 

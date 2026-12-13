@@ -4198,6 +4198,7 @@ export default {
     historyCsv: "CSV downloaden",
     fleetHistoryCsv: "Onderhoudsgeschiedenis downloaden als CSV",
     historyCsvForPrinter: "Geschiedenis van {{printer}} als CSV downloaden",
+    recentPrinterHistory: "De laatste 50 resets van deze printer. De CSV bevat de volledige geschiedenis.",
     historyPrintHours: "{{hours}} printuren",
     resetDescription: "De onderhoudsteller voor ‘{{task}}’ terugzetten?",
     resetNote: "Optionele notitie",
@@ -6207,6 +6208,7 @@ export default {
       scope: "Geldt voor taken die PrintOps voor een bekend account start. VP-proxyverbindingen en lopende prints vallen buiten deze regel.",
       restricted: "Het taakaccount mag een vereist materiaal niet gebruiken.",
       unverified: "Het materiaal voor deze plaat of toevoer kon niet worden gecontroleerd.",
+      pinnedSpoolUnavailable: "De geselecteerde voorraadspoel moet in een AMS-slot zijn bevestigd.",
     },
     form: {
       groupName: "Groepsnaam",

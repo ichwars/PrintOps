@@ -4141,6 +4141,7 @@ export default {
     historyCsv: "CSVをダウンロード",
     fleetHistoryCsv: "メンテナンス履歴をCSVでダウンロード",
     historyCsvForPrinter: "{{printer}}の履歴をCSVでダウンロード",
+    recentPrinterHistory: "このプリンターの直近 50 件のリセットです。全履歴は CSV で確認できます。",
     historyPrintHours: "印刷時間: {{hours}} 時間",
     resetDescription: "「{{task}}」のメンテナンスカウンターをリセットしますか？",
     resetNote: "メモ（任意）",
@@ -6139,6 +6140,7 @@ export default {
       scope: "PrintOps が識別済みのアカウントで開始するジョブに適用されます。仮想プリンターのプロキシ接続と印刷中のジョブは対象外です。",
       restricted: "ジョブのアカウントに必要な材料の使用権限がありません。",
       unverified: "このプレートまたは供給経路の材料を確認できませんでした。",
+      pinnedSpoolUnavailable: "選択した在庫スプールが AMS スロットで確認される必要があります。",
     },
     form: {
       groupName: 'グループ名',

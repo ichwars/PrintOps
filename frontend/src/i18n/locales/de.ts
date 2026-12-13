@@ -4179,6 +4179,7 @@ export default {
     historyCsv: "CSV herunterladen",
     fleetHistoryCsv: "Wartungsverlauf als CSV herunterladen",
     historyCsvForPrinter: "Wartungsverlauf für {{printer}} als CSV herunterladen",
+    recentPrinterHistory: "Die letzten 50 Rücksetzungen dieses Druckers. Der vollständige Verlauf steht in der CSV.",
     historyPrintHours: "{{hours}} Druckstunden",
     resetDescription: "Wartungszähler für „{{task}}“ zurücksetzen?",
     resetNote: "Optionale Notiz",
@@ -6176,6 +6177,7 @@ export default {
       scope: "Gilt für Aufträge, die PrintOps für ein bekanntes Konto startet. VP-Proxy-Verbindungen und laufende Drucke liegen außerhalb dieser Regel.",
       restricted: "Dem Auftragskonto fehlt die Freigabe für ein benötigtes Material.",
       unverified: "Das Material für diese Platte oder Zuführung konnte nicht bestätigt werden.",
+      pinnedSpoolUnavailable: "Die ausgewählte Lagerspule muss in einem AMS-Fach bestätigt sein.",
     },
     form: {
       groupName: 'Gruppenname',

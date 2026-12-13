@@ -4196,6 +4196,7 @@ export default {
     historyCsv: "Download CSV",
     fleetHistoryCsv: "Download maintenance history CSV",
     historyCsvForPrinter: "Download history CSV for {{printer}}",
+    recentPrinterHistory: "The latest 50 resets for this printer. The complete history is available in the CSV.",
     historyPrintHours: "{{hours}} print hours",
     resetDescription: "Reset the maintenance counter for “{{task}}”?",
     resetNote: "Optional note",
@@ -6205,6 +6206,7 @@ export default {
       scope: "Applies to jobs that PrintOps starts for a known account. VP proxy connections and already running prints are outside this rule.",
       restricted: "The job account is not permitted to use a required material.",
       unverified: "The material for this plate or feed could not be verified.",
+      pinnedSpoolUnavailable: "The selected inventory spool needs to be confirmed in an AMS slot.",
     },
     form: {
       groupName: 'Group Name',
