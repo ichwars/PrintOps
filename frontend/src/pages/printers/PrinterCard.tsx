@@ -1,5 +1,5 @@
 import { externalHotend, externalSlotIndex } from '../../utils/trayIds';
-import { ams3hDryerGridColumns, ams3hSlotGridPlacement, amsUnitSlotCount, isAms3hUnit, isAms3pUnit, rackExternalLabel } from '../../utils/amsHelpers';
+import { ams3hSlotGridPlacement, amsUnitSlotCount, isAms3hUnit, isAms3pUnit, rackExternalLabel } from '../../utils/amsHelpers';
 import { auxiliaryFanItems, usesExhaustFanLabel } from './printer-fans';
 import { createAmsSlotActions } from './PrinterCardAmsActions';
 import { computePopoverPosition } from '../../utils/popoverPosition';
@@ -29,6 +29,7 @@ import { MODELS_WITH_CHAMBER_FAN, getStatusDisplay, mapModelCode } from './print
 import { CoverImage, DualNozzleHoverCard, HeaterTemperatureReadings, HeaterThermometer, HumidityIndicator, NozzleBadge, NozzleIcon, NozzleRackCard, NozzleSlotHoverCard, PrinterConnectionIndicator, PrinterPauseDetails, TemperatureIndicator } from './printer-card-visuals';
 import { IndicatorControlPopover, NozzleTemperatureControlBox } from './printer-toolbar';
 import { RackAmsUnloadAllButton } from './RackAmsUnloadAllButton';
+import { Ams3hDryerDecoration, Ams3hDryerExternalFeed } from './Ams3hDryer';
 import { AmsNameHoverCard } from './AmsNameHoverCard';
 import { DRYING_POPOVER_ESTIMATED_HEIGHT, DRYING_POPOVER_WIDTH } from './printer-card-constants';
 import { formatKValue, getEmptySlotKind } from './printer-card-utils';
@@ -1496,11 +1497,6 @@ return (
                       const cardAms3p = isAms3pUnit(ams);
                       const rackColumns = cardAms3h ? 10 : cardAms3p ? 8 : 0;
                       const ams3hDrySlots = cardAms3h ? (ams.dryer_slots ?? []) : [];
-                      const ams3hDryer = cardAms3h ? ams3hDryerGridColumns(ams3hDrySlots) : null;
-                      const ams3hDryerActive = ams.dry_time > 0 || (ams.dry_status >= 1 && ams.dry_status <= 4);
-                      const ams3hDryerTitle = ams3hDrySlots.length === 2
-                        ? t('printers.drying.ams3hDryerSlots', { a: ams3hDrySlots[0] + 1, b: ams3hDrySlots[1] + 1 })
-                        : undefined;
                       const ams3hDryerTrays = ams3hDrySlots
                         .map((slotIdx) => trayForSlot(ams.tray, slotIdx))
                         .filter((tray): tray is AMSTray => tray !== undefined);
@@ -1629,26 +1625,7 @@ return (
                             )}
                             {/* Slots grid: 4 columns - always render 4 slots (nine on the AMS 3H) */}
                             <div className="grid w-full gap-1" style={rackColumns ? rackGrid(rackColumns) : { gridTemplateColumns: 'repeat(4, minmax(3.5rem, 1fr))' }}>
-                              {ams3hDryer && (
-                                <div
-                                  aria-hidden="true"
-                                  data-testid="ams3h-dryer"
-                                  className={`rounded-lg pointer-events-none transition-colors ${ams3hDryerActive ? 'bg-amber-500/15 ring-1 ring-amber-500/40' : 'bg-bambu-dark-tertiary/60'}`}
-                                  style={{ gridRow: 1, gridColumn: `${ams3hDryer.start} / ${ams3hDryer.end}`, margin: '-0.125rem' }}
-                                />
-                              )}
-                              {ams3hDryer?.info != null && (
-                                <div
-                                  title={ams3hDryerTitle}
-                                  data-testid="ams3h-dryer-info"
-                                  className="flex flex-col items-center justify-center gap-0.5 text-[length:var(--pc-t9,9px)] leading-none text-bambu-gray"
-                                  style={{ gridRow: 1, gridColumn: `${ams3hDryer.info} / span 1` }}
-                                >
-                                  <Flame className={`w-[var(--pc-i3,0.75rem)] h-[var(--pc-i3,0.75rem)] ${ams3hDryerActive ? 'text-amber-500 dark:text-amber-400' : 'text-bambu-gray'}`} />
-                                  {ams.dryer_humidity != null && <span>{ams.dryer_humidity}%</span>}
-                                  {ams.dryer_temp != null && <span>{Math.round(ams.dryer_temp)}°</span>}
-                                </div>
-                              )}
+                              {cardAms3h && <Ams3hDryerDecoration ams={ams} slots={ams3hDrySlots} />}
                               {slotIndexes.map((slotIdx) => {
                                 // Find tray data for this slot (may be undefined if data incomplete)
                                 // Use array index if available, as tray.id may not always be set
@@ -1656,6 +1633,9 @@ return (
                                 const hasFillLevel = tray?.tray_type && tray.remain >= 0;
                                 const isEmpty = !tray?.tray_type;
                                 const emptyKind = getEmptySlotKind(tray);
+                                const dryerFeed = emptyKind === 'physical' && ams3hDrySlots.includes(slotIdx)
+                                  ? status.vt_tray.find(input => input.id != null && externalHotend(input.id) === slotIdx && input.tray_type)
+                                  : undefined;
                                 // Check if this is the currently loaded tray
                                 // Global tray ID = ams.id * 4 + slot index (for standard AMS, utils/trayIds)
                                 const globalTrayId = getGlobalTrayId(ams.id, slotIdx, false, ams.ams_type);
@@ -1806,7 +1786,9 @@ return (
                                       </div>
                                     )}
                                     {/* Hover card wraps only the visual content */}
-                                    {filamentData ? (
+                                    {dryerFeed?.id != null ? (
+                                      <Ams3hDryerExternalFeed tray={dryerFeed} inputId={dryerFeed.id} slotNumber={slotIdx + 1} />
+                                    ) : filamentData ? (
                                       <FilamentHoverCard
                                         data={filamentData}
                                         actions={renderAmsSlotActions({

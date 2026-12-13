@@ -221,6 +221,28 @@ describe('PrintersPage - H3C AMS 3H', () => {
     expect(slots[8]).toHaveTextContent('PETG');
   });
 
+  it('shows the corresponding external feed inside an empty AMS 3H dryer slot', async () => {
+    const inputs = emptyInputs.map((input) => {
+      if (input.id === 248) return { ...tray(248, 'D33C84FF'), tray_type: 'TPU' };
+      if (input.id === 250) return { ...tray(250, '0066FFFF'), tray_type: 'ABS' };
+      return input;
+    });
+    server.use(http.get('/api/v1/printers/:id/status', () => HttpResponse.json({
+      ...h3cStatus,
+      vt_tray: inputs,
+      ams: [{ ...ams3h, dry_time: 997, dry_status: 2, dryer_humidity: 68, dryer_temp: 76 }],
+    })));
+
+    render(<PrintersPage />);
+
+    const dryerFeed = await screen.findByTestId('ams3h-dryer-external-feed');
+    expect(within(dryerFeed).getByText('TPU')).toBeInTheDocument();
+    expect(within(dryerFeed).getByText('Ext-8')).toBeInTheDocument();
+    expect(within(dryerFeed).queryByRole('button')).not.toBeInTheDocument();
+    expect(screen.getAllByText('TPU')).toHaveLength(2);
+    expect(screen.getAllByText('ABS')).toHaveLength(1);
+  });
+
   it('names an external input Ext-n in its Configure dialog', async () => {
     const inputs = emptyInputs.map((vt) => (vt.id === 250 ? { ...tray(250, 'FF0000FF'), tray_type: 'PETG' } : vt));
     server.use(http.get('/api/v1/printers/:id/status', () => HttpResponse.json({ ...h3cStatus, vt_tray: inputs })));
