@@ -113,10 +113,10 @@ Entscheidung und ihre Regelversion bleiben nachvollziehbar.
 
 ## E-Rechnung
 
-Rechnungsfähige Dokumentarten können XRechnung oder ZUGFeRD-XML erzeugen. Vor
-der Ausstellung wird zuerst das kanonische Rechnungsmodell mathematisch
-geprüft, danach XML-Schema und Geschäftsregeln vollständig offline validiert.
-PrintOps bündelt und protokolliert folgende Regelstände:
+Rechnungsfähige Dokumentarten lassen sich als XRechnung oder ZUGFeRD ausstellen.
+Vor der Ausstellung prüft PrintOps das kanonische Rechnungsmodell mathematisch
+und validiert das XML-Schema sowie die Geschäftsregeln offline. PrintOps bündelt
+und protokolliert die folgenden Regelstände.
 
 - EN 16931 Validation Artefacts `1.3.16`
 - XRechnung `3.0.2`, Validator-Bundle `2026-01-31`
@@ -166,10 +166,17 @@ inhaltsadressierter Base64-Form auf. PrintOps verweigert diese Sicherung, wenn
 das Ziel-Repository nicht als privat bestätigt werden kann. Supportpakete
 nehmen diese fachlichen Belege und unnötige personenbezogene Inhalte nicht auf.
 
-## Bewusste Abgrenzung
+<a name="bewusste-abgrenzung"></a>
 
-PDF-Layout, visuelle Formatgestaltung und Dokumentvorschau sind nicht Teil
-dieser Ausbaustufe. Ebenfalls nicht enthalten ist der automatische Transport
-über Peppol, E-Mail oder ein Buchhaltungssystem. PrintOps erzeugt, prüft,
-speichert und exportiert die strukturierte E-Rechnung; Versand und visuelle
-Ausgabe werden separat umgesetzt.
+## PDF-Layout und Versand
+
+Unter **Einstellungen → Auftragsverwaltung → Format & Vorschau** bearbeitest du
+versionierte Beleglayouts und prüfst die mehrseitige PDF-Vorschau. PrintOps
+erzeugt die endgültigen PDFs als PDF/A-3u.
+
+- Bei **ZUGFeRD** ist das PDF mit eingebettetem, validiertem XML das Original.
+- Bei **XRechnung** ist das XML das Original. Das PDF ist eine separate
+  Ansichtskopie.
+
+Lade den ausgestellten Beleg für den Versand herunter. Für Peppol, E-Mail oder
+die Übergabe an ein Buchhaltungssystem verwendest du die exportierte Datei.
