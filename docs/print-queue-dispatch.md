@@ -42,7 +42,10 @@ Filamentzuführung. Zwei erforderliche Slots erhalten verschiedene Spulen.
 „Farbe zwingend zuordnen“ verlangt die genaue Farbe und, soweit beide Seiten sie
 melden, dieselbe Filamentvariante. Ein gleiches Grundmaterial in einer anderen
 Farbe genügt dann nicht. Ohne diese Vorgabe gelten weiterhin die vorhandenen
-Farbpräferenzen und Materialäquivalenzen.
+Farbpräferenzen und Materialäquivalenzen. Meldet das zugeordnete AMS-Fach nach
+dem Datei-Upload eine abweichende Farbe, bleibt der Auftrag vor dem Druckstart
+in der Warteschlange und nennt das benötigte Filament. Nach dem Wechsel auf
+die passende Spule kann der Auftrag über **Druck starten** erneut geprüft werden.
 
 Für einen Modellauftrag werden passende Drucker vor der Zuweisung geprüft.
 Ein Drucker mit genügend erfasstem Filament wird einem passenden Drucker mit zu
