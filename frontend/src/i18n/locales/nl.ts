@@ -5064,6 +5064,7 @@ export default {
     preheatTargetOverride: "Kamerdoel overschrijven (°C, leeg = filamentstandaard)",
     plateClear: "Bevestiging plaat vrij",
     requirePlateClear: "Bevestiging vereisen dat plaat vrij is",
+    plateClearUseAppSetting: 'App-instelling gebruiken',
     requirePlateClearDescription: "Wanneer ingeschakeld wacht de scheduler op een bevestiging per printer dat de plaat vrij is voordat afdrukken uit de wachtrij starten op printers met voltooide taken. Als je dit uitschakelt, worden ook de plaatstatusbadge en de knop \"Plaat als leeg markeren\" op printerkaarten verborgen.",
     gcodeInjection: "G-code-injectie",
     gcodeInjectionDescription: "Configureer aangepaste G-code die aan het begin en/of einde van afdrukken wordt ingevoegd voor automatische afdruksystemen zoals Farmloop, SwapMod, AutoClear en Printflow 3D. Fragmenten worden per printermodel ingesteld en toegepast wanneer \"G-code injecteren\" is ingeschakeld op een wachtrij-item.",

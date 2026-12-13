@@ -6,6 +6,7 @@ All notable changes to PrintOps will be documented in this file.
 
 ### Added
 
+- Set the plate-clear confirmation requirement per printer, or inherit the app setting. [#449](https://github.com/ichwars/PrintOps/issues/449)
 - On an idle H3C, unload the occupied hotends of one AMS 3H from the printer card after confirmation. The printer prompts you to pull the filament back by hand. [#470](https://github.com/ichwars/PrintOps/issues/470)
 - The P3C shows the seven AMS 3P slots in two rows on the printer card and supports confirmed per-slot and bulk filament changes. Follow the printer prompt to feed or pull filament by hand. [#313](https://github.com/ichwars/PrintOps/issues/313)
 - Add a second filament for support interfaces when slicing a supported single-plate, single-filament 3MF. PrintOps saves the slice separately and preserves the source. [#437](https://github.com/ichwars/PrintOps/issues/437)

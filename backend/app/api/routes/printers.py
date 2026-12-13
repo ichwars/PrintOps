@@ -34,6 +34,7 @@ from backend.app.schemas.printer import (
     WLEDPresetListRequest,
     WLEDPresetTestRequest,
 )
+from backend.app.services import plate_clear
 from backend.app.services.bambu_ftp import (
     RECOVERY_DOWNLOAD_MAX_TIMEOUT,
     DownloadDeadlineExceeded,
@@ -114,7 +115,7 @@ async def list_printers(
 @router.post("/", response_model=PrinterResponse)
 async def create_printer(
     printer_data: PrinterCreate,
-    _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_CREATE),
+    actor: User | None = RequirePermissionIfAuthEnabled(Permission.PRINTERS_CREATE),
     db: AsyncSession = DB_SESSION,
 ):
     """Add a new printer.
@@ -150,10 +151,13 @@ async def create_printer(
             },
         )
 
+    if printer_data.require_plate_clear is not None:
+        await _require_plate_clear_configuration(actor, db)
     printer = Printer(**printer_data.model_dump())
     db.add(printer)
     await db.commit()
     await db.refresh(printer)
+    plate_clear.set_override(printer.id, printer.require_plate_clear)
 
     from backend.app.services.plate_detection import remove_printer_references
 
@@ -308,11 +312,16 @@ async def get_printer(
     return _serialize_printer(printer, include_secret=include_secret)
 
 
+async def _require_plate_clear_configuration(actor: User | None, db: AsyncSession) -> None:
+    if await is_auth_enabled(db) and (actor is None or not actor.has_permission(Permission.PRINTERS_CLEAR_PLATE)):
+        raise HTTPException(403, "Missing permission: printers:clear_plate")
+
+
 @router.patch("/{printer_id}", response_model=PrinterResponse)
 async def update_printer(
     printer_id: int,
     printer_data: PrinterUpdate,
-    _=RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_UPDATE),
+    actor: User | None = RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_UPDATE),
     db: AsyncSession = DB_SESSION,
     _drying_guard=Depends(printer_operation_guard, scope="function"),
 ):
@@ -323,6 +332,8 @@ async def update_printer(
         raise HTTPException(404, "Printer not found")
 
     update_data = printer_data.model_dump(exclude_unset=True)
+    if "require_plate_clear" in update_data and update_data["require_plate_clear"] != printer.require_plate_clear:
+        await _require_plate_clear_configuration(actor, db)
 
     effective_model = update_data.get("model", printer.model)
     effective_model_code = update_data.get("model_code", printer.model_code)
@@ -353,6 +364,7 @@ async def update_printer(
 
     await db.commit()
     await db.refresh(printer)
+    plate_clear.set_override(printer.id, printer.require_plate_clear)
 
     if proxy_target_changed:
         from backend.app.services.virtual_printer import virtual_printer_manager
@@ -363,7 +375,7 @@ async def update_printer(
             logger.exception("Could not synchronize virtual printers after updating printer %s", printer_id)
 
     # Reconnect if connection settings changed
-    if "wled_config" in update_data:
+    if "wled_config" in update_data or "require_plate_clear" in update_data:
         wled_manager.configure_printer(printer_id, printer.wled_config)
         state = printer_manager.get_status(printer_id)
         if state and printer.is_active:
@@ -499,6 +511,7 @@ async def delete_printer(
     await clear_legacy_virtual_printer_target(db, deleting=printer_id)
     await db.delete(printer)
     await db.commit()
+    plate_clear.set_override(printer_id, None)
 
     for plug_id, plug_type in plugs:
         forget_deleted_smart_plug(plug_id, plug_type)

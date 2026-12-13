@@ -87,7 +87,7 @@ FILE_ALLOWLIST = {
     "backend/app/main.py": 6511,
     "backend/app/services/bambu_mqtt.py": 5368,
     "backend/app/services/notification_service.py": 1898,
-    "backend/app/services/print_scheduler.py": 3190,
+    "backend/app/services/print_scheduler.py": 3187,
     "backend/tests/integration/test_mfa_api.py": 5084,
     "backend/tests/integration/test_printers_api.py": 4021,
     "backend/tests/unit/services/test_bambu_mqtt.py": 6568,
@@ -131,7 +131,7 @@ FUNCTION_ALLOWLIST = {
     "backend/app/services/bambu_mqtt.py::_handle_ams_data": 374,
     "backend/app/services/bambu_mqtt.py::_update_state": 1075,
     "backend/app/services/printer_manager.py::printer_state_to_dict": 139,
-    "backend/app/services/print_scheduler.py::check_queue": 420,
+    "backend/app/services/print_scheduler.py::check_queue": 414,
     "backend/app/services/usage_tracker.py::_track_from_3mf": 486,
 }
 

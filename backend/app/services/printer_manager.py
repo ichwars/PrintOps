@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.models.printer import Printer
+from backend.app.services import plate_clear
 from backend.app.services.bambu_mqtt import BambuMQTTClient, MQTTLogEntry, PrinterState, get_stage_name
 from backend.app.services.drying_cycle import DryingCycleEnd
 from backend.app.services.pause_eta import next_pause
@@ -487,9 +488,14 @@ class PrinterManager:
 
         try:
             async with async_session() as db:
-                result = await db.execute(select(Printer.id).where(Printer.awaiting_plate_clear.is_(True)))
-                ids = {row[0] for row in result.all()}
+                rows = (
+                    await db.execute(select(Printer.id, Printer.awaiting_plate_clear, Printer.require_plate_clear))
+                ).all()
+                ids = {pid for pid, pending, _ in rows if pending}
                 self._awaiting_plate_clear = ids
+                plate_clear.load_overrides(
+                    {pid: requirement for pid, _, requirement in rows if requirement is not None}
+                )
                 if ids:
                     logger.info("Loaded %d printer(s) awaiting plate-clear acknowledgment: %s", len(ids), sorted(ids))
         except Exception as e:

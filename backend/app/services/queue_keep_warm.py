@@ -11,6 +11,7 @@ from sqlalchemy.orm import selectinload
 
 from backend.app.core.config import settings
 from backend.app.models.print_queue import PrintQueueItem
+from backend.app.services import plate_clear
 from backend.app.services.automatic_drying_state import pending_reserved
 from backend.app.services.drying_ownership import has_drying_reservation, printer_operation
 from backend.app.services.preheat_chamber import derive_chamber_target, normalize_filament_type, observed_tray_materials
@@ -177,7 +178,7 @@ class QueueKeepWarm:
     async def refresh(self, scheduler, db, items, dispatch_ids, interlocked, require_plate_clear, manager):
         enabled = await scheduler._get_bool_setting(db, "queue_keep_bed_warm", default=False)
         preheat = await scheduler._get_bool_setting(db, "preheat_enabled", default=False) if enabled else False
-        gate = enabled and preheat and require_plate_clear
+        gate = enabled and preheat
         heads = {}
         for item in items:
             if item.printer_id and item.printer_id not in heads:
@@ -195,6 +196,7 @@ class QueueKeepWarm:
             selected = head is not None and head.id == lease.item_id and head.id in dispatch_ids
             if (
                 not gate
+                or not plate_clear.applies(pid, require_plate_clear)
                 or not head
                 or head.id != lease.item_id
                 or pid in interlocked
@@ -210,13 +212,14 @@ class QueueKeepWarm:
         for pid, identity in list(self.expired.items()):
             if pid not in heads or heads[pid].id != identity:
                 self.expired.pop(pid)
-        if not gate:
+        if not gate or not any(plate_clear.applies(pid, require_plate_clear) for pid in heads):
             return
         minutes = max(1, min(30, await scheduler._get_int_setting(db, "queue_keep_warm_max_minutes", default=10)))
         targets = await scheduler._get_preheat_filament_targets(db)
         for pid, head in heads.items():
             if (
-                pid in interlocked
+                not plate_clear.applies(pid, require_plate_clear)
+                or pid in interlocked
                 or pid in self.expired
                 or head.id in dispatch_ids
                 or self.drying_reserved(scheduler, manager, pid)

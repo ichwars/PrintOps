@@ -211,3 +211,7 @@ When a touchscreen-started print reports its complete 3MF filename as the job
 name, PrintOps tries that file first and can match its existing live archive.
 A model title that merely ends in “.3mf” still receives the appropriate sliced
 file suffix; the two cases are distinguished by the reported file itself.
+
+## Plate-clear confirmation per printer
+
+Edit a printer and choose **Use app setting**, **Enabled**, or **Disabled** for **Require plate-clear confirmation**. Changing the setting requires permission to confirm a cleared plate. If enabled for that printer, the queue waits for confirmation after a completed or interrupted print, including after a reconnect. The printer card and WLED use the same setting. This preference controls confirmation and does not send any plate-changer command or track its magazine.

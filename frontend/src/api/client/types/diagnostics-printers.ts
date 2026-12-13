@@ -218,6 +218,7 @@ export interface WLEDConnectionInfo {
 
 export interface Printer {
   wled_config?: WLEDConfig | null;
+  require_plate_clear?: boolean | null;
   id: number;
   name: string;
   serial_number: string;
@@ -488,6 +489,7 @@ export interface PrinterStatus {
 
 export interface PrinterCreate {
   wled_config?: WLEDConfig | null;
+  require_plate_clear?: boolean | null;
   name: string;
   serial_number: string;
   ip_address: string;

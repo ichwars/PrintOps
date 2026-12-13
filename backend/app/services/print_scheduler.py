@@ -25,6 +25,7 @@ from backend.app.models.settings import Settings
 from backend.app.models.smart_plug import SmartPlug
 from backend.app.models.spool_assignment import SpoolAssignment
 from backend.app.models.spoolman_slot_assignment import SpoolmanSlotAssignment
+from backend.app.services import plate_clear
 from backend.app.services.archive_plate_estimates import archive_run_estimate
 from backend.app.services.archive_plate_metadata import refresh_archive_plate_metadata
 from backend.app.services.automatic_drying_dispatch import check_auto_drying
@@ -570,13 +571,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
             items, sjf_enabled = await self._pending_queue_items(db)
             self._reset_filament_pass(items)
 
-            # Read plate-clear setting once per queue check. Default MUST be
-            # False to match the schema (SettingsSchema.require_plate_clear
-            # defaults False) and the frontend (toggle + card badge both treat a
-            # missing value as off). When no settings row exists, a True default
-            # here re-enabled the plate-clear gate the UI showed as disabled,
-            # blocking dispatch to FINISH-state printers forever with no UI path
-            # to clear it (#1865).
+            # Match the schema and UI when no global plate-clear setting is stored (#1865).
             require_plate_clear = await self._get_bool_setting(db, "require_plate_clear", default=False)
 
             if not items:
@@ -1043,7 +1038,9 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
             if required is not None:
                 printers.sort(key=lambda p: known_nozzle_mismatch(required, printer_manager.get_status(p.id), model))
             for printer in printers:
-                if printer_manager.is_connected(printer.id) or (require_plate_clear and printer.awaiting_plate_clear):
+                if printer_manager.is_connected(printer.id) or (
+                    plate_clear.applies(printer.id, require_plate_clear) and printer.awaiting_plate_clear
+                ):
                     continue
                 # Only the next, connected match can verify the loaded filament, colour and quantity.
                 if item.require_previous_success and not await self._check_previous_success(
@@ -1921,7 +1918,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
         # job — even if the printer currently reports IDLE. After Auto Off cycles the
         # printer, it boots back into IDLE with no memory of the previous finish; without
         # the persisted awaiting flag we'd bypass the confirmation prompt (#961).
-        if require_plate_clear and printer_manager.is_awaiting_plate_clear(printer_id):
+        if plate_clear.applies(printer_id, require_plate_clear) and printer_manager.is_awaiting_plate_clear(printer_id):
             logger.debug(
                 "Printer %d: not idle — awaiting plate-clear acknowledgment (state=%s)",
                 printer_id,

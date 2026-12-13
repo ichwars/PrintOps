@@ -79,7 +79,7 @@ export function PreheatSettingsCard({ settings, onChange }: Props) {
             checked={settings.queue_keep_bed_warm ?? false}
             onCheckedChange={(checked) => onChange('queue_keep_bed_warm', checked)}
             label={t('settings.queueKeepBedWarm')}
-            disabled={!settings.preheat_enabled || !settings.require_plate_clear}
+            disabled={!settings.preheat_enabled}
             helperText={<span className="text-table-secondary">{t('settings.queueKeepBedWarmDesc')}</span>}
           />
           <NumberField
@@ -89,7 +89,7 @@ export function PreheatSettingsCard({ settings, onChange }: Props) {
             max={30}
             value={settings.queue_keep_warm_max_minutes ?? 10}
             onChange={(event) => onChange('queue_keep_warm_max_minutes', Math.max(1, Math.min(30, parseInt(event.target.value, 10) || 10)))}
-            disabled={!settings.queue_keep_bed_warm || !settings.preheat_enabled || !settings.require_plate_clear}
+            disabled={!settings.queue_keep_bed_warm || !settings.preheat_enabled}
             helperText={<span className="text-table-secondary">{t('settings.queueKeepWarmMinutesHelp')}</span>}
           />
         </div>

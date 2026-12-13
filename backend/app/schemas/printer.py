@@ -129,6 +129,7 @@ class PrinterBase(BaseModel):
 
     location: str | None = None  # Group/location name
     auto_archive: bool = True
+    require_plate_clear: bool | None = None
     external_camera_url: str | None = None
     external_camera_type: str | None = None  # "mjpeg", "rtsp", "snapshot", "usb"
     external_camera_enabled: bool = False
@@ -183,6 +184,7 @@ class PrinterUpdate(IgnoresNullForRequiredColumns):
     location: str | None = None
     is_active: bool | None = None
     auto_archive: bool | None = None
+    require_plate_clear: bool | None = None
     print_hours_offset: float | None = None
     external_camera_url: str | None = None
     external_camera_type: str | None = None
