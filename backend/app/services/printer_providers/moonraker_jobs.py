@@ -80,11 +80,15 @@ class MoonrakerJobClient:
             raise ProviderError("start_not_authorized")
         await self._send_command("start", params={"filename": path})
 
-    async def control(self, path: str, action: JobControl) -> None:
+    async def control(
+        self, path: str, action: JobControl, *, authorize: Callable[[], Awaitable[None]] | None = None
+    ) -> None:
         self._check_path(path)
         state, filename, _ = await self.observe_job()
         if filename != path or state not in _CONTROL_STATES[action]:
             raise ProviderError("different_device_job")
+        if authorize is not None:
+            await authorize()
         await self._send_command(action)
 
     async def observe_job(self) -> tuple[str, str, bool]:

@@ -203,7 +203,9 @@ class OctoPrintClient:
             return finished_at
         return None
 
-    async def control(self, path: str, action: OctoPrintControl) -> None:
+    async def control(
+        self, path: str, action: OctoPrintControl, *, authorize: Callable[[], Awaitable[None]] | None = None
+    ) -> None:
         self._check_path(path)
         snapshot = await self.observe()
         allowed = {"pause": ("printing",), "resume": ("paused",), "cancel": ("printing", "paused")}
@@ -213,6 +215,8 @@ class OctoPrintClient:
         ):
             raise ProviderError("different_device_job")
         payload = {"command": "cancel"} if action == "cancel" else {"command": "pause", "action": action}
+        if authorize is not None:
+            await authorize()
         await self._command("api/job", payload)
 
     async def _get(self, endpoint: str) -> dict:

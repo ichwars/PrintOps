@@ -1,5 +1,6 @@
 """Run the queue through a simulated host that reports exact local file evidence."""
 
+import asyncio
 import json
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
@@ -22,6 +23,7 @@ from backend.app.models.user import User
 from backend.app.services.printer_providers import monitor, transport
 from backend.app.services.printer_providers.beta import OCTOPRINT_BETA_KEY
 from backend.app.services.printer_providers.observation import PrinterObservation
+from backend.app.services.printer_providers.octoprint import OctoPrintClient
 from backend.app.services.provider_print_reconciliation import reconcile_provider_attempt
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.integration]
@@ -281,3 +283,48 @@ async def test_terminal_notice_completes_only_the_observed_attempt(
         assert (await db.get(PrintQueueItem, queue_id)).status == "cancelled"
         run = (await db.scalars(select(PrintLogEntry).where(PrintLogEntry.provider_attempt_id == attempt_id))).one()
         assert run.status == "cancelled"
+
+
+@pytest.mark.parametrize("test_engine", ["file"], indirect=True)
+async def test_revocation_during_control_status_read_blocks_command(
+    async_client, test_engine, staged_octoprint, monkeypatch
+):
+    headers, _, route = staged_octoprint
+    sessions = async_sessionmaker(test_engine, expire_on_commit=False)
+    host = SimulatedOctoPrint(sessions)
+    monkeypatch.setattr(transport, "printer_http_client", host.client)
+    result = await async_client.post(route + "/start", headers=headers, json={"plate_confirmed": True})
+    assert result.status_code == 409 and result.json()["detail"]["code"] == "unreachable"
+    async with sessions() as db:
+        attempt = await db.scalar(select(ProviderDispatchAttempt))
+        attempt_id, printer_id, digest = attempt.id, attempt.printer_id, attempt.profile_sha256
+    host.job_state, host.job_path = "Printing", host.path
+    async with host.client() as client:
+        assert await reconcile_provider_attempt(sessions, client, attempt_id) == DispatchPhase.PRINTING
+
+    read = asyncio.Event()
+    proceed = asyncio.Event()
+    original = OctoPrintClient.observe
+
+    async def hold_status(client):
+        result = await original(client)
+        read.set()
+        await proceed.wait()
+        return result
+
+    monkeypatch.setattr(OctoPrintClient, "observe", hold_status)
+    pause = asyncio.create_task(async_client.post(route + "/controls/pause", headers=headers))
+    try:
+        await asyncio.wait_for(read.wait(), 3)
+        response = await async_client.put(
+            f"/api/v1/printer-previews/{printer_id}/gcode-profile/approval",
+            headers=headers,
+            json={"profile_sha256": digest, "approved": False},
+        )
+        assert response.status_code == 200 and response.json()["approved"] is False
+    finally:
+        proceed.set()
+        result = await asyncio.wait_for(pause, 3)
+
+    assert result.status_code == 409 and result.json()["detail"]["code"] == "different_device_job"
+    assert not host.controls

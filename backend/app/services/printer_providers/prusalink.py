@@ -287,7 +287,14 @@ class PrusaLinkClient:
             return "completed"
         return "stopped" if state == "STOPPED" else None
 
-    async def control(self, expected_job_id: int, action: PrusaLinkControl, *, expected_file: PrusaLinkUsbFile) -> None:
+    async def control(
+        self,
+        expected_job_id: int,
+        action: PrusaLinkControl,
+        *,
+        expected_file: PrusaLinkUsbFile,
+        authorize: Callable[[], Awaitable[None]] | None = None,
+    ) -> None:
         if _job_id(expected_job_id) is None:
             raise ProviderError("different_device_job")
         snapshot = await self.observe()
@@ -300,6 +307,8 @@ class PrusaLinkClient:
         path = f"api/v1/job/{expected_job_id}"
         method = "DELETE" if action == "cancel" else "PUT"
         endpoint = path if action == "cancel" else f"{path}/{action}"
+        if authorize is not None:
+            await authorize()
         async with stream_response(
             self._client,
             self._target,

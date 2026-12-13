@@ -298,6 +298,24 @@ async def control_active_raw_job(
             raise ProviderError("different_device_job")
         target = PrinterTarget(preview.url, preview.address)
         key = _provider_key(preview)
+
+    async def authorize() -> None:
+        # The device status read may have outlasted the approval. Serialize
+        # admission of the command with profile revocation after that read.
+        async with printer_preview_monitor.activation_lock, sessions() as db:
+            approved = await db.scalar(
+                select(PrinterPreview.approved_dispatch_profile_sha256)
+                .join(ProviderDispatchAttempt, ProviderDispatchAttempt.printer_id == PrinterPreview.printer_id)
+                .where(
+                    ProviderDispatchAttempt.id == attempt.id,
+                    ProviderDispatchAttempt.phase.in_((DispatchPhase.PRINTING, DispatchPhase.PAUSED)),
+                    PrinterPreview.provider == attempt.provider,
+                    PrinterPreview.approved_dispatch_profile_sha256 == attempt.profile_sha256,
+                )
+            )
+            if approved is None:
+                raise ProviderError("different_device_job")
+
     if attempt.provider == "prusalink":
         if not attempt.remote_file_alias or not attempt.external_job_id or not attempt.external_job_id.isdecimal():
             raise ProviderError("different_device_job")
@@ -305,12 +323,13 @@ async def control_active_raw_job(
             int(attempt.external_job_id),
             action,
             expected_file=PrusaLinkUsbFile(attempt.remote_path, attempt.remote_file_alias),
+            authorize=authorize,
         )
     elif attempt.provider == "octoprint":
         async with _octoprint_controls.setdefault(printer_id, asyncio.Lock()):
-            await OctoPrintClient(client, target, key).control(attempt.remote_path, action)
+            await OctoPrintClient(client, target, key).control(attempt.remote_path, action, authorize=authorize)
     else:
-        await MoonrakerJobClient(client, target, key).control(attempt.remote_path, action)
+        await MoonrakerJobClient(client, target, key).control(attempt.remote_path, action, authorize=authorize)
     return attempt.id
 
 
