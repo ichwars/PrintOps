@@ -646,7 +646,7 @@ def render_labels(
     if _sheet_layout(template) is not None:
         return _render_sheet_pdf(template, data_list, monochrome, start_position, fields)
     return render_single_label_pages(
-        _SINGLE_LABEL_SIZES_MM[template], data_list, monochrome, fields, title=f"PrintOps spool labels ({template})"
+        label_size_mm(template), data_list, monochrome, fields, title=f"PrintOps spool labels ({template})"
     )
 
 
