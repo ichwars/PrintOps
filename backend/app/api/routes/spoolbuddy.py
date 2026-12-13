@@ -15,6 +15,7 @@ from fastapi import APIRouter, HTTPException
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.app.api.routes.spoolbuddy_load import router as weighed_load_router
 from backend.app.core.auth import RequirePermissionIfAuthEnabled
 from backend.app.core.database import DB_SESSION
 from backend.app.core.permissions import Permission
@@ -49,6 +50,7 @@ from backend.app.services.spoolman import SpoolmanClientError, SpoolmanNotFoundE
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/spoolbuddy", tags=["spoolbuddy"])
+router.include_router(weighed_load_router)
 
 OFFLINE_THRESHOLD_SECONDS = 30
 ONLINE_BROADCAST_INTERVAL_SECONDS = 10

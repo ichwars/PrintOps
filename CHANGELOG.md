@@ -4,6 +4,10 @@ All notable changes to PrintOps will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- SpoolBuddy can assign a recently weighed local spool when it is inserted into a confirmed AMS 2 Pro slot on an H2C. [#469](https://github.com/ichwars/PrintOps/issues/469)
+
 ### Fixed
 
 - Built-in maintenance tasks, durations, and summary counts follow the selected interface language in the status view, settings and dialogs. Custom task names are preserved. [#502](https://github.com/ichwars/PrintOps/issues/502)

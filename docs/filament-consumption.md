@@ -119,6 +119,22 @@ Löschung eines Lagerorts wird bei nicht erreichbarem Spoolman abgewiesen, weil
 seine Belegung nicht geprüft werden kann. Das Zurücksetzen mehrerer
 Verbrauchszähler meldet fehlgeschlagene Einträge und Teilerfolge.
 
+## Gewogene Spule beim Einsetzen zuordnen
+
+Wähle in SpoolBuddy einen verbundenen H2C und speichere eine aktuelle Messung
+für eine noch nicht zugewiesene Spule im integrierten Inventar. Öffne ihre
+Details und wähle **Beim Einsetzen zuordnen**. Nach der AMS-Slotmeldung kannst
+du die Spule in das AMS 2 Pro einsetzen. Ist der Zielslot belegt, nimm die
+Spule nach der Aufforderung zuerst heraus und setze sie wieder ein.
+
+Mindestens ein anderer Slot muss während des Einsetzens als belegt gemeldet
+werden. PrintOps wartet bis zu zwei Minuten auf genau einen geladenen, ungetaggten
+Slot. Der Vorgang lässt sich bis zum Start der Zuweisung abbrechen. Ein
+Verbindungswechsel, ein zweiter Slot, eine bestehende Zuordnung oder laufende
+Trocknung verhindern die automatische Zuordnung. Der Erfolg zeigt den Slot
+und die Rückmeldung zur Konfiguration. Die Geräteabnahme in PrintOps steht
+noch aus. [Getesteter Ablauf auf einem H2C in Bambuddy](https://github.com/maziggy/bambuddy/pull/3774)
+
 ## Archivkosten und einzelne Druckläufe
 
 Die Kosten einer Archivdatei beschreiben einen vollständigen Druck. Während

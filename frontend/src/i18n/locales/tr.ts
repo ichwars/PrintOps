@@ -9651,6 +9651,15 @@ useEmbeddedHint: 'Yukarıdaki profiller yerine tasarımcının ayarlarıyla (duv
 
   // SpoolBuddy Kiosk
   spoolbuddy: {
+    weighedLoad: {
+      reserve: "Takınca ata",
+      waiting: "AMS yuva durumu bekleniyor.",
+      insert: "Tartılan makarayı takın. Yuva doluysa önce makarayı çıkarın.",
+      settling: "AMS yüklemesinin bitmesi bekleniyor.",
+      assigned: "Makara {{slot}} yuvasına atandı.",
+      assignedWithoutPreset: "Makara {{slot}} yuvasına atandı. Profil doğrulanmadı.",
+      failed: "Atama başarısız. Ağırlığı, yazıcıyı ve AMS'yi kontrol edin.",
+    },
     nav: {
       dashboard: 'Gösterge Paneli',
       ams: 'AMS',

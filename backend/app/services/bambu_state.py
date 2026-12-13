@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from backend.app.services.drying_telemetry import DryingTelemetry
 from backend.app.services.material_feed_evidence import MaterialFeedEvidence
+from backend.app.services.weighed_spool_presence import WeighedSpoolPresence
 
 
 @dataclass
@@ -155,6 +156,7 @@ class PrinterState:
     pause_tracking: "PauseTracking | None" = None
     connection_generation: int = 0
     material_feed_evidence: MaterialFeedEvidence = field(default_factory=MaterialFeedEvidence, repr=False)
+    weighed_spool_presence: WeighedSpoolPresence = field(default_factory=WeighedSpoolPresence, repr=False)
     connected: bool = False
     state: str = "unknown"
     plate_detection_paused: bool = False

@@ -1,5 +1,7 @@
 import json
 import logging
+from collections.abc import Awaitable, Callable
+from contextlib import AbstractAsyncContextManager, nullcontext
 from datetime import datetime, timezone
 
 import httpx
@@ -107,7 +109,6 @@ from backend.app.utils.tag_normalization import (
     normalize_tag_uid,
     normalize_tray_uuid,
 )
-from backend.app.utils.tray_ids import external_tray_id
 
 logger = logging.getLogger(__name__)
 
@@ -1873,8 +1874,20 @@ async def assign_spool(
     access: OwnershipAccess = Depends(require_permission_with_key(Permission.INVENTORY_UPDATE)),
 ):
     """Assign a spool to an AMS slot and auto-configure via MQTT."""
+    return await assign_local_spool(data, db, access)
+
+
+async def assign_local_spool(
+    data: SpoolAssignmentCreate,
+    db: AsyncSession,
+    access: OwnershipAccess,
+    *,
+    validate_slot: Callable[[], Awaitable[None]] | None = None,
+    slot_operation: Callable[[], AbstractAsyncContextManager] = nullcontext,
+) -> SpoolAssignmentResponse:
     from backend.app.services.ams_slot_presence import spool_present
     from backend.app.services.printer_manager import printer_manager
+    from backend.app.services.spool_assignment_tray import assignment_tray
 
     if not access.allows_printer(data.printer_id):
         raise HTTPException(404, "Printer not found")
@@ -1886,62 +1899,25 @@ async def assign_spool(
     if spool.archived_at:
         raise HTTPException(400, "Cannot assign an archived spool")
 
-    # 2. Get current AMS tray state for fingerprint + existing filament ID.
-    # Physical presence overrides firmware-specific or cached tray states.
-    # When the bit is absent, retain the existing state fallback.
-    fingerprint_color = None
-    fingerprint_type = None
-    current_tray_info_idx = ""
-    current_tray_sub_brands = ""
-    tray_state: int | None = None
-    slot_presence: bool | None = None
     state = printer_manager.get_status(data.printer_id)
-    if state and state.raw_data:
-        if data.ams_id == 255:
-            # External slot: look up tray from vt_tray by global ID
-            vt_tray = state.raw_data.get("vt_tray") or []
-            ext_id = external_tray_id(data.tray_id)  # 0→254, 1→255, rack 2-8→247-253
-            for vt in vt_tray:
-                if isinstance(vt, dict) and int(vt.get("id", 254)) == ext_id:
-                    slot_presence = spool_present(vt)
-                    fingerprint_color = vt.get("tray_color", "")
-                    fingerprint_type = vt.get("tray_type", "")
-                    current_tray_info_idx = vt.get("tray_info_idx", "")
-                    current_tray_sub_brands = vt.get("tray_sub_brands", "")
-                    raw_state = vt.get("state")
-                    if isinstance(raw_state, int):
-                        tray_state = raw_state
-                    break
-        else:
-            ams_data = state.raw_data.get("ams", {})
-            ams_list = (
-                ams_data.get("ams", [])
-                if isinstance(ams_data, dict)
-                else ams_data
-                if isinstance(ams_data, list)
-                else []
-            )
-            tray = _find_tray_in_ams_data(
-                ams_list,
-                data.ams_id,
-                data.tray_id,
-            )
-            if tray:
-                slot_presence = spool_present(tray)
-                fingerprint_color = tray.get("tray_color", "")
-                fingerprint_type = tray.get("tray_type", "")
-                current_tray_info_idx = tray.get("tray_info_idx", "")
-                current_tray_sub_brands = tray.get("tray_sub_brands", "")
-                raw_state = tray.get("state")
-                if isinstance(raw_state, int):
-                    tray_state = raw_state
+    tray = assignment_tray(state, data.ams_id, data.tray_id)
+    fingerprint_color = tray.get("tray_color", "") if tray else None
+    fingerprint_type = tray.get("tray_type", "") if tray else None
+    current_tray_info_idx = tray.get("tray_info_idx", "") if tray else ""
+    current_tray_sub_brands = tray.get("tray_sub_brands", "") if tray else ""
+    raw_state = tray.get("state") if tray else None
+    tray_state = raw_state if isinstance(raw_state, int) else None
+    slot_presence = spool_present(tray) if tray else None
 
     # 3. Upsert assignment (replace if same printer+ams+tray), under the lock
     # the AMS change handler writes the printer's slots with.
     target = (data.printer_id, data.ams_id, data.tray_id)
-    async with lock_spool_assignment(
-        db, INTERNAL, data.spool_id, target, move=data.move, printer_ids=access.printer_ids
-    ) as old_slots:
+    async with (
+        lock_spool_assignment(
+            db, INTERNAL, data.spool_id, target, move=data.move, printer_ids=access.printer_ids
+        ) as old_slots,
+        slot_operation(),
+    ):
         vacated = [(row.printer_id, row.ams_id, row.tray_id) for row in old_slots]
         for row in old_slots:
             await db.delete(row)
@@ -1954,10 +1930,14 @@ async def assign_spool(
         )
         old = existing.scalar_one_or_none()
         if old:
+            if validate_slot is not None:
+                raise HTTPException(409, "slot_already_assigned")
             await db.delete(old)
             await db.flush()
 
         preset = await resolve_spool_preset(db, spool, data.printer_id)
+        if validate_slot is not None:
+            await validate_slot()
         assignment = SpoolAssignment(
             spool_id=data.spool_id,
             printer_id=data.printer_id,

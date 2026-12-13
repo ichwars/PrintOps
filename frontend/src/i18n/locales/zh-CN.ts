@@ -9695,6 +9695,15 @@ useEmbedded: '使用文件内置设置',
 
   // SpoolBuddy Kiosk
   spoolbuddy: {
+    weighedLoad: {
+      reserve: "装入时分配",
+      waiting: "正在等待 AMS 槽位状态。",
+      insert: "装入已称重的料盘。如果槽位已占用，请先取出料盘。",
+      settling: "正在等待 AMS 装载完成。",
+      assigned: "已将料盘分配到 {{slot}}。",
+      assignedWithoutPreset: "已分配到 {{slot}}。预设尚未确认。",
+      failed: "分配失败。请检查重量、打印机和 AMS。",
+    },
     nav: {
       dashboard: '仪表板',
       ams: 'AMS',

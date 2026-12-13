@@ -9744,6 +9744,15 @@ useEmbedded: 'Datei-eigene Einstellungen verwenden',
 
   // SpoolBuddy Kiosk
   spoolbuddy: {
+    weighedLoad: {
+      reserve: "Beim Einsetzen zuordnen",
+      waiting: "Warte auf die AMS-Slotmeldung.",
+      insert: "Setze die gewogene Spule ein. Wenn der Zielslot belegt ist, nimm die Spule zuerst heraus.",
+      settling: "Warte auf die Bereitschaft des AMS-Slots.",
+      assigned: "Spule {{slot}} zugeordnet.",
+      assignedWithoutPreset: "Spule {{slot}} zugeordnet. Preset nicht bestätigt.",
+      failed: "Keine Zuordnung. Prüfe Wägung, Drucker und AMS.",
+    },
     nav: {
       dashboard: 'Übersicht',
       ams: 'AMS',
