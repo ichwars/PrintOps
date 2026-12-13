@@ -7675,6 +7675,7 @@ export default {
         confirmed: "Brother QL confirmed {{confirmed}} printed.",
         sent: "Sent {{submitted}} labels to Brother QL. Printer confirmed {{confirmed}}.",
         wrongMedia: "The loaded roll differs from the configured Brother QL media.",
+        wrongModel: "The printer reported a different model. Check the Brother QL configuration.",
         busy: "Brother QL is still handling another job.",
         error: "Brother QL reported a problem or stopped responding. Check the printer before trying again.",
       },

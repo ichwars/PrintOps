@@ -5,8 +5,9 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from backend.app.core.auth import create_access_token
+from backend.app.core.auth import create_access_token, generate_api_key
 from backend.app.core.permissions import Permission
+from backend.app.models.api_key import APIKey
 from backend.app.models.group import Group
 from backend.app.models.project import Project
 from backend.app.models.spool import Spool
@@ -22,7 +23,7 @@ SPOOL_ROUTE = "/api/v1/inventory/labels/brother-ql"
 def printer(monkeypatch):
     monkeypatch.setattr(brother_ql.settings, "printops_brother_ql_address", "192.168.35.19")
     monkeypatch.setattr(brother_ql.settings, "printops_brother_ql_media", "DK-11209")
-    transport = AsyncMock(side_effect=lambda printer, job, count: count)
+    transport = AsyncMock(side_effect=lambda printer, job, count, length_mm: count)
     monkeypatch.setattr(brother_ql, "_send", transport)
     return transport
 
@@ -54,6 +55,58 @@ async def test_authorization_and_unknown_targets_rejected_before_transport(async
     assert (
         await async_client.post(SPOOL_ROUTE, json={"spool_ids": list(range(1, 12))}, headers=headers)
     ).status_code == 422
+    printer.assert_not_awaited()
+
+
+async def test_global_label_printer_rejects_scoped_users_and_api_keys(async_client, db_session, printer):
+    await _admin_token(async_client, "brother_global_scope")
+    scoped_user = User(
+        username="brother_scope",
+        allowed_printer_ids=[1],
+        groups=[
+            Group(
+                name="Brother label config and print",
+                permissions=[
+                    Permission.INVENTORY_READ.value,
+                    Permission.INVENTORY_UPDATE.value,
+                    Permission.PROJECTS_READ.value,
+                    Permission.PROJECTS_UPDATE.value,
+                    Permission.SETTINGS_UPDATE.value,
+                ],
+            )
+        ],
+    )
+    api_key, digest, prefix = generate_api_key()
+    db_session.add_all(
+        [
+            scoped_user,
+            APIKey(
+                name="Brother scoped inventory and project key",
+                key_hash=digest,
+                key_prefix=prefix,
+                can_read_status=True,
+                can_manage_inventory=True,
+                can_manage_projects=True,
+                printer_ids=[1],
+                enabled=True,
+            ),
+        ]
+    )
+    await db_session.commit()
+    scoped_headers = {"Authorization": f"Bearer {create_access_token({'sub': scoped_user.username})}"}
+    for headers in (scoped_headers, {"X-API-Key": api_key}, {"Authorization": f"Bearer {api_key}"}):
+        for route, body in (
+            (SPOOL_ROUTE, {"spool_ids": [1]}),
+            ("/api/v1/spoolman/labels/brother-ql", {"spool_ids": [1]}),
+            ("/api/v1/projects/1/label/brother-ql", {}),
+        ):
+            response = await async_client.post(route, json=body, headers=headers)
+            assert response.status_code == 403
+            assert response.json()["detail"] == "printer_scope"
+    response = await async_client.post("/api/v1/settings/label-printer/test", json={}, headers=scoped_headers)
+    assert response.status_code == 403
+    flags = await async_client.get("/api/v1/settings/ui-flags", headers=scoped_headers)
+    assert flags.json()["brother_ql"] is None
     printer.assert_not_awaited()
 
 

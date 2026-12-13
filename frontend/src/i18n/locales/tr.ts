@@ -7592,6 +7592,7 @@ useEmbeddedHint: 'Yukarıdaki profiller yerine tasarımcının ayarlarıyla (duv
         confirmed: "Brother QL, {{confirmed}} etiketin yazdırıldığını doğruladı.",
         sent: "Brother QL yazıcısına {{submitted}} etiket gönderildi. Yazıcı {{confirmed}} etiketi doğruladı.",
         wrongMedia: "Takılı rulo, Brother QL için yapılandırılan malzemeyle eşleşmiyor.",
+        wrongModel: "Yazıcı farklı bir model bildirdi. Brother QL yapılandırmasını kontrol edin.",
         busy: "Brother QL başka bir işi işliyor.",
         error: "Brother QL bir sorun bildirdi veya yanıt vermeyi durdurdu. Tekrar denemeden önce yazıcıyı kontrol edin.",
       },

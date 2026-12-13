@@ -34,6 +34,7 @@ export function BrotherQLPrint({ printer, count, onPrint, disabled = false, test
     },
     onError: (error) => {
       const key = error.message === 'wrong_media' ? 'wrongMedia' :
+        error.message === 'wrong_model' ? 'wrongModel' :
         error.message === 'busy' ? 'busy' : 'error';
       showToast(t(`inventory.labels.brotherQL.${key}`), 'error');
     },

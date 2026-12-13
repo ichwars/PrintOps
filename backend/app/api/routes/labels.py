@@ -20,7 +20,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 from unicodedata import normalize
 
-from fastapi import APIRouter, Depends, HTTPException, Path as ApiPath, Request
+from fastapi import APIRouter, HTTPException, Path as ApiPath, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import select
@@ -30,7 +30,12 @@ from sqlalchemy.orm import selectinload
 from backend.app.api.routes import label_templates, spool_label_scan
 from backend.app.api.routes._spoolman_helpers import _map_spoolman_spool
 from backend.app.api.routes.settings import get_setting
-from backend.app.core.auth import RequirePermission, RequirePermissionIfAuthEnabled, is_auth_enabled
+from backend.app.core.auth import (
+    RequirePermission,
+    RequirePermissionIfAuthEnabled,
+    allowed_printer_ids_for_user,
+    is_auth_enabled,
+)
 from backend.app.core.database import DB_SESSION
 from backend.app.core.permissions import Permission
 from backend.app.models.project import Project
@@ -134,7 +139,9 @@ class DirectLabelResult(BaseModel):
     confirmed: int
 
 
-async def require_brother_printer(db: AsyncSession = DB_SESSION) -> brother_ql.Printer:
+async def _require_brother_printer(db: AsyncSession, user: User | None) -> brother_ql.Printer:
+    if user is None or allowed_printer_ids_for_user(user) is not None:
+        raise HTTPException(403, "printer_scope")
     printer = brother_ql.configured_printer()
     if printer is None or not await is_auth_enabled(db):
         raise HTTPException(409, "disabled")
@@ -153,7 +160,7 @@ async def _print_direct_labels(
     try:
         confirmed = await brother_ql.print_labels(printer, length, labels, fields)
     except brother_ql.PrinterError as exc:
-        status = 409 if exc.code in ("busy", "wrong_media") else 502
+        status = 409 if exc.code in ("busy", "wrong_media", "wrong_model") else 502
         raise HTTPException(status, exc.code) from exc
     return DirectLabelResult(submitted=len(labels), confirmed=confirmed)
 
@@ -463,9 +470,9 @@ async def print_local_spool_labels(
     body: DirectSpoolLabelRequest,
     request: Request,
     db: AsyncSession = DB_SESSION,
-    _: User | None = RequirePermission(Permission.INVENTORY_READ, Permission.INVENTORY_UPDATE),
-    printer: brother_ql.Printer = Depends(require_brother_printer),
+    user: User | None = RequirePermission(Permission.INVENTORY_READ, Permission.INVENTORY_UPDATE),
 ) -> DirectLabelResult:
+    printer = await _require_brother_printer(db, user)
     labels = await _local_spool_label_data(body.spool_ids, request, db)
     fields = DEFAULT_LABEL_FIELDS if body.fields is None else frozenset(body.fields)
     return await _print_direct_labels(printer, body, labels, fields)
@@ -476,9 +483,9 @@ async def print_spoolman_labels(
     body: DirectSpoolLabelRequest,
     request: Request,
     db: AsyncSession = DB_SESSION,
-    _: User | None = RequirePermission(Permission.INVENTORY_READ, Permission.INVENTORY_UPDATE),
-    printer: brother_ql.Printer = Depends(require_brother_printer),
+    user: User | None = RequirePermission(Permission.INVENTORY_READ, Permission.INVENTORY_UPDATE),
 ) -> DirectLabelResult:
+    printer = await _require_brother_printer(db, user)
     labels = await _spoolman_label_data(body.spool_ids, request, db)
     fields = DEFAULT_LABEL_FIELDS if body.fields is None else frozenset(body.fields)
     return await _print_direct_labels(printer, body, labels, fields)
@@ -490,9 +497,9 @@ async def print_project_label(
     body: DirectProjectLabelRequest,
     request: Request,
     db: AsyncSession = DB_SESSION,
-    _: User | None = RequirePermission(Permission.PROJECTS_READ, Permission.PROJECTS_UPDATE),
-    printer: brother_ql.Printer = Depends(require_brother_printer),
+    user: User | None = RequirePermission(Permission.PROJECTS_READ, Permission.PROJECTS_UPDATE),
 ) -> DirectLabelResult:
+    printer = await _require_brother_printer(db, user)
     data = await _project_label_data(project_id, request, db)
     return await _print_direct_labels(printer, body, [data] * body.copies, _PROJECT_LABEL_FIELDS)
 
@@ -500,8 +507,9 @@ async def print_project_label(
 @router.post("/settings/label-printer/test")
 async def test_brother_label_printer(
     body: DirectLabelOptions,
-    _: User | None = RequirePermission(Permission.SETTINGS_UPDATE),
-    printer: brother_ql.Printer = Depends(require_brother_printer),
+    db: AsyncSession = DB_SESSION,
+    user: User | None = RequirePermission(Permission.SETTINGS_UPDATE),
 ) -> DirectLabelResult:
+    printer = await _require_brother_printer(db, user)
     test_label = LabelData(spool_id=0, name="PrintOps", material=printer.media.model, brand=printer.media_name)
     return await _print_direct_labels(printer, body, [test_label], frozenset({"name", "material", "brand"}))

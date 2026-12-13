@@ -7591,6 +7591,7 @@ useEmbeddedHint: 'Esegue lo slicing come impostato dal designer (pareti, riempim
         confirmed: "Brother QL ha confermato la stampa di {{confirmed}} etichette.",
         sent: "{{submitted}} etichette inviate a Brother QL. La stampante ne ha confermate {{confirmed}}.",
         wrongMedia: "Il rotolo caricato non corrisponde al supporto configurato per Brother QL.",
+        wrongModel: "La stampante ha indicato un modello diverso. Controlla la configurazione di Brother QL.",
         busy: "Brother QL sta ancora elaborando un altro lavoro.",
         error: "Brother QL ha segnalato un problema o ha smesso di rispondere. Controlla la stampante prima di riprovare.",
       },

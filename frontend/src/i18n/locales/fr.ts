@@ -7592,6 +7592,7 @@ useEmbeddedHint: 'Découpe comme le concepteur l\'a configuré (parois, rempliss
         confirmed: "Brother QL a confirmé l’impression de {{confirmed}} étiquettes.",
         sent: "{{submitted}} étiquettes envoyées à Brother QL. L’imprimante en a confirmé {{confirmed}}.",
         wrongMedia: "Le rouleau chargé diffère du support configuré pour Brother QL.",
+        wrongModel: "L’imprimante a indiqué un autre modèle. Vérifiez la configuration de Brother QL.",
         busy: "Brother QL traite encore une autre tâche.",
         error: "Brother QL a signalé un problème ou ne répond plus. Vérifiez l’imprimante avant de réessayer.",
       },

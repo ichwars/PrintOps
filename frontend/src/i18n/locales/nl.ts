@@ -7677,6 +7677,7 @@ export default {
         confirmed: "Brother QL heeft {{confirmed}} afgedrukte labels bevestigd.",
         sent: "{{submitted}} labels naar Brother QL verzonden. De printer heeft er {{confirmed}} bevestigd.",
         wrongMedia: "De geplaatste rol komt niet overeen met het ingestelde Brother QL-materiaal.",
+        wrongModel: "De printer meldde een ander model. Controleer de Brother QL-configuratie.",
         busy: "Brother QL verwerkt nog een andere taak.",
         error: "Brother QL heeft een probleem gemeld of reageert niet meer. Controleer de printer voordat je het opnieuw probeert.",
       },

@@ -18,6 +18,7 @@ from backend.app.core.auth import (
     OwnershipAccess,
     RequireAdminIfAuthEnabled,
     RequirePermissionIfAuthEnabled,
+    allowed_printer_ids_for_user,
     caller_is_api_key,
     is_auth_enabled,
     require_energy_cost_update,
@@ -559,7 +560,11 @@ async def get_ui_flags(
         is not None
     )
     printer = configured_printer()
-    result["brother_ql"] = printer.ui_options() if printer and await is_auth_enabled(db) else None
+    result["brother_ql"] = (
+        printer.ui_options()
+        if printer and user is not None and allowed_printer_ids_for_user(user) is None and await is_auth_enabled(db)
+        else None
+    )
     return result
 
 

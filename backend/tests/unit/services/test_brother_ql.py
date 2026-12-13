@@ -90,11 +90,12 @@ def test_config_accepts_only_an_operator_configured_lan_address(monkeypatch, add
     assert brother_ql.configured_printer() is None
 
 
-def _status(*, kind=0, width=62, media=0x0B, length=29, error=0):
+def _status(*, kind=0, width=62, media=0x4B, length=29, model=0x47, phase=0, error=0):
     value = bytearray(32)
     value[:4] = b"\x80\x20\x42\x34"
+    value[4] = model
     value[9:12] = bytes([error, width, media])
-    value[17:19] = bytes([length, kind])
+    value[17:20] = bytes([length, kind, phase])
     return bytes(value)
 
 
@@ -138,7 +139,13 @@ class _PrinterStream:
         (_status(), _status(kind=1), 2, 1, None),
         (b"", b"", 2, 0, None),
         (_status(width=29, length=90), b"", 2, 0, "wrong_media"),
+        (_status(media=0x0B), _status(kind=1), 1, 1, None),
+        (_status(model=0x41), b"", 2, 0, "wrong_model"),
+        (_status(model=0x00), b"", 2, 0, "wrong_model"),
+        (_status(phase=1), b"", 2, 0, "busy"),
+        (_status(kind=6, phase=1), b"", 2, 0, "busy"),
         (_status(error=16), b"", 2, 0, "printer_error"),
+        (b"\x80", b"", 2, 0, "printer_error"),
     ],
 )
 async def test_delivery_checks_media_and_reports_only_confirmed_pages(
@@ -152,13 +159,61 @@ async def test_delivery_checks_media_and_reports_only_confirmed_pages(
 
     monkeypatch.setattr(brother_ql.asyncio, "open_connection", connect)
     monkeypatch.setattr(brother_ql, "_STATUS_TIMEOUT", 0.05)
+    monkeypatch.setattr(brother_ql, "_PRINTER_AVAILABLE_AT", 0.0)
     printer = brother_ql.Printer(IPv4Address("192.168.30.8"), "DK-11209")
     if error is None:
-        assert await brother_ql._send(printer, b"raster", count) == confirmed
+        assert await brother_ql._send(printer, b"raster", count, 29) == confirmed
         assert stream.writes[1:] == [b"raster"]
     else:
         with pytest.raises(brother_ql.PrinterError, match=error):
-            await brother_ql._send(printer, b"raster", count)
+            await brother_ql._send(printer, b"raster", count, 29)
         assert len(stream.writes) == 1
-    assert stream.writes[0] == bytes(400) + b"\x1b@\x1biS"
+    assert stream.writes[0] == b"\x1biS"
     assert stream.closed
+
+
+@pytest.mark.parametrize(("last_delay", "confirmed"), [(3.0, 10), (40.0, 9)])
+async def test_long_roll_has_bounded_deadline_and_retains_partial_counts(monkeypatch, last_delay, confirmed):
+    loop = asyncio.get_running_loop()
+    real_time = loop.time
+    offset = 0.0
+    intervals = iter([3.0] * 9 + [last_delay])
+    printer = brother_ql.Printer(IPv4Address("192.168.30.8"), "DK-22223")
+    initial = _status(width=50, length=0, media=0x4A, model=0x41)
+    printed = _status(width=50, length=0, media=0x4A, model=0x41, kind=1)
+    stream = _PrinterStream(initial, printed * 10)
+    read_status = brother_ql._read_status
+
+    async def connect(*args, **kwargs):
+        return stream.reader, stream
+
+    async def delayed_status(reader, media, first_byte=b""):
+        nonlocal offset
+        if not first_byte:
+            offset += next(intervals)
+            # Let the event loop dispatch its real timeout against virtual time.
+            await asyncio.sleep(0)
+            await asyncio.sleep(0)
+        return await read_status(reader, media, first_byte)
+
+    monkeypatch.setattr(loop, "time", lambda: real_time() + offset)
+    monkeypatch.setattr(brother_ql.asyncio, "open_connection", connect)
+    monkeypatch.setattr(brother_ql, "_read_status", delayed_status)
+    monkeypatch.setattr(brother_ql, "_PRINTER_AVAILABLE_AT", 0.0)
+    assert await brother_ql._send(printer, b"raster", 10, 200) == confirmed
+    assert stream.writes == [b"\x1biS", b"raster"]
+
+
+async def test_partial_confirmation_reserves_printer_until_batch_budget_expires(monkeypatch):
+    stream = _PrinterStream(_status(), _status(kind=1))
+    printer = brother_ql.Printer(IPv4Address("192.168.30.8"), "DK-11209")
+
+    async def connect(*args, **kwargs):
+        return stream.reader, stream
+
+    monkeypatch.setattr(brother_ql.asyncio, "open_connection", connect)
+    monkeypatch.setattr(brother_ql, "_PRINTER_AVAILABLE_AT", 0.0)
+    assert await brother_ql._send(printer, b"raster", 2, 29) == 1
+    with pytest.raises(brother_ql.PrinterError, match="busy"):
+        await brother_ql.print_labels(printer, 29, [LabelData(1, "Project A", "")], DEFAULT_LABEL_FIELDS)
+    assert stream.writes == [b"\x1biS", b"raster"]

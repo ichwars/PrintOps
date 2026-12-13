@@ -25,12 +25,16 @@ fehlender Rollenauswahl ist der Direktdruck deaktiviert.
 Unter **Einstellungen → Lagerverwaltung → Filament** kann ein Konto mit
 `settings:update` ein Testetikett drucken. In den Etikettendialogen für Spulen
 braucht der Direktdruck `inventory:read` und `inventory:update`. Bei
-Projektetiketten gelten `projects:read` und `projects:update`. Für PDF und PNG
-gelten die bisherigen Formate und Berechtigungen.
+Projektetiketten gelten `projects:read` und `projects:update`. Der gemeinsam genutzte Etikettendrucker
+steht angemeldeten Konten mit Zugriff auf alle Drucker zur Verfügung. Für PDF
+und PNG gelten die bisherigen Formate und Berechtigungen.
 
 PrintOps zeigt an, wie viele Etiketten der Drucker bestätigt hat. Einige
 Netzwerkverbindungen liefern keine Bestätigung. Kontrolliere in dem Fall den
-Ausdruck am Drucker, bevor du den Auftrag wiederholst.
+Ausdruck am Drucker, bevor du den Auftrag wiederholst. Bei einem gemeldeten
+abweichenden Modell, einer abweichenden Rolle oder laufendem Druck sendet
+PrintOps keine Etikettendaten. Bei einer Teilbestätigung wartet PrintOps bis zum
+Ende des Zeitbudgets für den laufenden Auftrag, bevor es weitere Daten sendet.
 
 ## English
 
@@ -56,11 +60,15 @@ direct printing.
 Under **Settings → Warehouse & Material → Filament**, a user with
 `settings:update` can print a test label. Spool label dialogs require
 `inventory:read` and `inventory:update` for direct printing. Project labels
-require `projects:read` and `projects:update`. PDF and PNG exports use the
-existing templates and permissions.
+require `projects:read` and `projects:update`. The shared label printer is
+available to signed-in users with access to all printers. PDF and PNG exports
+use the existing templates and permissions.
 
 PrintOps displays how many labels the printer confirmed. Some network setups
-provide no confirmation. Check the physical output before retrying.
+provide no confirmation. Check the physical output before retrying. PrintOps
+withholds label data if the printer reports another model, a different roll or
+an active print. If confirmation is partial, PrintOps waits for the current
+job's time budget before sending more data.
 
 [Bambuddy QL-600 and DK-11209](https://github.com/maziggy/bambuddy/pull/3937) ·
 [Bambuddy QL-820NWB and DK-11201](https://github.com/maziggy/bambuddy/pull/3833) ·
