@@ -12,7 +12,7 @@ Screenshots gehören nicht in das Repository.
 | Integration | [Inhalt von Benachrichtigungen](notification-content.md) | Optionale Einstellungen für Benachrichtigungskanäle |
 | Integration | [Home Assistant MQTT Discovery](home-assistant-discovery.md) | Drucker und AMS automatisch anmelden, Status und Ereignisse auswerten |
 | Authentifizierung | [Administratorzuordnung](authentication/administrator-membership.md) | Rollen, Gruppenmitgliedschaft und Schutz des letzten aktiven Administrators |
-| Authentifizierung | [Azure Entra ID](authentication/entra-id.md) | Einrichtung der OIDC-Anmeldung mit Microsoft Entra ID |
+| Authentifizierung | [Azure Entra ID](authentication/entra-id.md) | OIDC-Anmeldung mit Microsoft Entra ID und standardmäßig verschlüsselte Speicherung des Client-Secrets |
 | Authentifizierung | [Kamerazugriff für HTTP-Clients](authentication/camera-credentials.md) | Snapshot und MJPEG mit begrenzten API-Schlüsselrechten |
 | Bambu Lab | [Preset Sync API](bambu_lab_preset_sync_api.md) | Referenz der beobachteten Cloud-Endpunkte für Preset-Synchronisation |
 | Betrieb | [Docker-Laufzeitsicherheit](docker-runtime-security.md) | Non-Root-Start, PUID/PGID, Capabilities und Volume-Rechte |
@@ -22,7 +22,8 @@ Screenshots gehören nicht in das Repository.
 | Betrieb | [Druckervideos und Timelapse](printer-video-files.md) | Dateiauswahl, Streaming-Downloads und größenabhängiges Zeitbudget beim Archivieren |
 | Betrieb | [Virtual Printer mit Docker / NAT](virtual-printer-docker-networking.md) | Gemeinsame IPv4-Zieladresse für Discovery und FTPS, Port-Mappings und Beispiele |
 | Migration | [Virtual-Printer-FTP-Port](migration-vp-ftp-port.md) | Umstellung des FTP-Ports und erforderliche Migrationsschritte |
-| Aufträge | [Auftragsverwaltung](order-management.md) | Unternehmensprofile, Kundenstammdaten, Berechtigungen und Nummernkreise |
+| Aufträge | [Auftragsverwaltung](order-management.md) | Unternehmensprofile, Kunden und Berechtigungen sowie Kalkulation, Angebote und Auftragsannahme mit Materialreservierungen |
+| Aufträge | [Dokumentverwaltung und E-Rechnung](document-management.md) | Geschäftsdokumente, versionierte PDF-Layouts und Offline-Validierung für XRechnung und ZUGFeRD |
 | Aufträge und Lager | [Lexware Office und Warenlager](lexware-integration.md) | Lesende Anbindung, geprüfte Stammdatenübernahme, Belege, Finanzen und Warenbestände |
 | Lager | [Lagerorte](storage-locations.md) | Datenmodell und Verhalten strukturierter Lagerorte |
 | NFC und Filament | [Mobiler NFC-Ablauf für Fremdspulen](mobile-nfc-spool-workflow.md) | Produktvorschlag für Scan-Link, Smartphone-Tag und AMS-Zuweisung |
