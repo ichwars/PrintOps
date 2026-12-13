@@ -5,7 +5,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from backend.app.api.routes import printers_ams
+from backend.app.api.routes import printers
 from backend.app.services.bambu_mqtt import BambuMQTTClient
 from backend.app.services.printer_status_ams import serialize_ams_state
 
@@ -56,7 +56,7 @@ async def test_manual_rack_commands(
         },
         live_report=True,
     )
-    monkeypatch.setattr(printers_ams.printer_manager, "get_client", lambda _printer_id: device)
+    monkeypatch.setattr(printers, "printer_manager", Mock(get_client=Mock(return_value=device)))
     units, _ = serialize_ams_state(device.state, "N11")
     assert [t["id"] for t in units[0]["tray"] if t["in_hotend"]] == [4]
     assert [t["id"] for t in units[0]["tray"] if t["hotend_installed"]] == [4, 5]
