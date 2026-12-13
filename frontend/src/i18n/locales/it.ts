@@ -6127,6 +6127,7 @@ export default {
       scope: "Si applica ai lavori avviati da PrintOps per un account noto. Le connessioni proxy delle stampanti virtuali e le stampe in corso sono escluse.",
       restricted: "L’account del lavoro non può usare un materiale richiesto.",
       unverified: "Impossibile verificare il materiale per questo piatto o alimentatore.",
+      pinnedSpoolUnavailable: "La bobina selezionata dall’inventario deve essere confermata in uno slot AMS.",
     },
     form: {
       groupName: 'Nome gruppo',

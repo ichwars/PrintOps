@@ -6127,6 +6127,7 @@ export default {
       scope: "適用於 PrintOps 為已知帳號啟動的工作。虛擬印表機代理連線及進行中的列印不受此規則約束。",
       restricted: "此工作帳號無權使用所需材料。",
       unverified: "無法確認此列印板或進料通道的材料。",
+      pinnedSpoolUnavailable: "需要在 AMS 槽位中確認選取的庫存耗材卷。",
     },
     form: {
       groupName: '群組名稱',

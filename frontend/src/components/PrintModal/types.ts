@@ -309,6 +309,7 @@ export interface ScheduleOptionsProps {
 }
 
 export interface FilamentOverrideChoice {
+  inventory_spool_id?: number;
   type: string;
   color: string;
   tray_info_idx?: string;

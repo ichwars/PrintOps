@@ -6142,6 +6142,7 @@ export default {
       scope: "PrintOps’un bilinen bir hesap için başlattığı işlere uygulanır. Sanal yazıcı proxy bağlantıları ve devam eden baskılar bu kuralın kapsamı dışındadır.",
       restricted: "İş hesabı gerekli bir malzemeyi kullanamaz.",
       unverified: "Bu tabla veya besleme için malzeme doğrulanamadı.",
+      pinnedSpoolUnavailable: "Seçilen stok makarası bir AMS yuvasında doğrulanmalıdır.",
     },
     form: {
       groupName: 'Grup Adı',

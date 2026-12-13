@@ -1,5 +1,7 @@
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useQuery } from '@tanstack/react-query';
+import { api } from '../../api/client';
 import { Circle, RotateCcw, Palette } from 'lucide-react';
 import { getColorName } from '../../utils/colors';
 import { canonicalFilamentType } from '../../utils/amsHelpers';
@@ -10,6 +12,7 @@ import { Checkbox, LegacySelect } from '../ui';
 interface FilamentOverrideProps {
   filamentReqs: FilamentReqsData | undefined;
   availableFilaments: Array<{ type: string; color: string; tray_info_idx: string; tray_sub_brands: string; extruder_id: number | null }>;
+  canPickInventorySpool?: boolean;
   overrides: Record<number, FilamentOverrideChoice>;
   onChange: (overrides: Record<number, FilamentOverrideChoice>) => void;
 
@@ -19,8 +22,14 @@ interface FilamentOverrideProps {
   onForceColorMatchChange?: (slotId: number, value: boolean) => void;
 }
 
-const choiceValue = ({ type, color, tray_info_idx, tray_sub_brands }: FilamentOverrideChoice) =>
-  JSON.stringify([type, color, tray_info_idx ?? '', tray_sub_brands ?? '']);
+type SlotChoice = FilamentOverrideChoice & { inventoryLabel?: string };
+
+const choiceValue = ({ type, color, tray_info_idx, tray_sub_brands, inventory_spool_id }: FilamentOverrideChoice) =>
+  JSON.stringify([type, color, tray_info_idx ?? '', tray_sub_brands ?? '', ...(inventory_spool_id === undefined ? [] : [inventory_spool_id])]);
+
+function validRfid(value: string | null, length: number) {
+  return !!value && value.length === length && /^[a-f0-9]+$/i.test(value) && /[^0]/.test(value);
+}
 
 /**
  * Filament override UI for model-based queue assignment.
@@ -30,12 +39,28 @@ const choiceValue = ({ type, color, tray_info_idx, tray_sub_brands }: FilamentOv
 export function FilamentOverride({
   filamentReqs,
   availableFilaments,
+  canPickInventorySpool = false,
   overrides,
   onChange,
   forceColorMatch,
   onForceColorMatchChange,
 }: FilamentOverrideProps) {
   const { t } = useTranslation();
+  const { data: inventory } = useQuery({
+    queryKey: ['spools', false],
+    queryFn: () => api.getSpools(false),
+    enabled: canPickInventorySpool,
+  });
+  const inventoryOptions = useMemo(() => (canPickInventorySpool ? inventory ?? [] : [])
+    .filter(spool => !spool.archived_at && (validRfid(spool.tray_uuid, 32) || validRfid(spool.tag_uid?.slice(-16) ?? null, 16)))
+    .map(spool => ({
+      type: spool.material,
+      color: spool.rgba ?? '',
+      tray_info_idx: spool.slicer_filament ?? undefined,
+      inventory_spool_id: spool.id,
+      inventoryLabel: [spool.spool_number || `#${spool.id}`, spool.brand, spool.material, spool.color_name]
+        .filter(Boolean).join(' · '),
+    })), [canPickInventorySpool, inventory]);
 
   // Per-slot sub-brand + material-disambiguated colour labels (#1718). The
   // shared hook fronts the three queries that power the resolution so this
@@ -55,15 +80,18 @@ export function FilamentOverride({
   }, [availableFilaments]);
 
   const filaments = filamentReqs?.filaments;
-  if (!filaments || filaments.length === 0 || availableFilaments.length === 0) {
+  if (!filaments?.length || (!availableFilaments.length && !inventoryOptions.length && !Object.keys(overrides).length)) {
     return null;
   }
 
   const handleChange = (slotId: number, choice?: FilamentOverrideChoice) => {
     const next = { ...overrides };
     if (choice) {
-      const { type, color, tray_info_idx, tray_sub_brands } = choice;
-      next[slotId] = { type, color, tray_info_idx, tray_sub_brands };
+      const { type, color, tray_info_idx, tray_sub_brands, inventory_spool_id } = choice;
+      next[slotId] = {
+        type, color, tray_info_idx, tray_sub_brands,
+        ...(inventory_spool_id === undefined ? {} : { inventory_spool_id }),
+      };
     } else {
       delete next[slotId];
     }
@@ -88,6 +116,16 @@ export function FilamentOverride({
           const compatible = req.nozzle_id != null
             ? sameType.filter((f) => f.extruder_id == null || f.extruder_id === req.nozzle_id)
             : sameType;
+          const compatibleInventory = inventoryOptions.filter(spool =>
+            canonicalFilamentType(spool.type) === canonicalFilamentType(req.type)
+            && !Object.entries(overrides).some(([slot, selected]) =>
+              Number(slot) !== req.slot_id && selected.inventory_spool_id === spool.inventory_spool_id),
+          );
+          const choices: SlotChoice[] = [...compatible, ...compatibleInventory];
+          const chosen = override && (override.inventory_spool_id === undefined
+            ? compatible.find(f => f.type === override.type && f.color === override.color
+              && (!override.tray_info_idx || f.tray_info_idx === override.tray_info_idx))
+            : compatibleInventory.find(f => f.inventory_spool_id === override.inventory_spool_id));
 
           // #1718: sub-brand resolved from the 3MF's tray_info_idx via the
           // builtin / cloud-id maps, plus the material-disambiguated catalogue
@@ -114,10 +152,10 @@ export function FilamentOverride({
                 <span className="text-bambu-gray">→</span>
                 {/* Override dropdown — only compatible (same-type) filaments */}
                 <LegacySelect
-                  value={override ? choiceValue(compatible.find((f) => f.type === override.type && f.color === override.color
-                    && (!override.tray_info_idx || f.tray_info_idx === override.tray_info_idx)) ?? override) : ''}
-                  onChange={(e) => handleChange(req.slot_id, compatible.find(f => choiceValue(f) === e.target.value))}
-                  disabled={compatible.length === 0}
+                  aria-label={`${t('printModal.filamentOverride')} ${req.slot_id}`}
+                  value={override ? choiceValue(chosen ?? override) : ''}
+                  onChange={(e) => handleChange(req.slot_id, choices.find(f => choiceValue(f) === e.target.value))}
+                  disabled={choices.length === 0 && !override}
                   className={`min-w-0 flex-1 px-2 py-1 rounded border text-xs bg-bambu-dark-secondary focus:outline-none focus:ring-1 focus:ring-bambu-green ${
                     isOverridden
                       ? 'border-blue-500/50 dark:border-blue-400/50 text-blue-700 dark:text-blue-400'
@@ -127,6 +165,16 @@ export function FilamentOverride({
                   <option value="" className="bg-bambu-dark text-bambu-gray">
                     {t('printModal.originalFilament')}: {resolvedName} ({colorLabel})
                   </option>
+                  {override?.inventory_spool_id !== undefined && !chosen && (
+                    <option value={choiceValue(override)}>{`#${override.inventory_spool_id} · ${override.type}`}</option>
+                  )}
+                  {compatibleInventory.length > 0 && (
+                    <optgroup label={t('inventory.title')}>
+                      {compatibleInventory.map(spool => (
+                        <option key={spool.inventory_spool_id} value={choiceValue(spool)}>{spool.inventoryLabel}</option>
+                      ))}
+                    </optgroup>
+                  )}
                   {compatible.map((f, idx) => (
                     <option
                     key={`${f.type}-${f.color}-${f.tray_sub_brands}-${idx}`}

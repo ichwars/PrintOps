@@ -6176,6 +6176,7 @@ export default {
       scope: "Gilt für Aufträge, die PrintOps für ein bekanntes Konto startet. VP-Proxy-Verbindungen und laufende Drucke liegen außerhalb dieser Regel.",
       restricted: "Dem Auftragskonto fehlt die Freigabe für ein benötigtes Material.",
       unverified: "Das Material für diese Platte oder Zuführung konnte nicht bestätigt werden.",
+      pinnedSpoolUnavailable: "Die ausgewählte Lagerspule muss in einem AMS-Fach bestätigt sein.",
     },
     form: {
       groupName: 'Gruppenname',

@@ -29,6 +29,7 @@ class _Report:
     at: float = 0.0
     materials: dict[tuple[int, int], str] = field(default_factory=dict)
     colors: dict[tuple[int, int], str] = field(default_factory=dict)
+    identities: dict[tuple[int, int], tuple[str | None, str | None]] = field(default_factory=dict)
 
     def _is_current(self, generation: int) -> bool:
         return self.generation == generation and time.monotonic() - self.at <= REPORT_MAX_AGE
@@ -38,6 +39,9 @@ class _Report:
 
     def get_color(self, generation: int, unit_id: int, tray_id: int) -> str | None:
         return self.colors.get((unit_id, tray_id)) if self._is_current(generation) else None
+
+    def get_identity(self, generation: int, unit_id: int, tray_id: int) -> tuple[str | None, str | None] | None:
+        return self.identities.get((unit_id, tray_id)) if self._is_current(generation) else None
 
 
 @dataclass
@@ -49,9 +53,9 @@ class MaterialFeedEvidence:
     def observe_ams(self, frame: object, generation: int) -> None:
         if isinstance(frame, dict) and not {"ams", "tray_exist_bits", "ams_exist_bits"} & frame.keys():
             return
-        materials, colors = _ams_feeds(frame)
+        materials, colors, identities = _ams_feeds(frame)
         at = time.monotonic()
-        self.ams = _Report(generation, at, materials, colors)
+        self.ams = _Report(generation, at, materials, colors, identities)
         self.ams3p = _ams3p_report(frame, self.ams3p, generation, at)
 
     def observe_external(self, frame: dict, generation: int) -> None:
@@ -179,14 +183,15 @@ def _unique(entries: list[tuple[tuple[int, int], str]]) -> dict[tuple[int, int],
     return materials if len(materials) == len(entries) else {}
 
 
-def _ams_feeds(frame: object) -> tuple[dict[tuple[int, int], str], dict[tuple[int, int], str]]:
+def _ams_feeds(frame: object):
     if not isinstance(frame, dict) or not isinstance(units := frame.get("ams"), list):
-        return {}, {}
+        return {}, {}, {}
     bits = _read_mask(frame.get("tray_exist_bits"))
     if bits is None or bits <= 0:
-        return {}, {}
+        return {}, {}, {}
     entries = []
     colors = {}
+    identities = {}
     for unit in units:
         if not isinstance(unit, dict) or not isinstance(trays := unit.get("tray"), list):
             continue
@@ -205,5 +210,8 @@ def _ams_feeds(frame: object) -> tuple[dict[tuple[int, int], str], dict[tuple[in
                 entries.append((slot, material))
                 if isinstance(color := tray.get("tray_color"), str):
                     colors[slot] = color
+                uuid, uid = tray.get("tray_uuid"), tray.get("tag_uid")
+                if isinstance(uuid, str) or isinstance(uid, str):
+                    identities[slot] = (uuid if isinstance(uuid, str) else None, uid if isinstance(uid, str) else None)
     materials = _unique(entries)
-    return materials, colors if materials else {}
+    return materials, colors if materials else {}, identities if materials else {}

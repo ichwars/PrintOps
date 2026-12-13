@@ -108,6 +108,12 @@ from backend.app.services.queue_model_candidates import (
 from backend.app.services.queue_print_attribution import QueuePrintAttribution
 from backend.app.services.queue_printer_power import power_on_and_wait
 from backend.app.services.queue_source_metadata import effective_dispatch_plate_id
+from backend.app.services.queue_spool_selection import (
+    PINNED_SPOOL_UNAVAILABLE,
+    has_selected_spools,
+    identify_queue_spools,
+    queue_spool_ids,
+)
 from backend.app.services.queue_upload_refusal import (
     active_upload_holds,
     asks_nothing_new,
@@ -1464,18 +1470,12 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
         Returns:
             AMS mapping array or None if no mapping needed/possible
         """
-        # Get printer status
         status = printer_manager.get_status(printer_id)
         if not status:
             logger.warning("Cannot compute AMS mapping: printer %s status unavailable", printer_id)
             return None
 
-        # Filament Track Switch (FTS): when installed it routes any AMS slot to
-        # either extruder, so the per-nozzle hard filter below must NOT apply.
-        # Otherwise a print on one nozzle can't use a spool physically loaded in
-        # an AMS on the *other* nozzle, and the matcher falls through to a
-        # same-type wrong-colour spool on the target nozzle — the H2C + FTS
-        # wrong-filament bug (#2186). Mirrors the frontend skip added for #1162.
+        # FTS can route a slot to either extruder, including the other side (#2186).
         fts_installed = bool(getattr(getattr(status, "fila_switch", None), "installed", False))
 
         # Get filament requirements from source file
@@ -1506,7 +1506,6 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
             if not filament_reqs:
                 return None
 
-        # Build loaded filaments from printer status
         loaded_filaments = self._build_loaded_filaments(status)
         if reserved_trays:
             loaded_filaments = [f for f in loaded_filaments if f["global_tray_id"] not in reserved_trays]
@@ -1514,28 +1513,23 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
             logger.debug("No filaments loaded on printer %s", printer_id)
             return None
 
-        # Check if user prefers lowest remaining filament when multiple spools match
+        if selected := queue_spool_ids(item.filament_overrides):
+            by_tray = await identify_queue_spools(db, status, loaded_filaments, selected)
+            loaded_filaments = [
+                {**tray, "inventory_spool_id": by_tray.get(tray["global_tray_id"])} for tray in loaded_filaments
+            ]
         prefer_lowest = await self._get_bool_setting(db, "prefer_lowest_filament")
 
-        # Gate prefer_lowest on the printer's AMS Filament Backup state (#1766).
-        # Without backup, the printer will not switch to a second spool when the
-        # picked one runs out — so sorting toward the lowest leaves the print
-        # at risk of running dry mid-job. None (unknown / A1 family) preserves
-        # today's behaviour intentionally.
+        # Prefer low stock only if backup is available or its state is unknown (#1766).
         if prefer_lowest and status.ams_filament_backup is False:
             logger.info("[prefer-lowest] skipped (AMS Backup OFF on printer %s)", printer_id)
             prefer_lowest = False
 
-        # When the preference is on, surface PrintOps's inventory-side
-        # remaining for each slot that's bound to a tracked spool, so the
-        # sort beats the MQTT-only blind spot (#1508). Skip the lookup
-        # entirely when the preference is off — no behaviour change for
-        # users who haven't opted in.
+        # Use inventory weights when lower-stock preference is active (#1508).
         inventory_remain_overrides: dict[int, float] | None = None
         if prefer_lowest:
             inventory_remain_overrides = await self._build_inventory_remain_overrides(db, printer_id, loaded_filaments)
 
-        # Compute mapping: match required filaments to available slots
         return self._match_filaments_to_slots(
             filament_reqs, loaded_filaments, prefer_lowest, inventory_remain_overrides, fts_installed
         )
@@ -1767,6 +1761,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
             for requirement in sorted(
                 required,
                 key=lambda r: (
+                    not r.get("inventory_spool_id"),
                     not r.get("force_color_match"),
                     bool(r.get("force_color_match")) and not r.get("tray_info_idx"),
                 ),
@@ -1784,6 +1779,10 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
                 if tray["global_tray_id"] not in used_tray_ids
                 and _canonical_filament_type(tray.get("type") or "") == required_type
                 and (nozzle is None or fts_installed or tray.get("extruder_id") == nozzle)
+                and (
+                    not requirement.get("inventory_spool_id")
+                    or requirement["inventory_spool_id"] == tray.get("inventory_spool_id")
+                )
             ]
             if prefer_lowest:
                 available.sort(key=lambda tray: self._prefer_lowest_sort_key(tray, inventory_remain_overrides))
@@ -2686,6 +2685,11 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
         now_utc = (
             None if nozzle_error or material_hold else await mark_printing_for_dispatch(db, item, color_substitutions)
         )
+        if now_utc is not None and not await has_selected_spools(
+            db, item, printer_manager.get_status(printer.id), ams_mapping
+        ):
+            await defer_dispatch(db, item)
+            material_hold, now_utc = PINNED_SPOOL_UNAVAILABLE, None
         wire_ams_mapping = (
             pad_p3c_mixed_ams_mapping(
                 ams_mapping, source_path, effective_plate_id, printer.model, item.use_ams, pre_status
@@ -2733,12 +2737,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
         pre_subtask_id = getattr(pre_status, "subtask_id", None) if pre_status else None
         pre_gcode_file = getattr(pre_status, "gcode_file", None) if pre_status else None
 
-        # #1721: respect the user's explicit timelapse choice. The #1397
-        # force-on at dispatch was removed because it caused per-layer nozzle
-        # parking on slicer profiles with Timelapse Type = Smooth. Finish-photo
-        # capture is now driven by the stg_cur=22 transition in bambu_mqtt.py
-        # ("Filament unloading", toolhead parked, bed not yet dropped) with a
-        # FINISH-state fallback — no need to force a video.
+        # Honor the explicit timelapse choice; finish photos use their own trigger (#1721).
         preheat_ownership.guard_plate_clear(item.printer_id, require_plate_clear, printer_manager)
         started = printer_manager.start_print(
             item.printer_id,

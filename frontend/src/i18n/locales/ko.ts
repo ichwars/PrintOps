@@ -5969,6 +5969,7 @@ export default {
       scope: "PrintOps가 확인된 계정으로 시작하는 작업에 적용됩니다. 가상 프린터 프록시 연결과 이미 진행 중인 인쇄는 이 규칙의 적용 범위 밖입니다.",
       restricted: "작업 계정에 필요한 재료의 사용 권한이 없습니다.",
       unverified: "이 플레이트 또는 공급 경로의 재료를 확인할 수 없습니다.",
+      pinnedSpoolUnavailable: "선택한 재고 스풀이 AMS 슬롯에서 확인되어야 합니다.",
     },
     form: {
       groupName: '그룹 이름',

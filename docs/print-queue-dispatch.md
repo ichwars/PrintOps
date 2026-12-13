@@ -62,6 +62,19 @@ inaktiver Ersteller und eine leere Druckerfreigabe erlauben keinen solchen Wechs
 Aufträge mit mehreren Modellvarianten bleiben bei einer Mengenbestätigung stehen,
 damit keine andere Quelldatei unbemerkt an ihre Stelle tritt.
 
+## Lagerspule für einen späteren Modellauftrag wählen
+
+In der Filamentauswahl eines Modellauftrags findest du aktive Lagerspulen mit
+RFID-Kennung aus dem lokalen Inventar. Wähle die gewünschte Spule je Filamentslot.
+PrintOps wartet auf ihre frische Kennung in einem passenden AMS-Fach und prüft
+sie erneut unmittelbar vor dem Druckbefehl. **Trotzdem drucken** bestätigt
+eine kurze Restmenge. Für den gewählten Spulenbezug bleibt die Kennung erforderlich.
+
+Model-based jobs can select an active RFID spool from local inventory for each
+filament slot. PrintOps waits for fresh identification in a compatible AMS slot
+and checks it again immediately before dispatch. **Print Anyway** can accept a
+quantity shortage. The selected spool still requires identification.
+
 ## Mischfilamente am P3C
 
 Bei bereits in Bambu Studio geslicten Platten mit einer AMS 3P am P3C

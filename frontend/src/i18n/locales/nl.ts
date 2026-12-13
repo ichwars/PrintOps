@@ -6207,6 +6207,7 @@ export default {
       scope: "Geldt voor taken die PrintOps voor een bekend account start. VP-proxyverbindingen en lopende prints vallen buiten deze regel.",
       restricted: "Het taakaccount mag een vereist materiaal niet gebruiken.",
       unverified: "Het materiaal voor deze plaat of toevoer kon niet worden gecontroleerd.",
+      pinnedSpoolUnavailable: "De geselecteerde voorraadspoel moet in een AMS-slot zijn bevestigd.",
     },
     form: {
       groupName: "Groepsnaam",

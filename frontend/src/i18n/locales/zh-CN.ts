@@ -6127,6 +6127,7 @@ export default {
       scope: "适用于 PrintOps 为已知账户启动的任务。虚拟打印机代理连接和正在打印的任务不受此规则约束。",
       restricted: "任务账户无权使用所需材料。",
       unverified: "无法确认此打印板或进料通道的材料。",
+      pinnedSpoolUnavailable: "需要在 AMS 槽位中确认所选库存耗材卷。",
     },
     form: {
       groupName: '组名称',

@@ -247,7 +247,12 @@ export function usePrintModalSelection({
     if (mode === 'edit-queue-item' && queueItem?.filament_overrides) {
       const overrides: Record<number, FilamentOverrideChoice> = {};
       for (const o of queueItem.filament_overrides) {
-        overrides[o.slot_id] = { type: o.type, color: o.color, tray_info_idx: o.tray_info_idx };
+        overrides[o.slot_id] = {
+          type: o.type,
+          color: o.color,
+          tray_info_idx: o.tray_info_idx,
+          ...(o.inventory_spool_id === undefined ? {} : { inventory_spool_id: o.inventory_spool_id }),
+        };
       }
       return overrides;
     }

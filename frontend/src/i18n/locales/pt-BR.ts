@@ -6127,6 +6127,7 @@ export default {
       scope: "Aplica-se aos trabalhos que o PrintOps inicia para uma conta conhecida. Conexões proxy de impressoras virtuais e impressões em andamento ficam fora desta regra.",
       restricted: "A conta do trabalho não pode usar um material necessário.",
       unverified: "Não foi possível verificar o material para esta placa ou alimentação.",
+      pinnedSpoolUnavailable: "A bobina de estoque selecionada precisa ser confirmada em um slot AMS.",
     },
     form: {
       groupName: 'Nome do Grupo',
