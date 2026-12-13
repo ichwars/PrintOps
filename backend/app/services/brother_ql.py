@@ -157,7 +157,9 @@ def build_job(media: Media, length_mm: int, labels: list[LabelData], fields: fro
     # Landscape artwork prints across the roll on short labels and along it
     # on long ones. Dimensions here are the printable area, excluding margins.
     landscape = (max(width, length) * 25.4 / DPI, min(width, length) * 25.4 / DPI)
-    pdf = render_single_label_pages(landscape, labels, monochrome=True, fields=fields)
+    # Short cuts still need the name and QR layout. Scale its artwork to
+    # the printable area without changing the printer's physical page size.
+    pdf = render_single_label_pages(landscape, labels, monochrome=True, fields=fields, min_content_height_mm=24.0)
     job = bytearray(_PREAMBLE + b"\x1bia\x01")
     for png in pdf_to_pngs(pdf, DPI):
         with Image.open(io.BytesIO(png)) as image:

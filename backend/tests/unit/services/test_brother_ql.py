@@ -74,6 +74,15 @@ def test_raster_dimensions_margins_and_cuts(media_name, cut, kind, width, length
     check_pages(job, kind, width, length, raster_width, lines_per_page, margin, 2)
 
 
+@pytest.mark.parametrize("field", ["name", "qr"])
+def test_short_continuous_label_renders_project_name_and_qr(field):
+    # The printable area on a 20 mm cut is under 20 mm tall. Each field
+    # should produce visible raster dots on its own, even at this size.
+    labels = [LabelData(1, "Project A", "", deeplink_url="https://example.test/projects/1")]
+    job = brother_ql.build_job(brother_ql.MEDIA["DK-22223"], 20, labels, frozenset({field}))
+    check_pages(job, 0x0A, 50, 0, 554, 166, 35, 1)
+
+
 @pytest.mark.parametrize("address", ["localhost", "127.0.0.1", "169.254.169.254", "192.168.10.8:9100", "224.0.0.1", ""])
 def test_config_accepts_only_an_operator_configured_lan_address(monkeypatch, address):
     monkeypatch.setattr(brother_ql.settings, "printops_brother_ql_address", address)

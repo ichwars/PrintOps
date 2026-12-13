@@ -551,16 +551,20 @@ def render_single_label_pages(
     fields: frozenset[LabelField] = DEFAULT_LABEL_FIELDS,
     *,
     title: str = "PrintOps labels",
+    min_content_height_mm: float | None = None,
 ) -> bytes:
     w_mm, h_mm = size_mm
     page_w, page_h = w_mm * mm, h_mm * mm
+    scale = min(1.0, h_mm / min_content_height_mm) if min_content_height_mm else 1.0
 
     buf = io.BytesIO()
     c = rl_canvas.Canvas(buf, pagesize=(page_w, page_h))
     c.setTitle(title)
 
     for data in data_list:
-        _draw_label(c, 0, 0, page_w, page_h, data, monochrome, fields)
+        if scale != 1.0:
+            c.scale(scale, scale)
+        _draw_label(c, 0, 0, page_w / scale, page_h / scale, data, monochrome, fields)
         c.showPage()
 
     c.save()
