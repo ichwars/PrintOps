@@ -4310,7 +4310,7 @@ export function SettingsPage() {
                     {t('settings.requirePlateClear', 'Require plate-clear confirmation')}
                   </p>
                   <p className="text-xs text-table-secondary mt-1">
-                    {t('settings.requirePlateClearDescription', 'When enabled, the scheduler waits for per-printer plate-clear confirmation before starting queued prints on printers with finished jobs. Disabling this also hides the plate status badge and the "Mark plate as cleared" button on printer cards.')}
+                    {t('settings.requirePlateClearDescription', 'By default, the scheduler waits for plate-clear confirmation before the next queued print. Individual printers can override this setting.')}
                   </p>
                 </div>
                 <label className="relative inline-flex items-center cursor-pointer">

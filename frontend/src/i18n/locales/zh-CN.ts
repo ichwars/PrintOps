@@ -5004,7 +5004,7 @@ export default {
     plateClear: '热床清空确认',
     requirePlateClear: '需要热床清空确认',
     plateClearUseAppSetting: '使用应用设置',
-    requirePlateClearDescription: '启用后，调度器会在已完成打印的打印机上启动排队打印之前，等待每台打印机的热床清空确认。禁用后，也会隐藏打印机卡片上的打印板状态标记和“将打印板标记为已清理”按钮。',
+    requirePlateClearDescription: '默认情况下，队列会在开始下一项打印前等待确认打印板已清空。每台打印机都可以覆盖此设置。',
     gcodeInjection: 'G-code注入',
     gcodeInjectionDescription: '为Farmloop、SwapMod、AutoClear和Printflow 3D等自动打印系统配置自定义G-code，在打印开始和/或结束时注入。代码片段按打印机型号配置，在队列项目上启用"注入G-code"时应用。',
     gcodeInjectionNoPrinters: '未找到打印机。添加打印机以配置G-code代码片段。',
