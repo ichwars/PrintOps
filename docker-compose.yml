@@ -118,7 +118,7 @@ services:
       - PRINTOPS_BROTHER_QL_MEDIA=${PRINTOPS_BROTHER_QL_MEDIA:-}
       # Virtual printer bridge/NAT: set each VP's "Advertised IPv4 address"
       # in Settings to the reachable host IP for matching discovery and FTPS.
-      # Keep its bind interface local. See docs/virtual-printer-docker-networking.md.
+      # Keep its bind interface local. See https://printops.mysyslab.de/en/wiki/reference/virtual-printer-docker-networking/.
       # Legacy FTPS-only fallback: VIRTUAL_PRINTER_PASV_ADDRESS=192.168.1.100
       #- VIRTUAL_PRINTER_PASV_ADDRESS=
       #

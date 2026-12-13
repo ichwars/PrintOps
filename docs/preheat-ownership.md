@@ -1,7 +1,7 @@
 # Queue preheat ownership and rollback
 
 The existing preheat option remains off by default. The separate
-[opt-in bed keep-warm option](queue-keep-warm.md) also defaults off. Both reuse
+[opt-in bed keep-warm option](https://printops.mysyslab.de/en/wiki/reference/queue-keep-warm/) also defaults off. Both reuse
 existing printer commands and model capabilities. P2S and X1C continue to warm the chamber through the bed; only
 models already recognized as having a chamber heater receive chamber commands.
 

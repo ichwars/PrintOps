@@ -77,7 +77,7 @@ Die Integration sichert Low-Filament-Historie zusätzlich über Neustarts, vorü
 
 ## Gesamtprüfung und Grenzen
 
-Die vollständige Prüfung der fachlichen Umsetzung erfolgte auf `0b348dc54`. Die anschließende Integration in den eigenen `main` wird in [PR #198](https://github.com/ichwars/PrintOps/pull/198) geprüft. Die fokussierten Zahlen in der Matrix stammen aus verschiedenen Zwischenständen und dürfen nicht zu einer Gesamtzahl addiert werden. Eine [Bedienanleitung für die neuen Funktionen](upstream-features-guide.md) ergänzt diesen technischen Bericht.
+Die vollständige Prüfung der fachlichen Umsetzung erfolgte auf `0b348dc54`. Die anschließende Integration in den eigenen `main` wird in [PR #198](https://github.com/ichwars/PrintOps/pull/198) geprüft. Die fokussierten Zahlen in der Matrix stammen aus verschiedenen Zwischenständen und dürfen nicht zu einer Gesamtzahl addiert werden. Eine [Bedienanleitung für die neuen Funktionen](https://printops.mysyslab.de/en/wiki/reference/upstream-features-guide/) ergänzt diesen technischen Bericht.
 
 | Prüfung | Ergebnis |
 | --- | --- |
