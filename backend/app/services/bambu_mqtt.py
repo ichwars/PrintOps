@@ -95,6 +95,7 @@ from backend.app.services.skip_object_verification import (
     parse_skipped_objects,
     publish_skip_objects,
 )
+from backend.app.services.spool_assignment_reconnect import LocalAmsReconnect
 from backend.app.utils.paho_teardown import drop_previous_connection_commands, retire_paho_client
 from backend.app.utils.printer_models import has_ams3h, has_ams3p, is_dual_nozzle_model, nozzle_offset_command_value
 from backend.app.utils.tray_ids import (
@@ -123,6 +124,7 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
     """MQTT client for Bambu Lab printer communication."""
 
     MQTT_PORT = 8883
+    local_ams_reconnect: LocalAmsReconnect | None = None
 
     # Class-level cache: serial_number -> False when request topic is known unsupported.
     # Persists across client instances so reconnects don't re-trigger failed subscriptions.
@@ -820,6 +822,9 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
 
         if "print" in payload:
             print_data = payload["print"]
+            reconnect = self.local_ams_reconnect if live_report else None
+            reconnect_slots = reconnect.capture(self.state, print_data) if reconnect else set()
+            previous_ams_hash = self._previous_ams_hash
             if (
                 print_data.get("command") == "project_file"
                 and str(print_data.get("result", "")).upper() == "SUCCESS"
@@ -1019,6 +1024,8 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
             if print_data.get("command") not in KPROFILE_COMMAND_ANSWERS:
                 self._update_state(print_data, live_report=live_report)
             self.check_assignment_push(print_data)
+            if reconnect and reconnect_slots and previous_ams_hash == self._previous_ams_hash:
+                reconnect.replay(reconnect.generation, reconnect_slots)
 
     def _handle_system_response(self, data: dict):
         """Handle system responses including accessories info.
@@ -1380,11 +1387,7 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
                     )
 
     def _handle_ams_data(self, ams_data):
-        """Handle AMS data changes for Spoolman integration.
-
-        This is called when we receive top-level AMS data in MQTT messages.
-        It detects changes and triggers the callback for Spoolman sync.
-        """
+        """Merge AMS reports and notify the application when tray signatures change."""
         import hashlib
 
         ams_list = None
@@ -1745,13 +1748,10 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
                 )
         ams_hash = hashlib.md5(":".join(ams_hash_data).encode(), usedforsecurity=False).hexdigest()
 
-        # Only trigger callback if AMS data actually changed
         if ams_hash != self._previous_ams_hash:
             self._previous_ams_hash = ams_hash
             if self.on_ams_change:
                 logger.debug("[%s] AMS data changed, triggering sync callback", self.serial_number)
-                # Pass merged AMS data (not raw ams_list) — partial MQTT updates
-                # may lack fields like 'remain' that the merged state preserves
                 self.on_ams_change(merged_ams)
 
     def _is_stale_layer(self, value) -> bool:

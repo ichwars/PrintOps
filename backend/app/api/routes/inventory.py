@@ -31,6 +31,7 @@ from backend.app.core.websocket import ws_manager
 from backend.app.models.ams_label import AmsLabel
 from backend.app.models.color_catalog import ColorCatalogEntry
 from backend.app.models.location import Location
+from backend.app.models.printer import Printer
 from backend.app.models.settings import Settings
 from backend.app.models.spool import Spool
 from backend.app.models.spool_assignment import SpoolAssignment
@@ -191,12 +192,9 @@ async def apply_spool_to_slot_via_mqtt(
     cloud_lookup_allowed: bool = True,
     orca_generic_fallback: bool = True,
     checks: SpoolAssignmentChecks | None = None,
+    before_send: Callable[[], bool] | None = None,
 ) -> bool:
-    """Publish AMS settings and calibration on assignment or deferred loading.
-
-    Returns whether MQTT commands and the slot preset update completed.
-    Current tray fields provide fallback hints for unresolved presets.
-    """
+    """Publish AMS settings and calibration, using reported tray fields as preset hints."""
     from backend.app.services.printer_manager import printer_manager
 
     client = printer_manager.get_client(printer_id)
@@ -291,8 +289,9 @@ async def apply_spool_to_slot_via_mqtt(
         if assignment is None:
             return False
         await checks.before_preset(assignment)
-        if not checks.slot_ready():
-            return False
+        before_send = checks.slot_ready
+    if before_send is not None and not before_send():
+        return False
     sent = client.ams_set_filament_setting(
         ams_id=ams_id,
         tray_id=tray_id,
@@ -304,13 +303,11 @@ async def apply_spool_to_slot_via_mqtt(
         nozzle_temp_max=temp_max,
         setting_id=effective_setting_id,
     )
-    if sent is False or (checks is not None and not checks.slot_ready()):
+    if sent is False or (before_send is not None and not before_send()):
         return False
 
     if effective_tray_info_idx and matching_kp and matching_kp.cali_idx is not None:
-        # filament_id for cali_sel must match the preset under which the kp
-        # was registered. Priority: live printer kp > stored kp.setting_id >
-        # spool.slicer_filament > realigned tray_info_idx.
+        # cali_sel must reference the preset under which the K profile was registered.
         if printer_kp and printer_kp.filament_id:
             cali_filament_id = printer_kp.filament_id
         elif matching_kp.setting_id:
@@ -1882,7 +1879,7 @@ async def assign_local_spool(
     from backend.app.services.printer_manager import printer_manager
     from backend.app.services.spool_assignment_tray import assignment_tray
 
-    if not access.allows_printer(data.printer_id):
+    if not access.allows_printer(data.printer_id) or await db.get(Printer, data.printer_id) is None:
         raise HTTPException(404, "Printer not found")
 
     result = await db.execute(select(Spool).options(selectinload(Spool.k_profiles)).where(Spool.id == data.spool_id))
@@ -1893,7 +1890,8 @@ async def assign_local_spool(
         raise HTTPException(400, "Cannot assign an archived spool")
 
     state = printer_manager.get_status(data.printer_id)
-    tray = assignment_tray(state, data.ams_id, data.tray_id)
+    printer_offline = state is None or not state.connected
+    tray = None if printer_offline else assignment_tray(state, data.ams_id, data.tray_id)
     fingerprint_color = tray.get("tray_color", "") if tray else None
     fingerprint_type = tray.get("tray_type", "") if tray else None
     current_tray_info_idx = tray.get("tray_info_idx", "") if tray else ""
@@ -1954,7 +1952,7 @@ async def assign_local_spool(
 
         slot_is_definitely_empty = checks is None and slot_presence is not True and tray_state in (9, 10)
         configured = False
-        if not slot_is_definitely_empty:
+        if not printer_offline and not slot_is_definitely_empty:
             try:
                 configured = await apply_spool_to_slot_via_mqtt(
                     db=db,
@@ -1971,7 +1969,6 @@ async def assign_local_spool(
                 )
             except Exception as e:
                 logger.warning("MQTT auto-configure failed for spool %d: %s", spool.id, e)
-        pending_config = slot_is_definitely_empty or not configured
 
         result = await db.execute(
             select(SpoolAssignment)
@@ -1984,7 +1981,8 @@ async def assign_local_spool(
         resp = result.scalar_one()
         response = SpoolAssignmentResponse.model_validate(resp)
         response.configured = configured
-        response.pending_config = pending_config
+        response.pending_config = not configured
+        response.printer_offline = printer_offline
 
     await announce_freed_slots([*vacated, target])
 

@@ -126,6 +126,13 @@ Löschung eines Lagerorts wird bei nicht erreichbarem Spoolman abgewiesen, weil
 seine Belegung nicht geprüft werden kann. Das Zurücksetzen mehrerer
 Verbrauchszähler meldet fehlgeschlagene Einträge und Teilerfolge.
 
+## Lokales Spulen-Preset am ausgeschalteten X1C
+
+PrintOps speichert die Zuordnung mit ausstehendem Preset. Sobald der X1C nach
+Wiederverbindung den regulären AMS-Slot als belegt und ohne RFID meldet, sendet
+PrintOps das Preset auch bei identischem Slotstatus. Eine nachfolgende Meldung
+mit dem gesendeten Preset bestätigt die Übernahme am Drucker.
+
 ## Gewogene Spule beim Einsetzen zuordnen
 
 Wähle in SpoolBuddy einen H2C, der über seine aktuelle MQTT-Verbindung
