@@ -17,7 +17,7 @@ from backend.app.models.print_log import INCLUDE_OPEN_RUNS, RUN_OPEN, RUN_OUTCOM
 from backend.app.services.archive_scope import ensure_archive_owner
 from backend.app.services.neutral_print_closure import close_run_without_outcome
 from backend.app.services.print_log_run import run_visibility_conditions
-from backend.app.services.print_usage_lifecycle import printer_outcome_lock
+from backend.app.services.print_usage_lifecycle import is_completing, printer_outcome_lock
 from backend.app.services.printer_manager import printer_manager
 
 router = APIRouter()
@@ -62,7 +62,7 @@ async def list_closable_runs(archive_id: int, db: AsyncSession = DB_SESSION, acc
     return [
         ClosableRun(id=run.id, printer_name=run.printer_name, started_at=run.started_at)
         for run in runs
-        if run.printer_id is not None and _printer_offline(run.printer_id)
+        if run.printer_id is not None and _printer_offline(run.printer_id) and not is_completing(run.printer_id)
     ]
 
 
@@ -85,7 +85,7 @@ async def close_unknown_run(
             raise HTTPException(404, "Print run not found")
         if run.status == RUN_OUTCOME_UNKNOWN:
             return ClosedRun(id=run_id, status=RUN_OUTCOME_UNKNOWN)
-        if run.status != RUN_OPEN or not _printer_offline(printer_id):
+        if run.status != RUN_OPEN or not _printer_offline(printer_id) or is_completing(printer_id):
             raise HTTPException(409, "Print run is no longer waiting for an offline outcome")
         from backend.app.main import unbind_active_print
 

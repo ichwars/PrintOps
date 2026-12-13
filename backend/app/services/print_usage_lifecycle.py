@@ -9,7 +9,7 @@ _outcome_locks: WeakValueDictionary[int, Lock] = WeakValueDictionary()
 
 
 def printer_outcome_lock(printer_id: int) -> Lock:
-    # Serialize completion callbacks and manual closure for the same printer.
+    # Serialize the start of completion processing with manual closure.
     return _outcome_locks.setdefault(printer_id, Lock())
 
 
@@ -24,10 +24,10 @@ def hold_completion_charges(callback):
     async def complete(printer_id, data):
         # Reference counts also cover overlapping completions and a new start
         # arriving while an earlier completion is still awaiting its writes.
-        _completing[printer_id] = _completing.get(printer_id, 0) + 1
+        async with printer_outcome_lock(printer_id):
+            _completing[printer_id] = _completing.get(printer_id, 0) + 1
         try:
-            async with printer_outcome_lock(printer_id):
-                return await callback(printer_id, data)
+            return await callback(printer_id, data)
         finally:
             remaining = _completing[printer_id] - 1
             if remaining:

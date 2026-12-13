@@ -96,6 +96,11 @@ async def close_run_without_outcome(db, archive, run):
 
 async def is_neutrally_closed_completion(db, printer_id, data):
     """Ignore a delayed terminal report for a run already closed by the operator."""
+    explicit_id = data.get("_reconciled_run_id") if data.get("_reconciled") else None
+    subtask_id = _event_subtask_id(data)
+    if explicit_id is None and subtask_id is None and not (data.get("filename") or data.get("subtask_name")):
+        return False
+
     statement = (
         select(PrintLogEntry)
         .where(PrintLogEntry.printer_id == printer_id)
@@ -103,7 +108,6 @@ async def is_neutrally_closed_completion(db, printer_id, data):
         .execution_options(**{INCLUDE_OPEN_RUNS: True})
         .limit(1)
     )
-    explicit_id = data.get("_reconciled_run_id") if data.get("_reconciled") else None
     if explicit_id is not None:
         return bool(
             await db.scalar(
@@ -112,7 +116,6 @@ async def is_neutrally_closed_completion(db, printer_id, data):
                 )
             )
         )
-    subtask_id = _event_subtask_id(data)
     if subtask_id is not None:
         status = await db.scalar(
             statement.with_only_columns(PrintLogEntry.status).where(PrintLogEntry.subtask_id == subtask_id)

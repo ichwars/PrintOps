@@ -1,3 +1,4 @@
+import asyncio
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 
@@ -10,6 +11,7 @@ from backend.app.models.print_log import INCLUDE_OPEN_RUNS, PrintLogEntry
 from backend.app.models.print_queue import PrintQueueItem
 from backend.app.models.spool import Spool
 from backend.app.models.spool_usage_history import SpoolUsageHistory
+from backend.app.services.print_usage_lifecycle import hold_completion_charges
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.integration]
 
@@ -65,6 +67,23 @@ async def test_neutral_closure_keeps_one_run_without_outcome_or_consumption(
     assert (await async_client.get(base)).json()["status"] == "printing"
     candidates = (await async_client.get(f"{base}/closable-runs")).json()
     assert [candidate["id"] for candidate in candidates] == [run.id]
+
+    completion_entered = asyncio.Event()
+    release_completion = asyncio.Event()
+
+    @hold_completion_charges
+    async def simulated_completion(printer_id, data):
+        completion_entered.set()
+        await release_completion.wait()
+
+    completion = asyncio.create_task(simulated_completion(printer.id, {}))
+    try:
+        await asyncio.wait_for(completion_entered.wait(), timeout=2)
+        assert (await async_client.get(f"{base}/closable-runs")).json() == []
+        assert (await async_client.post(action)).status_code == 409
+    finally:
+        release_completion.set()
+        await completion
 
     for _ in range(2):
         response = await async_client.post(action)
