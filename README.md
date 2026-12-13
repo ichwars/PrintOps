@@ -165,7 +165,7 @@ native installation, custom ports, updates, and troubleshooting.
 
 ## Document Layouts and PDF Evidence
 
-Settings -> Order Management -> Format & Preview provides a versioned,
+Settings → Orders & Calculation → Format & Preview provides a versioned,
 structured editor for all commercial-document layouts. It renders genuine
 multi-page A4 or Letter PDFs on the left and keeps the compact layout controls
 on the right. Draft changes autosave; only blocker-free, validated versions can

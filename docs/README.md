@@ -4,6 +4,8 @@ Dieser Ordner enthält dauerhaft gepflegte Projekt- und Betriebsdokumentation.
 Kurzlebige Session-Übergaben, Agentenpläne, Testprotokolle und nicht referenzierte
 Screenshots gehören nicht in das Repository.
 
+<a name="geplanter-ausbau"></a>
+
 ## Dokumentationsübersicht
 
 | Thema | Dokument | Inhalt |
@@ -78,10 +80,3 @@ Die allgemeine Projektübersicht, Installation und erste Schritte stehen in der
   Werkzeugprotokolle lokal halten.
 - Bei Änderungen prüfen, ob Aussagen, Versionsstände und Screenshots weiterhin
   zum aktuellen Verhalten passen.
-
-## Geplanter Ausbau
-
-Diese Übersicht ist der bereinigte Ausgangspunkt. Weitere Bereiche wie
-Installation, Konfiguration, Rollen und Berechtigungen, Lager- und
-Beschaffungsabläufe, Fehlerbehebung sowie Entwicklerhinweise werden schrittweise
-ergänzt und hier zentral erschlossen.
