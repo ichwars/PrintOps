@@ -6,7 +6,11 @@ from xml.etree import ElementTree as ET
 import pytest
 
 from backend.app.services import slicer_support_interface
-from backend.app.services.slicer_support_interface import SupportInterfaceSliceError, prepare_support_interface_slice
+from backend.app.services.slicer_support_interface import (
+    SupportInterfaceSliceError,
+    output_uses_support_interface,
+    prepare_support_interface_slice,
+)
 
 
 @pytest.mark.parametrize("slicer", ["bambu_studio", "orcaslicer"])
@@ -100,3 +104,23 @@ def test_prepare_support_interface_preserves_source_entries(slicer, source_error
                 assert root.find("./plate/metadata[@key='filament_maps']").get("value") == "1 1"
             else:
                 assert source.read(member) == expanded.read(member)
+
+
+@pytest.mark.parametrize(
+    ("usage", "interface_slot", "expected"),
+    [
+        ('used_for_support="true" used_g="0.00"', "2", True),
+        ('used_for_support="false" used_g="1.25"', "2", False),
+        ('directly_used="true" used_g="1.25"', "2", False),
+        ('used_for_support="true" used_g="1.25"', "1", False),
+    ],
+)
+def test_output_proves_support_usage_and_assignment(usage, interface_slot, expected):
+    output = io.BytesIO()
+    with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr(
+            "Metadata/project_settings.config",
+            json.dumps({"enable_support": "1", "support_interface_filament": interface_slot}),
+        )
+        archive.writestr("Metadata/slice_info.config", f'<config><plate><filament id="2" {usage}/></plate></config>')
+    assert output_uses_support_interface(output.getvalue()) is expected

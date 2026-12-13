@@ -404,7 +404,7 @@ class TestSliceLibraryFile:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
-    @pytest.mark.parametrize("outcome", ["with_support", "no_support", "slicer_error"])
+    @pytest.mark.parametrize("outcome", ["with_support", "no_support", "wrong_assignment", "slicer_error"])
     async def test_add_support_interface_uses_second_slot_without_changing_source(
         self, async_client: AsyncClient, db_session, slice_test_setup, outcome
     ):
@@ -462,12 +462,19 @@ class TestSliceLibraryFile:
             if outcome == "slicer_error":
                 return httpx.Response(500, json={"message": "simulated sidecar crash"})
             output = io.BytesIO()
-            support_grams = "1.25" if outcome == "with_support" else "0"
+            support_marker = "false" if outcome == "no_support" else "true"
+            support_slot = "1" if outcome == "wrong_assignment" else "2"
             with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
                 archive.writestr("3D/3dmodel.model", "<model/>")
                 archive.writestr(
+                    "Metadata/project_settings.config",
+                    json.dumps({"enable_support": "1", "support_interface_filament": support_slot}),
+                )
+                archive.writestr(
                     "Metadata/slice_info.config",
-                    f'<config><plate><filament id="1" used_g="5"/><filament id="2" used_g="{support_grams}"/></plate></config>',
+                    '<config><plate><filament id="1" used_g="5"/>'
+                    f'<filament id="2" used_g="1.25" used_for_support="{support_marker}"/>'
+                    "</plate></config>",
                 )
             return httpx.Response(200, content=output.getvalue())
 
@@ -493,7 +500,7 @@ class TestSliceLibraryFile:
             assert final["result"]["used_embedded_settings"] is False
         else:
             assert final["status"] == "failed", final
-            assert final["error_status"] == (422 if outcome == "no_support" else 502)
+            assert final["error_status"] == (502 if outcome == "slicer_error" else 422)
         assert slice_calls == 1
         assert src_path.read_bytes() == source
         with zipfile.ZipFile(io.BytesIO(captured[src_path.name])) as archive:

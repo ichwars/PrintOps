@@ -22,7 +22,6 @@ from backend.app.utils.archive_budget import (
     validate_zip_archive,
 )
 from backend.app.utils.slicer_strings import first_slicer_string
-from backend.app.utils.threemf_tools import slice_filament_is_used
 
 _PROJECT_SETTINGS = "Metadata/project_settings.config"
 _MODEL_SETTINGS = "Metadata/model_settings.config"
@@ -335,13 +334,20 @@ def prepare_support_interface_slice(
 
 
 def output_uses_support_interface(content: bytes) -> bool:
-    """Require positive usage or the slicer's explicit used-slot marker for slot 2."""
+    """Require the exported interface assignment and support use of slot 2."""
     if len(content) > MAX_UPLOAD_BYTES:
         return False
     try:
         with zipfile.ZipFile(BytesIO(content)) as archive:
+            config = read_json_member(archive, _PROJECT_SETTINGS)
+            if (
+                not isinstance(config, dict)
+                or str(config.get("enable_support")) != "1"
+                or str(config.get("support_interface_filament")) != "2"
+            ):
+                return False
             root = read_xml_member(archive, _SLICE_INFO)
-            slot = root.find("./plate/filament[@id='2']")
-            return slot is not None and slice_filament_is_used(slot, float(slot.get("used_g", "0")))
+            slots = root.findall("./plate/filament[@id='2']")
+            return len(slots) == 1 and slots[0].get("used_for_support", "").strip().lower() == "true"
     except _ARCHIVE_ERRORS:
         return False

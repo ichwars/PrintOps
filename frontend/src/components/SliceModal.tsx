@@ -1,5 +1,5 @@
 import { Cloud, CloudOff, Cog, Loader2, RefreshCw, Search, X } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -16,6 +16,7 @@ import {
 import { useSliceJobTracker } from '../contexts/SliceJobTrackerContext';
 import { useToast } from '../contexts/ToastContext';
 import { useSliceLoadedSpools } from '../hooks/useSliceLoadedSpools';
+import { printerPresetModel, sameModel } from '../utils/sliceLoadedSpools';
 import { SliceLoadedSpoolSelect } from './SliceLoadedSpoolSelect';
 import { SliceFilamentSettings } from './SliceFilamentSettings';
 import { EMPTY_SLICE_FILAMENT_SETTINGS, isValidSliceFilamentSettings, type SliceFilamentSettingsValues } from '../utils/sliceFilamentSettings';
@@ -355,32 +356,6 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
     return base;
   }, [sliceAllPlates, filamentReqsQuery.data]);
 
-  const supportsExtraFilament = !useEmbedded
-    && !isMultiPlate
-    && platesQuery.data?.plates.length === 1
-    && !!platesQuery.data.embedded_printer
-    && source.filename.toLowerCase().endsWith('.3mf')
-    && filamentReqsQuery.data?.filaments?.length === 1
-    && sourceFilamentSlots[0].slot_id === 1;
-  const hasExtraFilament = supportsExtraFilament && addSupportInterface;
-  const filamentSlots = useMemo<PlateFilament[]>(() => hasExtraFilament
-    ? [...sourceFilamentSlots, { slot_id: 2, type: '', color: '', used_grams: 0, used_meters: 0 }]
-    : sourceFilamentSlots, [sourceFilamentSlots, hasExtraFilament]);
-
-  function changeSupportInterface(enabled: boolean) {
-    setAddSupportInterface(enabled);
-    // Keep source slot edits stable when a second slot is added or removed.
-    setFilamentColours((current) => enabled ? [current[0] ?? null, null] : current.slice(0, 1));
-    if (!enabled) {
-      explicitFilamentSlots.current.delete(1);
-      setFilamentSettingsEdits((current) => {
-        const edits = { ...current };
-        delete edits[2];
-        return edits;
-      });
-    }
-  }
-
   const presetsQuery = useQuery({
     queryKey: ['slicerPresets'],
     queryFn: () => api.getSlicerPresets(),
@@ -444,6 +419,46 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
   // it), so these are known by the time the pre-pick effects run.
   const embeddedPrinter = platesQuery.data?.embedded_printer ?? null;
   const embeddedProcess = platesQuery.data?.embedded_process ?? null;
+
+  const modelRegistry = printerModelsQuery.data ?? {};
+  const sourceModel = printerPresetModel(embeddedPrinter ? [embeddedPrinter] : [], modelRegistry);
+  const targetModel = printerPresetModel([
+    ...(compatIndex.printerParents ?? []).slice().reverse(),
+    ...(selectedPrinterName ? [selectedPrinterName] : []),
+  ], modelRegistry);
+  const samePrinterOrUnknown = !sourceModel || !targetModel || sameModel(sourceModel, targetModel);
+  // Filament requirements expose the nozzle assignment for dual-nozzle projects.
+  const supportsExtraFilament = !useEmbedded
+    && samePrinterOrUnknown
+    && !sourceFilamentSlots.some(slot => slot.nozzle_id != null)
+    && !isMultiPlate
+    && platesQuery.data?.plates.length === 1
+    && !!embeddedPrinter
+    && source.filename.toLowerCase().endsWith('.3mf')
+    && filamentReqsQuery.data?.filaments?.length === 1
+    && sourceFilamentSlots[0].slot_id === 1;
+  const hasExtraFilament = supportsExtraFilament && addSupportInterface;
+  const filamentSlots = useMemo<PlateFilament[]>(() => hasExtraFilament
+    ? [...sourceFilamentSlots, { slot_id: 2, type: '', color: '', used_grams: 0, used_meters: 0 }]
+    : sourceFilamentSlots, [sourceFilamentSlots, hasExtraFilament]);
+
+  const changeSupportInterface = useCallback((enabled: boolean) => {
+    setAddSupportInterface(enabled);
+    // Keep source slot edits stable when a second slot is added or removed.
+    setFilamentColours((current) => enabled ? [current[0] ?? null, null] : current.slice(0, 1));
+    if (!enabled) {
+      explicitFilamentSlots.current.delete(1);
+      setFilamentSettingsEdits((current) => {
+        const edits = { ...current };
+        delete edits[2];
+        return edits;
+      });
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!supportsExtraFilament && addSupportInterface) changeSupportInterface(false);
+  }, [supportsExtraFilament, addSupportInterface, changeSupportInterface]);
 
   const canUseEmbedded = useMemo<boolean>(() => {
     if (!embeddedPrinter || !embeddedProcess || !selectedPrinterName) return false;
@@ -865,10 +880,7 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
                 <label className="flex items-start gap-2 text-sm text-bambu-gray cursor-pointer select-none">
                   <Checkbox
                     checked={useEmbedded}
-                    onChange={(e) => {
-                      if (e.target.checked && hasExtraFilament) changeSupportInterface(false);
-                      setUseEmbedded(e.target.checked);
-                    }}
+                    onChange={(e) => setUseEmbedded(e.target.checked)}
                     disabled={isEnqueuing}
                   />
                   <span>

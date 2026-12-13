@@ -3425,7 +3425,7 @@ async def _run_slicer_with_fallback(
         and not output_uses_support_interface(result.content)
     ):
         raise HTTPException(
-            422, "The slice did not use the added filament. Check the support settings and model overhangs."
+            422, "The slice did not confirm slot 2 at the support interface. Check support settings and overhangs."
         )
 
     if process_changes and not used_embedded_settings:

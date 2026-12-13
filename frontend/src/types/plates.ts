@@ -3,6 +3,7 @@ export interface PlateFilament {
   type: string;
   color: string;
   tray_info_idx?: string;
+  nozzle_id?: number | null;
   used_grams: number;
   used_meters: number;
   // True when this AMS slot is consumed by the picked plate. False
