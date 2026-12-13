@@ -3,6 +3,16 @@ import { forcedColorsMatch } from './amsHelpers';
 export const IDLE_PRINTER_STATES = new Set(['IDLE', 'FINISH', 'FAILED']);
 export const ACTIVE_PRINT_STATES = new Set(['RUNNING', 'PAUSE', 'PREPARE', 'SLICING']);
 
+const NOZZLE_OFFSET_MODELS = new Set([
+  'H2D', 'H2DPRO', 'H2C', 'X2D', 'O1D', 'O1E', 'O2D', 'O1C', 'O1C2', 'N6',
+  'H3C', 'N10', 'P3C', 'N11',
+]);
+
+export function supportsNozzleOffsetCali(printer: { model?: string | null; nozzle_count?: number | null }): boolean {
+  const model = printer.model?.toUpperCase().replace(/[\s-]/g, '') ?? '';
+  return printer.nozzle_count === 2 || NOZZLE_OFFSET_MODELS.has(model);
+}
+
 export function getPrinterImage(model: string | null | undefined): string {
   if (!model) return '/img/printers/default.png';
   const m = model.toLowerCase().replace(/\s+/g, '');

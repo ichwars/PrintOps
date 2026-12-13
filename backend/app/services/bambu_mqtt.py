@@ -96,7 +96,7 @@ from backend.app.services.skip_object_verification import (
     publish_skip_objects,
 )
 from backend.app.utils.paho_teardown import drop_previous_connection_commands, retire_paho_client
-from backend.app.utils.printer_models import has_ams3h, is_dual_nozzle_model
+from backend.app.utils.printer_models import has_ams3h, is_dual_nozzle_model, nozzle_offset_command_value
 from backend.app.utils.tray_ids import (
     RACK_SLOT_COUNT,
     AmsType,
@@ -3255,14 +3255,9 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
                     # pre-print calibration stage.
                     "extrude_cali_flag": 1 if flow_cali else 0,
                     "extrude_cali_manual_mode": 0,
-                    # 1 = run, 0 = skip (matches BambuStudio's wire today). The
-                    # earlier 2 = "skip" reading from #1682 didn't actually
-                    # suppress stage 39 ("Nozzle offset calibration") on H2D
-                    # 01.x — captured live in #1721. BambuStudio exposes the
-                    # toggle only for dual-nozzle (H2D/H2D Pro/H2C/X2D); single-
-                    # nozzle prints still resolve to 0 here so firmware never
-                    # runs a calibration the head doesn't support.
-                    "nozzle_offset_cali": 1 if (nozzle_offset_cali and is_dual_nozzle) else 0,
+                    "nozzle_offset_cali": nozzle_offset_command_value(
+                        self.model, nozzle_offset_cali, dual_nozzle=is_dual_nozzle
+                    ),
                     "subtask_name": filename.replace(".3mf", "").replace(".gcode", ""),
                     "profile_id": "0",
                     "project_id": submission_id,

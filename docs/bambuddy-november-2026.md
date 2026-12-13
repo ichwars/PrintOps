@@ -20,6 +20,8 @@ Bei A1 und A1 mini bleiben bereits gemeldete Felder der externen Spule bei Teilm
 
 Der H3C verwendet neun Plätze im AMS 3H und externe Eingänge je Hotend. Auch über einen fest zugeordneten virtuellen Drucker eingereichte Slicer-Aufträge behalten die Auswahl des externen Eingangs. Für Lagerzuordnungen die angezeigte Slotnummer verwenden. Die AMS-3H-Trockenzone umfasst die vom Drucker gemeldeten Plätze. Die Karte zeigt die Temperatur am montierten Werkzeug. Modellspezifische kalendarische Wartungsintervalle beginnen mit dem Anlagedatum. Beim H2C zeigt die Düsenansicht zusätzlich die vom Gerät gemeldeten Nutzungsstunden. Das PrintOps-Freigabeverfahren für den H2C-Dispatch sowie für K-Profile auf P2S/X1C ist in der [Hardwareabnahme](hardware-acceptance.md) dokumentiert.
 
+Beim H3C und P3C aktiviert **Düsenversatzkalibrierung** in den Druckoptionen den Automatikmodus des Druckers. Die Vorgabe für neue Aufträge steht in den Druckeinstellungen.
+
 ### Kamera, WLED und Profilvorgaben
 
 In der Kamerawand lassen sich Steuerelemente bei Bedarf oder dauerhaft einblenden. Angemeldete Bediener sehen die für sie erlaubten Aktionen. Der Kioskzugang dient der Anzeige. Druckerstörungen werden nach einem Neustart weiterhin entprellt. Bei Supportexporten bleibt die Modellbezeichnung lesbar.
@@ -47,6 +49,8 @@ Choose the local device on each SpoolBuddy kiosk. The browser remembers the sele
 Partial A1 and A1 mini updates retain previously reported external spool fields. Mixed A2L configurations order AMS units numerically. PrintOps can retry a stalled countdown after a waiting period for a drying cycle it started automatically. Repeated lack of progress generates a printer error notification.
 
 The H3C has nine AMS 3H slots and per-hotend external inputs. Slicer jobs submitted through a virtual printer bound to that H3C retain the selected external input. Use the displayed slot number when assigning spools. The printer reports which slots share its drying zone. The printer card shows the mounted hotend temperature. Model-specific calendar maintenance starts on the date the printer was added. On H2C the nozzle display shows usage hours when the firmware reports them. The [hardware acceptance guide](hardware-acceptance.md) tracks H2C dispatch and P2S/X1C calibration verification.
+
+On the H3C and P3C, enabling **Nozzle offset calibration** in the print options requests the printer’s automatic mode. Set the default for new jobs in the print settings.
 
 ### Cameras, WLED and profile defaults
 

@@ -4,6 +4,10 @@ All notable changes to PrintOps will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- H3C and P3C print options can request automatic nozzle offset calibration, using the same mode as Bambu Studio. [#410](https://github.com/ichwars/PrintOps/issues/410)
+
 ### Fixed
 
 - Built-in maintenance tasks, durations, and summary counts follow the selected interface language in the status view, settings and dialogs. Custom task names are preserved. [#502](https://github.com/ichwars/PrintOps/issues/502)

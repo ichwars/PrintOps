@@ -5021,7 +5021,7 @@ export default {
     defaultTimelapse: "Timelapse",
     defaultTimelapseDesc: "Timelapsevideo opnemen",
     defaultNozzleOffsetCali: "Nozzle-offsetkalibratie",
-    defaultNozzleOffsetCaliDesc: "Nozzle-offsets tussen extruders kalibreren",
+    defaultNozzleOffsetCaliDesc: 'Offsets tussen hotends kalibreren',
     tempFanPresetsTitle: "Voorinstellingen temperatuur en ventilator",
     tempFanPresetsDescription: "Pas de snelkeuzewaarden aan die worden weergegeven in pop-overs voor temperatuur en ventilatorsnelheid op printerkaarten. De knop Uit wordt altijd weergegeven.",
     tempFanPresetsNozzle: "Nozzletemperatuur",

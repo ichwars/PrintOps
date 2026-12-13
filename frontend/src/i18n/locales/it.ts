@@ -4712,7 +4712,7 @@ export default {
     defaultTimelapse: 'Timelapse',
     defaultTimelapseDesc: 'Registra un video timelapse',
     defaultNozzleOffsetCali: 'Calibrazione offset ugelli',
-    defaultNozzleOffsetCaliDesc: 'Calibra gli offset tra gli ugelli',
+    defaultNozzleOffsetCaliDesc: 'Calibra gli offset tra gli hotend',
     tempFanPresetsTitle: 'Preset di temperatura e ventola',
     tempFanPresetsDescription: 'Personalizza i valori di selezione rapida mostrati nei popover di temperatura e velocità ventola della scheda stampante. Il pulsante Off è sempre visibile.',
     tempFanPresetsNozzle: 'Temperatura ugello',

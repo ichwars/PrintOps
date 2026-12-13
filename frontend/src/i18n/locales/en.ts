@@ -5019,7 +5019,7 @@ export default {
     defaultTimelapse: 'Timelapse',
     defaultTimelapseDesc: 'Record timelapse video',
     defaultNozzleOffsetCali: 'Nozzle Offset Calibration',
-    defaultNozzleOffsetCaliDesc: 'Calibrate nozzle offsets between extruders',
+    defaultNozzleOffsetCaliDesc: 'Calibrate the offsets between hotends',
     tempFanPresetsTitle: 'Temperature & Fan Presets',
     tempFanPresetsDescription: 'Customize the quick-select values shown in printer-card temperature and fan-speed popovers. The Off button is always shown.',
     tempFanPresetsNozzle: 'Nozzle temperature',

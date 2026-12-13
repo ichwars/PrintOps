@@ -4712,7 +4712,7 @@ export default {
     defaultTimelapse: 'Timelapse',
     defaultTimelapseDesc: 'Gravar vídeo timelapse',
     defaultNozzleOffsetCali: 'Calibração de offset dos bicos',
-    defaultNozzleOffsetCaliDesc: 'Calibrar offsets entre extrusores',
+    defaultNozzleOffsetCaliDesc: 'Calibrar offsets entre hotends',
     tempFanPresetsTitle: 'Predefinições de temperatura e ventilador',
     tempFanPresetsDescription: 'Personalize os valores de seleção rápida exibidos nos popovers de temperatura e velocidade do ventilador do cartão da impressora. O botão Desligar sempre é exibido.',
     tempFanPresetsNozzle: 'Temperatura do bico',

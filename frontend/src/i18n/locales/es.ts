@@ -4967,7 +4967,7 @@ export default {
     defaultTimelapse: 'Time-lapse',
     defaultTimelapseDesc: 'Grabar vídeo time-lapse',
     defaultNozzleOffsetCali: 'Calibración del offset de boquillas',
-    defaultNozzleOffsetCaliDesc: 'Calibrar los desplazamientos entre boquillas',
+    defaultNozzleOffsetCaliDesc: 'Calibrar los desplazamientos entre fusores',
     tempFanPresetsTitle: 'Predefinidos de temperatura y ventilador',
     tempFanPresetsDescription: 'Personalice los valores de selección rápida en las ventanas emergentes de temperatura y velocidad del ventilador de la tarjeta de impresora. El botón Apagar siempre se muestra.',
     tempFanPresetsNozzle: 'Temperatura de la boquilla',

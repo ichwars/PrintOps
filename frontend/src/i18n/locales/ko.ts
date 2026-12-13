@@ -4838,7 +4838,7 @@ export default {
     defaultTimelapse: '타임랩스',
     defaultTimelapseDesc: '타임랩스 영상 녹화',
     defaultNozzleOffsetCali: '노즐 오프셋 보정',
-    defaultNozzleOffsetCaliDesc: '익스트루더 간 노즐 오프셋 보정',
+    defaultNozzleOffsetCaliDesc: '핫엔드 간 오프셋 보정',
     tempFanPresetsTitle: '온도 및 팬 프리셋',
     tempFanPresetsDescription: '프린터 카드의 온도 및 팬 속도 팝오버에 표시되는 빠른 선택 값을 사용자 지정합니다. 끄기 버튼은 항상 표시됩니다.',
     tempFanPresetsNozzle: '노즐 온도',
