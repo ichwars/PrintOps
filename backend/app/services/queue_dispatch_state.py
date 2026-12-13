@@ -91,12 +91,13 @@ async def fail_dispatch(db: AsyncSession, item: PrintQueueItem, message: str) ->
     return True
 
 
-async def defer_dispatch(db: AsyncSession, item: PrintQueueItem) -> None:
+async def defer_dispatch(db: AsyncSession, item: PrintQueueItem, *, filament_hold: str | None = None) -> None:
     """Return an unstarted printing item to pending, preserving cancellations."""
+    hold = {"manual_start": True, "waiting_reason": filament_hold} if filament_hold is not None else {}
     await db.execute(
         update(PrintQueueItem)
         .where(PrintQueueItem.id == item.id, PrintQueueItem.status == "printing")
-        .values(status="pending", started_at=None, color_substitutions=None)
+        .values(status="pending", started_at=None, color_substitutions=None, **hold)
         .execution_options(synchronize_session=False)
     )
     await db.commit()

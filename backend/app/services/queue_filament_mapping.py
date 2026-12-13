@@ -16,6 +16,7 @@ from backend.app.models.library import LibraryFile
 from backend.app.models.print_queue import PrintQueueItem
 from backend.app.models.user import User
 from backend.app.services.notification_service import notification_service
+from backend.app.services.queue_color_substitutions import reported_rgb
 from backend.app.services.queue_dispatch_state import edited_since_loaded
 from backend.app.services.queue_item_printer import drop_printer_resolved
 from backend.app.utils.color_utils import forced_colors_match
@@ -163,6 +164,30 @@ async def creator_printer_ids(db: AsyncSession, user_id: int | None) -> set[int]
     if user is None or not user.is_active:
         return set()
     return allowed_printer_ids_for_user(user)
+
+
+def fresh_forced_ams_color_hold(item: PrintQueueItem, status, mapping: list | None) -> str | None:
+    """Use fresh printer evidence to catch a changed colour on the outgoing AMS mapping."""
+    if item.skip_filament_check or not isinstance(mapping, list) or not getattr(status, "connected", False):
+        return None
+    forced = _forced_override_requirements(item)
+    if not forced or (evidence := getattr(status, "material_feed_evidence", None)) is None:
+        return None
+
+    layout = TrayLayout.from_state(status)
+    missing = []
+    for requirement in forced:
+        slot = requirement["slot_id"]
+        wanted = reported_rgb(requirement["color"])
+        if not wanted or type(slot) is not int or not 1 <= slot <= len(mapping):
+            continue
+        tray = mapping[slot - 1]
+        if not _is_tray_id(tray) or tray < 0 or layout.is_external(tray):
+            continue
+        actual = reported_rgb(evidence.ams.get_color(status.connection_generation, *layout.slot_key(tray)))
+        if actual and not forced_colors_match(wanted, actual):
+            missing.append(_describe_filament(requirement, "nozzle_id"))
+    return _UNMATCHED_HOLD_PREFIX + ", ".join(missing) if missing else None
 
 
 def filament_constraints(candidate) -> tuple[list[str] | None, list[dict] | None]:
