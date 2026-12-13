@@ -4179,6 +4179,7 @@ export default {
     historyCsv: "CSV herunterladen",
     fleetHistoryCsv: "Wartungsverlauf als CSV herunterladen",
     historyCsvForPrinter: "Wartungsverlauf für {{printer}} als CSV herunterladen",
+    recentPrinterHistory: "Die letzten 50 Rücksetzungen dieses Druckers. Der vollständige Verlauf steht in der CSV.",
     historyPrintHours: "{{hours}} Druckstunden",
     resetDescription: "Wartungszähler für „{{task}}“ zurücksetzen?",
     resetNote: "Optionale Notiz",

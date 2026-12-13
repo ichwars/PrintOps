@@ -2,6 +2,7 @@
 
 import csv
 import logging
+from contextlib import aclosing
 from datetime import datetime, timezone
 from io import StringIO
 
@@ -24,6 +25,7 @@ from backend.app.schemas.maintenance import (
     MaintenanceTypeResponse,
     MaintenanceTypeUpdate,
     PerformMaintenanceRequest,
+    PrinterMaintenanceHistoryResponse,
     PrinterMaintenanceOverview,
     PrinterMaintenanceResponse,
     PrinterMaintenanceUpdate,
@@ -892,13 +894,8 @@ def _literal_csv_text(value: str | None) -> str:
     return value or ""
 
 
-@router.get("/history/export", response_class=Response)
-async def export_maintenance_history(
-    printer_id: int | None = Query(None, gt=0),
-    access: OwnershipAccess = Depends(require_permission_with_key(Permission.MAINTENANCE_READ)),
-    db: AsyncSession = DB_SESSION,
-):
-    """Export persisted resets for the maintenance tasks visible on permitted active printers."""
+async def _visible_history_rows(db: AsyncSession, access: OwnershipAccess, printer_id: int | None):
+    """Stream retained resets for visible tasks on permitted active printers."""
     query = (
         select(
             MaintenanceHistory.id,
@@ -927,7 +924,51 @@ async def export_maintenance_history(
         query = query.where(Printer.id.in_(printer_ids))
     if printer_id is not None:
         query = query.where(Printer.id == printer_id)
+    rows = await db.stream(query.execution_options(yield_per=100))
+    try:
+        async for row in rows:
+            if not row.is_system or _should_apply_to_printer(row.maintenance_type_name, row.model):
+                yield row
+    finally:
+        await rows.close()
 
+
+@router.get("/history", response_model=list[PrinterMaintenanceHistoryResponse])
+async def list_printer_maintenance_history(
+    printer_id: int = Query(gt=0),
+    access: OwnershipAccess = Depends(require_permission_with_key(Permission.MAINTENANCE_READ)),
+    db: AsyncSession = DB_SESSION,
+):
+    """Return the latest fifty visible maintenance resets on a printer."""
+    history = []
+    async with aclosing(_visible_history_rows(db, access, printer_id)) as rows:
+        async for row in rows:
+            history.append(
+                PrinterMaintenanceHistoryResponse(
+                    id=row.id,
+                    printer_id=row.printer_id,
+                    printer_name=row.printer_name_at_reset or row.printer_name,
+                    printer_maintenance_id=row.maintenance_item_id,
+                    maintenance_type_name=row.task_name_at_reset or row.maintenance_type_name,
+                    maintenance_type_is_system=row.is_system,
+                    performed_at=row.performed_at,
+                    hours_at_maintenance=row.hours_at_maintenance,
+                    notes=row.notes,
+                    performed_by=row.performed_by,
+                )
+            )
+            if len(history) == 50:
+                break
+    return history
+
+
+@router.get("/history/export", response_class=Response)
+async def export_maintenance_history(
+    printer_id: int | None = Query(None, gt=0),
+    access: OwnershipAccess = Depends(require_permission_with_key(Permission.MAINTENANCE_READ)),
+    db: AsyncSession = DB_SESSION,
+):
+    """Export all retained resets that are visible in maintenance history."""
     output = StringIO(newline="")
     output.write("\ufeff")
     writer = csv.writer(output, quoting=csv.QUOTE_ALL)
@@ -945,11 +986,8 @@ async def export_maintenance_history(
             "performed_by",
         ]
     )
-    rows = await db.stream(query.execution_options(yield_per=100))
-    try:
+    async with aclosing(_visible_history_rows(db, access, printer_id)) as rows:
         async for row in rows:
-            if row.is_system and not _should_apply_to_printer(row.maintenance_type_name, row.model):
-                continue
             when = row.performed_at
             utc = when.astimezone(timezone.utc) if when.tzinfo is not None else when.replace(tzinfo=timezone.utc)
             writer.writerow(
@@ -966,8 +1004,6 @@ async def export_maintenance_history(
                     _literal_csv_text(row.performed_by),
                 ]
             )
-    finally:
-        await rows.close()
     return Response(
         output.getvalue(),
         media_type="text/csv",

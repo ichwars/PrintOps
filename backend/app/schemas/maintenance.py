@@ -99,6 +99,13 @@ class MaintenanceHistoryResponse(MaintenanceHistoryBase):
         from_attributes = True
 
 
+class PrinterMaintenanceHistoryResponse(MaintenanceHistoryResponse):
+    printer_id: int
+    printer_name: str
+    maintenance_type_name: str
+    maintenance_type_is_system: bool
+
+
 # Combined status response for frontend
 class MaintenanceStatus(BaseModel):
     """Maintenance status for a printer with calculated values."""

@@ -293,6 +293,7 @@ function PrinterSection({
   const [expanded, setExpanded] = useState(false);
   const [editingHours, setEditingHours] = useState(false);
   const [hoursInput, setHoursInput] = useState(overview.total_print_hours.toFixed(1));
+  const [showPrinterHistory, setShowPrinterHistory] = useState(false);
 
   const sortedItems = [...overview.maintenance_items].sort((a, b) => {
     // Sort by urgency first, then by type
@@ -425,17 +426,35 @@ function PrinterSection({
       {expanded && (
         <CardContent className="pt-0 border-t border-bambu-dark-tertiary">
           {hasPermission('maintenance:read') && (
-            <Button
-              variant="secondary"
-              size="sm"
-              className="mt-4"
-              aria-label={t('maintenance.historyCsvForPrinter', { printer: overview.printer_name })}
-              onClick={onExportHistory}
-              loading={isExportingHistory}
-            >
-              {!isExportingHistory && <Download className="h-4 w-4" aria-hidden="true" />}
-              {t('maintenance.historyCsv')}
-            </Button>
+            <div className="mt-4 flex flex-wrap gap-2">
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setShowPrinterHistory(true)}
+                aria-label={`${t('maintenance.history')} · ${overview.printer_name}`}
+              >
+                {t('maintenance.history')}
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                aria-label={t('maintenance.historyCsvForPrinter', { printer: overview.printer_name })}
+                onClick={onExportHistory}
+                loading={isExportingHistory}
+              >
+                {!isExportingHistory && <Download className="h-4 w-4" aria-hidden="true" />}
+                {t('maintenance.historyCsv')}
+              </Button>
+            </div>
+          )}
+          {showPrinterHistory && hasPermission('maintenance:read') && (
+            <MaintenanceHistoryModal
+              printerId={overview.printer_id}
+              printerName={overview.printer_name}
+              onClose={() => setShowPrinterHistory(false)}
+              onExport={onExportHistory}
+              isExporting={isExportingHistory}
+            />
           )}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 pt-4">
             {sortedItems.map((item) => (

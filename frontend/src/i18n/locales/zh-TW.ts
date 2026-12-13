@@ -4142,6 +4142,7 @@ export default {
     historyCsv: "下載 CSV",
     fleetHistoryCsv: "下載維護記錄 CSV",
     historyCsvForPrinter: "將 {{printer}} 的維護記錄下載為 CSV",
+    recentPrinterHistory: "此印表機最近的 50 筆重設記錄。完整歷史記錄可在 CSV 中查看。",
     historyPrintHours: "列印 {{hours}} 小時",
     resetDescription: "重設「{{task}}」的維護計數器？",
     resetNote: "選填備註",

@@ -275,6 +275,37 @@ describe('MaintenancePage', () => {
     }
   });
 
+  it('opens the latest printer history and exports the same printer on demand', async () => {
+    const history = vi.fn(({ request }: { request: Request }) => {
+      expect(new URL(request.url).searchParams.get('printer_id')).toBe('1');
+      return HttpResponse.json([{
+        id: 8, printer_maintenance_id: 1, printer_id: 1, printer_name: 'X1 Carbon',
+        maintenance_type_name: 'Historic task', maintenance_type_is_system: false,
+        performed_at: '2026-03-15T10:20:00', hours_at_maintenance: 45, notes: 'First task',
+        performed_by: 'fixture-worker',
+      }]);
+    });
+    const report = vi.fn(({ request }: { request: Request }) => {
+      expect(new URL(request.url).searchParams.get('printer_id')).toBe('1');
+      return new HttpResponse('printer_id,notes\r\n1,Done\r\n');
+    });
+    server.use(http.get('/api/v1/maintenance/history', history), http.get('/api/v1/maintenance/history/export', report));
+    const download = vi.spyOn(downloads, 'downloadBlob').mockImplementation(() => undefined);
+    try {
+      render(<MaintenancePage />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Expand' }));
+      expect(history).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: 'History · X1 Carbon' }));
+      const dialog = await screen.findByRole('dialog', { name: 'History' });
+      expect(await within(dialog).findByText('Historic task')).toBeInTheDocument();
+      expect(within(dialog).getByText('Username · fixture-worker')).toBeInTheDocument();
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Download CSV' }));
+      await waitFor(() => expect(report).toHaveBeenCalledTimes(1));
+    } finally {
+      download.mockRestore();
+    }
+  });
+
   it('downloads the fleet reset history only when requested', async () => {
     let completeReport!: () => void;
     const reportReady = new Promise<void>(resolve => { completeReport = resolve; });

@@ -373,6 +373,13 @@ export interface MaintenanceHistory {
   task_name_at_reset?: string | null;
 }
 
+export interface PrinterMaintenanceHistory extends MaintenanceHistory {
+  printer_id: number;
+  printer_name: string;
+  maintenance_type_name: string;
+  maintenance_type_is_system: boolean;
+}
+
 export interface MaintenanceSummary {
   total_due: number;
   total_warning: number;

@@ -20,6 +20,7 @@ import type {
   MaintenanceSummary,
   MaintenanceType,
   MaintenanceTypeCreate,
+  PrinterMaintenanceHistory,
   OverlayStatus,
   PlateDetectionResult,
   PlateDetectionStatus,
@@ -565,6 +566,9 @@ export const inventoryMaintenanceMethods = {
 
   getMaintenanceHistory: (itemId: number) =>
     request<MaintenanceHistory[]>(`/maintenance/items/${itemId}/history`),
+
+  getPrinterMaintenanceHistory: (printerId: number) =>
+    request<PrinterMaintenanceHistory[]>(`/maintenance/history?printer_id=${printerId}`),
 
   getMaintenanceHistoryCsv: async (printerId?: number): Promise<Blob> => {
     const headers: Record<string, string> = {};

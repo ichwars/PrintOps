@@ -4196,6 +4196,7 @@ export default {
     historyCsv: "Download CSV",
     fleetHistoryCsv: "Download maintenance history CSV",
     historyCsvForPrinter: "Download history CSV for {{printer}}",
+    recentPrinterHistory: "The latest 50 resets for this printer. The complete history is available in the CSV.",
     historyPrintHours: "{{hours}} print hours",
     resetDescription: "Reset the maintenance counter for “{{task}}”?",
     resetNote: "Optional note",

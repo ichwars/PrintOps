@@ -4141,6 +4141,7 @@ export default {
     historyCsv: "CSVをダウンロード",
     fleetHistoryCsv: "メンテナンス履歴をCSVでダウンロード",
     historyCsvForPrinter: "{{printer}}の履歴をCSVでダウンロード",
+    recentPrinterHistory: "このプリンターの直近 50 件のリセットです。全履歴は CSV で確認できます。",
     historyPrintHours: "印刷時間: {{hours}} 時間",
     resetDescription: "「{{task}}」のメンテナンスカウンターをリセットしますか？",
     resetNote: "メモ（任意）",

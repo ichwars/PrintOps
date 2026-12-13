@@ -4149,6 +4149,7 @@ export default {
     historyCsv: "Descargar CSV",
     fleetHistoryCsv: "Descargar el historial de mantenimiento en CSV",
     historyCsvForPrinter: "Descargar el historial de {{printer}} en CSV",
+    recentPrinterHistory: "Los 50 restablecimientos más recientes de esta impresora. El historial completo está en el CSV.",
     historyPrintHours: "{{hours}} horas de impresión",
     resetDescription: "¿Restablecer el contador de mantenimiento de «{{task}}»?",
     resetNote: "Nota opcional",

@@ -87,6 +87,13 @@ async def test_fleet_csv_only_contains_retained_visible_resets(async_client, db_
     assert rows(await async_client.get(EXPORT, params={"printer_id": inactive.id})) == []
     assert rows(await async_client.get(EXPORT, params={"printer_id": 987654})) == []
     assert (await async_client.get(EXPORT, params={"printer_id": 0})).status_code == 422
+    history = await async_client.get("/api/v1/maintenance/history", params={"printer_id": first.id})
+    assert history.status_code == 200
+    [entry] = history.json()
+    assert entry["id"] == earlier.id
+    assert entry["printer_name"] == "H2C Prüfstand"
+    assert entry["maintenance_type_name"] == " +Inspection"
+    assert entry["maintenance_type_is_system"] is False
 
 
 async def test_fleet_csv_restricts_credentials_and_printer_scope(async_client, db_session, printer_factory):
@@ -141,6 +148,10 @@ async def test_fleet_csv_restricts_credentials_and_printer_scope(async_client, d
         history_route.format(private_history.printer_maintenance_id), headers=bearer(reader)
     )
     assert denied_history.status_code == 200 and denied_history.json() == []
+    history = await async_client.get(
+        "/api/v1/maintenance/history", params={"printer_id": hidden.id}, headers=bearer(reader)
+    )
+    assert history.status_code == 200 and history.json() == []
 
 
 async def test_user_and_names_are_recorded_at_reset(async_client, db_session, printer_factory):
@@ -181,3 +192,26 @@ async def test_user_and_names_are_recorded_at_reset(async_client, db_session, pr
     assert row["printer_name"] == entry["printer_name_at_reset"]
     assert row["maintenance_type_name"] == entry["task_name_at_reset"]
     assert row["performed_by"] == "'@fixture-technician"
+
+
+async def test_printer_history_shows_latest_fifty_and_keeps_complete_csv(async_client, db_session, printer_factory):
+    printer = await printer_factory(name="Virtual H3C")
+    task = MaintenanceType(name="Fixture revisions")
+    db_session.add(task)
+    await db_session.flush()
+    seed = await add_history(db_session, printer, task)
+    entries = [
+        MaintenanceHistory(
+            printer_maintenance_id=seed.printer_maintenance_id,
+            performed_at=seed.performed_at + timedelta(minutes=minute),
+            notes=str(minute),
+        )
+        for minute in range(1, 55)
+    ]
+    db_session.add_all(entries)
+    await db_session.commit()
+    params = {"printer_id": printer.id}
+    response = await async_client.get("/api/v1/maintenance/history", params=params)
+    assert response.status_code == 200
+    assert [entry["notes"] for entry in response.json()] == [str(minute) for minute in range(54, 4, -1)]
+    assert len(rows(await async_client.get(EXPORT, params=params))) == 55
