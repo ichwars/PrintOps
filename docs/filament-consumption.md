@@ -128,19 +128,23 @@ Verbrauchszähler meldet fehlgeschlagene Einträge und Teilerfolge.
 
 ## Gewogene Spule beim Einsetzen zuordnen
 
-Wähle in SpoolBuddy einen verbundenen H2C und speichere eine aktuelle Messung
-für eine noch nicht zugewiesene Spule im integrierten Inventar. Öffne ihre
-Details und wähle **Beim Einsetzen zuordnen**. Nach der AMS-Slotmeldung kannst
-du die Spule in das AMS 2 Pro einsetzen. Ist der Zielslot belegt, nimm die
-Spule nach der Aufforderung zuerst heraus und setze sie wieder ein.
+Wähle in SpoolBuddy einen H2C, der über seine aktuelle MQTT-Verbindung
+Bereitschaft gemeldet hat. Speichere eine aktuelle Messung für eine noch
+nicht zugewiesene Spule im integrierten Inventar. Öffne ihre Details und
+wähle **Beim Einsetzen zuordnen**. Nach der AMS-Slotmeldung kannst du die
+Spule in das AMS 2 Pro einsetzen. Ist der Zielslot physisch belegt, nimm
+seine Spule nach der Aufforderung zuerst heraus und setze die gewogene Spule
+ein. Der Zielslot muss im Inventar frei sein.
 
 Mindestens ein anderer Slot muss während des Einsetzens als belegt gemeldet
 werden. PrintOps wartet bis zu zwei Minuten auf genau einen geladenen, ungetaggten
 Slot. Der Vorgang lässt sich bis zum Start der Zuweisung abbrechen. Ein
 Verbindungswechsel, ein zweiter Slot, eine bestehende Zuordnung oder laufende
-Trocknung verhindern die automatische Zuordnung. Der Erfolg zeigt den Slot
-und die Rückmeldung zur Konfiguration. Die Geräteabnahme in PrintOps steht
-noch aus. [Getesteter Ablauf auf einem H2C in Bambuddy](https://github.com/maziggy/bambuddy/pull/3774)
+Trocknung verhindern die automatische Zuordnung. Ändert sich nach dem
+Speichern der Zuordnung während der Profilauflösung der Drucker- oder
+Slotzustand, zeigt SpoolBuddy den gespeicherten Slot mit dem Hinweis auf die
+ausstehende Profilkonfiguration. Die Geräteabnahme in PrintOps steht noch
+aus. [Getesteter Ablauf auf einem H2C in Bambuddy](https://github.com/maziggy/bambuddy/pull/3774)
 
 ## Archivkosten und einzelne Druckläufe
 

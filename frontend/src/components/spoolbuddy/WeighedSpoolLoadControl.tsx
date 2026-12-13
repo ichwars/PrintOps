@@ -84,11 +84,11 @@ export function WeighedSpoolLoadControl({ deviceId, printerId, spoolId, alreadyA
     <div className="mx-auto mt-3 max-w-md space-y-2">
       {message && <p role="status" className="text-sm text-bambu-gray-light">{message}</p>}
       {load && canCancel(load) ? (
-        <Button className="min-h-11 w-full" variant="secondary" disabled={cancel.isPending} onClick={() => cancel.mutate(load.id)}>
+        <Button className="min-h-[44px]! w-full" variant="secondary" disabled={cancel.isPending} onClick={() => cancel.mutate(load.id)}>
           {t('common.cancel')}
         </Button>
       ) : (
-        <Button className="min-h-11 w-full" variant="secondary" disabled={arm.isPending || load?.status === 'assigned' || load?.status === 'assigning'}
+        <Button className="min-h-[44px]! w-full" variant="secondary" disabled={arm.isPending || load?.status === 'assigned' || load?.status === 'assigning'}
           onClick={() => { cancel.reset(); arm.mutate(); }}>
           {t('spoolbuddy.weighedLoad.reserve')}
         </Button>

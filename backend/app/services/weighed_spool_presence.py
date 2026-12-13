@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from backend.app.utils.tray_ids import AmsType, TrayLayout, tray_flag_bit
 
 Slot = tuple[int, int]
+IDLE_STATES = ("IDLE", "FINISH")
 
 
 @dataclass(frozen=True)
@@ -19,20 +20,35 @@ class PresenceReport:
 
 
 class WeighedSpoolPresence:
-    """Listen only while the matching printer has an armed SpoolBuddy device."""
+    """Record live print state and watch AMS changes while a load is armed."""
 
+    gcode: tuple[int, str] | None = None
+    snapshot: tuple[int, PresenceReport | None] = (0, None)
     listener: Callable[[PresenceReport | None], None] | None = None
 
     def observe(self, payload: dict, live_report: bool, generation: int) -> None:
-        listener = self.listener
-        if listener is None or not live_report or not isinstance(payload, dict):
+        if not live_report or not isinstance(payload, dict):
             return
         data = payload.get("print")
         if not isinstance(data, dict) or data.get("command") not in (None, "push_status"):
             return
+        listener = self.listener
+        if "gcode_state" in data:
+            gcode = data["gcode_state"]
+            self.gcode = (generation, gcode) if isinstance(gcode, str) else None
+            if listener is not None and gcode not in IDLE_STATES:
+                self._record(listener, None)
+                return
         ams = data.get("ams")
-        if isinstance(ams, dict) and "tray_exist_bits" in ams:
-            listener(parse_report(ams, generation))
+        if listener is not None and isinstance(ams, dict) and "tray_exist_bits" in ams:
+            self._record(listener, parse_report(ams, generation))
+
+    def _record(self, listener: Callable[[PresenceReport | None], None], report: PresenceReport | None) -> None:
+        revision, previous = self.snapshot
+        if report is None or report != previous:
+            # Record on the MQTT thread before dispatching the event-loop callback.
+            self.snapshot = (revision + 1, report)
+        listener(report)
 
 
 def parse_report(ams: dict, generation: int) -> PresenceReport | None:

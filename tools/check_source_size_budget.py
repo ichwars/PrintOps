@@ -78,7 +78,7 @@ COMMENT_CHECK_PREFIXES = (
 
 FILE_ALLOWLIST = {
     "backend/app/api/routes/archives.py": 4619,
-    "backend/app/api/routes/inventory.py": 2500,
+    "backend/app/api/routes/inventory.py": 2488,
     "backend/app/api/routes/library.py": 4758,
     "backend/app/api/routes/print_queue.py": 1975,
     "backend/app/api/routes/projects.py": 1981,
