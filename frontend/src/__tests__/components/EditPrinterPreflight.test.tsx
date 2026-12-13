@@ -145,7 +145,7 @@ describe('EditPrinterModal pre-flight', () => {
       await openEditModal();
       await userEvent.click(screen.getByRole('button', { name: /save changes/i }));
       await userEvent.click(await screen.findByRole('button', { name: /^retry$/i }));
-      expect.soft(screen.getByDisplayValue(mockPrinter.name)).toBeDisabled();
+      expect.soft(screen.getByPlaceholderText("My Printer")).toBeDisabled();
       await userEvent.keyboard('{Escape}');
       expect(screen.queryByText('Edit Printer')).not.toBeInTheDocument();
       expect(diagnose).toHaveBeenCalledTimes(2);

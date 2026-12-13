@@ -16,7 +16,7 @@ Administratoren verwalten die Verbindung. Benutzer mit Drucker-Leserecht sehen d
 
 ## Kamera
 
-Unter **Drucker → Moonraker-Beta → Bearbeiten** kann ein Administrator eine separate **Kamera-URL** und die Quelle **HTTP-Snapshot** oder **MJPEG-Stream** hinterlegen. Verwende eine vollständige lokale HTTP(S)-Adresse, etwa `http://kamera.lan/webcam/?action=snapshot`. Leere das Feld und speichere, um die Quelle zu entfernen.
+Unter **Drucker → Aktionen → Bearbeiten** am jeweiligen Drucker kann ein Administrator eine separate **Kamera-URL** und die Quelle **HTTP-Snapshot** oder **MJPEG-Stream** hinterlegen. Verwende eine vollständige lokale HTTP(S)-Adresse, etwa `http://kamera.lan/webcam/?action=snapshot`. Leere das Feld und speichere, um die Quelle zu entfernen.
 
 Konten mit Kamera-Leserecht und Zugriff auf den Drucker öffnen über **Schnappschuss** auf der Karte ein Kamerabild. Bei MJPEG liest PrintOps dafür ein einzelnes Bild aus dem Stream. Die Karte fragt neue Bilder beim Öffnen oder bei **Schnappschuss aktualisieren** ab. Die URL sehen berechtigte Administratoren im Bearbeitungsformular. Kamera und Drucker haben getrennte Verbindungen. Der gespeicherte Moonraker-API-Schlüssel bleibt am Druckerziel. Für Kameras mit eigener Zugriffskontrolle kann ein separat konfigurierter lokaler Reverse-Proxy die Quelle bereitstellen.
 
