@@ -7,7 +7,7 @@ This guide shows how to configure PrintOps's OIDC integration with **Microsoft A
 ## Prerequisites
 
 - An Azure account with permission to register applications in Entra ID.
-- PrintOps ≥ 1.0 with OIDC enabled (Settings → Authentication → OIDC Providers).
+- PrintOps ≥ 1.0 with OIDC enabled (**Settings → Users & Security → SSO / OIDC**).
 
 ---
 
@@ -44,7 +44,7 @@ This guide shows how to configure PrintOps's OIDC integration with **Microsoft A
 
 ## 4. Add the Provider in PrintOps
 
-Go to **Settings → Authentication → OIDC Providers → Add Provider** and fill in:
+Go to **Settings → Users & Security → SSO / OIDC → Add Provider** and enter the following values.
 
 | Field | Value |
 |---|---|
@@ -56,6 +56,10 @@ Go to **Settings → Authentication → OIDC Providers → Add Provider** and fi
 | **Email Claim** | `preferred_username` ← **important for Entra ID** |
 | Require Email Verified | **Off** ← Entra ID never sends `email_verified` |
 | Auto-link existing accounts | Keep **Off** unless you fully trust the IdP and have verified all existing user emails |
+
+PrintOps encrypts the saved OIDC client secret at rest by default. Under the
+default configuration, PrintOps refuses new secret writes if encryption is
+unavailable.
 
 ### Why `preferred_username`?
 

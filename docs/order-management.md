@@ -1,10 +1,8 @@
 # Auftragsverwaltung: Unternehmensprofile und Kunden
 
-Diese Anleitung beschreibt den ersten ausgelieferten Baustein der
-Auftragsverwaltung: Unternehmensprofile, Kundenstammdaten, Berechtigungen und
-Kundennummern. Die inzwischen verfügbare, versionierte Dokumentverwaltung mit
-E-Rechnung ist in der separaten Anleitung
-[`Dokumentverwaltung und E-Rechnung`](document-management.md) beschrieben.
+Diese Anleitung erklärt Unternehmensprofile, Kunden, Berechtigungen,
+Kalkulationen, Angebote und Aufträge. Regeln, Layouts und E-Rechnungen behandelt
+die [Dokumentverwaltung](document-management.md).
 
 ## Tabellen sortieren
 
@@ -87,18 +85,15 @@ aus.
 
 ## Abrechnungsmodi
 
-Der Abrechnungsmodus legt die spaetere fachliche Verantwortung fuer
-kaufmaennische Dokumente fest:
+Im Unternehmensprofil hinterlegst du die vorgesehene Abrechnungsweise.
 
-- `internal`: PrintOps soll Dokumentnummer, Freigabe und Ausgabe besitzen.
-- `external`: Ein angebundenes Buchhaltungssystem soll die finale Ausgabe und
-  Nummer besitzen; PrintOps bereitet die Daten vor.
-- `hybrid`: Die Verantwortung kann spaeter je Dokumentart auf PrintOps oder ein
-  externes System verteilt werden.
+- `internal` steht für die Abrechnung in PrintOps.
+- `external` steht für die Abrechnung in einem externen System.
+- `hybrid` steht für die Nutzung beider Systeme.
 
-Der Modus ist bereits konfigurierbar, fuehrt in diesem Foundation-Inkrement aber
-noch keine Rechnungsstellung, Dokumentausgabe oder Buchhaltungssynchronisation
-aus.
+Die Auswahl ist eine Einstellung des Unternehmensprofils. Belege stellst du in
+der Dokumentverwaltung aus. Den lesenden Abruf aus
+[Lexware Office](lexware-integration.md) richtest du separat ein.
 
 ## Kunden pro Unternehmensprofil
 
@@ -155,19 +150,23 @@ Die Standardgruppen erhalten folgende Rechte:
 
 - Administratoren verwalten Unternehmensprofile, Kunden und Gruppen und
   besitzen alle neuen Berechtigungen.
-- Operatoren lesen und verwalten Kunden sowie die spaeteren operativen
-  Auftragsbereiche. Sie duerfen standardmaessig keine Rechnungen ausgeben oder
-  Buchhaltungsintegrationen konfigurieren.
+- Operatoren verwalten standardmäßig Kunden, Kalkulationen, operative Auftragsdaten
+  und Belegentwürfe. Die Ausstellung von Rechnungen und die Einrichtung von
+  Buchhaltungsintegrationen erfordern eigene Berechtigungen.
 - Viewer erhalten einen schreibgeschuetzten Zugriff auf Kunden und weitere
   freigegebene kaufmaennische Daten.
-- API-Keys erhalten keine Auftragsverwaltungsrechte, bis dafuer ausdrueckliche,
-  eng begrenzte Scopes implementiert sind.
+- Der optionale API-Schlüssel-Scope `can_render_documents` erlaubt die
+  Layoutpflege, das Lesen und Exportieren von Dokumenten sowie den Zugriff auf
+  das Auftrags-Auditprotokoll. Operative Auftragsaktionen erfordern ein
+  Benutzerkonto mit den passenden Berechtigungen.
 
 Administratoren koennen die Zuordnung unter
 `Einstellungen > Benutzer & Sicherheit > Gruppen` anpassen. Die API prueft die
 Berechtigungen unabhaengig davon, ob eine Aktion in der Oberflaeche sichtbar ist.
 
-## Naechste Ausbaustufen
+<a name="naechste-ausbaustufen"></a>
+
+## Kalkulation und Angebote
 
 Die Kalkulation ist unter `Auftraege > Kalkulation` erreichbar. Eine neue
 Kalkulation beginnt mit einer konkreten Kundenanfrage; die Kundenzuordnung kann
@@ -211,18 +210,16 @@ zurücksetzen.
 Die Live-Vorschau weist Maschine, Arbeit, Material, Strom und Trocknung,
 Zusatzmaterial, Verbrauch, Ausschuss, Risiko, Verpackung und Versand mit
 Rechenbasis einzeln aus. Eine separate Preisentscheidung zeigt Herstellkosten,
-Gewinn, effektive Marge, Stückpreis, Netto und Brutto. Die vorbereiteten
-Optionen zum Erzeugen eines Angebotsentwurfs oder Druckauftrags bleiben bis zum
-jeweiligen Folgeinkrement sichtbar deaktiviert und lösen keine Datenänderung
-aus.
+Gewinn, effektive Marge, Stückpreis, Netto und Brutto.
 
-Angebote werden im folgenden Ausbau aus einer freigegebenen Kalkulationsrevision
-erzeugt.
+Wähle nach der Freigabe **Angebotsentwurf erstellen**. Erfasse anschließend in
+der Angebotsliste den Versand. Bei Annahme prüft PrintOps den Bestand. Sind die
+benötigten Mengen verfügbar, legt PrintOps den Auftrag, das Produktionsprojekt,
+den Entwurf der Auftragsbestätigung und die Materialreservierungen an.
 
-Kanonische Dokumente, EN 16931, XRechnung als UBL/CII und ZUGFeRD-XML sind in
-der [Dokumentverwaltung](document-management.md) beschrieben. PDF-Layout und
--Vorschau sowie Transport- und Buchhaltungsintegrationen bleiben davon bewusst
-getrennte Ausbaustufen.
+Versionierte Layouts, PDF-Vorschau, Belegausstellung und die Offline-Validierung
+von XRechnung und ZUGFeRD sind in der
+[Dokumentverwaltung](document-management.md) beschrieben.
 
 ## Material, Lieferanten und Beschaffung
 
