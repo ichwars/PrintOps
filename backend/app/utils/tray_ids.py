@@ -338,6 +338,16 @@ class TrayLayout:
             return ams_id
         return self.global_tray_id(ams_id, tray_id)
 
+    def ams3h_input_trays(self, raw_slot: int) -> set[int]:
+        """Connected AMS inputs that may report the same bare slot as the AMS 3H."""
+        if not 0 <= raw_slot <= 3 or not any(kind == AmsType.ZMULTI_A for _, kind in self.rack_units):
+            return set()
+        return {
+            self.global_tray_id(unit, raw_slot)
+            for unit, kind in self.units
+            if (unit in _REGULAR_WIRE_AMS_IDS and not is_rack_ams(kind)) or (raw_slot == 0 and is_ams_ht_id(unit))
+        }
+
     def raw_slot_to_global(self, raw: int) -> int | None:
         """A rack printer's ``tray_now`` / ``tray_tar`` / ``tray_pre`` (the H3C reports the raw slot 0-8).
 

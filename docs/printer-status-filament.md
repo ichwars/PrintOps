@@ -67,6 +67,12 @@ AMS-Einheit mehrdeutig, hält PrintOps den zuletzt belastbar erkannten Slot,
 bis neue Daten ihn auflösen. Ein Mapping des laufenden Drucks kann dabei
 helfen; ein altes Mapping im Leerlauf reicht nicht aus.
 
+Am H3C kann ein reguläres AMS an einem Eingang der AMS 3H dieselbe
+Slotnummer melden wie das Rack. Die Druckerkarte markiert die aktive
+Zuführung anhand des vom Extruder gemeldeten Slots. Bei Filamentmangel
+erscheinen Ziel und vorheriger Slot, wenn die Zuordnung des Drucks
+eindeutig ist. Fehlen eindeutige Angaben, bleibt der Slot unmarkiert.
+
 Die AMS Lite erhält Seriennummer und Firmware auch dann, wenn die
 Versionsmeldung vor den Slotdaten eintrifft. Alte Slotnamen unter einer
 Druckerposition bleiben nach Bekanntwerden der Seriennummer sichtbar. Eine

@@ -155,6 +155,7 @@ class PrinterState:
     pause_tracking: "PauseTracking | None" = None
     connection_generation: int = 0
     material_feed_evidence: MaterialFeedEvidence = field(default_factory=MaterialFeedEvidence, repr=False)
+    h3c_shared_slot_feed: tuple[int, int, int] | None = field(default=None, repr=False)
     connected: bool = False
     state: str = "unknown"
     plate_detection_paused: bool = False

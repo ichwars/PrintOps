@@ -4,7 +4,7 @@ import logging
 
 from backend.app.services.mqtt_print_provenance import unexpired_tray_target
 from backend.app.utils.printer_models import has_ams3h
-from backend.app.utils.tray_ids import RACK_EXTERNAL_IDS, TrayLayout, decode_wire_slot
+from backend.app.utils.tray_ids import NO_TRAY, RACK_EXTERNAL_IDS, TrayLayout, decode_wire_slot
 
 logger = logging.getLogger("backend.app.services.bambu_mqtt")
 
@@ -49,11 +49,16 @@ def parse_extruder_position(self, data: dict) -> bool:
     extruder_info = extruder.get("info")
     if isinstance(extruder_info, list) and self.tray_layout.rack:
         for entry in extruder_info:
-            if isinstance(entry, dict) and entry.get("id") in (0, "0"):
-                tray = decode_wire_slot(entry.get("snow"), self.tray_layout)
-                if tray is not None:
+            if isinstance(entry, dict) and entry.get("id") in (0, "0") and "snow" in entry:
+                tray = decode_wire_slot(entry["snow"], self.tray_layout)
+                if tray is None:
+                    self.state.h2d_extruder_snow.pop(0, None)
+                else:
                     self.state.h2d_extruder_snow[0] = tray
-                    return True
+                feed = self.state.h3c_shared_slot_feed
+                if feed is not None and feed[2] != tray and not _h3c_tool_swapping(self):
+                    self.state.h3c_shared_slot_feed = None
+                return True
         return False
     if not isinstance(extruder_info, list) or len(extruder_info) < 2:
         return False
@@ -110,10 +115,42 @@ def resolve_rack_tray(client, raw_tray: int, layout: TrayLayout) -> int:
     """Translate a bare rack slot while retaining unloaded and external IDs."""
     rack_tray = layout.raw_slot_to_global(raw_tray)
     if has_ams3h(client.model):
+        ams_inputs = layout.ams3h_input_trays(raw_tray)
+        if rack_tray is not None and ams_inputs:
+            return _resolve_h3c_shared_slot(client, raw_tray, rack_tray, ams_inputs)
+        client.state.h3c_shared_slot_feed = None
         if raw_tray == 0 and rack_tray is not None:
             return _resolve_h3c_zero_slot(client, rack_tray)
         client._h3c_zero_external_tray = None
     return raw_tray if rack_tray is None else rack_tray
+
+
+def _resolve_h3c_shared_slot(client, raw_tray: int, rack_tray: int, ams_inputs: set[int]) -> int:
+    """A bare slot on a mixed layout needs evidence from the active extruder."""
+    candidates = ams_inputs | {rack_tray}
+    if raw_tray == 0:
+        candidates.update(RACK_EXTERNAL_IDS)
+
+    generation = client.state.connection_generation
+    if client._snow_in_frame and not _h3c_tool_swapping(client):
+        snow = client.state.h2d_extruder_snow.get(0)
+        client.state.h3c_shared_slot_feed = (generation, raw_tray, snow) if snow in candidates else None
+
+    feed = client.state.h3c_shared_slot_feed
+    if feed is not None:
+        confirmed_generation, confirmed_slot, tray = feed
+        if confirmed_generation == generation and confirmed_slot == raw_tray and tray in candidates:
+            client._h3c_zero_external_tray = tray if tray in RACK_EXTERNAL_IDS else None
+            return tray
+
+    client.state.h3c_shared_slot_feed = None
+    client._h3c_zero_external_tray = None
+    return NO_TRAY
+
+
+def _h3c_tool_swapping(client) -> bool:
+    source, target = client._h3c_tool_positions
+    return source is not None and target is not None and source != target
 
 
 def _reported_tool_position(value: object, previous: int | None) -> int | None:
@@ -129,9 +166,7 @@ def _resolve_h3c_zero_slot(client, rack_tray: int) -> int:
     feed when the rack is stable. During a swap it can name the next tool
     early, so keep a previously confirmed external feed while raw zero holds.
     """
-    source, target = client._h3c_tool_positions
-    swapping = source is not None and target is not None and source != target
-    if client._snow_in_frame and not swapping:
+    if client._snow_in_frame and not _h3c_tool_swapping(client):
         snow = client.state.h2d_extruder_snow.get(0)
         if snow == rack_tray:
             client._h3c_zero_external_tray = None
