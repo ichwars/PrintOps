@@ -285,6 +285,11 @@ export const printersFilesMethods = {
       { method: 'POST' }
     ),
 
+  unloadAllRackAms: (printerId: number, amsId: number) =>
+    request<{ success: boolean; count: number }>(`/printers/${printerId}/ams/unload-all?ams_id=${amsId}`, {
+      method: 'POST',
+    }),
+
   // MQTT Debug Logging
   enableMQTTLogging: (printerId: number) =>
     request<{ logging_enabled: boolean }>(`/printers/${printerId}/logging/enable`, {

@@ -42,7 +42,7 @@ export function QueueTasks({
     if (item.filament_short) reasons.push(t('queue.filamentShort.rowBadge'));
     else if (item.manual_start) reasons.push(t('queue.cardPreview.manual'));
     if (printer && !printer.is_active) reasons.push(t('queue.tasks.inactivePrinter'));
-    else if (printer && plateClearRequired && statusByPrinter.get(printer.id)?.awaitingPlateClear) {
+    else if (printer && (printer.require_plate_clear ?? plateClearRequired) && statusByPrinter.get(printer.id)?.awaitingPlateClear) {
       reasons.push(t('queue.tasks.clearBed'));
     }
     if (!reasons.length) continue;

@@ -2838,6 +2838,9 @@ export default {
       loadInitiated: 'Loading filament…',
       unloadInitiated: 'Unloading filament…',
       unloadAms3h: 'Unloading slot {{n}}. When the printer asks, pull the filament back out of the AMS 3H by hand.',
+      unloadAllAms3h: "Unloading all loaded slots. When the printer asks, pull the filament back out of the {{unit}} by hand.",
+      loadAms3p: 'Feed the filament by hand when the printer prompts you.',
+      unloadAms3p: 'Pull the filament back by hand when the printer prompts you.',
       failedToLoad: 'Failed to load filament',
       failedToUnload: 'Failed to unload filament',
     },
@@ -2871,6 +2874,9 @@ export default {
     ams: {
       load: 'Load',
       unload: 'Unload',
+      unloadAll: "Unload all",
+      unloadAllTitle: "Unload all slots?",
+      unloadAllMessage: "The printer unloads every loaded {{unit}} slot, one after another. When it asks, pull the filament back out of the {{unit}} by hand, so stay at the printer.",
     },
     bedJog: {
       limitWarning: 'Travel limits are not enforced during manual moves — a Bambu firmware bug ignores software endstops for remote commands. Move carefully to avoid a collision.',
@@ -4189,6 +4195,7 @@ export default {
     historyForTask: "History: {{task}}",
     historyCsv: "Download CSV",
     fleetHistoryCsv: "Download maintenance history CSV",
+    historyCsvForPrinter: "Download history CSV for {{printer}}",
     historyPrintHours: "{{hours}} print hours",
     resetDescription: "Reset the maintenance counter for “{{task}}”?",
     resetNote: "Optional note",
@@ -5019,7 +5026,7 @@ export default {
     defaultTimelapse: 'Timelapse',
     defaultTimelapseDesc: 'Record timelapse video',
     defaultNozzleOffsetCali: 'Nozzle Offset Calibration',
-    defaultNozzleOffsetCaliDesc: 'Calibrate nozzle offsets between extruders',
+    defaultNozzleOffsetCaliDesc: 'Calibrate the offsets between hotends',
     tempFanPresetsTitle: 'Temperature & Fan Presets',
     tempFanPresetsDescription: 'Customize the quick-select values shown in printer-card temperature and fan-speed popovers. The Off button is always shown.',
     tempFanPresetsNozzle: 'Nozzle temperature',
@@ -5056,7 +5063,8 @@ export default {
     preheatTargetOverride: 'Chamber target override (°C, blank = filament default)',
     plateClear: 'Plate-Clear Confirmation',
     requirePlateClear: 'Require plate-clear confirmation',
-    requirePlateClearDescription: 'When enabled, the scheduler waits for per-printer plate-clear confirmation before starting queued prints on printers with finished jobs. Disabling this also hides the plate status badge and the "Mark plate as cleared" button on printer cards.',
+    plateClearUseAppSetting: 'Use app setting',
+    requirePlateClearDescription: 'When enabled, the scheduler waits for plate-clear confirmation before the next queued print. Individual printers can override this setting.',
     gcodeInjection: 'G-code Injection',
     gcodeInjectionDescription: 'Configure custom G-code to inject at the start and/or end of prints for auto-print systems like Farmloop, SwapMod, AutoClear, and Printflow 3D. Snippets are configured per printer model and applied when "Inject G-code" is enabled on a queue item.',
     gcodeInjectionNoPrinters: 'No printers found. Add printers to configure G-code snippets.',
@@ -7333,6 +7341,8 @@ export default {
 
   // Slice (slicer-API integration via SliceModal)
   slice: {
+    addSupportInterfaceFilament: 'Add filament for the support interface',
+    supportInterfaceFilament: 'Support interface filament (slot 2)',
     searchPresets: "Search profiles",
     closeSearch: "Close search",
     noPresetMatches: "No profiles match.",
@@ -7664,6 +7674,21 @@ export default {
       },
       startPosition: "Start position",
       startPositionHint: "First sheet: 1–{{max}}, left to right, then down. Later sheets start at 1.",
+      brotherQL: {
+        title: "Brother QL label printer",
+        test: "Print test label",
+        print: "Print on Brother QL",
+        length: "Cut length",
+        lengthRange: "Enter a whole number from {{min}} to {{max}} mm.",
+        sending: "Sending to Brother QL…",
+        limit: "Print up to {{max}} labels per job.",
+        confirmed: "Brother QL confirmed {{confirmed}} printed.",
+        sent: "Sent {{submitted}} labels to Brother QL. Printer confirmed {{confirmed}}.",
+        wrongMedia: "The loaded roll differs from the configured Brother QL media.",
+        wrongModel: "The printer reported a different model. Check the Brother QL configuration.",
+        busy: "Brother QL is still handling another job.",
+        error: "Brother QL reported a problem or stopped responding. Check the printer before trying again.",
+      },
       startPositionError: "Enter a whole number from 1 to {{max}}.",
       title: 'Print spool labels',
       selectedCount: '{{count}} selected',
@@ -8998,6 +9023,8 @@ export default {
     delayMinutes: 'Delay (minutes)',
     tempThreshold: 'Temperature threshold (°C)',
     tempThresholdDescription: 'Turns off when nozzle cools below this temperature',
+    tempSource: 'Wait for',
+    tempSourceBedDescription: 'Turns off when the bed cools below its threshold',
     edit: 'Edit',
     deleteConfirm: 'Are you sure you want to delete "{{name}}"? This cannot be undone.',
     turnOnConfirm: 'Are you sure you want to turn on "{{name}}"?',
@@ -9794,6 +9821,15 @@ export default {
 
   // SpoolBuddy Kiosk
   spoolbuddy: {
+    weighedLoad: {
+      reserve: "Assign on insertion",
+      waiting: "Waiting for the AMS slot report.",
+      insert: "Insert the weighed spool. If the target slot is occupied, remove the spool first.",
+      settling: "Waiting for the AMS slot to finish loading.",
+      assigned: "Spool assigned to {{slot}}.",
+      assignedWithoutPreset: "Spool assigned to {{slot}}. Preset unconfirmed.",
+      failed: "Assignment failed. Check the weight, printer and AMS.",
+    },
     nav: {
       dashboard: 'Dashboard',
       ams: 'AMS',
@@ -9866,6 +9902,8 @@ export default {
 
       "cancel": "Cancel",
       "quickAddHint": "For best results, add the spool in the PrintOps web interface first (with material, color, brand), then use \"Assign Spool\" here to assign the NFC tag.",
+      "quickAddSpoolmanTag": "Spoolman saves the material, brand, color, and weight.",
+      "quickAddFromTag": "Add this spool using the details read from its NFC tag.",
       "quickAddDesc": "This will create a basic PLA spool entry with this NFC tag. You can edit the details later in PrintOps.",
       "addAnyway": "Add Anyway",
     },

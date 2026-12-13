@@ -67,6 +67,7 @@ describe('SpoolBuddy inventory slot badge', () => {
 
   it('names an H3C external input Ext-n in Spoolman mode', async () => {
     apiResponses = {
+      getPrinters: [{ id: 1, model: 'X1C' }, { id: 2, model: 'H3C' }],
       getSpoolmanSettings: { spoolman_enabled: 'true', spoolman_url: 'http://spoolman:7912' },
       getSpoolmanInventorySpools: [spool(1), spool(2), spool(3)],
       getSpoolmanSlotAssignments: [
@@ -85,6 +86,7 @@ describe('SpoolBuddy inventory slot badge', () => {
 
   it('names an H3C external input Ext-n with the built-in inventory', async () => {
     apiResponses = {
+      getPrinters: [{ id: 1, model: 'X1C' }, { id: 2, model: 'H3C' }],
       getSpoolmanSettings: { spoolman_enabled: 'false', spoolman_url: '' },
       getSpools: [spool(1)],
       getAssignments: [{ id: 1, spool_id: 1, printer_id: 2, printer_name: 'H3C', ams_id: 255, tray_id: 8, printer_model: 'H3C' }],

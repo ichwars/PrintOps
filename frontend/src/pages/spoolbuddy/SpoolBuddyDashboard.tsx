@@ -4,7 +4,7 @@ import { useQuery, useQueries, useMutation, useQueryClient } from '@tanstack/rea
 import { useTranslation } from 'react-i18next';
 import type { SpoolBuddyOutletContext } from '../../components/spoolbuddy/SpoolBuddyLayout';
 import { api, ApiError, type InventorySpool, type Printer, type PrinterStatus } from '../../api/client';
-import type { MatchedSpool } from '../../hooks/useSpoolBuddyState';
+import type { MatchedSpool, UnknownTagData } from '../../hooks/useSpoolBuddyState';
 import { useToast } from '../../contexts/ToastContext';
 import { SpoolIcon } from '../../components/spoolbuddy/SpoolIcon';
 import { SpoolInfoCard, UnknownTagCard } from '../../components/spoolbuddy/SpoolInfoCard';
@@ -232,7 +232,13 @@ export function SpoolBuddyDashboard() {
   const [hiddenTagId, setHiddenTagId] = useState<string | null>(null);
   const [showLinkModal, setShowLinkModal] = useState(false);
   const [showAssignAmsModal, setShowAssignAmsModal] = useState(false);
-  const [showQuickAddModal, setShowQuickAddModal] = useState(false);
+  const [quickAddTag, setQuickAddTag] = useState<{
+    id: string;
+    uid: string | null;
+    trayUuid: string | null;
+    weight: number | null;
+    data: UnknownTagData | null;
+  } | null>(null);
   const [quickAddBusy, setQuickAddBusy] = useState(false);
   const [justLinkedSpool, setJustLinkedSpool] = useState<Omit<MatchedSpool, 'tag_uid'> | null>(null);
 
@@ -387,27 +393,30 @@ export function SpoolBuddyDashboard() {
   };
 
   const handleQuickAddToInventory = async () => {
-    if (!displayedTagId) return;
+    if (!quickAddTag) return;
     setQuickAddBusy(true);
     try {
-      const weight = liveWeight ?? displayedWeight;
+      const { id, uid, trayUuid, weight, data } = quickAddTag;
+      const fromTag = {
+        material: data?.material ?? 'PLA',
+        subtype: data?.subtype ?? null,
+        color_name: data?.color_name ?? null,
+        rgba: data?.rgba ?? null,
+        brand: data?.brand ?? null,
+        label_weight: data?.label_weight ?? 1000,
+        core_weight: data?.core_weight ?? 250,
+      };
       if (spoolmanMode) {
         const created = await api.createSpoolmanInventorySpool({
-          material: 'PLA',
-          subtype: null,
-          color_name: null,
-          rgba: null,
+          ...fromTag,
           extra_colors: null,
           effect_type: null,
-          brand: null,
-          label_weight: 1000,
-          core_weight: 250,
+          nozzle_temp_min: null,
+          nozzle_temp_max: null,
           core_weight_catalog_id: null,
           weight_used: 0,
           slicer_filament: null,
           slicer_filament_name: null,
-          nozzle_temp_min: null,
-          nozzle_temp_max: null,
           note: null,
           added_full: null,
           last_used: null,
@@ -423,31 +432,25 @@ export function SpoolBuddyDashboard() {
           low_stock_threshold_pct: null,
         });
         await api.linkTagToSpoolmanSpool(created.id, {
-          tag_uid: sbState.unknownTagUid || undefined,
-          tray_uuid: (!sbState.unknownTagUid && sbState.unknownTrayUuid) ? sbState.unknownTrayUuid : undefined,
+          tag_uid: uid || undefined,
+          tray_uuid: !uid && trayUuid ? trayUuid : undefined,
         });
       } else {
         await api.createSpool({
-          material: 'PLA',
-          subtype: null,
-          color_name: null,
-          rgba: null,
-          extra_colors: null,
-          effect_type: null,
-          brand: null,
-          label_weight: 1000,
-          core_weight: 250,
+          ...fromTag,
+          extra_colors: data?.extra_colors ?? null,
+          effect_type: data?.effect_type ?? null,
+          nozzle_temp_min: data?.nozzle_temp_min ?? null,
+          nozzle_temp_max: data?.nozzle_temp_max ?? null,
           core_weight_catalog_id: null,
           weight_used: 0,
           slicer_filament: null,
           slicer_filament_name: null,
-          nozzle_temp_min: null,
-          nozzle_temp_max: null,
           note: null,
           added_full: null,
           last_used: null,
           encode_time: null,
-          tag_uid: displayedTagId,
+          tag_uid: id,
           tray_uuid: null,
           data_origin: 'spoolbuddy',
           tag_type: 'generic',
@@ -463,7 +466,7 @@ export function SpoolBuddyDashboard() {
       console.error('Failed to quick-add spool:', msg);
       showToast(msg || t('spoolbuddy.errors.quickAddFailed', 'Failed to add spool'), 'error');
     } finally {
-      setShowQuickAddModal(false);
+      setQuickAddTag(null);
       setQuickAddBusy(false);
       refetchSpools();
     }
@@ -642,12 +645,18 @@ export function SpoolBuddyDashboard() {
                   }
                   onClose={handleCloseSpoolCard}
                 />
-              ) : currentTagId && displayedTagId && !displayedSpool && !sbState.matchedSpool && hiddenTagId !== displayedTagId ? (
+              ) : displayedTagId && currentTagId === displayedTagId && !displayedSpool && !sbState.matchedSpool && hiddenTagId !== displayedTagId ? (
                 <UnknownTagCard
                   tagUid={displayedTagId}
                   scaleWeight={liveWeight ?? displayedWeight}
                   onLinkSpool={untaggedSpools.length > 0 ? () => setShowLinkModal(true) : undefined}
-                  onAddToInventory={() => setShowQuickAddModal(true)}
+                  onAddToInventory={() => setQuickAddTag({
+                    id: displayedTagId,
+                    uid: sbState.unknownTagUid,
+                    trayUuid: sbState.unknownTrayUuid,
+                    weight: liveWeight ?? displayedWeight,
+                    data: sbState.unknownTagData,
+                  })}
                   onClose={handleCloseSpoolCard}
                 />
               ) : (
@@ -685,31 +694,46 @@ export function SpoolBuddyDashboard() {
       )}
 
       {/* Quick-add to Inventory Modal */}
-      {showQuickAddModal && displayedTagId && (
+      {quickAddTag && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
           <div className="bg-bambu-dark-secondary rounded-2xl p-6 mx-4 max-w-sm w-full border border-bambu-dark-tertiary">
             <h3 className="text-lg font-semibold text-white mb-3">
               {t('spoolbuddy.modal.addToInventory', 'Add to Inventory')}
             </h3>
 
-            {/* Hint */}
-            <div className="flex gap-2.5 p-3 bg-amber-500/10 border border-amber-500/20 rounded-lg mb-4">
-              <svg className="w-5 h-5 text-amber-500 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-              </svg>
-              <p className="text-sm text-amber-200/80">
-                {t('spoolbuddy.modal.quickAddHint', 'For best results, add the spool in the PrintOps web interface first (with material, color, brand), then use "Assign Spool" here to assign the NFC tag.')}
-              </p>
-            </div>
+            {!quickAddTag.data && (
+              <div className="flex gap-2.5 p-3 bg-amber-500/10 border border-amber-500/20 rounded-lg mb-4">
+                <svg className="w-5 h-5 text-amber-500 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+                <p className="text-sm text-amber-200/80">
+                  {t('spoolbuddy.modal.quickAddHint', 'For best results, add the spool in the PrintOps web interface first (with material, color, brand), then use "Assign Spool" here to assign the NFC tag.')}
+                </p>
+              </div>
+            )}
 
             <p className="text-sm text-bambu-gray mb-1">
-              {t('spoolbuddy.modal.quickAddDesc', 'This will create a basic PLA spool entry with this NFC tag. You can edit the details later in PrintOps.')}
+              {quickAddTag.data
+                ? spoolmanMode
+                  ? t('spoolbuddy.modal.quickAddSpoolmanTag', 'Spoolman saves the material, brand, color, and weight.')
+                  : t('spoolbuddy.modal.quickAddFromTag', 'Add this spool using the details read from its NFC tag.')
+                : t('spoolbuddy.modal.quickAddDesc', 'This will create a basic PLA spool entry with this NFC tag. You can edit the details later in PrintOps.')}
             </p>
-            <p className="text-xs text-bambu-gray font-mono mb-5">{displayedTagId}</p>
+            {quickAddTag.data && (
+              <p className="text-sm font-medium text-white mb-2 break-words">
+                {[
+                  quickAddTag.data.material,
+                  quickAddTag.data.subtype,
+                  quickAddTag.data.brand,
+                  quickAddTag.data.color_name ?? (quickAddTag.data.rgba ? `#${quickAddTag.data.rgba.slice(0, 6)}` : null),
+                ].filter(Boolean).join(' · ')}
+              </p>
+            )}
+            <p className="text-xs text-bambu-gray font-mono mb-5">{quickAddTag.id}</p>
 
             <div className="flex gap-3">
               <button
-                onClick={() => setShowQuickAddModal(false)}
+                onClick={() => setQuickAddTag(null)}
                 className="flex-1 px-4 py-2.5 rounded-lg text-sm font-medium bg-bambu-dark-tertiary text-bambu-gray-light hover:bg-bambu-dark-tertiary transition-colors min-h-[44px]"
               >
                 {t('common.cancel', 'Cancel')}
@@ -719,7 +743,9 @@ export function SpoolBuddyDashboard() {
                 disabled={quickAddBusy}
                 className="flex-1 px-4 py-2.5 rounded-lg text-sm font-medium bg-green-600 text-white hover:bg-green-700 disabled:opacity-50 transition-colors min-h-[44px]"
               >
-                {quickAddBusy ? t('common.saving', 'Saving...') : t('spoolbuddy.modal.addAnyway', 'Add Anyway')}
+                {quickAddBusy
+                  ? t('common.saving', 'Saving...')
+                  : quickAddTag.data ? t('common.add', 'Add') : t('spoolbuddy.modal.addAnyway', 'Add Anyway')}
               </button>
             </div>
           </div>

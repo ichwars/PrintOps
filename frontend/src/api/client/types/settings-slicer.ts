@@ -1,3 +1,4 @@
+import type { BrotherQLSettings } from '../brother-ql';
 // Settings types
 export interface AppSettings {
   auto_archive: boolean;
@@ -418,6 +419,7 @@ export interface SliceRequest {
   filament_colours?: string[];
   // Whole °C for normal layers, aligned with filament_presets. Null inherits.
   nozzle_temperatures?: (number | null)[];
+  add_support_interface_filament?: boolean;
   // Whole °C for the first layer and flow multipliers, aligned with filament_presets.
   initial_layer_nozzle_temperatures?: (number | null)[];
   filament_flow_ratios?: (number | null)[];
@@ -792,7 +794,7 @@ export type AppUiFlags = Pick<AppSettings,
   | 'ams_humidity_fair'
   | 'ams_temp_good'
   | 'ams_temp_fair'
-> & { has_gcode_snippets: boolean };
+> & { has_gcode_snippets: boolean; brother_ql?: BrotherQLSettings | null };
 
 
 export interface LoadedSpoolPreset {

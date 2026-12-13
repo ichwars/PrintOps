@@ -7,7 +7,9 @@ its bounded opt-in scheduler scope.
 
 `queue_keep_bed_warm` defaults to `false`. Enable it in Settings → Printers &
 Production → Print Process → Preheat & Heat Soak. It also requires ordinary
-preheat and plate-clear confirmation to be enabled. The maximum hold defaults
+preheat and plate-clear confirmation to be enabled for the affected printer.
+A printer can inherit the app setting or override it in Edit Printer.
+The maximum hold defaults
 to ten minutes and accepts one through thirty minutes. No heater command is
 sent merely by saving these settings.
 

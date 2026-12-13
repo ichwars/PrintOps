@@ -78,16 +78,16 @@ COMMENT_CHECK_PREFIXES = (
 
 FILE_ALLOWLIST = {
     "backend/app/api/routes/archives.py": 4619,
-    "backend/app/api/routes/inventory.py": 2520,
-    "backend/app/api/routes/library.py": 4766,
+    "backend/app/api/routes/inventory.py": 2486,
+    "backend/app/api/routes/library.py": 4758,
     "backend/app/api/routes/print_queue.py": 1975,
     "backend/app/api/routes/projects.py": 1981,
     "backend/app/api/routes/mfa.py": 2189,
     "backend/app/core/database.py": 3824,
-    "backend/app/main.py": 6511,
-    "backend/app/services/bambu_mqtt.py": 5373,
+    "backend/app/main.py": 6508,
+    "backend/app/services/bambu_mqtt.py": 5368,
     "backend/app/services/notification_service.py": 1898,
-    "backend/app/services/print_scheduler.py": 3190,
+    "backend/app/services/print_scheduler.py": 3199,
     "backend/tests/integration/test_mfa_api.py": 5084,
     "backend/tests/integration/test_printers_api.py": 4021,
     "backend/tests/unit/services/test_bambu_mqtt.py": 6568,
@@ -104,7 +104,7 @@ FILE_ALLOWLIST = {
     "frontend/src/pages/FileManagerPage.tsx": 2473,
     "frontend/src/pages/InventoryPage.tsx": 2567,
     "frontend/src/pages/ProjectDetailPage.tsx": 1513,
-    "frontend/src/pages/printers/PrinterCard.tsx": 2766,
+    "frontend/src/pages/printers/PrinterCard.tsx": 2763,
     "frontend/src/pages/ProfilesPage.tsx": 2983,
     "frontend/src/pages/QueuePage.tsx": 2823,
     "frontend/src/pages/SettingsPage.tsx": 6127,
@@ -114,7 +114,7 @@ FILE_ALLOWLIST = {
 
 FUNCTION_ALLOWLIST = {
     "backend/app/api/routes/archives.py::get_archive_plates": 302,
-    "backend/app/api/routes/library.py::_run_slicer_with_fallback": 396,
+    "backend/app/api/routes/library.py::_run_slicer_with_fallback": 383,
     "backend/app/api/routes/metrics.py::get_metrics": 370,
     "backend/app/api/routes/mfa.py::oidc_callback": 401,
     "backend/app/api/routes/printers_ams.py::configure_ams_slot": 343,
@@ -128,10 +128,10 @@ FUNCTION_ALLOWLIST = {
     "backend/app/main.py::on_print_complete": 944,
     "backend/app/main.py::on_printer_status_change": 260,
     "backend/app/main.py::on_print_start": 792,
-    "backend/app/services/bambu_mqtt.py::_handle_ams_data": 374,
+    "backend/app/services/bambu_mqtt.py::_handle_ams_data": 367,
     "backend/app/services/bambu_mqtt.py::_update_state": 1075,
     "backend/app/services/printer_manager.py::printer_state_to_dict": 139,
-    "backend/app/services/print_scheduler.py::check_queue": 420,
+    "backend/app/services/print_scheduler.py::check_queue": 414,
     "backend/app/services/usage_tracker.py::_track_from_3mf": 486,
 }
 

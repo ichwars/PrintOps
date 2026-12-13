@@ -9,7 +9,7 @@ import { Button } from './Button';
 import { ConfirmModal } from './ConfirmModal';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
-import { NumberField, Switch } from './ui';
+import { NumberField, Select, Switch } from './ui';
 
 interface SmartPlugCardProps {
   plug: SmartPlug;
@@ -25,6 +25,9 @@ export function SmartPlugCard({ plug, onEdit }: SmartPlugCardProps) {
   const canControl = hasPermission('smart_plugs:control');
   const canEdit = hasPermission('smart_plugs:update');
   const canDelete = hasPermission('smart_plugs:delete');
+  const bedCooldown = plug.off_temp_source === 'bed';
+  const cooldownMin = bedCooldown ? 20 : 30;
+  const cooldownMax = bedCooldown ? 100 : 150;
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showPowerOnConfirm, setShowPowerOnConfirm] = useState(false);
   const [showPowerOffConfirm, setShowPowerOffConfirm] = useState(false);
@@ -444,16 +447,30 @@ export function SmartPlugCard({ plug, onEdit }: SmartPlugCardProps) {
                       />
                     </div>
                   ) : (
-                    <div>
-                      <label className="block text-xs text-table-secondary mb-1">{t('smartPlugs.tempThreshold')}</label>
-                    <NumberField
-                        min="30"
-                        max="100"
-                        value={plug.off_temp_threshold}
-                        onChange={(e) => updateMutation.mutate({ off_temp_threshold: parseInt(e.target.value) || 70 })}
-                        className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white text-sm focus:border-bambu-green focus:outline-none"
+                    <div className="space-y-2">
+                      <Select<'nozzle' | 'bed'>
+                        label={t('smartPlugs.tempSource')}
+                        value={bedCooldown ? 'bed' : 'nozzle'}
+                        options={[
+                          { value: 'nozzle', label: t('printers.temperatures.nozzle') },
+                          { value: 'bed', label: t('printers.temperatures.bed') },
+                        ]}
+                        onValueChange={(source) => updateMutation.mutate({ off_temp_source: source })}
                       />
-                      <p className="text-xs text-table-secondary mt-1">{t('smartPlugs.tempThresholdDescription')}</p>
+                      <NumberField
+                        label={t('smartPlugs.tempThreshold')}
+                        helperText={t(bedCooldown ? 'smartPlugs.tempSourceBedDescription' : 'smartPlugs.tempThresholdDescription')}
+                        min={cooldownMin}
+                        max={cooldownMax}
+                        value={bedCooldown ? plug.off_bed_temp_threshold ?? 35 : plug.off_temp_threshold}
+                        onValueChange={(value) => {
+                          const temperature = Number(value);
+                          if (!Number.isInteger(temperature) || temperature < cooldownMin || temperature > cooldownMax) return;
+                          updateMutation.mutate(bedCooldown
+                            ? { off_bed_temp_threshold: temperature }
+                            : { off_temp_threshold: temperature });
+                        }}
+                      />
                     </div>
                   )}
                 </div>

@@ -357,6 +357,15 @@ def _model_key(model: str | None) -> str:
     return model.strip().upper().replace(" ", "").replace("-", "") if isinstance(model, str) else ""
 
 
+def nozzle_offset_command_value(model: str | None, enabled: bool, *, dual_nozzle: bool) -> int:
+    """Match Studio's automatic rack calibration and the existing dual-nozzle mode."""
+    if not enabled:
+        return 0
+    if _model_key(model) in ("H3C", "N10", "P3C", "N11"):
+        return 2
+    return int(dual_nozzle)
+
+
 def progress_includes_start_sequence(model: str | None) -> bool:
     """True when the printer's progress percent counts its start sequence (H3C)."""
     return _model_key(model) in PROGRESS_INCLUDES_START_SEQUENCE_MODELS
@@ -365,6 +374,11 @@ def progress_includes_start_sequence(model: str | None) -> bool:
 def has_ams3h(model: str | None) -> bool:
     """True for a model that comes with an AMS 3H (H3C)."""
     return _model_key(model) in AMS3H_MODELS
+
+
+def has_ams3p(model: str | None) -> bool:
+    """True for the P3C, which uses the seven-slot AMS 3P."""
+    return _model_key(model) in ("P3C", "N11")
 
 
 def usage_progress(

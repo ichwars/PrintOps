@@ -2797,6 +2797,9 @@ export default {
       loadInitiated: 'Filament yükleniyor…',
       unloadInitiated: 'Filament çıkarılıyor…',
       unloadAms3h: '{{n}} numaralı yuva boşaltılıyor. Yazıcı istediğinde filamenti AMS 3H\'ten elle geri çekin.',
+      unloadAllAms3h: "Yüklü tüm yuvalar boşaltılıyor. Yazıcı istediğinde filamenti {{unit}}'ten elle geri çekin.",
+      loadAms3p: 'Yazıcı istediğinde filamenti elle besleyin.',
+      unloadAms3p: 'Yazıcı istediğinde filamenti elle geri çekin.',
       failedToLoad: 'Filament yüklenemedi',
       failedToUnload: 'Filament çıkarılamadı',
     },
@@ -2830,6 +2833,9 @@ export default {
     ams: {
       load: 'Yükle',
       unload: 'Çıkar',
+      unloadAll: "Tümünü çıkar",
+      unloadAllTitle: "Tüm yuvalar boşaltılsın mı?",
+      unloadAllMessage: "Yazıcı, {{unit}}'in yüklü tüm yuvalarını sırayla boşaltır. İstediğinde filamenti {{unit}}'ten elle geri çekmeniz gerektiği için yazıcının yanında kalın.",
     },
     bedJog: {
       limitWarning: 'Manuel hareketlerde hareket sınırları uygulanmaz — bir Bambu donanım yazılımı hatası, uzaktan komutlarda yazılım limit anahtarlarını yok sayar. Çarpışmayı önlemek için dikkatlice hareket ettirin.',
@@ -4136,6 +4142,7 @@ export default {
     historyForTask: "Geçmiş: {{task}}",
     historyCsv: "CSV indir",
     fleetHistoryCsv: "Bakım geçmişini CSV olarak indir",
+    historyCsvForPrinter: "{{printer}} bakım geçmişini CSV olarak indir",
     historyPrintHours: "{{hours}} saat baskı",
     resetDescription: "“{{task}}” için bakım sayacı sıfırlansın mı?",
     resetNote: "İsteğe bağlı not",
@@ -4961,7 +4968,7 @@ export default {
     defaultTimelapse: 'Zaman Atlamalı Video',
     defaultTimelapseDesc: 'Zaman atlamalı video kaydet',
     defaultNozzleOffsetCali: 'Nozül Ofset Kalibrasyonu',
-    defaultNozzleOffsetCaliDesc: 'Ekstrüderler arasındaki nozül ofsetlerini kalibre et',
+    defaultNozzleOffsetCaliDesc: 'Hotendler arasındaki ofsetleri kalibre et',
     tempFanPresetsTitle: 'Sıcaklık ve Fan Ön Ayarları',
     tempFanPresetsDescription: 'Yazıcı kartı sıcaklık ve fan hızı pencerelerinde gösterilen hızlı seçim değerlerini özelleştirin. Kapalı düğmesi her zaman gösterilir.',
     tempFanPresetsNozzle: 'Nozül sıcaklığı',
@@ -4998,7 +5005,8 @@ export default {
     preheatTargetOverride: 'Oda hedefini geçersiz kıl (°C, boş = filament varsayılanı)',
     plateClear: 'Plaka Temizleme Onayı',
     requirePlateClear: 'Plaka temizleme onayı gerektir',
-    requirePlateClearDescription: 'Etkinleştirildiğinde, planlayıcı bitmiş işleri olan yazıcılarda kuyruktaki baskıları başlatmadan önce yazıcı başına plaka temizleme onayını bekler. Bunu devre dışı bırakmak ayrıca plaka durum rozetini ve yazıcı kartlarındaki "Plakayı temizlendi olarak işaretle" düğmesini gizler.',
+    plateClearUseAppSetting: 'Uygulama ayarını kullan',
+    requirePlateClearDescription: 'Etkinleştirildiğinde kuyruk, sıradaki baskıdan önce plakanın boşaltıldığının onaylanmasını bekler. Her yazıcı bu ayarı geçersiz kılabilir.',
     gcodeInjection: 'G-kod Enjeksiyonu',
     gcodeInjectionDescription: 'Farmloop, SwapMod, AutoClear ve Printflow 3D gibi otomatik baskı sistemleri için baskıların başlangıcında ve/veya sonunda enjekte edilecek özel G-kodu yapılandırın. Parçacıklar yazıcı modeli başına yapılandırılır ve bir kuyruk öğesinde "G-kod Enjekte Et" etkinleştirildiğinde uygulanır.',
     gcodeInjectionNoPrinters: 'Yazıcı bulunamadı. G-kod parçacıklarını yapılandırmak için yazıcı ekleyin.',
@@ -7251,6 +7259,8 @@ export default {
 
   // Dilimle (SliceModal ile slicer-API entegrasyonu)
   slice: {
+    addSupportInterfaceFilament: 'Destek arayüzü için filament ekle',
+    supportInterfaceFilament: 'Destek arayüzü filamenti (yuva 2)',
     searchPresets: "Profilleri ara",
     closeSearch: "Aramayı kapat",
     noPresetMatches: "Eşleşen profil yok.",
@@ -7581,6 +7591,21 @@ useEmbeddedHint: 'Yukarıdaki profiller yerine tasarımcının ayarlarıyla (duv
       },
       startPosition: "Başlangıç konumu",
       startPositionHint: "İlk sayfa: 1–{{max}}, soldan sağa, sonra aşağı. Sonraki sayfalar 1’den başlar.",
+      brotherQL: {
+        title: "Brother QL etiket yazıcısı",
+        test: "Test etiketi yazdır",
+        print: "Brother QL ile yazdır",
+        length: "Kesim uzunluğu",
+        lengthRange: "{{min}} ile {{max}} mm arasında bir tam sayı girin.",
+        sending: "Brother QL yazıcısına gönderiliyor…",
+        limit: "Bir işte en fazla {{max}} etiket yazdırın.",
+        confirmed: "Brother QL, {{confirmed}} etiketin yazdırıldığını doğruladı.",
+        sent: "Brother QL yazıcısına {{submitted}} etiket gönderildi. Yazıcı {{confirmed}} etiketi doğruladı.",
+        wrongMedia: "Takılı rulo, Brother QL için yapılandırılan malzemeyle eşleşmiyor.",
+        wrongModel: "Yazıcı farklı bir model bildirdi. Brother QL yapılandırmasını kontrol edin.",
+        busy: "Brother QL başka bir işi işliyor.",
+        error: "Brother QL bir sorun bildirdi veya yanıt vermeyi durdurdu. Tekrar denemeden önce yazıcıyı kontrol edin.",
+      },
       startPositionError: "1 ile {{max}} arasında bir tam sayı girin.",
       title: 'Makara etiketleri yazdır',
       selectedCount: '{{count}} seçildi',
@@ -8874,6 +8899,8 @@ useEmbeddedHint: 'Yukarıdaki profiller yerine tasarımcının ayarlarıyla (duv
     delayMinutes: 'Gecikme (dakika)',
     tempThreshold: 'Sıcaklık eşiği (°C)',
     tempThresholdDescription: 'Nozul bu sıcaklığın altına soğuduğunda kapanır',
+    tempSource: 'Bekle',
+    tempSourceBedDescription: 'Tabla eşiğinin altına soğuduğunda kapanır',
     edit: 'Düzenle',
     deleteConfirm: '"{{name}}" silmek istediğinizden emin misiniz? Bu geri alınamaz.',
     turnOnConfirm: '"{{name}}" açmak istediğinizden emin misiniz?',
@@ -9651,6 +9678,15 @@ useEmbeddedHint: 'Yukarıdaki profiller yerine tasarımcının ayarlarıyla (duv
 
   // SpoolBuddy Kiosk
   spoolbuddy: {
+    weighedLoad: {
+      reserve: "Takınca ata",
+      waiting: "AMS yuva durumu bekleniyor.",
+      insert: "Tartılan makarayı takın. Yuva doluysa önce makarayı çıkarın.",
+      settling: "AMS yüklemesinin bitmesi bekleniyor.",
+      assigned: "Makara {{slot}} yuvasına atandı.",
+      assignedWithoutPreset: "Makara {{slot}} yuvasına atandı. Profil doğrulanmadı.",
+      failed: "Atama başarısız. Ağırlığı, yazıcıyı ve AMS'yi kontrol edin.",
+    },
     nav: {
       dashboard: 'Gösterge Paneli',
       ams: 'AMS',
@@ -9723,6 +9759,8 @@ useEmbeddedHint: 'Yukarıdaki profiller yerine tasarımcının ayarlarıyla (duv
 
       "cancel": "İptal",
       "quickAddHint": "For best results, add the spool in the PrintOps web interface first (with material, color, brand), then use \"Assign Spool\" here to assign the NFC tag.",
+      "quickAddSpoolmanTag": "Spoolman malzemeyi, markayı, rengi ve ağırlığı kaydeder.",
+      "quickAddFromTag": "Makarayı NFC etiketinden okunan bilgilerle ekleyin.",
       "quickAddDesc": "This will create a basic PLA spool entry with this NFC tag. You can edit the details later in PrintOps.",
       "addAnyway": "Add Anyway",
     },

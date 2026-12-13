@@ -44,6 +44,28 @@ class ArchiveBudget:
 DEFAULT_ARCHIVE_BUDGET = ArchiveBudget()
 
 
+class ArchiveOutputBudgetWriter:
+    """File adapter that prevents a ZIP rewrite from exceeding its output cap."""
+
+    def __init__(self, raw, max_bytes: int):
+        self.raw = raw
+        self.max_bytes = max_bytes
+
+    def write(self, data: bytes) -> int:
+        if self.raw.tell() + len(data) > self.max_bytes:
+            raise ArchiveBudgetError("modified 3MF exceeds the output budget")
+        return self.raw.write(data)
+
+    def flush(self) -> None:
+        self.raw.flush()
+
+    def close(self) -> None:
+        self.raw.close()
+
+    def __getattr__(self, name):
+        return getattr(self.raw, name)
+
+
 def safe_archive_basename(filename: str) -> str:
     """Return a basename after normalising POSIX and Windows separators."""
     return Path(filename.replace("\\", "/")).name

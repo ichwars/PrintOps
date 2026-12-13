@@ -122,7 +122,7 @@ from backend.app.services.bambu_ftp import (
     get_ftp_retry_settings,
     with_ftp_retry,
 )
-from backend.app.services.bambu_mqtt import PrinterState
+from backend.app.services.bambu_mqtt import BambuMQTTClient, PrinterState
 from backend.app.services.camera_light import automatic_camera_light
 from backend.app.services.drying_cycle import DryingCycleEnd
 from backend.app.services.github_backup import github_backup_service
@@ -1462,12 +1462,7 @@ def _is_bambu_uuid(tray_uuid: str) -> bool:
 
 
 def _slot_feeds_print(printer_id: int, ams_id: int, tray_id: int) -> bool:
-    """Is this slot the one feeding the printer right now?
-
-    ``tray_now`` names one slot for the whole printer, so on a dual-nozzle
-    machine each extruder's own fed slot is asked as well. Only meaningful
-    while a print runs; the caller checks that.
-    """
+    """Check the reported feed slot and either extruder's slot during a print."""
     status = printer_manager.get_status(printer_id)
     if status is None:
         return False
@@ -1482,12 +1477,10 @@ def _slot_feeds_print(printer_id: int, ams_id: int, tray_id: int) -> bool:
 
 
 async def _unlink_stale_assignments(printer_id: int, ams_data: list, _print_active: bool) -> None:
-    """Run inventory cleanup independently of MQTT updates for delayed removal checks."""
     logger = logging.getLogger(__name__)
 
     from backend.app.utils.color_utils import colors_similar as _colors_similar
 
-    # Auto-unlink spool assignments with stale fingerprints
     try:
         async with get_ams_assignment_lock(printer_id), async_session() as db:
             from sqlalchemy.orm import selectinload
@@ -1595,6 +1588,10 @@ async def _unlink_stale_assignments(printer_id: int, ams_data: list, _print_acti
                     ):
                         continue
                     if not fp_type.strip() and loaded and assignment.spool:
+                        client = printer_manager.get_client(printer_id)
+                        if isinstance(client, BambuMQTTClient) and (reconnect := client.local_ams_reconnect):
+                            if assignment.ams_id in range(4) and not reconnect.allows(client.state, hold_key[1:3]):
+                                continue
                         try:
                             from backend.app.api.routes.inventory import apply_spool_to_slot_via_mqtt
                             from backend.app.services.spool_assignment_cloud import assignment_preset_user
@@ -1635,13 +1632,14 @@ async def _unlink_stale_assignments(printer_id: int, ams_data: list, _print_acti
                             and cur_type.strip()
                             and cur_color.strip()
                         ):
-                            # Keep a usable report when a command may have been partially applied.
                             assignment.fingerprint_color, assignment.fingerprint_type = cur_color, cur_type
                         continue
 
+                    if present is True and not cur_type.strip():
+                        continue
                     if not _colors_similar(cur_color, fp_color) or cur_type.upper() != fp_type.upper():
                         if not cur_color.strip() and not cur_type.strip():
-                            if _print_active or present is True:
+                            if _print_active:
                                 continue
                             if not slot_unlink_grace.removal_confirmed(printer_id, hold_key):
                                 held.add(hold_key)
@@ -1680,7 +1678,6 @@ async def _unlink_stale_assignments(printer_id: int, ams_data: list, _print_acti
                 await db.delete(a)
             if stale:
                 logger.info("Auto-unlinked %d stale spool assignments for printer %d", len(stale), printer_id)
-            # Commit any changes (stale deletions and/or fingerprint updates)
             await db.commit()
             for ams_id, tray_id in unlinked_slots:
                 await ws_manager.broadcast(

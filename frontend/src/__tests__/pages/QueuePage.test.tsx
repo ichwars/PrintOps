@@ -244,7 +244,7 @@ describe('QueuePage', () => {
 
   it('groups actionable queue tasks and opens the linked printer card', async () => {
     const activePrinter = mockPrinters[0];
-    const otherPrinter = { ...activePrinter, id: 2, name: 'Other Printer' };
+    const otherPrinter = { ...activePrinter, id: 2, name: 'Other Printer', require_plate_clear: true };
     const pending = mockQueueItems[0];
     server.use(
       http.get('/api/v1/printers/', () => HttpResponse.json([activePrinter, otherPrinter])),
@@ -255,7 +255,7 @@ describe('QueuePage', () => {
         temperatures: { nozzle: 25, bed: 25, chamber: 25 },
         vt_tray: [],
       })),
-      http.get('/api/v1/settings/ui-preferences', () => HttpResponse.json({ require_plate_clear: true })),
+      http.get('/api/v1/settings/ui-preferences', () => HttpResponse.json({ require_plate_clear: false })),
       http.get('/api/v1/queue/', () => HttpResponse.json([
         { ...pending, manual_start: true },
         { ...pending, id: 4, archive_name: 'Interlocked job', waiting_reason: 'Waiting on enclosure door', wait_requires_attention: true },

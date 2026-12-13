@@ -1,4 +1,6 @@
 import { LogIn, LogOut, RefreshCw } from 'lucide-react';
+import { isAms3pUnit } from '../../utils/amsHelpers';
+import { IDLE_PRINTER_STATES } from '../../utils/printer';
 import type { usePrinterCardModel } from './usePrinterCardModel';
 
 /** Shared slot actions retain the printer's permissions and control availability. */
@@ -22,6 +24,13 @@ export function createAmsSlotActions(model: NonNullable<ReturnType<typeof usePri
     includeRfid?: boolean;
   }) => {
     const printerBusy = status?.state === 'RUNNING';
+    const ams = status?.ams?.find(unit => unit.id === amsId);
+    const isAms3p = ams ? isAms3pUnit(ams) : false;
+    const ams3pBusy = isAms3p && (!IDLE_PRINTER_STATES.has(status?.state ?? '') || !!status?.ams_status_main);
+    const ams3pTray = isAms3p ? ams?.tray.find(tray => tray.id === slotId) : undefined;
+    const cannotLoad = isAms3p && !ams3pTray?.hotend_installed;
+    const cannotUnload = isAms3p && !ams3pTray?.in_hotend;
+    const filamentChangeDisabled = printerBusy || ams3pBusy || !canUsePrinterControl;
 
     return (
       <>
@@ -52,10 +61,10 @@ export function createAmsSlotActions(model: NonNullable<ReturnType<typeof usePri
           }`}
           onClick={(e) => {
             e.stopPropagation();
-            if (printerBusy || !canUsePrinterControl) return;
+            if (filamentChangeDisabled || cannotLoad) return;
             loadAmsTrayMutation.mutate({ trayId: loadTrayId });
           }}
-          disabled={printerBusy || !canUsePrinterControl}
+          disabled={filamentChangeDisabled || cannotLoad}
           title={printerBusy ? t('printers.bedJog.disabledWhilePrinting') : !canUsePrinterControl ? getPrinterControlUnavailableTitle('amsSlot') : undefined}
         >
           <LogIn className="w-3 h-3" />
@@ -69,10 +78,10 @@ export function createAmsSlotActions(model: NonNullable<ReturnType<typeof usePri
           }`}
           onClick={(e) => {
             e.stopPropagation();
-            if (printerBusy || !canUsePrinterControl) return;
+            if (filamentChangeDisabled || cannotUnload) return;
             unloadAmsMutation.mutate(model.trayLayout.rack ? loadTrayId : undefined);
           }}
-          disabled={printerBusy || !canUsePrinterControl}
+          disabled={filamentChangeDisabled || cannotUnload}
           title={printerBusy ? t('printers.bedJog.disabledWhilePrinting') : !canUsePrinterControl ? getPrinterControlUnavailableTitle('amsSlot') : undefined}
         >
           <LogOut className="w-3 h-3" />

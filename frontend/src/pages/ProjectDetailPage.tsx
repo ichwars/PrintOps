@@ -514,12 +514,12 @@ export function ProjectDetailPage() {
           projectId={project.id}
           canRead={hasPermission('projects:read')}
           canEdit={hasPermission('projects:update')}
+          brotherQL={settings?.brother_ql}
           onExport={handleExportProject}
           onEdit={() => setShowEditModal(true)}
         />
       </div>
 
-      {/* Progress bars (if targets set) */}
       {(project.target_count || project.target_parts_count) && (
         <Card>
           <CardContent className="p-4 space-y-4">

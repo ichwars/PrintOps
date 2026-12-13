@@ -2840,6 +2840,9 @@ export default {
       loadInitiated: "Filament laden…",
       unloadInitiated: "Filament ontladen…",
       unloadAms3h: 'Sleuf {{n}} wordt ontladen. Trek het filament met de hand uit de AMS 3H terug zodra de printer daarom vraagt.',
+      unloadAllAms3h: "Alle geladen sleuven worden ontladen. Trek het filament met de hand uit de {{unit}} terug zodra de printer daarom vraagt.",
+      loadAms3p: 'Voer het filament met de hand in zodra de printer daarom vraagt.',
+      unloadAms3p: 'Trek het filament met de hand terug zodra de printer daarom vraagt.',
       failedToLoad: "Filament laden mislukt",
       failedToUnload: "Filament ontladen mislukt",
     },
@@ -2873,6 +2876,9 @@ export default {
     ams: {
       load: "Laden",
       unload: "Ontladen",
+      unloadAll: "Alles ontladen",
+      unloadAllTitle: "Alle sleuven ontladen?",
+      unloadAllMessage: "De printer ontlaadt alle geladen sleuven van de {{unit}} na elkaar. Trek het filament met de hand uit de {{unit}} terug zodra de printer daarom vraagt, dus blijf bij de printer.",
     },
     bedJog: {
       limitWarning: 'Bewegingslimieten worden niet afgedwongen tijdens handmatige verplaatsingen — door een bug in Bambu-firmware worden software-eindstops bij externe opdrachten genegeerd. Verplaats voorzichtig om een botsing te voorkomen.',
@@ -4191,6 +4197,7 @@ export default {
     historyForTask: "Geschiedenis: {{task}}",
     historyCsv: "CSV downloaden",
     fleetHistoryCsv: "Onderhoudsgeschiedenis downloaden als CSV",
+    historyCsvForPrinter: "Geschiedenis van {{printer}} als CSV downloaden",
     historyPrintHours: "{{hours}} printuren",
     resetDescription: "De onderhoudsteller voor ‘{{task}}’ terugzetten?",
     resetNote: "Optionele notitie",
@@ -5021,7 +5028,7 @@ export default {
     defaultTimelapse: "Timelapse",
     defaultTimelapseDesc: "Timelapsevideo opnemen",
     defaultNozzleOffsetCali: "Nozzle-offsetkalibratie",
-    defaultNozzleOffsetCaliDesc: "Nozzle-offsets tussen extruders kalibreren",
+    defaultNozzleOffsetCaliDesc: 'Offsets tussen hotends kalibreren',
     tempFanPresetsTitle: "Voorinstellingen temperatuur en ventilator",
     tempFanPresetsDescription: "Pas de snelkeuzewaarden aan die worden weergegeven in pop-overs voor temperatuur en ventilatorsnelheid op printerkaarten. De knop Uit wordt altijd weergegeven.",
     tempFanPresetsNozzle: "Nozzletemperatuur",
@@ -5058,7 +5065,8 @@ export default {
     preheatTargetOverride: "Kamerdoel overschrijven (°C, leeg = filamentstandaard)",
     plateClear: "Bevestiging plaat vrij",
     requirePlateClear: "Bevestiging vereisen dat plaat vrij is",
-    requirePlateClearDescription: "Wanneer ingeschakeld wacht de scheduler op een bevestiging per printer dat de plaat vrij is voordat afdrukken uit de wachtrij starten op printers met voltooide taken. Als je dit uitschakelt, worden ook de plaatstatusbadge en de knop \"Plaat als leeg markeren\" op printerkaarten verborgen.",
+    plateClearUseAppSetting: 'App-instelling gebruiken',
+    requirePlateClearDescription: 'Als dit is ingeschakeld, wacht de wachtrij vóór de volgende afdruk op bevestiging dat de plaat vrij is. Per printer kan deze instelling worden overschreven.',
     gcodeInjection: "G-code-injectie",
     gcodeInjectionDescription: "Configureer aangepaste G-code die aan het begin en/of einde van afdrukken wordt ingevoegd voor automatische afdruksystemen zoals Farmloop, SwapMod, AutoClear en Printflow 3D. Fragmenten worden per printermodel ingesteld en toegepast wanneer \"G-code injecteren\" is ingeschakeld op een wachtrij-item.",
     gcodeInjectionNoPrinters: "Geen printers gevonden. Voeg printers toe om G-codefragmenten te configureren.",
@@ -7335,6 +7343,8 @@ export default {
 
   // Slice (slicer-API integration via SliceModal)
   slice: {
+    addSupportInterfaceFilament: 'Filament voor het steuncontactvlak toevoegen',
+    supportInterfaceFilament: 'Filament voor het steuncontactvlak (slot 2)',
     searchPresets: "Profielen zoeken",
     closeSearch: "Zoeken sluiten",
     noPresetMatches: "Geen overeenkomende profielen.",
@@ -7666,6 +7676,21 @@ export default {
       },
       startPosition: "Startpositie",
       startPositionHint: "Eerste vel: 1–{{max}}, van links naar rechts en dan naar beneden. Volgende vellen beginnen bij 1.",
+      brotherQL: {
+        title: "Brother QL-labelprinter",
+        test: "Testlabel afdrukken",
+        print: "Afdrukken op Brother QL",
+        length: "Snijlengte",
+        lengthRange: "Voer een geheel getal van {{min}} tot {{max}} mm in.",
+        sending: "Verzenden naar Brother QL…",
+        limit: "Druk maximaal {{max}} labels per taak af.",
+        confirmed: "Brother QL heeft {{confirmed}} afgedrukte labels bevestigd.",
+        sent: "{{submitted}} labels naar Brother QL verzonden. De printer heeft er {{confirmed}} bevestigd.",
+        wrongMedia: "De geplaatste rol komt niet overeen met het ingestelde Brother QL-materiaal.",
+        wrongModel: "De printer meldde een ander model. Controleer de Brother QL-configuratie.",
+        busy: "Brother QL verwerkt nog een andere taak.",
+        error: "Brother QL heeft een probleem gemeld of reageert niet meer. Controleer de printer voordat je het opnieuw probeert.",
+      },
       startPositionError: "Voer een geheel getal van 1 tot {{max}} in.",
       title: "Spoellabels afdrukken",
       selectedCount: "{{count}} geselecteerd",
@@ -9000,6 +9025,8 @@ export default {
     delayMinutes: "Vertraging (minuten)",
     tempThreshold: "Temperatuurdrempel (°C)",
     tempThresholdDescription: "Schakelt uit wanneer de nozzle onder deze temperatuur is afgekoeld",
+    tempSource: 'Wachten op',
+    tempSourceBedDescription: 'Schakelt uit wanneer het printbed onder zijn drempel is afgekoeld',
     edit: "Bewerken",
     deleteConfirm: "Weet je zeker dat je \"{{name}}\" wilt verwijderen? Dit kan niet ongedaan worden gemaakt.",
     turnOnConfirm: "Weet je zeker dat je \"{{name}}\" wilt inschakelen?",
@@ -9796,6 +9823,15 @@ export default {
 
   // SpoolBuddy Kiosk
   spoolbuddy: {
+    weighedLoad: {
+      reserve: "Toewijzen bij plaatsen",
+      waiting: "Wachten op de AMS-slotstatus.",
+      insert: "Plaats de gewogen spoel. Verwijder eerst de spoel als het slot bezet is.",
+      settling: "Wachten tot de AMS klaar is met laden.",
+      assigned: "Spoel toegewezen aan {{slot}}.",
+      assignedWithoutPreset: "Spoel toegewezen aan {{slot}}. Preset onbevestigd.",
+      failed: "Toewijzing mislukt. Controleer het gewicht, de printer en de AMS.",
+    },
     nav: {
       dashboard: "Dashboard",
       ams: "AMS",
@@ -9868,6 +9904,8 @@ export default {
 
       "cancel": "Annuleren",
       "quickAddHint": "Voeg voor het beste resultaat de spoel eerst toe via de PrintOps-webinterface met materiaal, kleur en merk. Gebruik daarna hier 'Spoel toewijzen' om de NFC-tag toe te wijzen.",
+      "quickAddSpoolmanTag": "Spoolman slaat het materiaal, merk, de kleur en het gewicht op.",
+      "quickAddFromTag": "Voeg de spoel toe met de gegevens van het NFC-label.",
       "quickAddDesc": "Hiermee maak je een eenvoudige PLA-spoel aan met deze NFC-tag. Je kunt de details later in PrintOps bewerken.",
       "addAnyway": "Toch toevoegen",
     },

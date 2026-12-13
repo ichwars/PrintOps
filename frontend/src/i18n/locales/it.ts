@@ -2798,6 +2798,9 @@ export default {
       loadInitiated: 'Caricamento filamento…',
       unloadInitiated: 'Scaricamento filamento…',
       unloadAms3h: 'Scaricamento dello slot {{n}}. Quando la stampante lo chiede, estrai a mano il filamento dall\'AMS 3H.',
+      unloadAllAms3h: "Scaricamento di tutti gli slot caricati. Quando la stampante lo chiede, estrai a mano il filamento dall'{{unit}}.",
+      loadAms3p: 'Inserisci il filamento a mano quando la stampante lo richiede.',
+      unloadAms3p: 'Estrai il filamento a mano quando la stampante lo richiede.',
       failedToLoad: 'Caricamento filamento fallito',
       failedToUnload: 'Scaricamento filamento fallito',
     },
@@ -2831,6 +2834,9 @@ export default {
     ams: {
       load: 'Carica',
       unload: 'Scarica',
+      unloadAll: "Scarica tutto",
+      unloadAllTitle: "Scaricare tutti gli slot?",
+      unloadAllMessage: "La stampante scarica uno dopo l'altro tutti gli slot caricati dell'{{unit}}. Quando lo chiede, estrai a mano il filamento dall'{{unit}}, quindi resta vicino alla stampante.",
     },
     bedJog: {
       limitWarning: 'I limiti di corsa non vengono applicati durante i movimenti manuali: un bug del firmware Bambu ignora i finecorsa software per i comandi remoti. Muovi con cautela per evitare collisioni.',
@@ -4135,6 +4141,7 @@ export default {
     historyForTask: "Cronologia: {{task}}",
     historyCsv: "Scarica CSV",
     fleetHistoryCsv: "Scarica la cronologia della manutenzione in CSV",
+    historyCsvForPrinter: "Scarica la cronologia di {{printer}} in formato CSV",
     historyPrintHours: "{{hours}} ore di stampa",
     resetDescription: "Azzerare il contatore di manutenzione per «{{task}}»?",
     resetNote: "Nota facoltativa",
@@ -4712,7 +4719,7 @@ export default {
     defaultTimelapse: 'Timelapse',
     defaultTimelapseDesc: 'Registra un video timelapse',
     defaultNozzleOffsetCali: 'Calibrazione offset ugelli',
-    defaultNozzleOffsetCaliDesc: 'Calibra gli offset tra gli ugelli',
+    defaultNozzleOffsetCaliDesc: 'Calibra gli offset tra gli hotend',
     tempFanPresetsTitle: 'Preset di temperatura e ventola',
     tempFanPresetsDescription: 'Personalizza i valori di selezione rapida mostrati nei popover di temperatura e velocità ventola della scheda stampante. Il pulsante Off è sempre visibile.',
     tempFanPresetsNozzle: 'Temperatura ugello',
@@ -4749,7 +4756,8 @@ export default {
     preheatTargetOverride: 'Sovrascrivi target camera (°C, vuoto = per filamento)',
     plateClear: 'Conferma piatto libero',
     requirePlateClear: 'Richiedi conferma piatto libero',
-    requirePlateClearDescription: 'Quando questa opzione è abilitata, lo scheduler attende una conferma per stampante che il piatto sia libero prima di avviare le stampe in coda su stampanti con lavori completati. Disabilitandola vengono nascosti anche il badge di stato del piatto e il pulsante "Segna il piatto come liberato" sulle schede stampante.',
+    plateClearUseAppSetting: 'Usa l’impostazione dell’app',
+    requirePlateClearDescription: 'Con questa opzione attiva, la coda attende la conferma del piatto libero prima della stampa successiva. Le singole stampanti possono usare un’impostazione diversa.',
     gcodeInjection: 'Iniezione G-code',
     gcodeInjectionDescription: 'Configura G-code personalizzato da iniettare all\'inizio e/o alla fine delle stampe per sistemi di stampa automatica come Farmloop, SwapMod, AutoClear e Printflow 3D. Gli snippet sono configurati per modello di stampante e applicati quando "Inietta G-code" è abilitato su un elemento della coda.',
     gcodeInjectionNoPrinters: 'Nessuna stampante trovata. Aggiungi stampanti per configurare gli snippet G-code.',
@@ -7250,6 +7258,8 @@ export default {
 
   // Slice (slicer-API integration via SliceModal)
   slice: {
+    addSupportInterfaceFilament: 'Aggiungi filamento per l’interfaccia di supporto',
+    supportInterfaceFilament: 'Filamento per l’interfaccia di supporto (slot 2)',
     searchPresets: "Cerca profili",
     closeSearch: "Chiudi ricerca",
     noPresetMatches: "Nessun profilo corrispondente.",
@@ -7580,6 +7590,21 @@ useEmbeddedHint: 'Esegue lo slicing come impostato dal designer (pareti, riempim
       },
       startPosition: "Posizione iniziale",
       startPositionHint: "Primo foglio: 1–{{max}}, da sinistra a destra, poi in basso. I successivi iniziano da 1.",
+      brotherQL: {
+        title: "Stampante di etichette Brother QL",
+        test: "Stampa etichetta di prova",
+        print: "Stampa su Brother QL",
+        length: "Lunghezza di taglio",
+        lengthRange: "Inserisci un numero intero da {{min}} a {{max}} mm.",
+        sending: "Invio a Brother QL…",
+        limit: "Stampa fino a {{max}} etichette per lavoro.",
+        confirmed: "Brother QL ha confermato la stampa di {{confirmed}} etichette.",
+        sent: "{{submitted}} etichette inviate a Brother QL. La stampante ne ha confermate {{confirmed}}.",
+        wrongMedia: "Il rotolo caricato non corrisponde al supporto configurato per Brother QL.",
+        wrongModel: "La stampante ha indicato un modello diverso. Controlla la configurazione di Brother QL.",
+        busy: "Brother QL sta ancora elaborando un altro lavoro.",
+        error: "Brother QL ha segnalato un problema o ha smesso di rispondere. Controlla la stampante prima di riprovare.",
+      },
       startPositionError: "Inserisci un numero intero da 1 a {{max}}.",
       title: 'Stampa etichette bobine',
       selectedCount: '{{count}} selezionato',
@@ -8900,6 +8925,8 @@ useEmbeddedHint: 'Esegue lo slicing come impostato dal designer (pareti, riempim
     delayMinutes: 'Ritardo (minuti)',
     tempThreshold: 'Soglia temperatura (°C)',
     tempThresholdDescription: 'Si spegne quando l\'ugello si raffredda sotto questa temperatura',
+    tempSource: 'Attendi',
+    tempSourceBedDescription: 'Si spegne quando il piatto si raffredda sotto la sua soglia',
     edit: 'Modifica',
     deleteConfirm: 'Sei sicuro di voler eliminare "{{name}}"? Questa azione non può essere annullata.',
     turnOnConfirm: 'Sei sicuro di voler accendere "{{name}}"?',
@@ -9696,6 +9723,15 @@ useEmbeddedHint: 'Esegue lo slicing come impostato dal designer (pareti, riempim
 
   // SpoolBuddy Kiosk
   spoolbuddy: {
+    weighedLoad: {
+      reserve: "Assegna all’inserimento",
+      waiting: "In attesa dello stato degli slot AMS.",
+      insert: "Inserisci la bobina pesata. Se lo slot è occupato, rimuovi prima la bobina.",
+      settling: "In attesa del completamento del caricamento AMS.",
+      assigned: "Bobina assegnata a {{slot}}.",
+      assignedWithoutPreset: "Bobina assegnata a {{slot}}. Preset non confermato.",
+      failed: "Assegnazione non riuscita. Controlla peso, stampante e AMS.",
+    },
     nav: {
       dashboard: 'Dashboard',
       ams: 'AMS',
@@ -9768,6 +9804,8 @@ useEmbeddedHint: 'Esegue lo slicing come impostato dal designer (pareti, riempim
 
       "cancel": "Annulla",
       "quickAddHint": "For best results, add the spool in the PrintOps web interface first (with material, color, brand), then use \"Assign Spool\" here to assign the NFC tag.",
+      "quickAddSpoolmanTag": "Spoolman salva il materiale, la marca, il colore e il peso.",
+      "quickAddFromTag": "Aggiungi la bobina con i dati letti dal suo tag NFC.",
       "quickAddDesc": "This will create a basic PLA spool entry with this NFC tag. You can edit the details later in PrintOps.",
       "addAnyway": "Add Anyway",
     },

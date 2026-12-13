@@ -5,7 +5,7 @@ import logging
 from datetime import datetime, timezone
 from io import StringIO
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import or_, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -888,6 +888,7 @@ def _literal_csv_text(value: str | None) -> str:
 
 @router.get("/history/export", response_class=Response)
 async def export_maintenance_history(
+    printer_id: int | None = Query(None, gt=0),
     access: OwnershipAccess = Depends(require_permission_with_key(Permission.MAINTENANCE_READ)),
     db: AsyncSession = DB_SESSION,
 ):
@@ -915,6 +916,8 @@ async def export_maintenance_history(
     )
     if (printer_ids := access.printer_ids) is not None:
         query = query.where(Printer.id.in_(printer_ids))
+    if printer_id is not None:
+        query = query.where(Printer.id == printer_id)
 
     output = StringIO(newline="")
     output.write("\ufeff")

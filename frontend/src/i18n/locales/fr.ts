@@ -2798,6 +2798,9 @@ export default {
       loadInitiated: 'Chargement du filament…',
       unloadInitiated: 'Déchargement du filament…',
       unloadAms3h: 'Déchargement de l\'emplacement {{n}}. Quand l\'imprimante le demande, retirez le filament de l\'AMS 3H à la main.',
+      unloadAllAms3h: "Déchargement de tous les emplacements chargés. Quand l'imprimante le demande, retirez le filament de l'{{unit}} à la main.",
+      loadAms3p: 'Insérez le filament à la main lorsque l’imprimante le demande.',
+      unloadAms3p: 'Retirez le filament à la main lorsque l’imprimante le demande.',
       failedToLoad: 'Échec du chargement du filament',
       failedToUnload: 'Échec du déchargement du filament',
     },
@@ -2831,6 +2834,9 @@ export default {
     ams: {
       load: 'Charger',
       unload: 'Décharger',
+      unloadAll: "Tout décharger",
+      unloadAllTitle: "Décharger tous les emplacements ?",
+      unloadAllMessage: "L'imprimante décharge l'un après l'autre tous les emplacements chargés de l'{{unit}}. Quand elle le demande, retirez le filament de l'{{unit}} à la main : restez donc près de l'imprimante.",
     },
     bedJog: {
       limitWarning: 'Les limites de déplacement ne sont pas appliquées lors des mouvements manuels : un bug du firmware Bambu ignore les butées logicielles pour les commandes à distance. Déplacez avec précaution pour éviter une collision.',
@@ -4135,6 +4141,7 @@ export default {
     historyForTask: "Historique : {{task}}",
     historyCsv: "Télécharger le CSV",
     fleetHistoryCsv: "Télécharger l’historique de maintenance en CSV",
+    historyCsvForPrinter: "Télécharger l’historique de {{printer}} au format CSV",
     historyPrintHours: "{{hours}} heures d’impression",
     resetDescription: "Réinitialiser le compteur de maintenance de « {{task}} » ?",
     resetNote: "Note facultative",
@@ -4712,7 +4719,7 @@ export default {
     defaultTimelapse: 'Time-lapse',
     defaultTimelapseDesc: 'Enregistrer une vidéo timelapse',
     defaultNozzleOffsetCali: 'Calibration du décalage des buses',
-    defaultNozzleOffsetCaliDesc: 'Calibrer les décalages entre les buses',
+    defaultNozzleOffsetCaliDesc: 'Calibrer les décalages entre les hotends',
     tempFanPresetsTitle: 'Préréglages de température et de ventilateur',
     tempFanPresetsDescription: 'Personnalisez les valeurs de sélection rapide affichées dans les fenêtres contextuelles de température et de vitesse du ventilateur de la carte imprimante. Le bouton Arrêt est toujours affiché.',
     tempFanPresetsNozzle: 'Température de la buse',
@@ -4749,7 +4756,8 @@ export default {
     preheatTargetOverride: 'Surcharger la cible chambre (°C, vide = par filament)',
     plateClear: 'Confirmation de plateau libre',
     requirePlateClear: 'Exiger la confirmation de plateau libre',
-    requirePlateClearDescription: 'Lorsque cette option est activée, le planificateur attend une confirmation de plateau libre par imprimante avant de lancer les impressions en file d\'attente sur les imprimantes ayant terminé. La désactiver masque également le badge d\'état du plateau et le bouton « Marquer le plateau comme dégagé » sur les cartes d\'imprimante.',
+    plateClearUseAppSetting: 'Utiliser le réglage de l’application',
+    requirePlateClearDescription: 'Si cette option est activée, la file attend la confirmation que le plateau est dégagé avant la prochaine impression. Chaque imprimante peut appliquer son propre réglage.',
     gcodeInjection: 'Injection de G-code',
     gcodeInjectionDescription: 'Configurez du G-code personnalisé à injecter au début et/ou à la fin des impressions pour les systèmes d\'auto-impression comme Farmloop, SwapMod, AutoClear et Printflow 3D. Les snippets sont configurés par modèle d\'imprimante et appliqués lorsque « Injecter le G-code » est activé sur un élément de file d\'attente.',
     gcodeInjectionNoPrinters: 'Aucune imprimante trouvée. Ajoutez des imprimantes pour configurer les snippets G-code.',
@@ -7251,6 +7259,8 @@ export default {
 
   // Slice (slicer-API integration via SliceModal)
   slice: {
+    addSupportInterfaceFilament: 'Ajouter un filament pour l’interface de support',
+    supportInterfaceFilament: 'Filament d’interface de support (emplacement 2)',
     searchPresets: "Rechercher des profils",
     closeSearch: "Fermer la recherche",
     noPresetMatches: "Aucun profil correspondant.",
@@ -7581,6 +7591,21 @@ useEmbeddedHint: 'Découpe comme le concepteur l\'a configuré (parois, rempliss
       },
       startPosition: "Position de départ",
       startPositionHint: "Première feuille : 1–{{max}}, de gauche à droite, puis vers le bas. Les suivantes commencent à 1.",
+      brotherQL: {
+        title: "Imprimante d’étiquettes Brother QL",
+        test: "Imprimer une étiquette de test",
+        print: "Imprimer sur Brother QL",
+        length: "Longueur de coupe",
+        lengthRange: "Saisissez un nombre entier de {{min}} à {{max}} mm.",
+        sending: "Envoi vers Brother QL…",
+        limit: "Imprimez jusqu’à {{max}} étiquettes par tâche.",
+        confirmed: "Brother QL a confirmé l’impression de {{confirmed}} étiquettes.",
+        sent: "{{submitted}} étiquettes envoyées à Brother QL. L’imprimante en a confirmé {{confirmed}}.",
+        wrongMedia: "Le rouleau chargé diffère du support configuré pour Brother QL.",
+        wrongModel: "L’imprimante a indiqué un autre modèle. Vérifiez la configuration de Brother QL.",
+        busy: "Brother QL traite encore une autre tâche.",
+        error: "Brother QL a signalé un problème ou ne répond plus. Vérifiez l’imprimante avant de réessayer.",
+      },
       startPositionError: "Saisissez un nombre entier de 1 à {{max}}.",
       title: 'Imprimer étiquettes de bobines',
       selectedCount: '{{count}} sélectionné',
@@ -8901,6 +8926,8 @@ useEmbeddedHint: 'Découpe comme le concepteur l\'a configuré (parois, rempliss
     delayMinutes: 'Délai (minutes)',
     tempThreshold: 'Seuil de température (°C)',
     tempThresholdDescription: 'S\'éteint lorsque la buse refroidit en dessous de cette température',
+    tempSource: 'Attendre',
+    tempSourceBedDescription: 'S\'éteint lorsque le plateau refroidit sous son seuil',
     edit: 'Modifier',
     deleteConfirm: 'Êtes-vous sûr de vouloir supprimer "{{name}}" ? Cette action est irréversible.',
     turnOnConfirm: 'Êtes-vous sûr de vouloir allumer "{{name}}" ?',
@@ -9697,6 +9724,15 @@ useEmbeddedHint: 'Découpe comme le concepteur l\'a configuré (parois, rempliss
 
   // SpoolBuddy Kiosk
   spoolbuddy: {
+    weighedLoad: {
+      reserve: "Affecter à l’insertion",
+      waiting: "En attente de l’état des emplacements AMS.",
+      insert: "Insérez la bobine pesée. Si l’emplacement est occupé, retirez d’abord la bobine.",
+      settling: "En attente de la fin du chargement AMS.",
+      assigned: "Bobine affectée à {{slot}}.",
+      assignedWithoutPreset: "Bobine affectée à {{slot}}. Préréglage non confirmé.",
+      failed: "Échec de l’affectation. Vérifiez le poids, l’imprimante et l’AMS.",
+    },
     nav: {
       dashboard: 'Tableau de bord',
       ams: 'AMS',
@@ -9769,6 +9805,8 @@ useEmbeddedHint: 'Découpe comme le concepteur l\'a configuré (parois, rempliss
 
       "cancel": "Annuler",
       "quickAddHint": "For best results, add the spool in the PrintOps web interface first (with material, color, brand), then use \"Assign Spool\" here to assign the NFC tag.",
+      "quickAddSpoolmanTag": "Spoolman enregistre le matériau, la marque, la couleur et le poids.",
+      "quickAddFromTag": "Ajouter la bobine avec les informations lues sur son étiquette NFC.",
       "quickAddDesc": "This will create a basic PLA spool entry with this NFC tag. You can edit the details later in PrintOps.",
       "addAnyway": "Add Anyway",
     },

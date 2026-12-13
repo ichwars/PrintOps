@@ -1,10 +1,33 @@
 """Release slot references before spools are archived or deleted."""
 
-from sqlalchemy import select
+from fastapi import HTTPException
+from sqlalchemy import select, text
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.websocket import ws_manager
+from backend.app.models.spool import Spool
 from backend.app.models.spool_assignment import SpoolAssignment
+from backend.app.models.stock_reservation import StockReservationAllocation
 from backend.app.services import slot_unlink_grace
+
+
+async def lock_spools(db: AsyncSession, ids: list[int]) -> list[Spool]:
+    """Lock in ID order before reading or releasing the spools' assignments."""
+    if db.get_bind().dialect.name == "sqlite":
+        await db.execute(text("UPDATE spool SET id = id WHERE 0"))
+    query = select(Spool).where(Spool.id.in_(ids)).order_by(Spool.id).with_for_update()
+    return list(await db.scalars(query.execution_options(populate_existing=True)))
+
+
+async def lock_spools_for_delete(db: AsyncSession, ids: list[int]) -> list[Spool]:
+    spools = await lock_spools(db, ids)
+    found = [spool.id for spool in spools]
+    allocation = await db.scalar(
+        select(StockReservationAllocation.id).where(StockReservationAllocation.spool_id.in_(found)).limit(1)
+    )
+    if allocation is not None:
+        raise HTTPException(409, "A spool is referenced by a stock reservation")
+    return spools
 
 
 async def release_slots(db, spool_ids: list[int]) -> list[tuple[int, int, int]]:

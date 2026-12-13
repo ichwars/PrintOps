@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from backend.app.core.config import settings
+from backend.app.services import plate_clear
 
 logger = logging.getLogger(__name__)
 _ACTIVE = frozenset({"PREPARE", "SLICING", "RUNNING", "PAUSE"})
@@ -250,7 +251,7 @@ class PreheatOwnership:
 
     @staticmethod
     def guard_plate_clear(printer_id, required, manager) -> None:
-        if required and manager.is_awaiting_plate_clear(printer_id):
+        if plate_clear.applies(printer_id, required) and manager.is_awaiting_plate_clear(printer_id):
             raise _PlateClearRequired
 
     def cancel_dispatch(self, item_id: int) -> None:

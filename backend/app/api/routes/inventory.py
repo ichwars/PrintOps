@@ -1,12 +1,14 @@
 import json
 import logging
+from collections.abc import Callable
+from contextlib import AbstractAsyncContextManager, nullcontext
 from datetime import datetime, timezone
 
 import httpx
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import delete, func, select, text
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -29,6 +31,7 @@ from backend.app.core.websocket import ws_manager
 from backend.app.models.ams_label import AmsLabel
 from backend.app.models.color_catalog import ColorCatalogEntry
 from backend.app.models.location import Location
+from backend.app.models.printer import Printer
 from backend.app.models.settings import Settings
 from backend.app.models.spool import Spool
 from backend.app.models.spool_assignment import SpoolAssignment
@@ -84,8 +87,13 @@ from backend.app.services.spool_csv import (
     serialize,
 )
 from backend.app.services.spool_filament_presets import resolve_spool_preset
-from backend.app.services.spool_relocation import INTERNAL, lock_spool_assignment
-from backend.app.services.spool_slot_release import announce_freed_slots, release_slots
+from backend.app.services.spool_relocation import INTERNAL, SpoolAssignmentChecks, lock_spool_assignment
+from backend.app.services.spool_slot_release import (
+    announce_freed_slots,
+    lock_spools,
+    lock_spools_for_delete,
+    release_slots,
+)
 from backend.app.services.spoolman import SpoolmanClient, get_spoolman_client, init_spoolman_client
 from backend.app.services.tag_conflict import linked_tag_uid, tag_conflict, validate_tag_input
 from backend.app.services.warehouse_number_sequence import lock_material_numbers
@@ -107,7 +115,6 @@ from backend.app.utils.tag_normalization import (
     normalize_tag_uid,
     normalize_tray_uuid,
 )
-from backend.app.utils.tray_ids import external_tray_id
 
 logger = logging.getLogger(__name__)
 
@@ -184,12 +191,10 @@ async def apply_spool_to_slot_via_mqtt(
     assignment: SpoolAssignment | None = None,
     cloud_lookup_allowed: bool = True,
     orca_generic_fallback: bool = True,
+    checks: SpoolAssignmentChecks | None = None,
+    before_send: Callable[[], bool] | None = None,
 ) -> bool:
-    """Publish AMS settings and calibration on assignment or deferred loading.
-
-    Returns whether MQTT commands and the slot preset update completed.
-    Current tray fields provide fallback hints for unresolved presets.
-    """
+    """Publish AMS settings and calibration, using reported tray fields as preset hints."""
     from backend.app.services.printer_manager import printer_manager
 
     client = printer_manager.get_client(printer_id)
@@ -280,6 +285,13 @@ async def apply_spool_to_slot_via_mqtt(
     tray_type, effective_tray_info_idx, effective_setting_id = support_slot_identity(
         tray_type, effective_tray_info_idx, effective_setting_id, tray_sub_brands
     )
+    if checks is not None:
+        if assignment is None:
+            return False
+        await checks.before_preset(assignment)
+        before_send = checks.slot_ready
+    if before_send is not None and not before_send():
+        return False
     sent = client.ams_set_filament_setting(
         ams_id=ams_id,
         tray_id=tray_id,
@@ -291,13 +303,11 @@ async def apply_spool_to_slot_via_mqtt(
         nozzle_temp_max=temp_max,
         setting_id=effective_setting_id,
     )
-    if sent is False:
+    if sent is False or (before_send is not None and not before_send()):
         return False
 
     if effective_tray_info_idx and matching_kp and matching_kp.cali_idx is not None:
-        # filament_id for cali_sel must match the preset under which the kp
-        # was registered. Priority: live printer kp > stored kp.setting_id >
-        # spool.slicer_filament > realigned tray_info_idx.
+        # cali_sel must reference the preset under which the K profile was registered.
         if printer_kp and printer_kp.filament_id:
             cali_filament_id = printer_kp.filament_id
         elif matching_kp.setting_id:
@@ -1413,19 +1423,6 @@ async def update_spool(
     return response
 
 
-async def _lock_spools_for_delete(db: AsyncSession, ids: list[int]) -> list[Spool]:
-    if db.get_bind().dialect.name == "sqlite":
-        await db.execute(text("UPDATE spool SET id = id WHERE 0"))
-    spools = (await db.scalars(select(Spool).where(Spool.id.in_(ids)).order_by(Spool.id).with_for_update())).all()
-    found = [spool.id for spool in spools]
-    allocation = await db.scalar(
-        select(StockReservationAllocation.id).where(StockReservationAllocation.spool_id.in_(found)).limit(1)
-    )
-    if allocation is not None:
-        raise HTTPException(409, "A spool is referenced by a stock reservation")
-    return list(spools)
-
-
 @router.delete("/spools/{spool_id}")
 async def delete_spool(
     spool_id: int,
@@ -1433,7 +1430,7 @@ async def delete_spool(
     _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_UPDATE),
 ):
     """Hard delete a spool."""
-    spools = await _lock_spools_for_delete(db, [spool_id])
+    spools = await lock_spools_for_delete(db, [spool_id])
     if not spools:
         raise HTTPException(404, "Spool not found")
     spool = spools[0]
@@ -1452,12 +1449,10 @@ async def archive_spool(
     _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_UPDATE),
 ):
     """Soft-delete a spool by setting archived_at."""
-    from datetime import datetime, timezone
-
-    result = await db.execute(select(Spool).where(Spool.id == spool_id))
-    spool = result.scalar_one_or_none()
-    if not spool:
+    spools = await lock_spools(db, [spool_id])
+    if not spools:
         raise HTTPException(404, "Spool not found")
+    spool = spools[0]
 
     freed = await release_slots(db, [spool.id])
     spool.archived_at = datetime.now(timezone.utc)
@@ -1645,7 +1640,7 @@ async def bulk_delete_spools(
     _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_UPDATE),
 ):
     """Hard-delete every listed spool. Unknown IDs are returned in not_found."""
-    spools = await _lock_spools_for_delete(db, payload.ids)
+    spools = await lock_spools_for_delete(db, payload.ids)
     found_ids = {s.id for s in spools}
     not_found = [sid for sid in payload.ids if sid not in found_ids]
     freed = await release_slots(db, list(found_ids))
@@ -1664,11 +1659,8 @@ async def bulk_archive_spools(
     db: AsyncSession = DB_SESSION,
     _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_UPDATE),
 ):
-    """Soft-archive every listed spool (sets archived_at). Already-archived spools are left alone and counted in already_archived."""
-    from datetime import datetime, timezone
-
-    result = await db.execute(select(Spool).where(Spool.id.in_(payload.ids)))
-    spools = list(result.scalars().all())
+    """Soft-archive every listed spool and report already-archived spools separately."""
+    spools = await lock_spools(db, payload.ids)
     found_ids = {s.id for s in spools}
     not_found = [sid for sid in payload.ids if sid not in found_ids]
     archived: list[int] = []
@@ -1730,8 +1722,7 @@ async def merge_spools(
         raise HTTPException(status_code=400, detail="target_id cannot be included in source_ids")
 
     requested_ids = [payload.target_id, *source_ids]
-    result = await db.execute(select(Spool).where(Spool.id.in_(requested_ids)))
-    spools = {spool.id: spool for spool in result.scalars().all()}
+    spools = {spool.id: spool for spool in await lock_spools(db, requested_ids)}
     missing = [sid for sid in requested_ids if sid not in spools]
     if missing:
         raise HTTPException(status_code=404, detail={"missing": missing})
@@ -1873,10 +1864,22 @@ async def assign_spool(
     access: OwnershipAccess = Depends(require_permission_with_key(Permission.INVENTORY_UPDATE)),
 ):
     """Assign a spool to an AMS slot and auto-configure via MQTT."""
+    return await assign_local_spool(data, db, access)
+
+
+async def assign_local_spool(
+    data: SpoolAssignmentCreate,
+    db: AsyncSession,
+    access: OwnershipAccess,
+    *,
+    checks: SpoolAssignmentChecks | None = None,
+    slot_operation: Callable[[], AbstractAsyncContextManager] = nullcontext,
+) -> SpoolAssignmentResponse:
     from backend.app.services.ams_slot_presence import spool_present
     from backend.app.services.printer_manager import printer_manager
+    from backend.app.services.spool_assignment_tray import assignment_tray
 
-    if not access.allows_printer(data.printer_id):
+    if not access.allows_printer(data.printer_id) or await db.get(Printer, data.printer_id) is None:
         raise HTTPException(404, "Printer not found")
 
     result = await db.execute(select(Spool).options(selectinload(Spool.k_profiles)).where(Spool.id == data.spool_id))
@@ -1886,62 +1889,24 @@ async def assign_spool(
     if spool.archived_at:
         raise HTTPException(400, "Cannot assign an archived spool")
 
-    # 2. Get current AMS tray state for fingerprint + existing filament ID.
-    # Physical presence overrides firmware-specific or cached tray states.
-    # When the bit is absent, retain the existing state fallback.
-    fingerprint_color = None
-    fingerprint_type = None
-    current_tray_info_idx = ""
-    current_tray_sub_brands = ""
-    tray_state: int | None = None
-    slot_presence: bool | None = None
     state = printer_manager.get_status(data.printer_id)
-    if state and state.raw_data:
-        if data.ams_id == 255:
-            # External slot: look up tray from vt_tray by global ID
-            vt_tray = state.raw_data.get("vt_tray") or []
-            ext_id = external_tray_id(data.tray_id)  # 0→254, 1→255, rack 2-8→247-253
-            for vt in vt_tray:
-                if isinstance(vt, dict) and int(vt.get("id", 254)) == ext_id:
-                    slot_presence = spool_present(vt)
-                    fingerprint_color = vt.get("tray_color", "")
-                    fingerprint_type = vt.get("tray_type", "")
-                    current_tray_info_idx = vt.get("tray_info_idx", "")
-                    current_tray_sub_brands = vt.get("tray_sub_brands", "")
-                    raw_state = vt.get("state")
-                    if isinstance(raw_state, int):
-                        tray_state = raw_state
-                    break
-        else:
-            ams_data = state.raw_data.get("ams", {})
-            ams_list = (
-                ams_data.get("ams", [])
-                if isinstance(ams_data, dict)
-                else ams_data
-                if isinstance(ams_data, list)
-                else []
-            )
-            tray = _find_tray_in_ams_data(
-                ams_list,
-                data.ams_id,
-                data.tray_id,
-            )
-            if tray:
-                slot_presence = spool_present(tray)
-                fingerprint_color = tray.get("tray_color", "")
-                fingerprint_type = tray.get("tray_type", "")
-                current_tray_info_idx = tray.get("tray_info_idx", "")
-                current_tray_sub_brands = tray.get("tray_sub_brands", "")
-                raw_state = tray.get("state")
-                if isinstance(raw_state, int):
-                    tray_state = raw_state
+    printer_offline = state is None or not state.connected
+    tray = None if printer_offline else assignment_tray(state, data.ams_id, data.tray_id)
+    fingerprint_color = tray.get("tray_color", "") if tray else None
+    fingerprint_type = tray.get("tray_type", "") if tray else None
+    current_tray_info_idx = tray.get("tray_info_idx", "") if tray else ""
+    current_tray_sub_brands = tray.get("tray_sub_brands", "") if tray else ""
+    raw_state = tray.get("state") if tray else None
+    tray_state = raw_state if isinstance(raw_state, int) else None
+    slot_presence = spool_present(tray) if tray else None
 
-    # 3. Upsert assignment (replace if same printer+ams+tray), under the lock
-    # the AMS change handler writes the printer's slots with.
     target = (data.printer_id, data.ams_id, data.tray_id)
-    async with lock_spool_assignment(
-        db, INTERNAL, data.spool_id, target, move=data.move, printer_ids=access.printer_ids
-    ) as old_slots:
+    async with (
+        lock_spool_assignment(
+            db, INTERNAL, data.spool_id, target, move=data.move, printer_ids=access.printer_ids
+        ) as old_slots,
+        slot_operation(),
+    ):
         vacated = [(row.printer_id, row.ams_id, row.tray_id) for row in old_slots]
         for row in old_slots:
             await db.delete(row)
@@ -1954,9 +1919,14 @@ async def assign_spool(
         )
         old = existing.scalar_one_or_none()
         if old:
+            if checks is not None:
+                raise HTTPException(409, "slot_already_assigned")
             await db.delete(old)
             await db.flush()
 
+        if checks is not None:
+            await checks.claim()
+            await db.refresh(spool, ["k_profiles"])
         preset = await resolve_spool_preset(db, spool, data.printer_id)
         assignment = SpoolAssignment(
             spool_id=data.spool_id,
@@ -1964,7 +1934,8 @@ async def assign_spool(
             ams_id=data.ams_id,
             tray_id=data.tray_id,
             fingerprint_color=fingerprint_color,
-            fingerprint_type=fingerprint_type,
+            # The observed insertion must not fall through to deferred empty-slot replay.
+            fingerprint_type=((fingerprint_type or "").strip() or spool.material) if checks else fingerprint_type,
             cloud_preset_id=preset.slicer_filament,
             cloud_user_id=access.user.id if access.user else None,
             cloud_api_key_id=access.api_key.id if access.api_key and access.api_key.can_access_cloud else None,
@@ -1973,12 +1944,15 @@ async def assign_spool(
         await spool_swaps.record_assignment(
             db, data.printer_id, data.ams_id, data.tray_id, data.spool_id, spool_swaps.INVENTORY
         )
+        if checks is not None:
+            await db.flush()
+            await checks.before_commit(assignment)
         await db.commit()
         await db.refresh(assignment)
 
-        slot_is_definitely_empty = slot_presence is not True and tray_state in (9, 10)
+        slot_is_definitely_empty = checks is None and slot_presence is not True and tray_state in (9, 10)
         configured = False
-        if not slot_is_definitely_empty:
+        if not printer_offline and not slot_is_definitely_empty:
             try:
                 configured = await apply_spool_to_slot_via_mqtt(
                     db=db,
@@ -1991,10 +1965,10 @@ async def assign_spool(
                     current_tray_type=fingerprint_type or "",
                     current_tray_sub_brands=current_tray_sub_brands,
                     assignment=assignment,
+                    checks=checks,
                 )
             except Exception as e:
                 logger.warning("MQTT auto-configure failed for spool %d: %s", spool.id, e)
-        pending_config = slot_is_definitely_empty or not configured
 
         result = await db.execute(
             select(SpoolAssignment)
@@ -2007,16 +1981,8 @@ async def assign_spool(
         resp = result.scalar_one()
         response = SpoolAssignmentResponse.model_validate(resp)
         response.configured = configured
-        response.pending_config = pending_config
-
-        if pending_config:
-            logger.info(
-                "Pre-configured assignment: spool %d → printer %d AMS%d-T%d (slot empty, will configure on insert)",
-                spool.id,
-                data.printer_id,
-                data.ams_id,
-                data.tray_id,
-            )
+        response.pending_config = not configured
+        response.printer_offline = printer_offline
 
     await announce_freed_slots([*vacated, target])
 

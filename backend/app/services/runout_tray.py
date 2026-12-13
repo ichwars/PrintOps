@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from backend.app.utils.tray_ids import TrayLayout, is_ams_ht_id, mapped_trays_with_slot
+from backend.app.utils.tray_ids import TrayLayout, decode_wire_slot, is_ams_ht_id, mapped_trays_with_slot
 
 
 def nozzle_wiring(state) -> dict | None:
@@ -84,6 +84,9 @@ def resolve_expected_tray(
     if layout.rack_units:
         rack_tray = layout.raw_slot_to_global(raw_slot)
         if rack_tray is not None:
+            ams_inputs = layout.ams3h_input_trays(raw_slot)
+            if ams_inputs:
+                return _mapped_rack_tray(mapping_raw, layout, ams_inputs | {rack_tray})
             return rack_tray
         return raw_slot if is_ams_ht_id(raw_slot) or layout.is_external(raw_slot) else None
     if raw_slot == 254:
@@ -113,6 +116,13 @@ def resolve_expected_tray(
     if 24 <= raw_slot <= 27:
         return raw_slot
     return None
+
+
+def _mapped_rack_tray(mapping: object, layout: TrayLayout, candidates: set[int]) -> int | None:
+    if not isinstance(mapping, list):
+        return None
+    mapped = {tray for value in mapping if (tray := decode_wire_slot(value, layout)) is not None and tray in candidates}
+    return mapped.pop() if len(mapped) == 1 else None
 
 
 def paused_trays(state, ams_units, mapping, tray_layout) -> dict:

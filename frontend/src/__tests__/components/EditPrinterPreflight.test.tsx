@@ -159,6 +159,24 @@ describe('EditPrinterModal pre-flight', () => {
     }
   });
 
+  it('saves a printer-specific plate-clear setting', async () => {
+    const updated: Array<{ require_plate_clear?: boolean | null }> = [];
+    server.use(
+      http.post('/api/v1/printers/diagnostic', () =>
+        HttpResponse.json({ printer_id: null, ip_address: '192.168.1.100', overall: 'ok', checks: [] }),
+      ),
+      http.patch('/api/v1/printers/:id', async ({ request }) => {
+        updated.push(await request.json() as { require_plate_clear?: boolean | null });
+        return HttpResponse.json(mockPrinter);
+      }),
+    );
+    await openEditModal();
+    await userEvent.click(screen.getByRole('combobox', { name: /require plate-clear confirmation/i }));
+    await userEvent.click(await screen.findByRole('option', { name: /^enabled$/i }));
+    await userEvent.click(screen.getByRole('button', { name: /save changes/i }));
+    await waitFor(() => expect(updated[0]?.require_plate_clear).toBe(true));
+  });
+
   it.each(['X1C', 'P3C', 'H3C'])('saves model %j directly when all connection checks pass', async (model) => {
     const updated: Array<{ model?: string }> = [];
     server.use(

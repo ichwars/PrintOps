@@ -287,7 +287,7 @@ export interface PrintOptionsProps {
   defaultExpanded?: boolean;
   /** Show the dual-nozzle-only options (nozzle offset calibration). Default false.
    *  Pass true when at least one selected printer is dual-nozzle. */
-  showDualNozzleOptions?: boolean;
+  showNozzleOffsetCali?: boolean;
 }
 
 /**

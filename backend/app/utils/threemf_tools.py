@@ -24,6 +24,7 @@ from backend.app.utils.archive_budget import (
     MAX_FILAMENT_SLOTS,
     MAX_UPLOAD_BYTES,
     ArchiveBudgetError,
+    ArchiveOutputBudgetWriter,
     read_json_member,
     read_text_member,
     read_xml_member,
@@ -65,22 +66,6 @@ _BED_TEMPERATURE_KEYS: dict[str, tuple[str, str]] = {
     "cool plate supertack": ("supertack_plate_temp_initial_layer", "supertack_plate_temp"),
 }
 _GENERIC_BED_TEMPERATURE_KEYS = ("bed_temperature_initial_layer", "bed_temperature")
-
-
-class _OutputBudgetWriter:
-    """File adapter that prevents a ZIP rewrite from exceeding its output cap."""
-
-    def __init__(self, raw, max_bytes: int):
-        self.raw = raw
-        self.max_bytes = max_bytes
-
-    def write(self, data: bytes) -> int:
-        if self.raw.tell() + len(data) > self.max_bytes:
-            raise ArchiveBudgetError("modified 3MF exceeds the output budget")
-        return self.raw.write(data)
-
-    def __getattr__(self, name):
-        return getattr(self.raw, name)
 
 
 def parse_gcode_layer_filament_usage(gcode_content: str) -> dict[int, dict[int, float]]:
@@ -1307,7 +1292,7 @@ def inject_gcode_into_3mf(
                 tmp_path = Path(tmp.name)
 
             with tmp_path.open("w+b") as raw_output:
-                output_budget = _OutputBudgetWriter(raw_output, MAX_UPLOAD_BYTES)
+                output_budget = ArchiveOutputBudgetWriter(raw_output, MAX_UPLOAD_BYTES)
                 with zipfile.ZipFile(output_budget, "w", zipfile.ZIP_DEFLATED) as zf_write:
                     for item in zf.namelist():
                         info = zf.getinfo(item)

@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Checkbox, TextField } from '../../components/ui';
+import { Checkbox, Select, TextField } from '../../components/ui';
 import { AlertTriangle, Wrench } from 'lucide-react';
 import { api } from '../../api/client';
 import type { Printer, PrinterCreate, PrinterDiagnosticResult } from '../../api/client';
 import { Card, CardContent } from '../../components/Card';
 import { Button } from '../../components/Button';
+import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../../contexts/ToastContext';
 import { DiagnosticChecklist } from '../../components/ConnectionDiagnostic';
 import { PrinterModelFields } from '../../components/PrinterModelFields';
@@ -22,6 +23,8 @@ export function EditPrinterModal({
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { showToast } = useToast();
+  const { hasPermission } = useAuth();
+  const canConfigurePlateClear = hasPermission('printers:clear_plate');
   const [form, setForm] = useState({
     name: printer.name,
     ip_address: printer.ip_address,
@@ -31,6 +34,7 @@ export function EditPrinterModal({
     location: printer.location || '',
     auto_archive: printer.auto_archive,
     is_active: printer.is_active,
+    require_plate_clear: printer.require_plate_clear ?? null,
   });
 
   // Setup-time pre-flight — same warn-on-save as the Add-Printer dialog, so an
@@ -79,6 +83,9 @@ export function EditPrinterModal({
       auto_archive: form.auto_archive,
       is_active: form.is_active,
     };
+    if (canConfigurePlateClear && form.require_plate_clear !== (printer.require_plate_clear ?? null)) {
+      data.require_plate_clear = form.require_plate_clear;
+    }
     // Only include access_code if it was changed
     if (form.access_code) {
       data.access_code = form.access_code;
@@ -203,6 +210,20 @@ export function EditPrinterModal({
                 {t('printers.modal.autoArchiveLabel')}
               </label>
             </div>
+            {canConfigurePlateClear && <Select
+              label={t('settings.requirePlateClear')}
+              value={form.require_plate_clear === null ? 'inherit' : String(form.require_plate_clear)}
+              onValueChange={(value) => setForm((current) => ({
+                ...current,
+                require_plate_clear: value === 'inherit' ? null : value === 'true',
+              }))}
+              disabled={isBusy}
+              options={[
+                { value: 'inherit', label: t('settings.plateClearUseAppSetting') },
+                { value: 'true', label: t('common.enabled') },
+                { value: 'false', label: t('common.disabled') },
+              ]}
+            />}
             {/* Maintenance Mode toggle (#1476) — checkbox is the inverse of
                 is_active because the user-facing concept is "is this printer
                 in maintenance" not "is it active". */}

@@ -16,6 +16,7 @@ from backend.app.models.slot_preset import SlotPresetMapping
 from backend.app.models.spool import Spool
 from backend.app.models.spool_k_profile import SpoolKProfile
 from backend.app.models.user import User
+from backend.app.services.bambu_mqtt import PrinterState
 from backend.app.services.orca_cloud import OrcaCloudAuthError, OrcaCloudService
 from backend.app.services.orca_filament_lookup import lookup_orca_filament_id
 
@@ -242,6 +243,7 @@ async def test_inventory_routes_use_only_cloud_scoped_key_owner_pairing(
             pm.get_client.return_value = mqtt
             pm.get_model.return_value = "X1C"
             pm.get_status.return_value = None
+        local_pm.get_status.return_value = PrinterState(connected=True)
         headers = {header: f"Bearer {full_key}" if header == "Authorization" else full_key}
         target = {"printer_id": printer.id, "ams_id": 0, "tray_id": 2}
         if path == "configure":

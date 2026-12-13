@@ -49,7 +49,7 @@ async def test_assignment_uses_only_the_eligible_key_owner(
         patch("backend.app.api.routes.inventory.apply_spool_to_slot_via_mqtt", apply),
         patch("backend.app.services.printer_manager.printer_manager") as pm,
     ):
-        pm.get_status.return_value = None
+        pm.get_status.return_value = MagicMock(connected=True, raw_data={})
         response = await async_client.post(
             ASSIGN,
             json={"spool_id": spool.id, "printer_id": printer.id, "ams_id": 0, "tray_id": 0},

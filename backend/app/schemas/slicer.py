@@ -114,6 +114,11 @@ class SliceRequest(BaseModel):
         ),
     )
 
+    add_support_interface_filament: bool = Field(
+        default=False,
+        description="Add slot 2 as the support interface of a supported single-plate, one-filament 3MF.",
+    )
+
     nozzle_temperatures: list[NozzleTemperature | None] = Field(
         default_factory=list,
         max_length=_MAX_FILAMENT_OVERRIDE_SLOTS,
@@ -196,7 +201,8 @@ class SliceRequest(BaseModel):
     @property
     def has_filament_overrides(self) -> bool:
         return (
-            any(self.nozzle_temperatures)
+            self.add_support_interface_filament
+            or any(self.nozzle_temperatures)
             or any(self.initial_layer_nozzle_temperatures)
             or any(self.filament_flow_ratios)
         )
@@ -220,6 +226,10 @@ class SliceRequest(BaseModel):
             ("initial_layer_nozzle_temperatures", self.initial_layer_nozzle_temperatures),
             ("filament_flow_ratios", self.filament_flow_ratios),
         )
+        if self.add_support_interface_filament and (
+            self.use_embedded_settings or self.plate not in (None, 1) or len(self.filament_presets) != 2
+        ):
+            raise ValueError("An added support interface requires two picked filaments on a single build plate")
         if self.use_embedded_settings:
             for field, values in overrides:
                 if any(values):

@@ -8,7 +8,7 @@ by. Studio derives it from the unit's AMS type, bits 0-3 of its hex ``info``
     AMS / AMS Lite / AMS 2 Pro (1, 2, 3)   ams_id * 4 + slot
     A2L AMS Lite (5)                       24 + slot
     AMS 3H (6, ZMULTI_A)                   28 + slot
-    AMS-B (7, ZMULTI_B)                    37 + slot
+    AMS 3P (7, ZMULTI_B)                    37 + slot
     AMS-HT (4, N3S, units 128-135)         ams_id
     external input                         its vir_slot id, 254 / 255
 
@@ -38,15 +38,17 @@ class AmsType(IntEnum):
     N3S = 4  # AMS-HT
     AMS_LITE_MIXED = 5  # the A2L's AMS Lite
     ZMULTI_A = 6  # AMS 3H (H3C)
-    ZMULTI_B = 7  # AMS-B
+    ZMULTI_B = 7  # AMS 3P (P3C)
 
 
 RACK_AMS_TYPES = frozenset({AmsType.ZMULTI_A, AmsType.ZMULTI_B})
 RACK_TRAY_BASE: Mapping[AmsType, int] = {AmsType.ZMULTI_A: 28, AmsType.ZMULTI_B: 37}
-RACK_SLOT_COUNT = 9  # one slot per hotend of the H3C's rack
+RACK_SLOT_COUNT = 9  # the nine-slot AMS 3H
+AMS3P_SLOT_COUNT = 7
 AMS_LITE_MIXED_TRAY_BASE = 24
 # The H3C reports its AMS 3H as unit 32; tells the type when ``info`` is missing.
 AMS3H_UNIT_ID = 32
+AMS3P_UNIT_ID = 33
 _AMS3H_TRAY_IDS = range(RACK_TRAY_BASE[AmsType.ZMULTI_A], RACK_TRAY_BASE[AmsType.ZMULTI_A] + RACK_SLOT_COUNT)
 
 AMS_HT_IDS = range(128, 136)
@@ -98,6 +100,15 @@ def is_rack_ams(ams_type: object) -> bool:
     return ams_type in RACK_AMS_TYPES
 
 
+def rack_slot_count(ams_type: object) -> int:
+    return AMS3P_SLOT_COUNT if ams_type == AmsType.ZMULTI_B else RACK_SLOT_COUNT
+
+
+def is_ams3p_tray_id(tray_id: object) -> bool:
+    base = RACK_TRAY_BASE[AmsType.ZMULTI_B]
+    return type(tray_id) is int and base <= tray_id < base + AMS3P_SLOT_COUNT
+
+
 def is_ams_ht_id(ams_id: object) -> bool:
     """Whether ``ams_id`` is an AMS-HT unit (128-135, one tray each)."""
     return isinstance(ams_id, int) and not isinstance(ams_id, bool) and ams_id in AMS_HT_IDS
@@ -119,6 +130,8 @@ def unit_ams_type(ams_id: int, info: object = None) -> AmsType:
         return AmsType.N3S
     if ams_id == AMS3H_UNIT_ID:
         return AmsType.ZMULTI_A
+    if ams_id == AMS3P_UNIT_ID:
+        return AmsType.ZMULTI_B
     return AmsType.AMS
 
 
@@ -151,7 +164,7 @@ def unit_label(ams_id: int, ams_type: AmsType | int | None = None) -> str:
     if kind == AmsType.ZMULTI_A:
         return "AMS 3H"
     if kind == AmsType.ZMULTI_B:
-        return f"AMS {ams_id}"
+        return "AMS 3P"
     return f"AMS-{chr(65 + ams_id)}"
 
 
@@ -162,7 +175,7 @@ def tray_flag_bit(ams_id: int, slot: int, ams_type: AmsType | int | None = None)
     global id, a regular AMS (units 0-15) at ``ams_id * 4 + slot``; None otherwise.
     """
     kind = unit_ams_type(ams_id) if ams_type is None else ams_type
-    if slot < 0 or slot >= (RACK_SLOT_COUNT if is_rack_ams(kind) else 1 if kind == AmsType.N3S else 4):
+    if slot < 0 or slot >= (rack_slot_count(kind) if is_rack_ams(kind) else 1 if kind == AmsType.N3S else 4):
         return None
     if kind == AmsType.N3S:
         return 16 + (ams_id - 128) if is_ams_ht_id(ams_id) else None
@@ -308,7 +321,7 @@ class TrayLayout:
         """``(ams_id, slot)`` of a listed rack AMS's slot, else None."""
         for uid, kind in self.rack_units:
             base = RACK_TRAY_BASE[kind]
-            if base <= tray_id < base + RACK_SLOT_COUNT:
+            if base <= tray_id < base + rack_slot_count(kind):
                 return uid, tray_id - base
         return None
 
@@ -338,13 +351,23 @@ class TrayLayout:
             return ams_id
         return self.global_tray_id(ams_id, tray_id)
 
+    def ams3h_input_trays(self, raw_slot: int) -> set[int]:
+        """Connected AMS inputs that may report the same bare slot as the AMS 3H."""
+        if not 0 <= raw_slot <= 3 or not any(kind == AmsType.ZMULTI_A for _, kind in self.rack_units):
+            return set()
+        return {
+            self.global_tray_id(unit, raw_slot)
+            for unit, kind in self.units
+            if (unit in _REGULAR_WIRE_AMS_IDS and not is_rack_ams(kind)) or (raw_slot == 0 and is_ams_ht_id(unit))
+        }
+
     def raw_slot_to_global(self, raw: int) -> int | None:
         """A rack printer's ``tray_now`` / ``tray_tar`` / ``tray_pre`` (the H3C reports the raw slot 0-8).
 
         None unless the printer has exactly one rack AMS and ``raw`` is one of its slots.
         """
         racks = self.rack_units
-        if len(racks) != 1 or not 0 <= raw < RACK_SLOT_COUNT:
+        if len(racks) != 1 or not 0 <= raw < rack_slot_count(racks[0][1]):
             return None
         uid, kind = racks[0]
         return global_tray_id(uid, raw, kind)
@@ -400,7 +423,7 @@ def decode_wire_slot(value: object, layout: TrayLayout | None = None) -> int | N
     if ams_id in _REGULAR_WIRE_AMS_IDS:
         return layout.global_tray_id(ams_id, slot & 0x03)
     kind = layout.ams_type(ams_id)
-    if is_rack_ams(kind) and slot < RACK_SLOT_COUNT:
+    if is_rack_ams(kind) and slot < rack_slot_count(kind):
         return global_tray_id(ams_id, slot, kind)
     return None
 

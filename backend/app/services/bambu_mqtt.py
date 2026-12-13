@@ -87,7 +87,7 @@ from backend.app.services.mqtt_print_provenance import (
     request_topic_probe_rejected,
 )
 from backend.app.services.mqtt_state_fields import update_fan_fields, update_hardware_fields, update_stage_fields
-from backend.app.services.nozzle_cooldown_telemetry import begin_nozzle_report, record_nozzle_report
+from backend.app.services.nozzle_cooldown_telemetry import begin_nozzle_report, record_bed_report, record_nozzle_report
 from backend.app.services.skip_object_verification import (
     SKIP_CONFIRM_TIMEOUT_S as SKIP_CONFIRM_TIMEOUT_S,
     handle_skip_answer,
@@ -95,8 +95,9 @@ from backend.app.services.skip_object_verification import (
     parse_skipped_objects,
     publish_skip_objects,
 )
+from backend.app.services.spool_assignment_reconnect import LocalAmsReconnect
 from backend.app.utils.paho_teardown import drop_previous_connection_commands, retire_paho_client
-from backend.app.utils.printer_models import has_ams3h, is_dual_nozzle_model
+from backend.app.utils.printer_models import has_ams3h, has_ams3p, is_dual_nozzle_model, nozzle_offset_command_value
 from backend.app.utils.tray_ids import (
     RACK_SLOT_COUNT,
     AmsType,
@@ -123,6 +124,7 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
     """MQTT client for Bambu Lab printer communication."""
 
     MQTT_PORT = 8883
+    local_ams_reconnect: LocalAmsReconnect | None = None
 
     # Class-level cache: serial_number -> False when request topic is known unsupported.
     # Persists across client instances so reconnects don't re-trigger failed subscriptions.
@@ -762,8 +764,8 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
     def _process_message(self, payload: dict, *, live_report: bool = False):
         """Process incoming MQTT message from printer."""
         self._snow_in_frame = False
-        # Handle top-level AMS data (comes outside of "print" key)
-        # Wrap in try/except to prevent breaking the MQTT connection
+        self.state.weighed_spool_presence.observe(payload, live_report, self.state.connection_generation)
+        # Top-level AMS reports are separate from print-status packets.
         if "ams" in payload:
             try:
                 self._handle_ams_data(payload["ams"])
@@ -820,6 +822,9 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
 
         if "print" in payload:
             print_data = payload["print"]
+            reconnect = self.local_ams_reconnect if live_report else None
+            reconnect_slots = reconnect.capture(self.state, print_data) if reconnect else set()
+            previous_ams_hash = self._previous_ams_hash
             if (
                 print_data.get("command") == "project_file"
                 and str(print_data.get("result", "")).upper() == "SUCCESS"
@@ -832,7 +837,8 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
                 logger.debug("[%s] Found xcam inside print data: %s", self.serial_number, print_data["xcam"])
                 self._parse_xcam_data(print_data["xcam"])
 
-            # Log when we see gcode_state changes
+            if live_report and (has_ams3h(self.model) or has_ams3p(self.model)):
+                self.state.rack_ams_reports.observe(self.state.connection_generation, print_data)
             if "gcode_state" in print_data:
                 logger.debug(
                     f"[{self.serial_number}] Received gcode_state: {print_data.get('gcode_state')}, "
@@ -918,7 +924,6 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
                         vt_tray = [vt_tray]
                     self.state.raw_data["vt_tray"] = vt_tray
 
-            # Parse ams_status directly from print data (NOT from print.ams)
             # ams_status is a combined value: lower 8 bits = sub status, bits 8-15 = main status
             # Main status: 0=idle, 1=filament_change, 2=rfid_identifying, 3=assist, 4=calibration
             # Sub status (when main=1): 2=heating, 3=AMS feeding, 4=retract, 6=push, 7=purge
@@ -1019,6 +1024,8 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
             if print_data.get("command") not in KPROFILE_COMMAND_ANSWERS:
                 self._update_state(print_data, live_report=live_report)
             self.check_assignment_push(print_data)
+            if reconnect and reconnect_slots and previous_ams_hash == self._previous_ams_hash:
+                reconnect.replay(reconnect.generation, reconnect_slots)
 
     def _handle_system_response(self, data: dict):
         """Handle system responses including accessories info.
@@ -1380,11 +1387,7 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
                     )
 
     def _handle_ams_data(self, ams_data):
-        """Handle AMS data changes for Spoolman integration.
-
-        This is called when we receive top-level AMS data in MQTT messages.
-        It detects changes and triggers the callback for Spoolman sync.
-        """
+        """Merge AMS reports and notify the application when tray signatures change."""
         import hashlib
 
         ams_list = None
@@ -1745,13 +1748,10 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
                 )
         ams_hash = hashlib.md5(":".join(ams_hash_data).encode(), usedforsecurity=False).hexdigest()
 
-        # Only trigger callback if AMS data actually changed
         if ams_hash != self._previous_ams_hash:
             self._previous_ams_hash = ams_hash
             if self.on_ams_change:
                 logger.debug("[%s] AMS data changed, triggering sync callback", self.serial_number)
-                # Pass merged AMS data (not raw ams_list) — partial MQTT updates
-                # may lack fields like 'remain' that the merged state preserves
                 self.on_ams_change(merged_ams)
 
     def _is_stale_layer(self, value) -> bool:
@@ -1804,6 +1804,8 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
         observe_printer_state(self.state, data)
         if "gcode_state" in data:
             self.state.state = data["gcode_state"]
+            if live_report:
+                self.state.cooldown_gcode_report = (self.state.connection_generation, self.state.state)
         update_job_identity(self, data, _previous_state)
         if "mc_percent" in data:
             # Save last non-zero progress for usage tracking (firmware resets to 0 on cancel)
@@ -1860,17 +1862,16 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
 
         update_stage_fields(self, data, logger, get_stage_name)
 
-        # Temperature data
         temps = {}
         nozzle_report = live_report and begin_nozzle_report(self.state, data)
-
         update_hardware_fields(self, data, logger, FilaSwitchState)
 
         if "bed_temper" in data:
-            temps["bed"] = float(data["bed_temper"])
+            bed_temperature = record_bed_report(self.state, data["bed_temper"], live_report=live_report)
+            if bed_temperature is not None:
+                temps["bed"] = bed_temperature
         if "bed_target_temper" in data:
             temps["bed_target"] = float(data["bed_target_temper"])
-        # Check if this is H2D (has device.extruder.info with 2 extruders)
         has_h2d_extruder_info = (
             "device" in data
             and isinstance(data.get("device"), dict)
@@ -1878,7 +1879,6 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
             and isinstance(data["device"]["extruder"].get("info"), list)
             and len(data["device"]["extruder"]["info"]) >= 2
         )
-
         # A rack printer (H3C, #3442) swaps hotends on its one extruder, and
         # nozzle_temper keeps reporting the one just put back in the rack. The
         # mounted one's temperature is in device.extruder.info, which Bambu
@@ -3255,14 +3255,9 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
                     # pre-print calibration stage.
                     "extrude_cali_flag": 1 if flow_cali else 0,
                     "extrude_cali_manual_mode": 0,
-                    # 1 = run, 0 = skip (matches BambuStudio's wire today). The
-                    # earlier 2 = "skip" reading from #1682 didn't actually
-                    # suppress stage 39 ("Nozzle offset calibration") on H2D
-                    # 01.x — captured live in #1721. BambuStudio exposes the
-                    # toggle only for dual-nozzle (H2D/H2D Pro/H2C/X2D); single-
-                    # nozzle prints still resolve to 0 here so firmware never
-                    # runs a calibration the head doesn't support.
-                    "nozzle_offset_cali": 1 if (nozzle_offset_cali and is_dual_nozzle) else 0,
+                    "nozzle_offset_cali": nozzle_offset_command_value(
+                        self.model, nozzle_offset_cali, dual_nozzle=is_dual_nozzle
+                    ),
                     "subtask_name": filename.replace(".3mf", "").replace(".gcode", ""),
                     "profile_id": "0",
                     "project_id": submission_id,
@@ -4432,8 +4427,8 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
         """Load AMS 3H slot ``tray_id`` into its own hotend, or unload that hotend.
 
         As Studio 02.09 sends it for a direct-connected rack (PageFilament.cpp):
-        load targets 32 at slot k, unload 255 at slot 255 - k (the feeder to
-        retract). The AMS 3H can't rewind: an unload ends with a hand pull.
+        Load targets the rack unit at slot k. Unload targets 255 at slot 255 - k.
+        The printer prompts for the hand feed or pull when needed.
         """
         client = self._client
         rack = self._rack_tray(tray_id)
@@ -4456,9 +4451,10 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
         }
         command_json = json.dumps(command)
         logger.info(
-            "[%s] Publishing ams_change_filament (%s, AMS 3H slot %d): %s",
+            "[%s] Publishing ams_change_filament (%s, AMS %d slot %d): %s",
             self.serial_number,
             "load" if load else "unload",
+            ams_id,
             slot + 1,
             command_json,
         )
@@ -4487,11 +4483,10 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
             logger.warning("[%s] Cannot load filament: not connected", self.serial_number)
             return False
         if self.tray_layout.rack_units:
-            # Only an AMS 3H slot can be loaded: an external input or an AMS-B
-            # can't feed itself (Studio's CanAutoFeed).
+            # AMS 3P has no feeder motor. A load asks for hand feed.
             rack = self._rack_tray(tray_id)
-            if rack is None or self.tray_layout.ams_type(rack[0]) != AmsType.ZMULTI_A:
-                logger.warning("[%s] Load: tray %s is not an AMS 3H slot", self.serial_number, tray_id)
+            if rack is None or (self.tray_layout.ams_type(rack[0]) == AmsType.ZMULTI_B and not has_ams3p(self.model)):
+                logger.warning("[%s] Load: tray %s is not a supported rack slot", self.serial_number, tray_id)
                 return False
             if not self.rack_tray_has_filament(tray_id):
                 logger.warning("[%s] Load: AMS 3H slot %d has no filament", self.serial_number, rack[1] + 1)

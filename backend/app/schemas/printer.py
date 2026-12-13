@@ -129,6 +129,7 @@ class PrinterBase(BaseModel):
 
     location: str | None = None  # Group/location name
     auto_archive: bool = True
+    require_plate_clear: bool | None = None
     external_camera_url: str | None = None
     external_camera_type: str | None = None  # "mjpeg", "rtsp", "snapshot", "usb"
     external_camera_enabled: bool = False
@@ -183,6 +184,7 @@ class PrinterUpdate(IgnoresNullForRequiredColumns):
     location: str | None = None
     is_active: bool | None = None
     auto_archive: bool | None = None
+    require_plate_clear: bool | None = None
     print_hours_offset: float | None = None
     external_camera_url: str | None = None
     external_camera_type: str | None = None
@@ -373,6 +375,8 @@ class AMSTray(BaseModel):
     drying_temp: int | None = None  # RFID-recommended drying temp
     drying_time: int | None = None  # RFID-recommended drying time (hours)
     state: int | None = None  # AMS tray state: 9=empty, 10=spool present not loaded, 11=loaded
+    hotend_installed: bool | None = None
+    in_hotend: bool | None = None
     exists: bool | None = None  # Physical spool presence from tray_exist_bits, if available
 
 

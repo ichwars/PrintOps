@@ -42,7 +42,10 @@ Filamentzuführung. Zwei erforderliche Slots erhalten verschiedene Spulen.
 „Farbe zwingend zuordnen“ verlangt die genaue Farbe und, soweit beide Seiten sie
 melden, dieselbe Filamentvariante. Ein gleiches Grundmaterial in einer anderen
 Farbe genügt dann nicht. Ohne diese Vorgabe gelten weiterhin die vorhandenen
-Farbpräferenzen und Materialäquivalenzen.
+Farbpräferenzen und Materialäquivalenzen. Meldet das zugeordnete AMS-Fach nach
+dem Datei-Upload eine abweichende Farbe, bleibt der Auftrag vor dem Druckstart
+in der Warteschlange und nennt das benötigte Filament. Nach dem Wechsel auf
+die passende Spule kann der Auftrag über **Druck starten** erneut geprüft werden.
 
 Für einen Modellauftrag werden passende Drucker vor der Zuweisung geprüft.
 Ein Drucker mit genügend erfasstem Filament wird einem passenden Drucker mit zu
@@ -58,6 +61,18 @@ aktuellen Druckerfreigaben des aktiven Erstellers. Ein unbekannter, gelöschter 
 inaktiver Ersteller und eine leere Druckerfreigabe erlauben keinen solchen Wechsel.
 Aufträge mit mehreren Modellvarianten bleiben bei einer Mengenbestätigung stehen,
 damit keine andere Quelldatei unbemerkt an ihre Stelle tritt.
+
+## Mischfilamente am P3C
+
+Bei bereits in Bambu Studio geslicten Platten mit einer AMS 3P am P3C
+enthält der Druckbefehl Platzhalter für die eindeutig ausgewiesenen
+Mischfilamente. PrintOps gleicht das Projekt und die gewählte Platte ab.
+Für die Platzhalter müssen alle verwendeten physischen Steckplätze in der
+AMS 3P liegen und durch einen aktuellen Bericht belegt sein. Zusätzlich
+angeschlossene Standard-AMS oder AMS-HT können im Status erscheinen. Bei
+Meldungen dieser Einheiten behält der AMS-3P-Bericht seinen ursprünglichen
+Zeitstempel. Der Filamentbedarf und die gespeicherte Spulenzuordnung
+verwenden die physischen Steckplätze.
 
 ## Fehlendes Filament bestätigen
 
@@ -199,3 +214,7 @@ When a touchscreen-started print reports its complete 3MF filename as the job
 name, PrintOps tries that file first and can match its existing live archive.
 A model title that merely ends in “.3mf” still receives the appropriate sliced
 file suffix; the two cases are distinguished by the reported file itself.
+
+## Plate-clear confirmation per printer
+
+Edit a printer and choose **Use app setting**, **Enabled**, or **Disabled** for **Require plate-clear confirmation**. Changing the setting requires permission to confirm a cleared plate. If enabled for that printer, the queue waits for confirmation after a completed or interrupted print, including after a reconnect. The printer card and WLED use the same setting. This preference controls confirmation and does not send any plate-changer command or track its magazine.

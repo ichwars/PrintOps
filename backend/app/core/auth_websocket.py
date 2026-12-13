@@ -32,6 +32,7 @@ class WebSocketAccess:
     api_key_fingerprint: str | None = field(default=None, repr=False)
     api_key_token_expires_at: datetime | None = None
     issuer_jti: str | None = field(default=None, repr=False)
+    can_read_inventory: bool = False
 
     def allows_printer(self, printer_id: int | None) -> bool:
         return printer_id is None or self.printer_ids is None or printer_id in self.printer_ids
@@ -65,6 +66,8 @@ async def create_websocket_token(request: Request, user: User | None, api_key: A
 async def _key_access(
     db: AsyncSession, key_id: int, fingerprint: str | None, expires_at: datetime | None
 ) -> WebSocketAccess | None:
+    from backend.app.core.auth import api_key_allows_permission
+
     if expires_at is None:
         return None
     if expires_at.tzinfo is None:
@@ -86,6 +89,7 @@ async def _key_access(
         api_key_id=key.id,
         api_key_fingerprint=fingerprint,
         api_key_token_expires_at=expires_at,
+        can_read_inventory=api_key_allows_permission(key, Permission.INVENTORY_READ),
     )
 
 
@@ -114,8 +118,9 @@ async def _token_access(db: AsyncSession, token: str) -> WebSocketAccess | None:
             username=user.username,
             user_id=user.id,
             issuer_jti=row.issuer_jti,
+            can_read_inventory=user.has_permission(Permission.INVENTORY_READ.value),
         )
-    return None if await auth.is_auth_enabled(db) else WebSocketAccess(authenticated=False)
+    return None if await auth.is_auth_enabled(db) else WebSocketAccess(authenticated=False, can_read_inventory=True)
 
 
 async def read_websocket_access(token: str | None, previous: WebSocketAccess | None = None) -> WebSocketAccess | None:
@@ -125,7 +130,7 @@ async def read_websocket_access(token: str | None, previous: WebSocketAccess | N
     try:
         async with asyncio.timeout(5), auth.async_session() as db:
             if not await auth.is_auth_enabled(db):
-                return WebSocketAccess(authenticated=False)
+                return WebSocketAccess(authenticated=False, can_read_inventory=True)
             if previous is not None and previous.api_key_id is not None:
                 # An accepted key connection can survive a restore that predates
                 # its child token. Its original key fingerprint and expiry still apply.

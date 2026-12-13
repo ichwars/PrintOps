@@ -6,6 +6,8 @@ from typing import TYPE_CHECKING
 
 from backend.app.services.drying_telemetry import DryingTelemetry
 from backend.app.services.material_feed_evidence import MaterialFeedEvidence
+from backend.app.services.rack_ams_unload import RackAmsReports
+from backend.app.services.weighed_spool_presence import WeighedSpoolPresence
 
 
 @dataclass
@@ -145,7 +147,7 @@ class PrintOptions:
 
 
 if TYPE_CHECKING:
-    from backend.app.services.nozzle_cooldown_telemetry import NozzleCooldownReading
+    from backend.app.services.nozzle_cooldown_telemetry import CooldownReading
     from backend.app.services.pause_eta import PauseTracking
 
 
@@ -155,6 +157,9 @@ class PrinterState:
     pause_tracking: "PauseTracking | None" = None
     connection_generation: int = 0
     material_feed_evidence: MaterialFeedEvidence = field(default_factory=MaterialFeedEvidence, repr=False)
+    rack_ams_reports: RackAmsReports = field(default_factory=RackAmsReports, repr=False)
+    h3c_shared_slot_feed: tuple[int, int, int] | None = field(default=None, repr=False)
+    weighed_spool_presence: WeighedSpoolPresence = field(default_factory=WeighedSpoolPresence, repr=False)
     connected: bool = False
     state: str = "unknown"
     plate_detection_paused: bool = False
@@ -166,7 +171,9 @@ class PrinterState:
     layer_num: int = 0
     total_layers: int = 0
     temperatures: dict = field(default_factory=dict)
-    nozzle_cooldown_reading: "NozzleCooldownReading | None" = None
+    nozzle_cooldown_reading: "CooldownReading | None" = None
+    bed_cooldown_reading: "CooldownReading | None" = None
+    cooldown_gcode_report: tuple[int, str] | None = None
     raw_data: dict = field(default_factory=dict)
     gcode_file: str | None = None
     subtask_id: str | None = None

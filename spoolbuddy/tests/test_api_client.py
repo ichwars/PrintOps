@@ -281,3 +281,12 @@ class TestReportUpdateStatus:
         result = await api.report_update_status("dev-1", "error", "oops")
 
         assert result is None
+
+
+@pytest.mark.asyncio
+async def test_tag_scanned_sends_ndef_only_when_available(api):
+    api._post = AsyncMock()
+    await api.tag_scanned("device", "04A1B2C3D4E5F6", tag_type="ntag", ndef_hex="0300fe")
+    assert api._post.await_args.args[1]["ndef_hex"] == "0300fe"
+    await api.tag_scanned("device", "11223344", tag_type="mifare_classic")
+    assert "ndef_hex" not in api._post.await_args.args[1]

@@ -132,6 +132,7 @@ async def nfc_poll_loop(config: Config, api: APIClient, shared: dict):
                     tray_uuid=event_data.get("tray_uuid"),
                     sak=event_data.get("sak"),
                     tag_type=event_data.get("tag_type"),
+                    ndef_hex=event_data.get("ndef_hex"),
                 )
             elif event_type == "tag_removed":
                 await api.tag_removed(

@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.models.printer import Printer
+from backend.app.services import plate_clear
 from backend.app.services.bambu_mqtt import BambuMQTTClient, MQTTLogEntry, PrinterState, get_stage_name
 from backend.app.services.drying_cycle import DryingCycleEnd
 from backend.app.services.pause_eta import next_pause
@@ -17,7 +18,8 @@ from backend.app.services.runout_tray import (
     paused_trays,
     resolve_expected_tray as resolve_expected_tray,
 )
-from backend.app.utils.printer_models import has_ams3h
+from backend.app.services.spool_assignment_reconnect import LocalAmsReconnect, replay_local_ams_assignments
+from backend.app.utils.printer_models import has_ams3h, normalize_printer_model, normalize_printer_model_id
 from backend.app.utils.tray_ids import (
     TrayLayout,
 )
@@ -487,9 +489,14 @@ class PrinterManager:
 
         try:
             async with async_session() as db:
-                result = await db.execute(select(Printer.id).where(Printer.awaiting_plate_clear.is_(True)))
-                ids = {row[0] for row in result.all()}
+                rows = (
+                    await db.execute(select(Printer.id, Printer.awaiting_plate_clear, Printer.require_plate_clear))
+                ).all()
+                ids = {pid for pid, pending, _ in rows if pending}
                 self._awaiting_plate_clear = ids
+                plate_clear.load_overrides(
+                    {pid: requirement for pid, _, requirement in rows if requirement is not None}
+                )
                 if ids:
                     logger.info("Loaded %d printer(s) awaiting plate-clear acknowledgment: %s", len(ids), sorted(ids))
         except Exception as e:
@@ -662,6 +669,12 @@ class PrinterManager:
         )
 
         client.on_assignment_verified = on_assignment_verified
+        if normalize_printer_model(normalize_printer_model_id(printer.model)) == "X1C":
+            client.local_ams_reconnect = LocalAmsReconnect(
+                lambda generation, slots: self._schedule_async(
+                    replay_local_ams_assignments(printer_id, client, generation, slots)
+                )
+            )
         client.connect()
         self._clients[printer_id] = client
         self._models[printer_id] = printer.model  # Cache model for feature detection
@@ -700,6 +713,18 @@ class PrinterManager:
     def get_cooldown_nozzle_temperature(self, printer_id: int) -> float | None:
         state = self.get_status(printer_id)
         if state is None or not state.connected or (reading := state.nozzle_cooldown_reading) is None:
+            return None
+        return reading.fresh_temperature(state.connection_generation, BambuMQTTClient.STALE_TIMEOUT)
+
+    def get_cooldown_bed_temperature(self, printer_id: int) -> float | None:
+        state = self.get_status(printer_id)
+        if (
+            state is None
+            or not state.connected
+            or (reading := state.bed_cooldown_reading) is None
+            or state.state not in ("IDLE", "FINISH", "FAILED")
+            or state.cooldown_gcode_report != (state.connection_generation, state.state)
+        ):
             return None
         return reading.fresh_temperature(state.connection_generation, BambuMQTTClient.STALE_TIMEOUT)
 

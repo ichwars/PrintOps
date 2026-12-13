@@ -58,6 +58,13 @@ noch laufende Verbrauchsbuchungen werden ausgelassen. Die Ergebnismeldung
 nennt die deshalb unveränderten Spulen; nach dem Druck kann erneut
 synchronisiert werden. Dieselbe Drucksperre gilt für Spoolman.
 
+Der AMS-Abgleich behält ein genaueres gespeichertes Gewicht, wenn es zum
+abgerundeten Gerätewert passt. Bei 1.000 g Nenngewicht entsprechen 965 g
+Restgewicht einer AMS-Meldung von 96 %. Das gilt für den manuellen Abgleich
+in beiden Inventarmodi und den automatischen Abgleich im integrierten Inventar.
+Die manuelle Aktion hebt eine vorhandene Gewichtssperre auch bei einem
+übereinstimmenden Wert auf.
+
 Archivierte und gelöschte Spulen geben ihre Slotzuordnungen frei. Eine während
 des Drucks archivierte Spoolman-Spule behält ihre Zuordnung bis zum Abschluss
 der Verbrauchsbuchung. Danach wird der Slot freigegeben. Der Tag einer
@@ -118,6 +125,33 @@ Etiketten können auch für archivierte Spoolman-Spulen erstellt werden. Die
 Löschung eines Lagerorts wird bei nicht erreichbarem Spoolman abgewiesen, weil
 seine Belegung nicht geprüft werden kann. Das Zurücksetzen mehrerer
 Verbrauchszähler meldet fehlgeschlagene Einträge und Teilerfolge.
+
+## Lokales Spulen-Preset am ausgeschalteten X1C
+
+PrintOps speichert die Zuordnung mit ausstehendem Preset. Sobald der X1C nach
+Wiederverbindung den regulären AMS-Slot als belegt und ohne RFID meldet, sendet
+PrintOps das Preset auch bei identischem Slotstatus. Eine nachfolgende Meldung
+mit dem gesendeten Preset bestätigt die Übernahme am Drucker.
+
+## Gewogene Spule beim Einsetzen zuordnen
+
+Wähle in SpoolBuddy einen H2C, der über seine aktuelle MQTT-Verbindung
+Bereitschaft gemeldet hat. Speichere eine aktuelle Messung für eine noch
+nicht zugewiesene Spule im integrierten Inventar. Öffne ihre Details und
+wähle **Beim Einsetzen zuordnen**. Nach der AMS-Slotmeldung kannst du die
+Spule in das AMS 2 Pro einsetzen. Ist der Zielslot physisch belegt, nimm
+seine Spule nach der Aufforderung zuerst heraus und setze die gewogene Spule
+ein. Der Zielslot muss im Inventar frei sein.
+
+Mindestens ein anderer Slot muss während des Einsetzens als belegt gemeldet
+werden. PrintOps wartet bis zu zwei Minuten auf genau einen geladenen, ungetaggten
+Slot. Der Vorgang lässt sich bis zum Start der Zuweisung abbrechen. Ein
+Verbindungswechsel, ein zweiter Slot, eine bestehende Zuordnung oder laufende
+Trocknung verhindern die automatische Zuordnung. Ändert sich nach dem
+Speichern der Zuordnung während der Profilauflösung der Drucker- oder
+Slotzustand, zeigt SpoolBuddy den gespeicherten Slot mit dem Hinweis auf die
+ausstehende Profilkonfiguration. Die Geräteabnahme in PrintOps steht noch
+aus. [Getesteter Ablauf auf einem H2C in Bambuddy](https://github.com/maziggy/bambuddy/pull/3774)
 
 ## Archivkosten und einzelne Druckläufe
 

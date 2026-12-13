@@ -25,6 +25,7 @@ from backend.app.models.settings import Settings
 from backend.app.models.smart_plug import SmartPlug
 from backend.app.models.spool_assignment import SpoolAssignment
 from backend.app.models.spoolman_slot_assignment import SpoolmanSlotAssignment
+from backend.app.services import plate_clear
 from backend.app.services.archive_plate_estimates import archive_run_estimate
 from backend.app.services.archive_plate_metadata import refresh_archive_plate_metadata
 from backend.app.services.automatic_drying_dispatch import check_auto_drying
@@ -81,6 +82,7 @@ from backend.app.services.queue_filament_mapping import (
     QueueFilamentMapping,
     creator_printer_ids,
     filament_constraints,
+    fresh_forced_ams_color_hold,
 )
 from backend.app.services.queue_item_printer import drop_printer_resolved
 from backend.app.services.queue_keep_warm import QueueKeepWarm
@@ -570,13 +572,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
             items, sjf_enabled = await self._pending_queue_items(db)
             self._reset_filament_pass(items)
 
-            # Read plate-clear setting once per queue check. Default MUST be
-            # False to match the schema (SettingsSchema.require_plate_clear
-            # defaults False) and the frontend (toggle + card badge both treat a
-            # missing value as off). When no settings row exists, a True default
-            # here re-enabled the plate-clear gate the UI showed as disabled,
-            # blocking dispatch to FINISH-state printers forever with no UI path
-            # to clear it (#1865).
+            # Match the schema and UI when no global plate-clear setting is stored (#1865).
             require_plate_clear = await self._get_bool_setting(db, "require_plate_clear", default=False)
 
             if not items:
@@ -1043,7 +1039,9 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
             if required is not None:
                 printers.sort(key=lambda p: known_nozzle_mismatch(required, printer_manager.get_status(p.id), model))
             for printer in printers:
-                if printer_manager.is_connected(printer.id) or (require_plate_clear and printer.awaiting_plate_clear):
+                if printer_manager.is_connected(printer.id) or (
+                    plate_clear.applies(printer.id, require_plate_clear) and printer.awaiting_plate_clear
+                ):
                     continue
                 # Only the next, connected match can verify the loaded filament, colour and quantity.
                 if item.require_previous_success and not await self._check_previous_success(
@@ -1921,7 +1919,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
         # job — even if the printer currently reports IDLE. After Auto Off cycles the
         # printer, it boots back into IDLE with no memory of the previous finish; without
         # the persisted awaiting flag we'd bypass the confirmation prompt (#961).
-        if require_plate_clear and printer_manager.is_awaiting_plate_clear(printer_id):
+        if plate_clear.applies(printer_id, require_plate_clear) and printer_manager.is_awaiting_plate_clear(printer_id):
             logger.debug(
                 "Printer %d: not idle — awaiting plate-clear acknowledgment (state=%s)",
                 printer_id,
@@ -2688,14 +2686,28 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
         now_utc = (
             None if nozzle_error or material_hold else await mark_printing_for_dispatch(db, item, color_substitutions)
         )
-        if now_utc is None:
-            reason = nozzle_error or material_hold or "cancelled_mid_dispatch"
+        wire_ams_mapping = (
+            pad_p3c_mixed_ams_mapping(
+                ams_mapping, source_path, effective_plate_id, printer.model, item.use_ams, pre_status
+            )
+            if now_utc is not None
+            else None
+        )
+        color_hold = (
+            fresh_forced_ams_color_hold(item, printer_manager.get_status(printer.id), wire_ams_mapping)
+            if item.filament_overrides and wire_ams_mapping
+            else None
+        )
+        if now_utc is None or color_hold:
+            reason = nozzle_error or material_hold or color_hold or "cancelled_mid_dispatch"
+            if color_hold:
+                await defer_dispatch(db, item, filament_hold=color_hold)
             if material_hold:
                 await set_material_hold(db, item, material_hold)
             logger.info("Queue item %s aborted before MQTT: %s", item.id, reason)
             if nozzle_error:
                 await self._fail_dispatch(db, item, nozzle_error)
-            if nozzle_error or material_hold:
+            if nozzle_error or material_hold or color_hold:
                 cleanup_consumed_library_files(item.id, cleanup_disk_paths)
             await discard_aborted_upload(
                 printer,
@@ -2712,9 +2724,6 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
         item.status = "printing"
         item.started_at = now_utc
         item.color_substitutions = color_substitutions
-        wire_ams_mapping = pad_p3c_mixed_ams_mapping(
-            ams_mapping, source_path, effective_plate_id, printer.model, item.use_ams, pre_status
-        )
         cleanup_consumed_library_files(item.id, cleanup_disk_paths)
 
         logger.info("Queue item %s: Status set to 'printing', sending print command...", item.id)
