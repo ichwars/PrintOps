@@ -21,6 +21,10 @@ All notable changes to PrintOps will be documented in this file.
 
 - SpoolBuddy can assign a recently weighed local spool when it is inserted into a confirmed AMS 2 Pro slot on an H2C. [#469](https://github.com/ichwars/PrintOps/issues/469)
 
+### Added
+
+- The queue sends the complete virtual filament mapping for supported Bambu Studio mixed-colour plates on a P3C with a reported AMS 3P. Material requirements use the physical spools. [#434](https://github.com/ichwars/PrintOps/issues/434)
+
 ### Fixed
 
 - H3C distinguishes an AMS connected to the AMS 3H from a rack slot with the same number. Active and runout slot indicators use printer telemetry and leave an ambiguous slot unmarked. [#312](https://github.com/ichwars/PrintOps/issues/312)
