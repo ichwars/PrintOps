@@ -54,6 +54,7 @@ import { ApiKeyQRCodeModal } from '../components/ApiKeyQRCodeModal';
 import { CreateUserAdvancedAuthModal } from '../components/CreateUserAdvancedAuthModal';
 import { LdapUserPicker } from '../components/LdapUserPicker';
 import { SpoolmanSettings } from '../components/SpoolmanSettings';
+import { BrotherQLSettingsCard } from '../components/BrotherQLSettingsCard';
 import { SpoolCatalogSettings } from '../components/SpoolCatalogSettings';
 import { ColorCatalogSettings } from '../components/ColorCatalogSettings';
 import { ExternalLinksSettings } from '../components/ExternalLinksSettings';
@@ -4719,6 +4720,7 @@ export function SettingsPage() {
           {/* Left Column - Filament and AMS settings */}
           <div className="min-w-0 space-y-4">
             <SpoolmanSettings />
+            {authEnabled && hasPermission('settings:update') && <BrotherQLSettingsCard />}
 
             <Card id="card-filamentchecks">
               <CardHeader>

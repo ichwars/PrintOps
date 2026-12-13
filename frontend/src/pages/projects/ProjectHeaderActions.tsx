@@ -5,6 +5,8 @@ import { Download, Edit3, Tag } from 'lucide-react';
 
 import { api, type SpoolLabelTemplate } from '../../api/client';
 import type { ProjectLabelOptions } from '../../api/client/business-projects';
+import { brotherQLApi, type BrotherQLSettings } from '../../api/client/brother-ql';
+import { BrotherQLPrint } from '../../components/BrotherQLPrint';
 import { Button } from '../../components/Button';
 import { LabelSheetLayoutEditor } from '../../components/LabelSheetLayoutEditor';
 import { Modal, NumberField, Select } from '../../components/ui';
@@ -15,10 +17,11 @@ import { LABEL_SHEET_CAPACITY, LABEL_TEMPLATE_OPTIONS } from '../../utils/labelT
 
 const MAX_LABEL_COPIES = 500;
 
-export function ProjectHeaderActions({ projectId, canRead, canEdit, onExport, onEdit }: {
+export function ProjectHeaderActions({ projectId, canRead, canEdit, brotherQL, onExport, onEdit }: {
   projectId: number;
   canRead: boolean;
   canEdit: boolean;
+  brotherQL?: BrotherQLSettings | null;
   onExport: () => void;
   onEdit: () => void;
 }) {
@@ -135,6 +138,16 @@ export function ProjectHeaderActions({ projectId, canRead, canEdit, onExport, on
               showSavedTemplates={false}
               startPosition={{ value: start, onChange: setStart }}
             />
+          )}
+          {labelOpen && canRead && canEdit && brotherQL && (
+            <section aria-label={t('inventory.labels.brotherQL.title')} className="rounded-lg border border-bambu-dark-tertiary p-3">
+              <BrotherQLPrint
+                printer={brotherQL}
+                count={validCopies ? copyCount : 0}
+                onPrint={(length) => brotherQLApi.printProject(projectId, copyCount, length)}
+                disabled={label.isPending}
+              />
+            </section>
           )}
         </div>
       </Modal>

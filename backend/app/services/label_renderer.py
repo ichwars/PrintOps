@@ -544,18 +544,20 @@ def _sheet_layout(template: LabelLayout) -> SheetLayout | None:
     return template if isinstance(template, SheetLayout) else _SHEET_TEMPLATES.get(template)
 
 
-def _render_single_label_pdf(
-    template: TemplateName,
+def render_single_label_pages(
+    size_mm: tuple[float, float],
     data_list: list[LabelData],
     monochrome: bool = False,
     fields: frozenset[LabelField] = DEFAULT_LABEL_FIELDS,
+    *,
+    title: str = "PrintOps labels",
 ) -> bytes:
-    w_mm, h_mm = _SINGLE_LABEL_SIZES_MM[template]
+    w_mm, h_mm = size_mm
     page_w, page_h = w_mm * mm, h_mm * mm
 
     buf = io.BytesIO()
     c = rl_canvas.Canvas(buf, pagesize=(page_w, page_h))
-    c.setTitle(f"PrintOps spool labels ({template})")
+    c.setTitle(title)
 
     for data in data_list:
         _draw_label(c, 0, 0, page_w, page_h, data, monochrome, fields)
@@ -639,7 +641,9 @@ def render_labels(
     validate_start_position(template, start_position)
     if _sheet_layout(template) is not None:
         return _render_sheet_pdf(template, data_list, monochrome, start_position, fields)
-    return _render_single_label_pdf(template, data_list, monochrome, fields)
+    return render_single_label_pages(
+        _SINGLE_LABEL_SIZES_MM[template], data_list, monochrome, fields, title=f"PrintOps spool labels ({template})"
+    )
 
 
 def label_size_mm(template: LabelLayout) -> tuple[float, float]:

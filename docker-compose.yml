@@ -113,6 +113,9 @@ services:
       # Port PrintOps runs on (default: 8000)
       # Usage: PORT=8080 docker compose up -d
       - PORT=${PORT:-8000}
+      # Optional Brother QL label printer (one private IPv4 address, TCP 9100).
+      - PRINTOPS_BROTHER_QL_ADDRESS=${PRINTOPS_BROTHER_QL_ADDRESS:-}
+      - PRINTOPS_BROTHER_QL_MEDIA=${PRINTOPS_BROTHER_QL_MEDIA:-}
       # Virtual printer bridge/NAT: set each VP's "Advertised IPv4 address"
       # in Settings to the reachable host IP for matching discovery and FTPS.
       # Keep its bind interface local. See docs/virtual-printer-docker-networking.md.

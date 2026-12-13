@@ -514,6 +514,7 @@ export function ProjectDetailPage() {
           projectId={project.id}
           canRead={hasPermission('projects:read')}
           canEdit={hasPermission('projects:update')}
+          brotherQL={settings?.brother_ql}
           onExport={handleExportProject}
           onEdit={() => setShowEditModal(true)}
         />

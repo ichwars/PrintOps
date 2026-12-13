@@ -9,6 +9,8 @@ import { useTranslation } from 'react-i18next';
 import { X, Loader2, Printer, CheckSquare, Square, Search } from 'lucide-react';
 import { api, type SpoolLabelTemplate, type InventorySpool, type LabelSheetLayout } from '../api/client';
 import { smallPartsApi, type SmallPart } from '../api/smallParts';
+import { BrotherQLPrint } from './BrotherQLPrint';
+import { brotherQLApi, type BrotherQLSettings } from '../api/client/brother-ql';
 import { Button } from './Button';
 import { useToast } from '../contexts/ToastContext';
 import { getSwatchStyle } from '../utils/colors';
@@ -43,6 +45,7 @@ interface LabelTemplatePickerModalProps {
   initialSelectedIds: number[];
   spoolmanMode?: boolean;
   resourceType?: 'spool' | 'material';
+  brotherQL?: BrotherQLSettings | null;
 }
 
 function openBlobInNewTab(blob: Blob): void {
@@ -169,6 +172,7 @@ export function LabelTemplatePickerModal({
   initialSelectedIds,
   spoolmanMode = false,
   resourceType = 'spool',
+  brotherQL,
 }: LabelTemplatePickerModalProps) {
   const { t } = useTranslation();
   const { showToast } = useToast();
@@ -254,6 +258,12 @@ export function LabelTemplatePickerModal({
 
   const selectedCount = selectedIds.size;
   const noSelection = selectedCount === 0;
+  const printSpools = (length?: number) => brotherQLApi.printSpools(
+    spoolmanMode,
+    sortedItems.filter((item) => selectedIds.has(item.id)).map((item) => item.id),
+    preferences.fields,
+    length,
+  );
 
   function toggleOne(id: number) {
     setSelectedIds((prev) => {
@@ -528,6 +538,12 @@ export function LabelTemplatePickerModal({
 
         <LabelContentOptions source={resourceType === 'material' ? 'small-parts' : spoolmanMode ? 'spoolman' : 'inventory'}
           id={sortedItems.find(item => selectedIds.has(item.id))?.id} preferences={preferences} onChange={setPreferences} sheetLayout={customOpen ? sheetLayout : undefined} />
+
+        {resourceType === 'spool' && brotherQL && (
+          <section aria-label={t('inventory.labels.brotherQL.title')} className="mx-3 my-2 rounded-lg border border-bambu-dark-tertiary p-3">
+            <BrotherQLPrint printer={brotherQL} count={selectedCount} onPrint={printSpools} disabled={pending !== null} />
+          </section>
+        )}
 
         {/* Templates — 2x2 grid on >= sm so all 4 plus the Cancel footer fit
             inside max-h-[90vh] even when browser chrome eats into the viewport

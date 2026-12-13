@@ -19,6 +19,7 @@ from backend.app.core.auth import (
     RequireAdminIfAuthEnabled,
     RequirePermissionIfAuthEnabled,
     caller_is_api_key,
+    is_auth_enabled,
     require_energy_cost_update,
     require_permission_with_key,
     resolve_optional_api_key,
@@ -37,6 +38,7 @@ from backend.app.models.api_key import APIKey
 from backend.app.models.settings import Settings
 from backend.app.models.user import User
 from backend.app.schemas.settings import ADMIN_ONLY_SETTING_KEYS, AppSettings, AppSettingsUpdate
+from backend.app.services.brother_ql import configured_printer
 from backend.app.services.secret_fields import (
     SECRET_PLACEHOLDER,
     SETTINGS_CREDENTIAL_FIELDS,
@@ -556,6 +558,8 @@ async def get_ui_flags(
         )
         is not None
     )
+    printer = configured_printer()
+    result["brother_ql"] = printer.ui_options() if printer and await is_auth_enabled(db) else None
     return result
 
 
