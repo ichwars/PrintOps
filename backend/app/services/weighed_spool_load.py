@@ -14,7 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.app.core.auth import OwnershipAccess, _api_key_expired, get_user_by_username, is_auth_enabled
+from backend.app.core.auth import OwnershipAccess, _api_key_expired, is_auth_enabled
 from backend.app.core.database import async_session
 from backend.app.core.permissions import Permission
 from backend.app.models.api_key import APIKey
@@ -23,12 +23,15 @@ from backend.app.models.printer import Printer
 from backend.app.models.spool import Spool
 from backend.app.models.spool_assignment import SpoolAssignment
 from backend.app.models.spoolbuddy_device import SpoolBuddyDevice
+from backend.app.models.user import User
 from backend.app.schemas.spool import SpoolAssignmentCreate
 from backend.app.services.bambu_state import PrinterState
-from backend.app.services.drying_ownership import has_drying_reservation, printer_operation
+from backend.app.services.drying_ownership import has_drying_reservation, lock_printer_row, printer_operation
 from backend.app.services.drying_telemetry import printer_has_active_drying
 from backend.app.services.inventory_mode import spoolman_owns_assignments
-from backend.app.services.weighed_spool_presence import PresenceReport, Slot
+from backend.app.services.spool_relocation import SpoolAssignmentChecks
+from backend.app.services.spool_slot_release import lock_spools
+from backend.app.services.weighed_spool_presence import IDLE_STATES, PresenceReport, Slot
 from backend.app.utils.printer_models import normalize_printer_model, normalize_printer_model_id
 
 logger = logging.getLogger(__name__)
@@ -74,6 +77,8 @@ class Load:
     latest: PresenceReport | None = None
     selected: Slot | None = None
     ready_at: float | None = None
+    claim_revision: int | None = None
+    assignment_key: tuple[int, datetime] | None = None
     configured: bool = False
     task: asyncio.Task | None = None
 
@@ -184,10 +189,10 @@ class WeighedSpoolLoads:
             self._finish(load, "cancelled")
 
     def observe(self, load: Load, report: PresenceReport | None) -> None:
-        if load.status not in ("waiting", "armed", "settling"):
+        if load.status not in _ACTIVE:
             return
         if report is None or report.generation != load.generation:
-            self._finish(load, "failed", "presence_changed")
+            self._invalidate(load, "presence_changed")
             return
         previous = load.latest
         load.latest = report
@@ -195,13 +200,13 @@ class WeighedSpoolLoads:
             load.status = "armed"
             return
         if previous.slots != report.slots or previous.candidates != report.candidates:
-            self._finish(load, "failed", "presence_changed")
+            self._invalidate(load, "presence_changed")
             return
 
         inserted = report.present - previous.present
         if inserted:
             if load.selected is not None or len(inserted) != 1 or not inserted <= report.candidates:
-                self._finish(load, "failed", "ambiguous_slot")
+                self._invalidate(load, "ambiguous_slot")
                 return
             load.selected = next(iter(inserted))
             load.status = "settling"
@@ -209,7 +214,7 @@ class WeighedSpoolLoads:
         selected = load.selected
         if selected is not None:
             if selected not in report.present or selected in report.tagged:
-                self._finish(load, "failed", "slot_not_untagged")
+                self._invalidate(load, "slot_not_untagged")
             elif selected in report.settled:
                 if load.ready_at is None:
                     load.ready_at = time.monotonic() + SETTLE_SECONDS
@@ -243,11 +248,19 @@ class WeighedSpoolLoads:
                             ),
                             db,
                             access,
-                            validate_slot=lambda: self._claim(db, load),
+                            checks=SpoolAssignmentChecks(
+                                claim=lambda: self._claim(db, load),
+                                before_commit=lambda assignment: self._before_commit(db, load, assignment),
+                                before_preset=lambda assignment: self._before_preset(db, load, assignment),
+                                slot_ready=lambda: self._slot_ready(load),
+                            ),
                             slot_operation=lambda: printer_operation(db, load.printer_id),
                         )
-                    load.configured = response.configured
-                    self._finish(load, "assigned")
+                    if response.configured or await self._assigned(load):
+                        load.configured = response.configured
+                        self._finish(load, "assigned")
+                    else:
+                        self._finish(load, "failed", "assignment_refused")
                     return
                 await asyncio.sleep(0.25)
         except Exception:
@@ -258,19 +271,16 @@ class WeighedSpoolLoads:
                     self._finish(load, "assigned")
                     return
             if load.status in _ACTIVE:
-                self._finish(load, "failed", "assignment_refused")
+                self._finish(load, "failed", load.reason or "assignment_refused")
 
     async def _claim(self, db: AsyncSession, load: Load) -> None:
-        from backend.app.services.printer_manager import printer_manager
-
-        if await spoolman_owns_assignments(db):
-            raise HTTPException(409, "local_inventory_required")
-        if await _printer_reserved(db, load.printer_id):
-            raise HTTPException(409, "printer_reserved")
-        spool = await db.get(Spool, load.spool_id, populate_existing=True)
+        # The printer mutex is already held. Archive takes only spool row locks.
+        spools = await lock_spools(db, [load.spool_id])
+        spool = spools[0] if spools else None
         if (
             spool is None
             or spool.archived_at is not None
+            or not spool.material.strip()
             or not spool.weight_locked
             or spool.last_weighed_at is None
             or _utc(spool.last_weighed_at) != _utc(load.weighed_at)
@@ -279,37 +289,95 @@ class WeighedSpoolLoads:
             raise HTTPException(409, "fresh_weight_required")
         if await db.scalar(select(SpoolAssignment.id).where(SpoolAssignment.spool_id == load.spool_id).limit(1)):
             raise HTTPException(409, "spool_already_assigned")
-        await _current_access(db, load)
-        if (
-            load.status != "settling"
-            or load.ready_at is None
-            or not load.ready_at <= time.monotonic() < load.expires_at
-            or load.state.connection_generation != load.generation
-            or printer_manager.get_status(load.printer_id) is not load.state
-            or not self._printer_ready(load.state)
-        ):
+        await self._validate_access_and_availability(db, load)
+        load.claim_revision = load.state.weighed_spool_presence.snapshot[0]
+        if load.status != "settling" or not self._slot_ready(load):
             raise HTTPException(409, "load_no_longer_ready")
         load.status = "assigning"
 
+    async def _before_commit(self, db: AsyncSession, load: Load, assignment: SpoolAssignment) -> None:
+        await self._validate_access_and_availability(db, load)
+        if not self._slot_ready(load):
+            raise HTTPException(409, "load_no_longer_ready")
+        load.assignment_key = (assignment.id, assignment.created_at)
+
+    async def _before_preset(self, db: AsyncSession, load: Load, assignment: SpoolAssignment) -> None:
+        # Reacquire the DB locks released by commit. The in-process locks are still held.
+        await lock_printer_row(db, load.printer_id)
+        spools = await lock_spools(db, [load.spool_id])
+        if (
+            (assignment.id, assignment.created_at) != load.assignment_key
+            or not spools
+            or spools[0].archived_at is not None
+            or not await self._assignment_exists(db, load)
+        ):
+            raise HTTPException(409, "assignment_changed")
+        await self._validate_access_and_availability(db, load)
+
     @staticmethod
-    async def _assigned(load: Load) -> bool:
-        if load.selected is None:
+    async def _validate_access_and_availability(db: AsyncSession, load: Load) -> None:
+        if await spoolman_owns_assignments(db):
+            raise HTTPException(409, "local_inventory_required")
+        if await _printer_reserved(db, load.printer_id):
+            raise HTTPException(409, "printer_reserved")
+        await _current_access(db, load)
+
+    def _slot_ready(self, load: Load) -> bool:
+        from backend.app.services.printer_manager import printer_manager
+
+        revision, report = load.state.weighed_spool_presence.snapshot
+        return (
+            load.status in ("settling", "assigning")
+            and load.reason is None
+            and load.claim_revision == revision
+            and report is not None
+            and report == load.latest
+            and report.generation == load.generation
+            and load.selected in report.settled
+            and load.ready_at is not None
+            and load.ready_at <= time.monotonic() < load.expires_at
+            and load.state.connection_generation == load.generation
+            and printer_manager.get_status(load.printer_id) is load.state
+            and self._printer_ready(load.state)
+        )
+
+    @staticmethod
+    async def _assignment_exists(db: AsyncSession, load: Load) -> bool:
+        if load.selected is None or load.assignment_key is None:
             return False
-        async with async_session() as db:
-            return (
-                await db.scalar(
-                    select(SpoolAssignment.spool_id).where(
-                        SpoolAssignment.printer_id == load.printer_id,
-                        SpoolAssignment.ams_id == load.selected[0],
-                        SpoolAssignment.tray_id == load.selected[1],
-                    )
+        assignment_id, created_at = load.assignment_key
+        return (
+            await db.scalar(
+                select(SpoolAssignment.id).where(
+                    SpoolAssignment.id == assignment_id,
+                    SpoolAssignment.created_at == created_at,
+                    SpoolAssignment.spool_id == load.spool_id,
+                    SpoolAssignment.printer_id == load.printer_id,
+                    SpoolAssignment.ams_id == load.selected[0],
+                    SpoolAssignment.tray_id == load.selected[1],
                 )
-                == load.spool_id
             )
+            is not None
+        )
+
+    async def _assigned(self, load: Load) -> bool:
+        async with async_session() as db:
+            return await self._assignment_exists(db, load)
 
     @staticmethod
     def _printer_ready(state: PrinterState) -> bool:
-        return state.connected and state.state in ("IDLE", "FINISH") and not printer_has_active_drying(state)
+        return (
+            state.connected
+            and state.state in IDLE_STATES
+            and state.weighed_spool_presence.gcode == (state.connection_generation, state.state)
+            and not printer_has_active_drying(state)
+        )
+
+    def _invalidate(self, load: Load, reason: str) -> None:
+        if load.status == "assigning":
+            load.reason = reason
+        else:
+            self._finish(load, "failed", reason)
 
     @staticmethod
     def _finish(load: Load, status: Status, reason: str | None = None) -> None:
@@ -345,11 +413,11 @@ async def _current_access(db: AsyncSession, load: Load) -> OwnershipAccess:
             access = OwnershipAccess(None, True, key)
             if access.allows_printer(load.printer_id):
                 return access
-    elif load.user_name:
-        user = await get_user_by_username(db, load.user_name)
+    elif load.user_id is not None:
+        user = await db.get(User, load.user_id, populate_existing=True)
         if (
             user is not None
-            and user.id == load.user_id
+            and user.username == load.user_name
             and user.is_active
             and user.has_all_permissions(Permission.INVENTORY_UPDATE.value)
         ):

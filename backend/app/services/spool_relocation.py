@@ -20,7 +20,9 @@ read: a material/colour match proves nothing about where a spool is.
 from __future__ import annotations
 
 import logging
+from collections.abc import Awaitable, Callable
 from contextlib import AsyncExitStack, asynccontextmanager
+from dataclasses import dataclass
 
 from sqlalchemy import delete, select
 
@@ -39,6 +41,16 @@ Slot = tuple[int, int, int]  # (printer_id, ams_id, tray_id)
 
 INTERNAL = "inventory"
 SPOOLMAN = "spoolman"
+
+
+@dataclass(frozen=True)
+class SpoolAssignmentChecks:
+    """Validation stages for an observed insertion using the normal assignment writer."""
+
+    claim: Callable[[], Awaitable[None]]
+    before_commit: Callable[[SpoolAssignment], Awaitable[None]]
+    before_preset: Callable[[SpoolAssignment], Awaitable[None]]
+    slot_ready: Callable[[], bool]
 
 
 @asynccontextmanager
