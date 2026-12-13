@@ -402,17 +402,17 @@ export function SpoolBuddyDashboard() {
         subtype: data?.subtype ?? null,
         color_name: data?.color_name ?? null,
         rgba: data?.rgba ?? null,
-        extra_colors: data?.extra_colors ?? null,
-        effect_type: data?.effect_type ?? null,
         brand: data?.brand ?? null,
         label_weight: data?.label_weight ?? 1000,
         core_weight: data?.core_weight ?? 250,
-        nozzle_temp_min: data?.nozzle_temp_min ?? null,
-        nozzle_temp_max: data?.nozzle_temp_max ?? null,
       };
       if (spoolmanMode) {
         const created = await api.createSpoolmanInventorySpool({
           ...fromTag,
+          extra_colors: null,
+          effect_type: null,
+          nozzle_temp_min: null,
+          nozzle_temp_max: null,
           core_weight_catalog_id: null,
           weight_used: 0,
           slicer_filament: null,
@@ -438,6 +438,10 @@ export function SpoolBuddyDashboard() {
       } else {
         await api.createSpool({
           ...fromTag,
+          extra_colors: data?.extra_colors ?? null,
+          effect_type: data?.effect_type ?? null,
+          nozzle_temp_min: data?.nozzle_temp_min ?? null,
+          nozzle_temp_max: data?.nozzle_temp_max ?? null,
           core_weight_catalog_id: null,
           weight_used: 0,
           slicer_filament: null,
@@ -710,7 +714,9 @@ export function SpoolBuddyDashboard() {
 
             <p className="text-sm text-bambu-gray mb-1">
               {quickAddTag.data
-                ? t('spoolbuddy.modal.quickAddFromTag', 'Add this spool using the details read from its NFC tag.')
+                ? spoolmanMode
+                  ? t('spoolbuddy.modal.quickAddSpoolmanTag', 'Spoolman saves the material, brand, color, and weight.')
+                  : t('spoolbuddy.modal.quickAddFromTag', 'Add this spool using the details read from its NFC tag.')
                 : t('spoolbuddy.modal.quickAddDesc', 'This will create a basic PLA spool entry with this NFC tag. You can edit the details later in PrintOps.')}
             </p>
             {quickAddTag.data && (

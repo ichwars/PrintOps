@@ -8,6 +8,7 @@ logger = logging.getLogger(__name__)
 
 MISS_THRESHOLD = 3  # Consecutive misses before declaring tag removed
 ERROR_RECOVERY_THRESHOLD = 10  # Consecutive errors before attempting RF reset
+MAX_NTAG_DATA_BYTES = 888  # Maximum NTAG216 user data accepted by the scan API.
 
 
 class NFCState(Enum):
@@ -89,6 +90,35 @@ class NFCReader:
     @property
     def current_sak(self) -> int | None:
         return self._current_sak
+
+    def _read_ntag_ndef(self, uid: bytes) -> str | None:
+        """Read the selected tag's bounded Type 2 user data area."""
+        try:
+            cc = self._nfc.ntag_read_pages(start_page=3, num_pages=1)
+            if not cc or len(cc) < 4 or cc[0] != 0xE1 or cc[1] >> 4 != 1 or cc[3] >> 4 != 0:
+                return None
+            length = cc[2] * 8
+            if not 16 <= length <= MAX_NTAG_DATA_BYTES:
+                return None
+            pages = length // 4
+            aligned, tail = divmod(pages, 4)
+            data = self._nfc.ntag_read_pages(start_page=4, num_pages=aligned * 4)
+            if data is None or len(data) != aligned * 16:
+                return None
+            if tail:
+                # PN5180's READ returns four pages every time. Overlap the
+                # final window to keep it inside the user data area.
+                last = self._nfc.ntag_read_pages(start_page=pages, num_pages=4)
+                if last is None or len(last) != 16:
+                    return None
+                data += last[-tail * 4 :]
+            selected = self._nfc.reactivate_card()
+            if not selected or selected[0] != uid or selected[1] not in (0x00, 0x04):
+                return None
+            return data.hex()
+        except Exception as exc:
+            logger.debug("NTAG user data could not be read: %s", type(exc).__name__)
+            return None
 
     def write_ntag(self, data: bytes, data_v2: bytes | None = None) -> tuple[bool, str]:
         """Write raw NDEF bytes to currently present NTAG tag.
@@ -273,10 +303,13 @@ class NFCReader:
                 tray_uuid = None
                 tag_type = "mifare_classic" if sak in (0x08, 0x18) else "ntag" if sak in (0x00, 0x04) else "unknown"
 
+                ndef_hex = None
                 if sak in (0x08, 0x18):
                     blocks = self._nfc.read_bambu_tag(uid_bytes)
                     if blocks:
                         tray_uuid = _extract_tray_uuid(blocks)
+                elif tag_type == "ntag":
+                    ndef_hex = self._read_ntag_ndef(uid_bytes)
 
                 logger.info("Tag detected: %s (SAK=0x%02X, type=%s)", uid_hex, sak, tag_type)
                 return "tag_detected", {
@@ -284,6 +317,7 @@ class NFCReader:
                     "sak": sak,
                     "tag_type": tag_type,
                     "tray_uuid": tray_uuid,
+                    **({"ndef_hex": ndef_hex} if ndef_hex is not None else {}),
                 }
 
             # Tag still present — no event

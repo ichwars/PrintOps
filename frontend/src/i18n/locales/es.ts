@@ -9794,6 +9794,7 @@ useEmbedded: 'Usar los ajustes integrados del archivo',
 
       "cancel": "Cancelar",
       "quickAddHint": "For best results, add the spool in the PrintOps web interface first (with material, color, brand), then use \"Assign Spool\" here to assign the NFC tag.",
+      "quickAddSpoolmanTag": "Spoolman guarda el material, la marca, el color y el peso.",
       "quickAddFromTag": "Añade la bobina con los datos leídos de su etiqueta NFC.",
       "quickAddDesc": "This will create a basic PLA spool entry with this NFC tag. You can edit the details later in PrintOps.",
       "addAnyway": "Add Anyway",

@@ -352,6 +352,12 @@ def _required_apikey_scopes(perm_string: str) -> tuple[str, ...] | None:
     return (scopes,) if isinstance(scopes, str) else tuple(scopes)
 
 
+def api_key_allows_permission(api_key: APIKey, permission: Permission) -> bool:
+    """Check the configured scopes before adding optional data to a response."""
+    scopes = _required_apikey_scopes(permission.value)
+    return bool(scopes) and all(getattr(api_key, scope, False) for scope in scopes or ())
+
+
 def _check_apikey_permissions(api_key: APIKey, perm_strings: list[str], *, require_any: bool = False) -> None:
     """Raise 403 unless ``api_key`` is allowed to use ``perm_strings``.
 

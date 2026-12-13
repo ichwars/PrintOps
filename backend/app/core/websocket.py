@@ -56,7 +56,11 @@ def _message_for_access(access: WebSocketAccess, message: dict[str, Any]) -> dic
     if kind == "pipeline_run_updated" and printer_id is None:
         run = message.get("run")
         printer_id = run.get("assigned_printer_id") if isinstance(run, dict) else None
-    return message if access.allows_printer(printer_id) else None
+    if not access.allows_printer(printer_id):
+        return None
+    if kind == "spoolbuddy_unknown_tag" and not access.can_read_inventory:
+        return {key: value for key, value in message.items() if key not in ("tag_data", "tag_format")}
+    return message
 
 
 class ConnectionManager:

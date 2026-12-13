@@ -9866,6 +9866,7 @@ export default {
 
       "cancel": "Cancel",
       "quickAddHint": "For best results, add the spool in the PrintOps web interface first (with material, color, brand), then use \"Assign Spool\" here to assign the NFC tag.",
+      "quickAddSpoolmanTag": "Spoolman saves the material, brand, color, and weight.",
       "quickAddFromTag": "Add this spool using the details read from its NFC tag.",
       "quickAddDesc": "This will create a basic PLA spool entry with this NFC tag. You can edit the details later in PrintOps.",
       "addAnyway": "Add Anyway",

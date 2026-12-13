@@ -138,12 +138,15 @@ describe('SpoolBuddyDashboard', () => {
     await waitFor(() => expect(spoolmanMode ? api.getSpoolmanInventorySpools : api.getSpools).toHaveBeenCalled());
     fireEvent.click(await screen.findByRole('button', { name: 'Add to Inventory' }));
     expect(screen.getByText('PETG · Matte · Sunlu · Black')).toBeInTheDocument();
+    if (spoolmanMode) expect(screen.getByText('Spoolman saves the material, brand, color, and weight.')).toBeInTheDocument();
     expect(api.createSpool).not.toHaveBeenCalled();
     expect(api.createSpoolmanInventorySpool).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
     if (spoolmanMode) {
       await waitFor(() => expect(api.linkTagToSpoolmanSpool).toHaveBeenCalledWith(4, { tag_uid: '04A1B2C3D4E5F6' }));
-      expect(api.createSpoolmanInventorySpool).toHaveBeenCalledWith(expect.objectContaining({ ...data, tag_uid: null }));
+      expect(api.createSpoolmanInventorySpool).toHaveBeenCalledWith(expect.objectContaining({
+        ...data, tag_uid: null, nozzle_temp_min: null, nozzle_temp_max: null, extra_colors: null, effect_type: null,
+      }));
       expect(api.createSpool).not.toHaveBeenCalled();
     } else {
       await waitFor(() => expect(api.createSpool).toHaveBeenCalledWith(expect.objectContaining({ ...data, tag_uid: '04A1B2C3D4E5F6' })));

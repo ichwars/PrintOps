@@ -553,3 +553,34 @@ class TestNfcPollLoopWrite:
                 pass
 
         nfc.write_ntag.assert_called_once_with(b"v1", b"v2")
+
+
+@pytest.mark.asyncio
+async def test_nfc_poll_loop_forwards_ntag_data_to_scan_api():
+    nfc = MagicMock()
+    nfc.poll.return_value = (
+        "tag_detected",
+        {"tag_uid": "04A1B2C3D4E5F6", "sak": 0x00, "tag_type": "ntag", "ndef_hex": "0300fe"},
+    )
+    api = AsyncMock()
+    reported = asyncio.Event()
+    api.tag_scanned.side_effect = lambda **kwargs: reported.set()
+    display = MagicMock()
+
+    async def inline_to_thread(fn, *args, **kwargs):
+        return fn(*args, **kwargs)
+
+    with patch("daemon.main.asyncio.to_thread", inline_to_thread):
+        task = asyncio.create_task(nfc_poll_loop(_make_config(), api, {"nfc": nfc, "display": display}))
+        try:
+            await asyncio.wait_for(reported.wait(), timeout=2)
+        finally:
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+
+    api.tag_scanned.assert_awaited_once_with(
+        device_id="dev-1", tag_uid="04A1B2C3D4E5F6", tray_uuid=None, sak=0x00, tag_type="ntag", ndef_hex="0300fe"
+    )
+    display.wake.assert_called_once()
+    nfc.write_ntag.assert_not_called()

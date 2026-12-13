@@ -11,11 +11,16 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
 
 import httpx
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.app.core.auth import RequirePermissionIfAuthEnabled
+from backend.app.core.auth import (
+    OwnershipAccess,
+    RequirePermissionIfAuthEnabled,
+    api_key_allows_permission,
+    require_permission_with_key,
+)
 from backend.app.core.database import DB_SESSION
 from backend.app.core.permissions import Permission
 from backend.app.core.websocket import ws_manager
@@ -382,7 +387,7 @@ async def device_heartbeat(
 async def nfc_tag_scanned(
     req: TagScannedRequest,
     db: AsyncSession = DB_SESSION,
-    _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_UPDATE),
+    access: OwnershipAccess = Depends(require_permission_with_key(Permission.INVENTORY_UPDATE)),
 ):
     """RPi reports NFC tag detected — lookup spool and broadcast.
 
@@ -528,7 +533,12 @@ async def nfc_tag_scanned(
         req.tag_type,
         req.sak,
     )
-    return {"status": "ok", "matched": False, "spool_id": None, **preview}
+    can_read_inventory = (
+        access.user.has_permission(Permission.INVENTORY_READ.value)
+        if access.user is not None
+        else access.api_key is None or api_key_allows_permission(access.api_key, Permission.INVENTORY_READ)
+    )
+    return {"status": "ok", "matched": False, "spool_id": None, **(preview if can_read_inventory else {})}
 
 
 @router.post("/nfc/tag-removed")

@@ -83,3 +83,38 @@ async def test_confirmed_ntag_details_create_a_local_spool_for_the_same_uid(asyn
     existing = await async_client.post(SCAN, json=body)
     assert existing.status_code == 200
     assert existing.json() == {"status": "ok", "matched": True, "spool_id": spool["id"]}
+
+
+@pytest.mark.integration
+async def test_scan_only_key_can_submit_but_cannot_receive_ndef_details(async_client, db_session):
+    from backend.app.core.auth import generate_api_key
+    from backend.app.models.api_key import APIKey
+    from backend.tests.integration.test_long_lived_tokens_api import _setup_admin
+
+    await _setup_admin(async_client)
+    body = {**BODY, "ndef_hex": REAL_OPENSPOOL_NFC_TOOLS.hex()}
+    for scope, expected in (
+        ({}, 401),
+        ({"can_read_status": True}, 403),
+        ({"can_manage_inventory": True}, 200),
+        ({"can_manage_inventory": True, "can_read_status": True}, 200),
+    ):
+        headers = {}
+        if scope:
+            secret, key_hash, prefix = generate_api_key()
+            db_session.add(
+                APIKey(
+                    name="NFC fixture",
+                    key_hash=key_hash,
+                    key_prefix=prefix,
+                    can_read_status=bool(scope.get("can_read_status")),
+                    can_manage_inventory=bool(scope.get("can_manage_inventory")),
+                )
+            )
+            await db_session.commit()
+            headers = {"X-API-Key": secret}
+        response = await async_client.post(SCAN, json=body, headers=headers)
+        assert response.status_code == expected
+        if expected == 200:
+            payload = response.json()
+            assert ("tag_data" in payload) is bool(scope.get("can_read_status"))
