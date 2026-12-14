@@ -30,8 +30,6 @@ function useDeviceTranslation(locale: string) {
   return (key: string) => t(`orders.runtimeDevice.${key}`, { lng: language });
 }
 
-const inputClass =
-  'mt-1 h-10 w-full rounded-lg border border-bambu-dark-tertiary bg-bambu-dark px-3 text-sm text-white outline-none transition-colors focus:border-bambu-green';
 const numberInputClass =
   'h-10 w-full rounded-lg border border-bambu-dark-tertiary bg-bambu-dark px-3 text-sm text-white outline-none transition-colors focus:border-bambu-green';
 
