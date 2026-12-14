@@ -25,6 +25,9 @@ from backend.app.core.user_printer_scope import printer_scope_delete_db
 from backend.app.models.printer import Printer, PrinterIdentity
 from backend.app.models.user import User
 from backend.app.schemas.printer import (
+    PrinterCostEntry,
+    PrinterCostInventory,
+    PrinterCostUpdate,
     PrinterCreate,
     PrinterResponse,
     PrinterResponseWithSecret,
@@ -50,6 +53,7 @@ from backend.app.services.printer_manager import (
     printer_manager,
     resolve_plate_id,
 )
+from backend.app.services.printer_providers.beta import enabled_beta_providers, provider_beta_enabled
 from backend.app.services.wled import WLEDResponseError, wled_manager
 from backend.app.utils.printer_models import supports_nozzle_flow_type
 from backend.app.utils.safe_path import safe_join_under
@@ -110,6 +114,42 @@ async def list_printers(
     printers = list(result.scalars().all())
     include_secret = await _caller_can_view_printer_secrets(access.user, db)
     return [_serialize_printer(p, include_secret=include_secret) for p in printers]
+
+
+@router.get("/costs", response_model=PrinterCostInventory)
+async def list_printer_costs(
+    access: OwnershipAccess = Depends(require_permission_with_key(Permission.PRINTERS_READ)),
+    db: AsyncSession = DB_SESSION,
+):
+    beta_providers = await enabled_beta_providers(db) if access.user is not None or access.api_key is not None else set()
+    query = (
+        select(PrinterIdentity)
+        .where(PrinterIdentity.provider.in_({"bambu", *beta_providers}))
+        .order_by(PrinterIdentity.name, PrinterIdentity.id)
+    )
+    if (scope := access.printer_ids) is not None:
+        query = query.where(PrinterIdentity.id.in_(scope))
+    printers = [PrinterCostEntry.model_validate(printer) for printer in await db.scalars(query)]
+    return PrinterCostInventory(printers=printers, beta_providers=beta_providers)
+
+
+@router.patch("/{printer_id}/costs", response_model=PrinterCostEntry)
+async def update_printer_costs(
+    printer_id: int,
+    costs: PrinterCostUpdate,
+    actor: User | None = RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_UPDATE),
+    db: AsyncSession = DB_SESSION,
+):
+    printer = await db.get(PrinterIdentity, printer_id)
+    if printer is None or (
+        printer.provider != "bambu" and (actor is None or not await provider_beta_enabled(db, printer.provider))
+    ):
+        raise HTTPException(404, "Printer not found")
+    for field, value in costs.model_dump(exclude_unset=True).items():
+        setattr(printer, field, value)
+    await db.commit()
+    await db.refresh(printer)
+    return printer
 
 
 @router.get("/scope-options")

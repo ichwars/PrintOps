@@ -227,6 +227,22 @@ async def test_shared_id_is_scoped_and_excluded_from_bambu_operations(
     assert (await async_client.post(f"/api/v1/printers/{preview_id}/connect", headers=admin)).status_code == 404
     assert (await async_client.get(f"/api/v1/printers/{preview_id}", headers=admin)).status_code == 404
 
+    cost_url = "/api/v1/printers/costs"
+    assert (await async_client.get(cost_url)).status_code == 401
+    inventory = (await async_client.get(cost_url, headers=admin)).json()
+    assert inventory["beta_providers"] == ["moonraker"]
+    assert {row["id"] for row in inventory["printers"]} == {bambu.id, preview_id}
+    assert all("access_code" not in row and "serial_number" not in row for row in inventory["printers"])
+    assert (await async_client.get(cost_url, headers=viewer)).json()["printers"] == []
+
+    cost_update_url = f"/api/v1/printers/{preview_id}/costs"
+    saved = await async_client.patch(
+        cost_update_url, headers=admin, json={"annual_hours": "1000", "service_years": "4", "acquisition_value": "1200"}
+    )
+    assert saved.status_code == 200 and saved.json()["hourly_rate"] == "0.300000"
+    assert (await async_client.patch(cost_update_url, headers=admin, json={"ip_address": "example.com"})).status_code == 422
+    assert (await async_client.patch(cost_update_url, headers=viewer, json={"annual_hours": "900"})).status_code == 403
+
     options = (await async_client.get("/api/v1/printers/scope-options", headers=admin)).json()
     assert {row["id"] for row in options} == {bambu.id, preview_id}
     legacy = (await async_client.get("/api/v1/printers/", headers=admin)).json()
@@ -268,6 +284,8 @@ async def test_shared_id_is_scoped_and_excluded_from_bambu_operations(
     scoped = await async_client.get(BASE + "/", headers=viewer)
     assert [row["id"] for row in scoped.json()] == [preview_id]
     assert "url" not in scoped.json()[0]
+    costs = (await async_client.get(cost_url, headers=viewer)).json()["printers"]
+    assert [row["id"] for row in costs] == [preview_id]
     assert (await async_client.patch(f"{BASE}/{preview_id}", headers=viewer, json={"name": "Other"})).status_code == 403
     assert (await async_client.delete(f"{BASE}/{preview_id}", headers=admin)).status_code == 204
 

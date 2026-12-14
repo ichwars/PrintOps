@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { printerCostsKey } from '../../api/client/printers-files';
 import { getAuthSessionId } from '../../api/client/core';
 import { previewConfigurationAllKey, previewConfigurationKey, printerOverviewKey, printerPreviews, rawGcodeConfigurationKey, rawGcodeTargetsKey, type PreviewProvider } from '../../api/client/printer-previews';
 import { Card, CardContent, CardHeader } from '../Card';
@@ -19,6 +20,7 @@ export function PrinterProviderBetaSettings({ provider = 'moonraker' }: { provid
       client.setQueryData(configKey, value);
       void client.invalidateQueries({ queryKey: previewConfigurationAllKey });
       void client.invalidateQueries({ queryKey: printerOverviewKey });
+      void client.invalidateQueries({ queryKey: printerCostsKey });
       void client.invalidateQueries({ queryKey: rawGcodeConfigurationKey });
       void client.invalidateQueries({ queryKey: rawGcodeTargetsKey });
     },

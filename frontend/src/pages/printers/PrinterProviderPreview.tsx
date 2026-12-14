@@ -5,6 +5,7 @@ import { ApiError, getAuthSessionId } from '../../api/client/core';
 import { previewProviderNames, printerOverviewKey, printerPreviews, rawGcodeTargetsKey, type PreviewCamera, type PreviewPrinter, type PreviewProvider, type RawGcodeApproval } from '../../api/client/printer-previews';
 import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
+import { printerCostsKey } from '../../api/client/printers-files';
 import { PrinterModelSearch } from '../../components/PrinterModelFields';
 import { Pencil, Trash2 } from 'lucide-react';
 import { PrinterCardScaledContent } from './PrinterCardTextScale';
@@ -171,6 +172,7 @@ export function PreviewForm({ provider, printer, onClose, onSaved, onBusyChange 
   const { t } = useTranslation();
   const prefix = `${provider}Preview`;
   const requiresKey = provider !== 'moonraker';
+  const queryClient = useQueryClient();
   const [name, setName] = useState(printer?.name ?? '');
   const [model, setModel] = useState(printer?.model ?? '');
   const [location, setLocation] = useState(printer?.location ?? '');
@@ -196,7 +198,10 @@ export function PreviewForm({ provider, printer, onClose, onSaved, onBusyChange 
         ...(clearKey ? { api_key: null } : key ? { api_key: key } : {}),
       });
     },
-    onSuccess: onSaved,
+    onSuccess: (updated) => {
+      void queryClient.invalidateQueries({ queryKey: printerCostsKey });
+      onSaved(updated);
+    },
   });
   const test = useMutation({ mutationFn: () => printerPreviews.test(enrollment) });
   const pending = save.isPending || test.isPending;
@@ -377,7 +382,11 @@ export function PrinterProviderCard({ printer, canManage, canViewCamera, cardSiz
   };
   const remove = useMutation({
     mutationFn: printerPreviews.remove,
-    onSuccess: () => { setRemoving(false); refresh(); },
+    onSuccess: () => {
+      setRemoving(false);
+      void queryClient.invalidateQueries({ queryKey: printerCostsKey });
+      refresh();
+    },
   });
   const editable = canManage && Boolean(printer.url);
   const closeEditor = () => { if (!editingBusy) setEditing(null); };

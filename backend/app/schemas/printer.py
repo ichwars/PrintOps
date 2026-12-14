@@ -2,7 +2,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from urllib.parse import urlparse
 
-from pydantic import BaseModel, Field, field_serializer, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator, model_validator
 
 from backend.app.core.logging_filters import redact_camera_url
 from backend.app.schemas.not_null import IgnoresNullForRequiredColumns
@@ -169,7 +169,36 @@ class PlateDetectionROI(BaseModel):
     h: float = Field(..., ge=0.0, le=1.0)  # Height %
 
 
-class PrinterUpdate(IgnoresNullForRequiredColumns):
+class PrinterCostValues(BaseModel):
+    acquisition_date: date | None = None
+    acquisition_value: Decimal | None = Field(default=None, ge=0)
+    service_years: Decimal | None = Field(default=None, gt=0)
+    annual_hours: Decimal | None = Field(default=None, gt=0)
+    maintenance_rate: Decimal | None = Field(default=None, ge=0)
+    nominal_power_watts: Decimal | None = Field(default=None, ge=0)
+
+
+class PrinterCostUpdate(PrinterCostValues):
+    model_config = ConfigDict(extra="forbid")
+
+
+class PrinterCostEntry(PrinterCostValues):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    provider: str
+    name: str
+    model: str | None
+    residual_value: Decimal | None
+    hourly_rate: Decimal | None
+
+
+class PrinterCostInventory(BaseModel):
+    printers: list[PrinterCostEntry]
+    beta_providers: set[str]
+
+
+class PrinterUpdate(IgnoresNullForRequiredColumns, PrinterCostValues):
     __orm_table__ = "printers"
 
     name: str | None = None
@@ -194,12 +223,6 @@ class PrinterUpdate(IgnoresNullForRequiredColumns):
     camera_rotation: int | None = None  # 0, 90, 180, 270 degrees
     plate_detection_enabled: bool | None = None
     plate_detection_roi: PlateDetectionROI | None = None
-    acquisition_date: date | None = None
-    acquisition_value: Decimal | None = Field(default=None, ge=0)
-    service_years: Decimal | None = Field(default=None, gt=0)
-    annual_hours: Decimal | None = Field(default=None, gt=0)
-    maintenance_rate: Decimal | None = Field(default=None, ge=0)
-    nominal_power_watts: Decimal | None = Field(default=None, ge=0)
     wled_config: WLEDConfig | None = None
 
 

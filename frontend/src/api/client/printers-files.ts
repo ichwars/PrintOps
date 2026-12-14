@@ -1,4 +1,5 @@
 import type { WLEDPreset, WLEDConnectionInfo } from './types/diagnostics-printers';
+import type { PreviewProvider } from './printer-previews';
 import { batchedList } from '../batch';
 import type {
   Equipment,
@@ -18,6 +19,16 @@ import {
   withMediaToken,
 } from './core';
 
+export type PrinterCostValues = Pick<Printer,
+  'acquisition_date' | 'acquisition_value' | 'service_years' | 'annual_hours' | 'maintenance_rate' | 'nominal_power_watts'
+>;
+
+export type PrinterCostEntry = PrinterCostValues & Pick<Printer, 'id' | 'name' | 'model' | 'residual_value' | 'hourly_rate'> & {
+  provider: 'bambu' | PreviewProvider;
+};
+
+export const printerCostsKey = ['printers', 'costs'] as const;
+
 export interface ExternalCameraTestResult {
   success: boolean;
   error?: string;
@@ -34,6 +45,9 @@ const printerStatusBatch = batchedList(
 export const printersFilesMethods = {
   // Printers
   getPrinters: () => request<Printer[]>('/printers/'),
+  getPrinterCosts: () => request<{ printers: PrinterCostEntry[]; beta_providers: PreviewProvider[] }>('/printers/costs'),
+  updatePrinterCosts: (id: number, data: Partial<PrinterCostValues>) =>
+    request<PrinterCostEntry>(`/printers/${id}/costs`, { method: 'PATCH', body: JSON.stringify(data) }),
   getPrinterScopeOptions: () => request<Pick<Printer, 'id' | 'name'>[]>('/printers/scope-options'),
   listUsbCameras: () => request<{ cameras: { device: string; name: string }[] }>('/printers/usb-cameras'),
 
