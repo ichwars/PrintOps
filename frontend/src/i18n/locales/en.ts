@@ -3602,7 +3602,15 @@ export default {
         filament: 'Filament',
         cost: 'Cost',
       },
+      closeUnknown: {
+        action: "Close without outcome",
+        confirm: "Confirm print ended",
+        confirmation: "Confirm only if the print has ended. The outcome, duration and filament usage will remain unknown.",
+        error: "The run could not be closed. Check its current status and try again.",
+      },
       status: {
+        outcome_unknown: "Ended, outcome unknown",
+        aborted: "Aborted",
         completed: 'Completed',
         failed: 'Failed',
         cancelled: 'Cancelled',

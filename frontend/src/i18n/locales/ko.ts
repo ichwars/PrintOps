@@ -3617,7 +3617,15 @@ export default {
         filament: '필라멘트',
         cost: '비용'
       },
+      closeUnknown: {
+        action: "결과 없이 종료",
+        confirm: "인쇄 종료 확인",
+        confirmation: "인쇄가 끝난 경우에만 확인하세요. 결과, 소요 시간, 필라멘트 사용량은 알 수 없는 상태로 유지됩니다.",
+        error: "인쇄를 종료할 수 없습니다. 현재 상태를 확인한 후 다시 시도하세요.",
+      },
       status: {
+        outcome_unknown: "종료됨, 결과 알 수 없음",
+        aborted: "중단됨",
         completed: '완료',
         failed: '실패',
         cancelled: '취소됨',

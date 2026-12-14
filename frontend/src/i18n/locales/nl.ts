@@ -3604,7 +3604,15 @@ export default {
         filament: "Filament",
         cost: "Kosten",
       },
+      closeUnknown: {
+        action: "Afsluiten zonder resultaat",
+        confirm: "Einde van de print bevestigen",
+        confirmation: "Bevestig alleen als de print is afgelopen. Het resultaat, de duur en het filamentverbruik blijven onbekend.",
+        error: "De print kon niet worden afgesloten. Controleer de huidige status en probeer het opnieuw.",
+      },
       status: {
+        outcome_unknown: "Beëindigd, resultaat onbekend",
+        aborted: "Afgebroken",
         completed: "Voltooid",
         failed: "Mislukt",
         cancelled: "Geannuleerd",

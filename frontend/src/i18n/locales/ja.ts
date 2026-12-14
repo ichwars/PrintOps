@@ -3560,7 +3560,15 @@ export default {
         filament: 'フィラメント',
         cost: 'コスト',
       },
+      closeUnknown: {
+        action: "結果不明として終了",
+        confirm: "印刷の終了を確認",
+        confirmation: "印刷が終了した場合にのみ確定してください。結果、所要時間、フィラメント使用量は不明のままです。",
+        error: "印刷を終了できませんでした。現在の状態を確認して、もう一度お試しください。",
+      },
       status: {
+        outcome_unknown: "終了（結果不明）",
+        aborted: "中断",
         completed: '完了',
         failed: '失敗',
         cancelled: 'キャンセル',

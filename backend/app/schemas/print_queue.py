@@ -202,7 +202,7 @@ class PrintQueueItemResponse(BaseModel):
     expected_parts: int | None = Field(default=None, ge=1, le=1000000, strict=True)
     preheat_override: Literal["inherit", "on", "off"] = "inherit"
     preheat_chamber_target_override: int | None = None
-    status: Literal["pending", "printing", "completed", "failed", "skipped", "cancelled"]
+    status: Literal["pending", "printing", "completed", "failed", "skipped", "cancelled", "outcome_unknown"]
     started_at: UTCDatetime
     completed_at: UTCDatetime
     error_message: str | None

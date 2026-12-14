@@ -17,7 +17,7 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from backend.app.api.archive_video import TimelapseSource, archive_video_response
 from backend.app.api.gcode_preview import gcode_preview_response
-from backend.app.api.routes import archive_merges
+from backend.app.api.routes import archive_merges, archive_neutral_closure
 from backend.app.api.routes.archives_runs import (
     _load_run_aggregates as _load_run_aggregates,
     archive_to_response as archive_to_response,
@@ -38,7 +38,7 @@ from backend.app.core.database import DB_SESSION
 from backend.app.core.permissions import Permission
 from backend.app.core.row_visibility import RowVisibility, require_archive_source, resolve_row_visibility
 from backend.app.models.archive import PrintArchive
-from backend.app.models.print_log import PrintLogEntry as PrintLogEntry
+from backend.app.models.print_log import RUN_OUTCOME_UNKNOWN, PrintLogEntry as PrintLogEntry
 from backend.app.models.printer import Printer
 from backend.app.models.project import Project
 from backend.app.models.user import User
@@ -98,6 +98,7 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/archives", tags=["archives"])
 router.include_router(archive_merges.router)
+router.include_router(archive_neutral_closure.router)
 
 
 @router.post("/{archive_id}/runs/{run_id}/outcome")
@@ -1085,8 +1086,6 @@ async def get_archive_stats(
     so its filament/cost/time/energy add to the totals instead of overwriting
     the source archive's first-run values (#1378).
     """
-    from backend.app.models.print_log import PrintLogEntry
-
     visibility = await resolve_row_visibility(db, access.user, access.api_key)
     _validate_user_filter_permission(visibility.user, created_by_id)
 
@@ -1635,11 +1634,11 @@ async def list_archive_runs(
     )
     items = []
     for run in rows.scalars():
-        seconds, grams = estimate_for_plate(
-            archive.plate_estimates, run.plate_id, archive.print_time_seconds, archive.filament_used_grams
-        )
         item = PrintLogEntrySchema.model_validate(run)
-        item.estimate_seconds, item.estimate_grams = seconds, grams
+        if run.status != RUN_OUTCOME_UNKNOWN:
+            item.estimate_seconds, item.estimate_grams = estimate_for_plate(
+                archive.plate_estimates, run.plate_id, archive.print_time_seconds, archive.filament_used_grams
+            )
         item.has_timelapse = bool(run.timelapse_path)
         item.has_layer_timelapse = bool(run.layer_timelapse_path)
         items.append(item)

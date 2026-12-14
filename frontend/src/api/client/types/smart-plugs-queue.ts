@@ -371,7 +371,7 @@ export interface PrintQueueItem {
   nozzle_offset_cali: boolean;
   preheat_override: 'inherit' | 'on' | 'off';
   preheat_chamber_target_override: number | null;
-  status: 'pending' | 'printing' | 'completed' | 'failed' | 'skipped' | 'cancelled';
+  status: 'pending' | 'printing' | 'completed' | 'failed' | 'skipped' | 'cancelled' | 'outcome_unknown';
   started_at: string | null;
   completed_at: string | null;
   error_message: string | null;

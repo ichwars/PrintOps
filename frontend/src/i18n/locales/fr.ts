@@ -3561,7 +3561,15 @@ export default {
         filament: 'Filament',
         cost: 'Coût',
       },
+      closeUnknown: {
+        action: "Clore sans résultat",
+        confirm: "Confirmer la fin de l’impression",
+        confirmation: "Confirmez uniquement si l’impression est terminée. Le résultat, la durée et la consommation de filament resteront inconnus.",
+        error: "Impossible de clore l’impression. Vérifiez son état actuel et réessayez.",
+      },
       status: {
+        outcome_unknown: "Terminée, résultat inconnu",
+        aborted: "Interrompue",
         completed: 'Terminé',
         failed: 'Échoué',
         cancelled: 'Annulé',
