@@ -240,7 +240,9 @@ async def test_shared_id_is_scoped_and_excluded_from_bambu_operations(
         cost_update_url, headers=admin, json={"annual_hours": "1000", "service_years": "4", "acquisition_value": "1200"}
     )
     assert saved.status_code == 200 and saved.json()["hourly_rate"] == "0.300000"
-    assert (await async_client.patch(cost_update_url, headers=admin, json={"ip_address": "example.com"})).status_code == 422
+    assert (
+        await async_client.patch(cost_update_url, headers=admin, json={"ip_address": "example.com"})
+    ).status_code == 422
     assert (await async_client.patch(cost_update_url, headers=viewer, json={"annual_hours": "900"})).status_code == 403
 
     options = (await async_client.get("/api/v1/printers/scope-options", headers=admin)).json()

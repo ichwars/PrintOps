@@ -121,7 +121,9 @@ async def list_printer_costs(
     access: OwnershipAccess = Depends(require_permission_with_key(Permission.PRINTERS_READ)),
     db: AsyncSession = DB_SESSION,
 ):
-    beta_providers = await enabled_beta_providers(db) if access.user is not None or access.api_key is not None else set()
+    beta_providers = (
+        await enabled_beta_providers(db) if access.user is not None or access.api_key is not None else set()
+    )
     query = (
         select(PrinterIdentity)
         .where(PrinterIdentity.provider.in_({"bambu", *beta_providers}))
