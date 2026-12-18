@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.app.api.routes.cloud import get_stored_token, resolve_api_key_cloud_owner
+from backend.app.api.routes.cloud import get_stored_token
 from backend.app.core.auth import (
     OwnershipAccess,
     RequireOverlayTokenIfAuthEnabled,
@@ -19,7 +19,6 @@ from backend.app.core.permissions import Permission
 from backend.app.core.row_visibility import RowVisibility, resolve_printer_visibility
 from backend.app.models.print_queue import PrintQueueItem
 from backend.app.models.printer import Printer
-from backend.app.models.user import User
 from backend.app.schemas.printer import (
     DiagnosticRequest,
     FilaSwitchResponse,
@@ -68,7 +67,6 @@ printer_manager = _PrinterManagerProxy()
 async def get_printer_status(
     printer_id: int,
     access: OwnershipAccess = Depends(require_permission_with_key(Permission.PRINTERS_READ)),
-    cloud_owner: User | None = Depends(resolve_api_key_cloud_owner),
     db: AsyncSession = DB_SESSION,
 ):
     """Get real-time status of a printer."""
@@ -79,11 +77,13 @@ async def get_printer_status(
     if not printer:
         raise HTTPException(404, "Printer not found")
 
-    return await build_printer_status(db, printer, await printer_cloud_configured(db, visibility, cloud_owner))
+    return await build_printer_status(db, printer, await printer_cloud_configured(db, visibility))
 
 
-async def printer_cloud_configured(db: AsyncSession, visibility: RowVisibility, cloud_owner: User | None) -> bool:
-    cloud_user = visibility.user if visibility.api_key is None else cloud_owner
+async def printer_cloud_configured(db: AsyncSession, visibility: RowVisibility) -> bool:
+    if visibility.api_key is not None and not visibility.api_key.can_access_cloud:
+        return False
+    cloud_user = visibility.user
     if cloud_user is None and await is_auth_enabled(db):
         return False
     cloud_token, _cloud_email, _cloud_region = await get_stored_token(db, cloud_user)

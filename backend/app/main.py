@@ -62,6 +62,7 @@ from backend.app.api.routes import (
     print_log,
     print_queue,
     printer_files,
+    printer_previews,
     printer_sensor_history,
     printers,
     projects,
@@ -5724,6 +5725,9 @@ async def lifespan(app: FastAPI):
 
     # Start the print scheduler
     spawn_background_task(print_scheduler.run(), name="print-scheduler")
+    from backend.app.services.provider_print_reconciliation import provider_reconciliation
+
+    provider_reconciliation.start()
 
     # Start the smart plug scheduler for time-based on/off
     smart_plug_manager.start_scheduler()
@@ -5795,6 +5799,8 @@ async def lifespan(app: FastAPI):
     yield
 
     # Shutdown
+    await provider_reconciliation.stop()
+    await printer_previews.printer_preview_monitor.close()
     slot_unlink_grace.reset()
     from backend.app.services import kprofile_drift, timelapse_jobs
 
@@ -6284,6 +6290,7 @@ app.include_router(commerce_router, prefix=app_settings.api_prefix)
 app.include_router(users.router, prefix=app_settings.api_prefix)
 app.include_router(groups.router, prefix=app_settings.api_prefix)
 app.include_router(printers.router, prefix=app_settings.api_prefix)
+app.include_router(printer_previews.router, prefix=app_settings.api_prefix)
 app.include_router(printer_files.router, prefix=app_settings.api_prefix)
 app.include_router(archives_latest.router, prefix=app_settings.api_prefix)
 app.include_router(archives.router, prefix=app_settings.api_prefix)

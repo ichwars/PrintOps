@@ -11,6 +11,7 @@ import zipfile
 from collections.abc import Sequence
 from datetime import date, datetime, timezone
 from pathlib import Path
+from typing import TYPE_CHECKING
 from uuid import uuid4
 
 from defusedxml import ElementTree as ET
@@ -21,12 +22,16 @@ from sqlalchemy.sql.elements import ColumnElement
 from backend.app.core.config import settings
 from backend.app.core.tasks import spawn_background_task
 from backend.app.models.archive import PrintArchive
-from backend.app.models.printer import Printer
+from backend.app.models.printer import Printer, PrinterIdentity
 from backend.app.services.archive_timelapse import ANY_RUN
 from backend.app.utils.archive_budget import MAX_3MF_PLATES
 from backend.app.utils.local_time import calendar_bounds
 from backend.app.utils.safe_path import PathTraversalError, safe_join_under
 from backend.app.utils.threemf_tools import bed_temperature_from_config
+
+if TYPE_CHECKING:
+    from backend.app.services.queue_source_metadata import VerifiedRawGcode
+
 
 logger = logging.getLogger(__name__)
 
@@ -1069,37 +1074,48 @@ async def _delete_related_queue_items(db: AsyncSession, archive_id: int) -> int:
 
 
 async def _count_related_queue_items(db: AsyncSession, archive_id: int) -> tuple[int, int]:
-    """Return ``(total, printing)`` queue items linked to *archive_id*.
+    """Return ``(total, in_flight)`` queue items linked to *archive_id*.
 
     Used by the archive GET response so the frontend delete-confirm modal
     can surface how much the deletion will wipe out, and by the delete
-    route so it can 409 when a related row is currently printing (#1734).
+    route so it can 409 when a related row is still in flight (#1734).
+    "In flight" is decided by ``provider_dispatch_state.in_flight_queue_item``
+    so this pre-flight count and the delete guard below cannot drift apart -
+    it covers both a locally ``printing`` row and a beta provider job that is
+    still ``pending`` until its first live observation.
     """
     from sqlalchemy import func as sa_func, select as sa_select
 
     from backend.app.models.print_queue import PrintQueueItem
+    from backend.app.services.provider_dispatch_state import in_flight_queue_item
 
     total = (
         await db.execute(
             sa_select(sa_func.count()).select_from(PrintQueueItem).where(PrintQueueItem.archive_id == archive_id)
         )
     ).scalar_one()
-    printing = (
+    in_flight = (
         await db.execute(
             sa_select(sa_func.count())
             .select_from(PrintQueueItem)
-            .where(
-                PrintQueueItem.archive_id == archive_id,
-                PrintQueueItem.status == "printing",
-            )
+            .where(PrintQueueItem.archive_id == archive_id, in_flight_queue_item())
         )
     ).scalar_one()
-    return int(total or 0), int(printing or 0)
+    return int(total or 0), int(in_flight or 0)
 
 
 async def lock_archive_queue_for_deletion(db: AsyncSession, archive_filter, *, owner_id: int | None = None) -> int:
-    """Serialize archive and queue deletion with the scheduler's dispatch claim."""
+    """Serialize archive and queue deletion with the scheduler's dispatch claim.
+
+    Returns the number of related queue items that are still in flight, using
+    the same ``in_flight_queue_item`` predicate as ``_count_related_queue_items``
+    and the delete-confirm dialog. Counting only ``status = 'printing'`` used to
+    miss provider jobs whose queue row stays ``pending`` until the first live
+    observation, so their archive (and queue row) could be deleted out from
+    under the running device job (#541).
+    """
     from backend.app.models.print_queue import PrintQueueItem
+    from backend.app.services.provider_dispatch_state import in_flight_queue_item
 
     archive_ids = select(PrintArchive.id).where(archive_filter)
     if db.get_bind().dialect.name == "sqlite":
@@ -1109,10 +1125,10 @@ async def lock_archive_queue_for_deletion(db: AsyncSession, archive_filter, *, o
     linked = PrintQueueItem.archive_id.in_(archive_ids)
     if owner_id is not None:
         linked = or_(linked, PrintQueueItem.created_by_id == owner_id)
-    statuses = await db.scalars(
-        select(PrintQueueItem.status).where(linked).order_by(PrintQueueItem.id).with_for_update()
+    in_flight = await db.scalars(
+        select(in_flight_queue_item()).where(linked).order_by(PrintQueueItem.id).with_for_update(of=PrintQueueItem)
     )
-    return sum(queue_status == "printing" for queue_status in statuses)
+    return sum(bool(item_in_flight) for item_in_flight in in_flight)
 
 
 class ArchiveService:
@@ -1556,6 +1572,54 @@ class ArchiveService:
             raise
         await self.db.refresh(archive)
 
+        return archive
+
+    async def archive_raw_gcode(
+        self,
+        source: "VerifiedRawGcode",
+        *,
+        printer_id: int,
+        owner_id: int,
+        project_id: int | None,
+    ) -> PrintArchive:
+        """Store the checked bytes as an original artifact without recording a print outcome."""
+        from backend.app.utils.library_files import RawGcodeError
+
+        supported = await self.db.scalar(
+            select(PrinterIdentity.id)
+            .where(PrinterIdentity.id == printer_id, PrinterIdentity.provider != "bambu")
+            .with_for_update()
+        )
+        if supported is None:
+            raise RawGcodeError("Raw G-code requires a non-Bambu printer identity.")
+        directory = safe_join_under(settings.archive_dir, str(printer_id), uuid4().hex, http=False)
+        directory.mkdir(parents=True)
+        destination = safe_join_under(directory, "source.gcode", http=False)
+        archive = PrintArchive(
+            printer_id=printer_id,
+            filename=source.filename,
+            file_path=destination.relative_to(settings.base_dir.resolve()).as_posix(),
+            file_size=len(source.content),
+            content_hash=source.sha256,
+            print_name=resolve_display_stem(source.filename),
+            status="archived",
+            extra_data={"raw_gcode": source.metadata},
+            project_id=project_id,
+            created_by_id=owner_id,
+            source_library_file_id=source.library_file_id,
+        )
+        try:
+            with destination.open("xb") as payload:
+                payload.write(source.content)
+                payload.flush()
+                os.fsync(payload.fileno())
+            self.db.add(archive)
+            await self.db.commit()
+        except Exception:
+            shutil.rmtree(directory, ignore_errors=True)
+            await self.db.rollback()
+            raise
+        await self.db.refresh(archive)
         return archive
 
     async def get_archive(self, archive_id: int) -> PrintArchive | None:

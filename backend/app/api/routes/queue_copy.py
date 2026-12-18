@@ -34,6 +34,8 @@ async def duplicate_queue_item(
     )
     if source is None:
         raise HTTPException(404, "Queue item not found")
+    if source.raw_gcode_binding is not None:
+        raise HTTPException(409, "Stage raw G-code again with a fresh target and plate attestation.")
     if source.status not in {"pending", "printing"}:
         raise HTTPException(409, "Only queued and printing items can be duplicated")
     if source.cleanup_library_after_dispatch and source.archive_id is None:

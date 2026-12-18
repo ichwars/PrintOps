@@ -1,27 +1,15 @@
-import { MoreVertical, Trash2, RefreshCw, RotateCw, Terminal, Wrench, Pencil, Info, Stethoscope } from 'lucide-react';
-import { Button } from '../../components/Button';
+import { Trash2, RefreshCw, RotateCw, Terminal, Wrench, Pencil, Info, Stethoscope } from 'lucide-react';
+import { PrinterCardMenu } from './printer-card-shared';
 import type { usePrinterCardModel } from './usePrinterCardModel';
 
 export function PrinterCardActionsMenu({ model }: { model: NonNullable<ReturnType<typeof usePrinterCardModel>> }) {
   const {
     printer, t, hasPermission, showMenu, setShowMenu, setShowDeleteConfirm, setShowEditModal,
-    setShowMQTTDebug, setShowPrinterInfo, setShowDiagnostic, printerActionsMenuRef,
+    setShowMQTTDebug, setShowPrinterInfo, setShowDiagnostic,
     connectMutation, forceRefreshMutation, maintenanceMutation, handleEnterMaintenance,
-    footerIconButtonClass,
   } = model;
   return (
-    <div ref={printerActionsMenuRef} className="relative flex-shrink-0">
-      <Button
-        variant="secondary"
-        size="sm"
-        onClick={() => setShowMenu(!showMenu)}
-        title={t('common.more', 'More')}
-        className={footerIconButtonClass}
-      >
-        <MoreVertical className="w-4 h-4" />
-      </Button>
-      {showMenu && (
-        <div className="absolute left-0 bottom-full mb-2 w-48 bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-lg shadow-lg z-20">
+    <PrinterCardMenu open={showMenu} onOpenChange={setShowMenu}>
           <button
             className={`w-full px-4 py-2 text-left text-sm flex items-center gap-2 ${
               hasPermission('printers:update')
@@ -129,8 +117,6 @@ export function PrinterCardActionsMenu({ model }: { model: NonNullable<ReturnTyp
             <Trash2 className="w-4 h-4" />
             {t('common.delete')}
           </button>
-        </div>
-      )}
-    </div>
+    </PrinterCardMenu>
   );
 }

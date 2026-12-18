@@ -1,9 +1,12 @@
 """Resolve the source plate and printer-specific reprint metadata before queueing."""
 
+import asyncio
+import hashlib
 import json
 import logging
 import re
 import zipfile
+from dataclasses import dataclass
 from pathlib import Path
 
 from sqlalchemy import func, select
@@ -14,13 +17,73 @@ from backend.app.models.archive import PrintArchive
 from backend.app.models.library import LibraryFile
 from backend.app.models.print_queue import PrintQueueItem
 from backend.app.models.printer import Printer
+from backend.app.utils.library_files import MAX_RAW_GCODE_BYTES, RawGcodeError, inspect_raw_gcode
+from backend.app.utils.safe_path import PathTraversalError, safe_join_under
 from backend.app.utils.threemf_tools import default_plate_number
 
 logger = logging.getLogger(__name__)
 
 
+@dataclass(frozen=True, slots=True)
+class VerifiedRawGcode:
+    filename: str
+    content: bytes
+    sha256: str
+    metadata: dict
+    library_file_id: int | None
+    archive_id: int | None = None
+
+
+def _read_verified_gcode(path: Path, expected_sha256: str) -> tuple[bytes, dict]:
+    try:
+        with path.open("rb") as handle:
+            content = handle.read(MAX_RAW_GCODE_BYTES + 1)
+    except OSError:
+        raise RawGcodeError("The raw G-code source is unavailable.") from None
+    if len(content) > MAX_RAW_GCODE_BYTES or hashlib.sha256(content).hexdigest() != expected_sha256:
+        raise RawGcodeError("The raw G-code source has changed since it was selected.")
+    return content, inspect_raw_gcode(content)
+
+
+async def resolve_verified_raw_gcode(db: AsyncSession, item: PrintQueueItem, expected_sha256: str) -> VerifiedRawGcode:
+    """Reopen only a managed raw source and validate exactly the bytes to be archived or sent."""
+    archive_id = item.archive_id
+    library_file_id = item.library_file_id
+    if archive_id is not None:
+        row = await db.scalar(
+            select(PrintArchive).where(PrintArchive.id == archive_id, PrintArchive.deleted_at.is_(None))
+        )
+        if row is None or row.content_hash != expected_sha256 or "raw_gcode" not in (row.extra_data or {}):
+            raise RawGcodeError("The raw G-code archive is unavailable or has a different hash.")
+        library_file_id = row.source_library_file_id
+        archive_root = settings.archive_dir.resolve()
+    else:
+        if library_file_id is None:
+            raise RawGcodeError("A managed raw G-code source is required.")
+        row = await db.scalar(LibraryFile.active().where(LibraryFile.id == library_file_id))
+        if (
+            row is None
+            or row.is_external
+            or row.file_type != "gcode"
+            or row.file_hash != expected_sha256
+            or "raw_gcode" not in (row.file_metadata or {})
+        ):
+            raise RawGcodeError("The managed raw G-code source is unavailable or has a different hash.")
+        archive_root = safe_join_under(settings.archive_dir, "library", "files", http=False)
+    if not row.filename.lower().endswith(".gcode") or Path(row.file_path).is_absolute():
+        raise RawGcodeError("The raw G-code source does not have a managed .gcode path.")
+    try:
+        path = safe_join_under(settings.base_dir, row.file_path, http=False)
+    except PathTraversalError:
+        raise RawGcodeError("The raw G-code source is outside managed storage.") from None
+    if path.suffix.lower() != ".gcode" or not path.is_relative_to(archive_root):
+        raise RawGcodeError("The raw G-code source is outside managed storage.")
+    content, metadata = await asyncio.to_thread(_read_verified_gcode, path, expected_sha256)
+    return VerifiedRawGcode(row.filename, content, expected_sha256, metadata, library_file_id, archive_id)
+
+
 async def resolve_queue_source_path(db: AsyncSession, item: PrintQueueItem) -> Path | None:
-    """Resolve an existing queue item's source 3MF on disk, or None."""
+    """Resolve a conventional queue source for display and 3MF metadata."""
     if item.archive_id:
         result = await db.execute(select(PrintArchive).where(PrintArchive.id == item.archive_id))
         archive = result.scalar_one_or_none()

@@ -71,6 +71,7 @@ async def claim_queue_item(db: AsyncSession, item_id: int, selected_printer_id: 
                 PrintQueueItem.id == item_id,
                 PrintQueueItem.printer_id == printer_id,
                 PrintQueueItem.status == "pending",
+                PrintQueueItem.raw_gcode_binding.is_(None),
                 PrintQueueItem.dispatching_at.is_(None),
                 ~PrintQueueItem.batch.has(PrintBatch.status == "cancelled"),
             )

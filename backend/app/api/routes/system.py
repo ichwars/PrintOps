@@ -21,7 +21,7 @@ from backend.app.core.permissions import Permission
 from backend.app.models.archive import PrintArchive
 from backend.app.models.filament import Filament
 from backend.app.models.print_log import PrintLogEntry
-from backend.app.models.printer import Printer
+from backend.app.models.printer import Printer, PrinterIdentity
 from backend.app.models.project import Project
 from backend.app.models.smart_plug import SmartPlug
 from backend.app.models.user import User
@@ -415,9 +415,11 @@ async def get_system_info(
     # Database stats
     archive_count = await db.scalar(select(func.count(PrintArchive.id)))
     printer_scope = access.printer_ids
-    printer_count_query = select(func.count(Printer.id))
+    # Every configured device counts here, including the local beta providers
+    # that the polymorphic Bambu model no longer matches.
+    printer_count_query = select(func.count(PrinterIdentity.id))
     if printer_scope is not None:
-        printer_count_query = printer_count_query.where(Printer.id.in_(printer_scope))
+        printer_count_query = printer_count_query.where(PrinterIdentity.id.in_(printer_scope))
     printer_count = await db.scalar(printer_count_query)
     filament_count = await db.scalar(select(func.count(Filament.id)))
     project_count = await db.scalar(select(func.count(Project.id)))

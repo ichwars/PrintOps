@@ -6,7 +6,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.database import DB_SESSION
-from backend.app.models.printer import Printer
+from backend.app.models.printer import PrinterIdentity
 from backend.app.models.user import User
 
 USER_PRINTER_SCOPE_MIGRATION_KEY = "migration_user_printer_scope_deny_all_v1"
@@ -82,7 +82,12 @@ async def validate_printer_grants(db: AsyncSession, printer_ids: list[int] | Non
     requested = set(printer_ids)
     existing = set(
         (
-            await db.scalars(select(Printer.id).where(Printer.id.in_(requested)).order_by(Printer.id).with_for_update())
+            await db.scalars(
+                select(PrinterIdentity.id)
+                .where(PrinterIdentity.id.in_(requested))
+                .order_by(PrinterIdentity.id)
+                .with_for_update()
+            )
         ).all()
     )
     if existing != requested:

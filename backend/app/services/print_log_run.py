@@ -25,6 +25,7 @@ SNAPSHOT_FIELDS = frozenset({"project_id", "quantity", "confirm_requested"})
 KEEP_IF_UNREPORTED = frozenset(
     {
         "queue_item_id",
+        "provider_attempt_id",
         "print_name",
         "printer_name",
         "plate_id",
@@ -74,10 +75,17 @@ async def entry_of_run(db, archive_id, printer_id, started_at):
 
 
 async def merge_run_entry(db, fields, *, run_id=None):
+    attempt_id = fields.get("provider_attempt_id")
     entry = await db.get(PrintLogEntry, run_id, execution_options={INCLUDE_OPEN_RUNS: True}) if run_id else None
     if entry is not None and (entry.archive_id != fields["archive_id"] or entry.printer_id != fields["printer_id"]):
         raise ValueError("Print run does not belong to this archive and printer")
-    if entry is None:
+    if entry is None and attempt_id is not None:
+        entry = await db.scalar(
+            select(PrintLogEntry)
+            .where(PrintLogEntry.provider_attempt_id == attempt_id)
+            .execution_options(**{INCLUDE_OPEN_RUNS: True})
+        )
+    if entry is None and attempt_id is None:
         entry = await entry_of_run(db, fields["archive_id"], fields["printer_id"], fields["started_at"])
     if entry is None:
         entry = PrintLogEntry(**fields)
