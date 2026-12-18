@@ -53,8 +53,9 @@ async def wait_for_terminal(
     secure = parsed.scheme == "https"
     uri = f"{'wss' if secure else 'ws'}://{parsed.netloc}{parsed.path}/sockjs/websocket"
     # Verify the push channel against the same trusted store as the REST calls;
-    # without this the socket would silently fall back to the system store.
-    tls = {"ssl": _TLS_CONTEXT} if secure else {}
+    # without this the socket would silently fall back to the system store. The
+    # websockets client rejects an ssl argument for ws://, so it stays None there.
+    tls = _TLS_CONTEXT if secure else None
     subscribe = {"subscribe": {"state": False, "plugins": False, "events": ["ClientAuthed", *_TERMINAL_EVENTS]}}
     authenticated = False
     try:
@@ -68,7 +69,7 @@ async def wait_for_terminal(
             close_timeout=1,
             max_size=64 * 1024,
             max_queue=4,
-            **tls,
+            ssl=tls,
         ) as socket:
             async with asyncio.timeout(90):
                 await socket.send(json.dumps(subscribe))
