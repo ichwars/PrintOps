@@ -17,7 +17,9 @@ from .transport import (
     printer_http_client,
     response_json,
     stream_response,
+    upload_timeout,
     verify_file_response,
+    verify_timeout,
 )
 
 _STATES: dict[str, PrinterActivity] = {
@@ -198,7 +200,7 @@ class PrusaLinkClient:
             f"api/v1/files{storage}/{remote_name}",
             self._key,
             auth=self._auth,
-            timeout=60,
+            timeout=upload_timeout(len(content)),
             content=content,
             extra_headers={"Content-Type": "application/octet-stream", "Print-After-Upload": "?0", "Overwrite": "?0"},
         ) as response:
@@ -235,7 +237,7 @@ class PrusaLinkClient:
             f"usb/{short_name}",
             self._key,
             auth=self._auth,
-            timeout=45,
+            timeout=verify_timeout(size),
         ) as response:
             await verify_file_response(response, sha256, size)
         return short_name

@@ -17,7 +17,9 @@ from .transport import (
     printer_http_client,
     response_json,
     stream_response,
+    upload_timeout,
     verify_file_response,
+    verify_timeout,
 )
 
 _ATTEMPT_PATH = re.compile(r"printops-[a-f0-9]{32}\.gcode")
@@ -138,7 +140,7 @@ class OctoPrintClient:
             "POST",
             "api/files/local",
             self._key,
-            timeout=60,
+            timeout=upload_timeout(len(content)),
             data={"select": "false", "print": "false", "noOverwrite": "true"},
             files={"file": (path, content, "application/octet-stream")},
         ) as response:
@@ -161,7 +163,7 @@ class OctoPrintClient:
             "GET",
             f"downloads/files/local/{path}",
             self._key,
-            timeout=45,
+            timeout=verify_timeout(size),
         ) as response:
             await verify_file_response(response, sha256, size)
         snapshot = await self.observe()

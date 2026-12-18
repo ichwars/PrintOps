@@ -191,17 +191,19 @@ class SimulatedPrinter:
 
 
 @pytest.mark.parametrize(
-    ("scenario", "error"),
-    [("no_usb", "storage_unavailable"), ("changed_file", "unverified_remote_file")],
+    ("scenario", "error", "status"),
+    [("no_usb", "storage_unavailable", 409), ("changed_file", "unverified_remote_file", 502)],
 )
-async def test_usb_or_byte_change_refuses_start(async_client, test_engine, raw_prusa, monkeypatch, scenario, error):
+async def test_usb_or_byte_change_refuses_start(
+    async_client, test_engine, raw_prusa, monkeypatch, scenario, error, status
+):
     headers, queue_id, route, _ = raw_prusa
     sessions = async_sessionmaker(test_engine, expire_on_commit=False)
     printer = SimulatedPrinter(sessions, scenario)
     monkeypatch.setattr(transport, "printer_http_client", printer.client)
     assert (await async_client.get(f"/api/v1/queue/{queue_id}", headers=headers)).json()["raw_gcode_dispatch_available"]
     result = await async_client.post(route + "/start", headers=headers, json={"plate_confirmed": True})
-    assert result.status_code == 409 and result.json()["detail"]["code"] == error
+    assert result.status_code == status and result.json()["detail"]["code"] == error
     async with sessions() as db:
         attempt = await db.scalar(select(ProviderDispatchAttempt))
         assert attempt.phase == DispatchPhase.NOT_STARTED and attempt.remote_file_alias is None
@@ -217,7 +219,7 @@ async def test_prusalink_lost_ack_records_only_an_exact_known_job_after_restart(
     printer = SimulatedPrinter(sessions, "lost_ack")
     monkeypatch.setattr(transport, "printer_http_client", printer.client)
     refused = await async_client.post(route + "/start", headers=headers, json={"plate_confirmed": True})
-    assert refused.status_code == 409
+    assert refused.status_code == 502
     assert refused.json()["detail"]["code"] == "unreachable"
     retry = await async_client.post(route + "/start", headers=headers, json={"plate_confirmed": True})
     assert retry.status_code == 409 and retry.json()["detail"]["code"] == "device_or_job_already_claimed"

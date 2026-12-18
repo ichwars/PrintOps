@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import random
 from collections.abc import Callable, Coroutine
 from dataclasses import dataclass, field
@@ -25,6 +26,9 @@ _MAX_CONCURRENT_POLLS = 8
 _POLL_START_SPACING_SECONDS = 0.075
 _STALE_SECONDS = 15
 _OFFLINE_SECONDS = 30
+_MAX_BACKOFF_SECONDS = 60
+_INTERNAL_ERROR = "internal_error"
+_logger = logging.getLogger(__name__)
 Freshness = Literal["connecting", "fresh", "stale", "offline"]
 Observer = Callable[[PrinterTarget, str | None], Coroutine[Any, Any, PrinterObservation]]
 _OBSERVERS: dict[str, Observer] = {
@@ -178,11 +182,22 @@ class PrinterPreviewMonitor:
             entry.next_poll = entry.updated + _POLL_SECONDS
         except ProviderError as error:
             entry.error = str(error)
-            entry.failures = min(entry.failures + 1, 4)
-            backoff = _POLL_SECONDS * 2 ** (entry.failures - 1)
-            entry.next_poll = monotonic() + min(60, backoff + random.uniform(0, 1))
+            self._back_off(entry)
+        except Exception as error:  # one adapter bug must not stop polling
+            # Without this branch ``next_poll`` keeps its old value: the next
+            # status() would poll again immediately, hide the failure behind an
+            # unset error and leave the task exception unretrieved.
+            _logger.warning("Printer poll raised %s", type(error).__name__)
+            entry.error = _INTERNAL_ERROR
+            self._back_off(entry)
         finally:
             entry.pending = None
+
+    @staticmethod
+    def _back_off(entry: _Entry) -> None:
+        entry.failures = min(entry.failures + 1, 4)
+        backoff = _POLL_SECONDS * 2 ** (entry.failures - 1)
+        entry.next_poll = monotonic() + min(_MAX_BACKOFF_SECONDS, backoff + random.uniform(0, 1))
 
 
 printer_preview_monitor = PrinterPreviewMonitor(PrinterPollIO())

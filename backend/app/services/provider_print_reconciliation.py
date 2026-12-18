@@ -36,6 +36,12 @@ _OBSERVABLE = (
     DispatchPhase.PAUSED,
 )
 _START_GRACE = timedelta(seconds=30)
+# A reservation covers the transfer itself, so it has to outlive the slowest
+# accepted 64 MiB upload (see the payload-scaled device deadlines) before the
+# reaper may reclaim the attempt and let a verified upload be reported as unsent.
+_RESERVED_TIMEOUT = timedelta(minutes=15)
+# Once the bytes are on the device only the start window is still pending, so a
+# lost worker is reclaimed quickly and the reservation is released.
 _UNSENT_TIMEOUT = timedelta(minutes=3)
 _CLOCK_SKEW = timedelta(seconds=10)
 _LIVE_STATES = {"printing": DispatchPhase.PRINTING, "paused": DispatchPhase.PAUSED}
@@ -361,7 +367,10 @@ async def _observe_queue_end(db: AsyncSession, attempt: ProviderDispatchAttempt,
         archive.status = status
         archive.started_at = history.started_at
         archive.completed_at = history.ended_at
-        archive.print_time_seconds = history.duration_seconds
+        if history.duration_seconds is not None:
+            # PrusaLink and OctoPrint report no duration; keep whatever the
+            # trigger already established instead of zeroing the print time.
+            archive.print_time_seconds = history.duration_seconds
         # The provider reports length in millimetres. Neither that value nor
         # a slicer estimate is evidence of measured weight.
         archive.filament_used_grams = None
@@ -382,7 +391,10 @@ async def _observe_queue_end(db: AsyncSession, attempt: ProviderDispatchAttempt,
         created_by_id=attempt.owner_id,
         duration_unmeasured=history.duration_seconds is None,
     )
-    run.duration_seconds = history.duration_seconds
+    if history.duration_seconds is not None:
+        # ``write_log_entry`` already derived the elapsed time from the start and
+        # end it was given; only a provider-reported duration may replace it.
+        run.duration_seconds = history.duration_seconds
 
 
 async def _watch_octoprint(sessions: async_sessionmaker[AsyncSession], attempt_id: str) -> None:
@@ -414,11 +426,22 @@ async def _watch_octoprint(sessions: async_sessionmaker[AsyncSession], attempt_i
 
 async def _reconciliation_cycle(sessions: async_sessionmaker[AsyncSession]) -> list[str]:
     async with sessions() as db:
-        cutoff = datetime.now(UTC).replace(tzinfo=None) - _UNSENT_TIMEOUT
+        now = datetime.now(UTC).replace(tzinfo=None)
         expired = await db.scalars(
             select(ProviderDispatchAttempt.id).where(
-                ProviderDispatchAttempt.phase.in_((DispatchPhase.RESERVED, DispatchPhase.UPLOADED)),
-                ProviderDispatchAttempt.reserved_at < cutoff,
+                or_(
+                    (
+                        (ProviderDispatchAttempt.phase == DispatchPhase.RESERVED)
+                        & (ProviderDispatchAttempt.reserved_at < now - _RESERVED_TIMEOUT)
+                    ),
+                    (
+                        (ProviderDispatchAttempt.phase == DispatchPhase.UPLOADED)
+                        & (
+                            func.coalesce(ProviderDispatchAttempt.uploaded_at, ProviderDispatchAttempt.reserved_at)
+                            < now - _UNSENT_TIMEOUT
+                        )
+                    ),
+                ),
             )
         )
         expired_ids = expired.all()

@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import logging
 from urllib.parse import urlsplit
 
 import httpx
@@ -9,9 +10,10 @@ from websockets.asyncio.client import connect
 from websockets.exceptions import WebSocketException
 
 from .octoprint import OctoPrintFile, octoprint_terminal_event
-from .transport import PrinterTarget, ProviderError, _allowed_address, response_json, stream_response
+from .transport import _TLS_CONTEXT, PrinterTarget, ProviderError, _allowed_address, response_json, stream_response
 
 _TERMINAL_EVENTS = ("PrintDone", "PrintFailed", "PrintCancelled")
+_logger = logging.getLogger(__name__)
 
 
 class _DirectConnection(connect):
@@ -50,6 +52,9 @@ async def wait_for_terminal(
     parsed = urlsplit(target.url)
     secure = parsed.scheme == "https"
     uri = f"{'wss' if secure else 'ws'}://{parsed.netloc}{parsed.path}/sockjs/websocket"
+    # Verify the push channel against the same trusted store as the REST calls;
+    # without this the socket would silently fall back to the system store.
+    tls = {"ssl": _TLS_CONTEXT} if secure else {}
     subscribe = {"subscribe": {"state": False, "plugins": False, "events": ["ClientAuthed", *_TERMINAL_EVENTS]}}
     authenticated = False
     try:
@@ -63,6 +68,7 @@ async def wait_for_terminal(
             close_timeout=1,
             max_size=64 * 1024,
             max_queue=4,
+            **tls,
         ) as socket:
             async with asyncio.timeout(90):
                 await socket.send(json.dumps(subscribe))
@@ -83,6 +89,8 @@ async def wait_for_terminal(
                         result = octoprint_terminal_event(kind, body)
                         if result is not None and result[0] == expected_file:
                             return result[1]
-    except (OSError, TimeoutError, WebSocketException):
+    except (OSError, TimeoutError, WebSocketException) as error:
+        # Only the failure type: the message can carry the host and the session.
+        _logger.warning("OctoPrint terminal watch failed with %s", type(error).__name__)
         return None
     return None

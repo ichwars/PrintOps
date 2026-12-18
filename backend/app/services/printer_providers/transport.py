@@ -60,9 +60,48 @@ _PRUSALINK_JOB_CANCEL = re.compile(r"api/v1/job/[1-9][0-9]{0,9}")
 # Reuse trust setup across polls while keeping each request pool target-specific.
 _TLS_CONTEXT = ssl.create_default_context(cafile=certifi.where())
 
+# Device transfers are bounded by a base budget plus a share per payload byte:
+# the accepted 64 MiB ceiling (``MAX_RAW_GCODE_BYTES``) cannot cross a slow LAN
+# link inside a fixed minute, and a torn timeout leaves half a file behind.
+_UPLOAD_BASE_SECONDS = 60
+_VERIFY_BASE_SECONDS = 45
+_SLOWEST_TRANSFER_BYTES_PER_SECOND = 256 * 1024
+
 
 def printer_http_client() -> httpx.AsyncClient:
     return httpx.AsyncClient(verify=_TLS_CONTEXT, trust_env=False, follow_redirects=False)
+
+
+def _transfer_deadline(size: int, base_seconds: int) -> float:
+    return base_seconds + max(size, 0) / _SLOWEST_TRANSFER_BYTES_PER_SECOND
+
+
+def upload_timeout(size: int) -> float:
+    """Deadline for pushing ``size`` bytes to a printer."""
+    return _transfer_deadline(size, _UPLOAD_BASE_SECONDS)
+
+
+def verify_timeout(size: int) -> float:
+    """Deadline for reading ``size`` bytes back from a printer."""
+    return _transfer_deadline(size, _VERIFY_BASE_SECONDS)
+
+
+def _is_certificate_error(error: BaseException) -> bool:
+    """Whether a transport failure is the client rejecting the peer certificate.
+
+    httpx wraps the ``ssl`` failure raised by the connection layer, so the
+    certificate error is only reachable through the exception chain.
+    """
+    seen: set[int] = set()
+    pending: BaseException | None = error
+    while pending is not None and id(pending) not in seen:
+        seen.add(id(pending))
+        if isinstance(pending, ssl.SSLCertVerificationError):
+            return True
+        if isinstance(pending, ssl.SSLError) and "CERTIFICATE_VERIFY_FAILED" in str(pending):
+            return True
+        pending = pending.__cause__ or pending.__context__
+    return False
 
 
 class ProviderError(Exception):
@@ -212,7 +251,11 @@ async def stream_response(
             if response.headers.get("Content-Encoding", "identity") != "identity":
                 raise ProviderError("invalid_response")
             yield response
-    except (httpx.HTTPError, TimeoutError):
+    except (httpx.HTTPError, TimeoutError) as error:
+        # A rejected certificate is a trust problem of this one device, not an
+        # unreachable network. Keep verification mandatory and say why.
+        if _is_certificate_error(error):
+            raise ProviderError("tls_untrusted") from None
         raise ProviderError("unreachable") from None
 
 

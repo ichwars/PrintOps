@@ -1,12 +1,21 @@
 """Contract checks for the OctoPrint REST adapter."""
 
 import json
+import ssl
+from contextlib import asynccontextmanager
 from hashlib import sha256
 
 import httpx
 import pytest
 
-from backend.app.services.printer_providers.octoprint import OctoPrintClient, OctoPrintFile, octoprint_terminal_event
+from backend.app.services.printer_providers import octoprint, transport
+from backend.app.services.printer_providers.observation import PrinterObservation
+from backend.app.services.printer_providers.octoprint import (
+    OctoPrintClient,
+    OctoPrintFile,
+    OctoPrintSnapshot,
+    octoprint_terminal_event,
+)
 from backend.app.services.printer_providers.transport import PrinterTarget, ProviderError
 
 _TARGET = PrinterTarget("https://octo.lan/host", "192.168.11.87")
@@ -253,3 +262,76 @@ async def test_terminal_stream_discards_unbound_and_pre_auth_messages(monkeypatc
         messages.insert(4, {"reauthRequired": {"reason": "stale"}})
         with pytest.raises(ProviderError, match="access_denied"):
             await octoprint_events.wait_for_terminal(client, target, "fixture-key", expected)
+
+
+@pytest.mark.asyncio
+async def test_transfers_use_payload_scaled_deadlines(monkeypatch):
+    content = b"G91\n"
+    calls = []
+
+    @asynccontextmanager
+    async def recording(_client, _target, _method, endpoint, _key, *, timeout, **_options):
+        calls.append((endpoint, timeout))
+        if endpoint == "api/files/local":
+            yield httpx.Response(
+                201,
+                json={"files": {"local": {"origin": "local", "path": _PATH}}, "done": True, "effectivePrint": False},
+            )
+        else:
+            yield httpx.Response(200, content=content)
+
+    async def idle(_self):
+        return OctoPrintSnapshot(PrinterObservation(activity="idle"), None)
+
+    async def sent(_self, _endpoint, _payload):
+        return None
+
+    async def open_window():
+        return True
+
+    monkeypatch.setattr(octoprint, "stream_response", recording)
+    monkeypatch.setattr(OctoPrintClient, "observe", idle)
+    monkeypatch.setattr(OctoPrintClient, "_command", sent)
+    async with httpx.AsyncClient() as client:
+        api_client = OctoPrintClient(client, _TARGET, "fixture-key")
+        await api_client.upload(_PATH, content)
+        await api_client.start(_PATH, sha256(content).hexdigest(), len(content), open_window=open_window)
+    assert calls == [
+        ("api/files/local", transport.upload_timeout(len(content))),
+        (f"downloads/files/local/{_PATH}", transport.verify_timeout(len(content))),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_terminal_watch_verifies_secure_targets_against_the_pinned_store(monkeypatch, caplog):
+    from backend.app.services.printer_providers import octoprint_events
+
+    seen = {}
+
+    class RecordingConnection:
+        def __init__(self, uri, **options):
+            seen.update(uri=uri, **options)
+            raise OSError("handshake refused")
+
+    async def login(request):
+        assert request.method == "POST" and request.url.path == "/host/api/login"
+        return httpx.Response(200, json={"name": "fixture-user", "session": "Session1"})
+
+    # The fixture alone permits loopback addresses; the URI and its TLS options
+    # are what this test inspects.
+    monkeypatch.setattr(octoprint_events, "_DirectConnection", RecordingConnection)
+    monkeypatch.setattr(octoprint_events, "_allowed_address", lambda _address: True)
+    monkeypatch.setattr(transport, "_allowed_address", lambda _address: True)
+    expected = OctoPrintFile("local", _PATH)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(login), trust_env=False) as client:
+        secure = PrinterTarget("https://octo.lan/host", "192.168.11.87")
+        assert await octoprint_events.wait_for_terminal(client, secure, "fixture-key", expected) is None
+        assert seen["uri"] == "wss://octo.lan/host/sockjs/websocket"
+        assert seen["ssl"] is transport._TLS_CONTEXT
+        assert seen["ssl"].verify_mode == ssl.CERT_REQUIRED and seen["ssl"].check_hostname
+        seen.clear()
+        # A plain ws:// handshake must not receive a TLS context.
+        plain = PrinterTarget("http://octo.lan/host", "192.168.11.87")
+        assert await octoprint_events.wait_for_terminal(client, plain, "fixture-key", expected) is None
+    assert seen["uri"] == "ws://octo.lan/host/sockjs/websocket" and "ssl" not in seen
+    assert "OSError" in caplog.text

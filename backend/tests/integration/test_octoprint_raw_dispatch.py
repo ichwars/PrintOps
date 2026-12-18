@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from backend.app.core.auth import create_access_token
 from backend.app.core.encryption import mfa_encrypt
 from backend.app.core.printer_provider_migration import preview_identity_fields
+from backend.app.models.archive import PrintArchive
 from backend.app.models.print_log import PrintLogEntry
 from backend.app.models.print_queue import PrintQueueItem
 from backend.app.models.printer import OctoPrintPrinter
@@ -174,7 +175,7 @@ async def test_exact_host_file_and_restart_require_positive_evidence(
     host = SimulatedOctoPrint(sessions)
     monkeypatch.setattr(transport, "printer_http_client", host.client)
     result = await async_client.post(route + "/start", headers=headers, json={"plate_confirmed": True})
-    assert result.status_code == 409 and result.json()["detail"]["code"] == "unreachable"
+    assert result.status_code == 502 and result.json()["detail"]["code"] == "unreachable"
     async with sessions() as db:
         attempt = await db.scalar(select(ProviderDispatchAttempt))
         attempt_id = attempt.id
@@ -221,7 +222,8 @@ async def test_exact_host_file_and_restart_require_positive_evidence(
     async with sessions() as db:
         assert (await db.get(PrintQueueItem, queue_id)).status == "completed"
         run = (await db.scalars(select(PrintLogEntry).where(PrintLogEntry.provider_attempt_id == attempt_id))).one()
-        assert run.status == "completed" and run.duration_seconds is None
+        # The provider reports no duration, so the derived elapsed time must stay.
+        assert run.status == "completed" and run.duration_seconds is not None
     assert host.starts == 1
 
 
@@ -235,7 +237,7 @@ async def test_upload_mismatch_never_sends_start(async_client, test_engine, stag
     monkeypatch.setattr(transport, "printer_http_client", host.client)
     result = await async_client.post(route + "/start", headers=headers, json={"plate_confirmed": True})
     expected = "unexpected_upload_start" if autostart else "unverified_remote_file"
-    assert result.status_code == 409 and result.json()["detail"]["code"] == expected
+    assert result.status_code == 502 and result.json()["detail"]["code"] == expected
     async with sessions() as db:
         attempt = await db.scalar(select(ProviderDispatchAttempt))
         assert attempt.phase == (DispatchPhase.UNKNOWN if autostart else DispatchPhase.NOT_STARTED)
@@ -266,7 +268,7 @@ async def test_terminal_notice_completes_only_the_observed_attempt(
     monkeypatch.setattr(reconciliation, "wait_for_terminal", terminal)
     assert (
         await async_client.post(route + "/start", headers=headers, json={"plate_confirmed": True})
-    ).status_code == 409
+    ).status_code == 502
     async with sessions() as db:
         attempt_id = (await db.scalar(select(ProviderDispatchAttempt))).id
     await reconciliation._watch_octoprint(sessions, attempt_id)
@@ -286,7 +288,7 @@ async def test_terminal_notice_completes_only_the_observed_attempt(
 
 
 @pytest.mark.parametrize("test_engine", ["file"], indirect=True)
-async def test_revocation_during_control_status_read_blocks_command(
+async def test_revocation_during_control_status_read_blocks_only_resume(
     async_client, test_engine, staged_octoprint, monkeypatch
 ):
     headers, _, route = staged_octoprint
@@ -294,7 +296,7 @@ async def test_revocation_during_control_status_read_blocks_command(
     host = SimulatedOctoPrint(sessions)
     monkeypatch.setattr(transport, "printer_http_client", host.client)
     result = await async_client.post(route + "/start", headers=headers, json={"plate_confirmed": True})
-    assert result.status_code == 409 and result.json()["detail"]["code"] == "unreachable"
+    assert result.status_code == 502 and result.json()["detail"]["code"] == "unreachable"
     async with sessions() as db:
         attempt = await db.scalar(select(ProviderDispatchAttempt))
         attempt_id, printer_id, digest = attempt.id, attempt.printer_id, attempt.profile_sha256
@@ -326,5 +328,56 @@ async def test_revocation_during_control_status_read_blocks_command(
         proceed.set()
         result = await asyncio.wait_for(pause, 3)
 
-    assert result.status_code == 409 and result.json()["detail"]["code"] == "different_device_job"
-    assert not host.controls
+    # Pause only stops motion, so a revoked approval must not make the running
+    # device job uncontrollable; the read re-checks the device identity only.
+    assert result.status_code == 202
+    assert host.controls == [{"command": "pause", "action": "pause"}]
+
+    # Resume restarts motion, so the same read must see the live approval.
+    monkeypatch.setattr(OctoPrintClient, "observe", original)
+    host.job_state = "Paused"
+    async with host.client() as client:
+        assert await reconcile_provider_attempt(sessions, client, attempt_id) == DispatchPhase.PAUSED
+    resumed = await async_client.post(route + "/controls/resume", headers=headers)
+    assert resumed.status_code == 409 and resumed.json()["detail"]["code"] == "different_device_job"
+    assert host.controls == [{"command": "pause", "action": "pause"}]
+
+
+@pytest.mark.parametrize("test_engine", ["file"], indirect=True)
+async def test_completion_without_a_provider_duration_keeps_the_measured_time(
+    async_client, test_engine, staged_octoprint, monkeypatch
+):
+    headers, queue_id, route = staged_octoprint
+    sessions = async_sessionmaker(test_engine, expire_on_commit=False)
+    host = SimulatedOctoPrint(sessions)
+    monkeypatch.setattr(transport, "printer_http_client", host.client)
+    assert (
+        await async_client.post(route + "/start", headers=headers, json={"plate_confirmed": True})
+    ).status_code == 502
+    async with sessions() as db:
+        attempt = await db.scalar(select(ProviderDispatchAttempt))
+        attempt_id, archive_id = attempt.id, attempt.archive_id
+        archive = await db.get(PrintArchive, archive_id)
+        archive.print_time_seconds = 1234
+        await db.commit()
+    host.job_state, host.job_path = "Printing", host.path
+    async with host.client() as client:
+        assert await reconcile_provider_attempt(sessions, client, attempt_id) == DispatchPhase.PRINTING
+        async with sessions() as db:
+            attempt = await db.get(ProviderDispatchAttempt, attempt_id)
+            attempt.observed_started_at -= timedelta(seconds=90)
+            await db.commit()
+        host.job_state = "Operational"
+        host.history = {
+            "path": host.path,
+            "origin": "local",
+            "type": "machinecode",
+            "prints": {"success": 1, "failure": 0, "last": {"date": datetime.now(UTC).timestamp(), "success": True}},
+        }
+        assert await reconcile_provider_attempt(sessions, client, attempt_id) == DispatchPhase.COMPLETED
+    async with sessions() as db:
+        run = (await db.scalars(select(PrintLogEntry).where(PrintLogEntry.provider_attempt_id == attempt_id))).one()
+        assert run.status == "completed" and run.duration_seconds == 90 and run.duration_unmeasured is True
+        archive = await db.get(PrintArchive, archive_id)
+        assert archive.print_time_seconds == 1234
+        assert (await db.get(PrintQueueItem, queue_id)).status == "completed"

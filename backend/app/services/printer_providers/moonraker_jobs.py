@@ -9,7 +9,16 @@ import httpx
 from backend.app.utils.library_files import MAX_RAW_GCODE_BYTES
 
 from .moonraker import _object
-from .transport import PrinterTarget, ProviderError, read_json, response_json, stream_response, verify_file_response
+from .transport import (
+    PrinterTarget,
+    ProviderError,
+    read_json,
+    response_json,
+    stream_response,
+    upload_timeout,
+    verify_file_response,
+    verify_timeout,
+)
 
 _REMOTE_PATH = re.compile(r"printops-[a-f0-9]{32}\.gcode")
 _READY_STATES = {"standby", "complete", "cancelled"}
@@ -37,7 +46,7 @@ class MoonrakerJobClient:
             "POST",
             "server/files/upload",
             self._key,
-            timeout=60,
+            timeout=upload_timeout(len(content)),
             data={"root": "gcodes", "print": "false", "checksum": sha256},
             files={"file": (path, content, "application/octet-stream")},
         ) as response:
@@ -66,7 +75,7 @@ class MoonrakerJobClient:
             "GET",
             f"server/files/gcodes/{path}",
             self._key,
-            timeout=45,
+            timeout=verify_timeout(size),
         ) as response:
             await verify_file_response(response, sha256, size)
 

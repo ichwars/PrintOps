@@ -1,10 +1,12 @@
 """Contract checks for the local PrusaLink read adapter."""
 
+from contextlib import asynccontextmanager
 from hashlib import sha256
 
 import httpx
 import pytest
 
+from backend.app.services.printer_providers import prusalink, transport
 from backend.app.services.printer_providers.prusalink import PrusaLinkClient, PrusaLinkStorage, PrusaLinkUsbFile
 from backend.app.services.printer_providers.transport import PrinterTarget, ProviderError
 
@@ -306,3 +308,44 @@ async def test_usb_start_opens_the_persisted_window_with_the_verified_short_name
         allowed = True
         await start()
     assert actions == ["window", "window", "start"]
+
+
+@pytest.mark.asyncio
+async def test_usb_transfers_use_payload_scaled_deadlines(monkeypatch):
+    content = b"G91\n"
+    name = "printops-" + "a" * 32 + ".gcode"
+    short = "PRINTO~1.GCO"
+    calls = []
+
+    @asynccontextmanager
+    async def recording(_client, _target, method, endpoint, _key, **options):
+        calls.append((endpoint, options["timeout"]))
+        if method == "PUT":
+            yield httpx.Response(201)
+        else:
+            yield httpx.Response(200, content=content)
+
+    async def storages(_self):
+        return (PrusaLinkStorage("/usb", "USB", True),)
+
+    async def metadata(_self, _endpoint, **_options):
+        return {
+            "display_name": name,
+            "name": short,
+            "ro": False,
+            "type": "PRINT_FILE",
+            "size": len(content),
+            "refs": {"download": f"/usb/{short}"},
+        }
+
+    monkeypatch.setattr(prusalink, "stream_response", recording)
+    monkeypatch.setattr(PrusaLinkClient, "storages", storages)
+    monkeypatch.setattr(PrusaLinkClient, "_get", metadata)
+    async with httpx.AsyncClient() as client:
+        link = PrusaLinkClient(client, _TARGET, api_key="fixture-key")
+        await link.upload("/usb", name, content)
+        assert await link.verify_usb_file(name, sha256(content).hexdigest(), len(content)) == short
+    assert calls == [
+        (f"api/v1/files/usb/{name}", transport.upload_timeout(len(content))),
+        (f"usb/{short}", transport.verify_timeout(len(content))),
+    ]

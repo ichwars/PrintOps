@@ -1,11 +1,15 @@
 import asyncio
+import gc
 import ssl
+import warnings
+from threading import Event
 from unittest.mock import AsyncMock
 
 import httpx
 import pytest
 
 from backend.app.services.printer_providers import monitor, moonraker
+from backend.app.services.printer_providers.poll_io import PrinterPollIO
 from backend.app.services.printer_providers.transport import PrinterTarget, ProviderError
 
 TARGET = PrinterTarget("http://printer.local:7125", "192.168.21.15")
@@ -173,3 +177,94 @@ async def test_production_worker_cancels_device_poll_on_disable(monkeypatch):
         await registry.close()
     assert stopped.is_set()
     assert not registry._entries
+
+
+async def test_unexpected_poll_error_backs_off_and_reports_a_stable_code(monkeypatch, caplog):
+    observer = AsyncMock(side_effect=RuntimeError("adapter payload with a key"))
+    monkeypatch.setitem(monitor._OBSERVERS, "moonraker", observer)
+    clock = [0.0]
+    monkeypatch.setattr(monitor, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(monitor.random, "uniform", lambda _start, _stop: 0.0)
+    registry = monitor.PrinterPreviewMonitor()
+    connection = monitor.MonitorConnection("moonraker", TARGET, None)
+    try:
+        assert registry.status(1, connection).error is None
+        await asyncio.sleep(0)
+        status = registry.status(1, connection)
+        assert status.error == "internal_error"
+        entry = registry._entries[1]
+        assert entry.failures == 1 and entry.next_poll > clock[0]
+        # Neither an immediate re-poll nor a leaked task exception.
+        registry.status(1, connection)
+        await asyncio.sleep(0)
+        observer.assert_awaited_once()
+    finally:
+        await registry.close()
+    assert entry.pending is None
+    # The log names the failure type only, never what the adapter carried.
+    assert "RuntimeError" in caplog.text
+    assert "adapter payload" not in caplog.text
+
+
+async def _work() -> str:
+    return "ok"
+
+
+def _never_awaited(caught: list[warnings.WarningMessage]) -> list[str]:
+    return [str(record.message) for record in caught if "never awaited" in str(record.message)]
+
+
+async def test_poll_io_rejects_work_while_its_loop_is_stopping(monkeypatch):
+    opening = Event()
+    release = Event()
+    join = PrinterPollIO._join
+
+    def blocked_join(loop, thread):
+        opening.set()
+        assert release.wait(5)
+        join(loop, thread)
+
+    monkeypatch.setattr(PrinterPollIO, "_join", staticmethod(blocked_join))
+    poll_io = PrinterPollIO()
+    assert await poll_io.run(_work()) == "ok"
+    closing = asyncio.create_task(poll_io.close())
+    try:
+        assert await asyncio.to_thread(opening.wait, 5)
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            coroutine = _work()
+            with pytest.raises(ProviderError, match="poll_io_closed"):
+                await poll_io.run(coroutine)
+            del coroutine
+            gc.collect()
+        assert not _never_awaited(caught)
+    finally:
+        release.set()
+        await closing
+    # The helper stays usable after teardown, so a beta switch cycle keeps polling.
+    assert await poll_io.run(_work()) == "ok"
+    await poll_io.close()
+
+
+async def test_poll_io_refuses_to_schedule_on_a_closed_loop():
+    poll_io = PrinterPollIO()
+    assert await poll_io.run(_work()) == "ok"
+    loop = poll_io._loop
+    await poll_io.close()
+    assert loop.is_closed()
+
+    # A caller still holding the retired handle must fail with a stable code
+    # instead of scheduling a coroutine that holds the decrypted API key.
+    poll_io._loop = loop
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        coroutine = _work()
+        with pytest.raises(ProviderError, match="poll_io_closed"):
+            await poll_io.run(coroutine)
+        del coroutine
+        gc.collect()
+    assert not _never_awaited(caught)
+    # The dead handle is dropped, so the next poll recovers on a fresh loop.
+    assert poll_io._loop is None
+    assert await poll_io.run(_work()) == "ok"
+    await poll_io.close()

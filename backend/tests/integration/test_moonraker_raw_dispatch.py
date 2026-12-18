@@ -2,7 +2,7 @@
 
 import hashlib
 import re
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import httpx
@@ -412,3 +412,55 @@ async def test_switch_revoked_during_source_verification_prevents_upload(test_en
             await dispatch_staged_raw_job(sessions, client, **staged_job)
     async with sessions() as db:
         assert await db.scalar(select(ProviderDispatchAttempt.phase)) == DispatchPhase.NOT_STARTED
+
+
+def _attempt_row(slot, phase, *, reserved_minutes, uploaded_minutes=None):
+    """Build a reservation row; ``slot`` keeps queue and printer IDs unique.
+
+    Active attempts are unique per printer and per queue item, so the reaper
+    fixture needs its own synthetic IDs instead of the single staged job.
+    """
+    now = datetime.now(UTC).replace(tzinfo=None)
+    return ProviderDispatchAttempt(
+        id=uuid4().hex,
+        queue_id=100 + slot,
+        printer_id=100 + slot,
+        archive_id=1,
+        provider="moonraker",
+        profile_sha256="0" * 64,
+        source_sha256="0" * 64,
+        remote_path=f"printops-{uuid4().hex}.gcode",
+        phase=phase,
+        reserved_at=now - timedelta(minutes=reserved_minutes),
+        uploaded_at=None if uploaded_minutes is None else now - timedelta(minutes=uploaded_minutes),
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+async def test_reaper_covers_the_whole_upload_and_keeps_the_start_window_short(test_engine, staged_job):
+    from backend.app.services.provider_print_reconciliation import _reconciliation_cycle
+
+    sessions = async_sessionmaker(test_engine, expire_on_commit=False)
+    rows = {
+        "uploading": _attempt_row(1, DispatchPhase.RESERVED, reserved_minutes=5),
+        "abandoned_upload": _attempt_row(2, DispatchPhase.RESERVED, reserved_minutes=16),
+        "awaiting_start": _attempt_row(3, DispatchPhase.UPLOADED, reserved_minutes=10, uploaded_minutes=1),
+        "abandoned_start": _attempt_row(4, DispatchPhase.UPLOADED, reserved_minutes=10, uploaded_minutes=4),
+    }
+    async with sessions() as db:
+        db.add_all(rows.values())
+        await db.commit()
+
+    assert await _reconciliation_cycle(sessions) == []
+
+    async with sessions() as db:
+        saved = {name: await db.get(ProviderDispatchAttempt, row.id) for name, row in rows.items()}
+    phases = {name: (row.phase, row.closed_at) for name, row in saved.items()}
+    # A running upload of the largest accepted payload must not be reaped ...
+    assert phases["uploading"] == (DispatchPhase.RESERVED, None)
+    # ... while an abandoned reservation is released eventually.
+    assert phases["abandoned_upload"][0] == DispatchPhase.NOT_STARTED and phases["abandoned_upload"][1] is not None
+    # The start window stays short, measured from the completed upload.
+    assert phases["awaiting_start"] == (DispatchPhase.UPLOADED, None)
+    assert phases["abandoned_start"][0] == DispatchPhase.NOT_STARTED and phases["abandoned_start"][1] is not None
