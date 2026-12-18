@@ -284,3 +284,30 @@ async def test_revoked_profile_approval_blocks_resuming_the_running_job(test_eng
         with pytest.raises(ProviderError, match="different_device_job"):
             await control_active_raw_job(sessions, client, action="resume", **job)
     assert not commands
+
+
+async def test_drifted_stored_profile_keeps_cancel_at_conflict(test_engine, db_session):
+    """A profile written by an older schema must end as 409, not as a 500.
+
+    ``PrinterPreview.raw_gcode_profile`` survives schema changes. Since the
+    approval is no longer required for ``cancel``, the stored profile is parsed
+    on every control command, so drift has to degrade to
+    ``different_device_job`` (409) instead of raising pydantic.ValidationError.
+    """
+    job, remote_path, _ = await _running_job_with_revoked_approval(db_session)
+    preview = await db_session.scalar(select(PrinterPreview).where(PrinterPreview.printer_id == job["printer_id"]))
+    preview.raw_gcode_profile = {
+        "name": "Legacy profile",
+        "printer_model": "Sample",
+        "nozzle_mm": "wide",
+        "legacy_slot": True,
+    }
+    await db_session.commit()
+    sessions = async_sessionmaker(test_engine, expire_on_commit=False)
+    commands: list[str] = []
+    async with httpx.AsyncClient(
+        transport=_job_control_transport(remote_path, "printing", commands), trust_env=False
+    ) as client:
+        with pytest.raises(ProviderError, match="different_device_job"):
+            await control_active_raw_job(sessions, client, action="cancel", **job)
+    assert not commands

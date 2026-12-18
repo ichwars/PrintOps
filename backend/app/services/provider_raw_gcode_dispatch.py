@@ -38,7 +38,7 @@ from backend.app.services.provider_dispatch_state import (
 )
 from backend.app.services.queue_material_policy import material_allowlist
 from backend.app.services.queue_source_metadata import resolve_verified_raw_gcode
-from backend.app.services.raw_gcode_compatibility import StoredRawGcodePrinterProfile, missing_compatibility_fields
+from backend.app.services.raw_gcode_compatibility import missing_compatibility_fields, parse_stored_profile
 from backend.app.utils.library_files import RawGcodeError
 
 _octoprint_controls: WeakValueDictionary[int, asyncio.Lock] = WeakValueDictionary()
@@ -57,13 +57,12 @@ def _matches_preview_device(preview: PrinterPreview, attempt: ProviderDispatchAt
     Identity only, no approval: provider plus the hash of the stored raw-G-code
     profile. A preview that was re-pointed at another device, or re-bound to a
     different profile, fails this check, so a stale attempt can never steer an
-    unrelated printer.
+    unrelated printer. An unparsable stored profile counts as a mismatch.
     """
-    return (
-        preview.provider == attempt.provider
-        and bool(preview.raw_gcode_profile)
-        and StoredRawGcodePrinterProfile.model_validate(preview.raw_gcode_profile).sha256 == attempt.profile_sha256
-    )
+    if preview.provider != attempt.provider:
+        return False
+    profile = parse_stored_profile(preview.raw_gcode_profile, printer_id=preview.printer_id)
+    return profile is not None and profile.sha256 == attempt.profile_sha256
 
 
 async def _check_current_job(
@@ -121,9 +120,9 @@ async def _check_current_job(
         enabled_query = enabled_query.with_for_update()
     if await db.scalar(enabled_query) != "true":
         raise ProviderError("provider_beta_disabled")
-    if not preview.raw_gcode_profile or printer.awaiting_plate_clear:
+    profile = parse_stored_profile(preview.raw_gcode_profile, printer_id=printer_id)
+    if profile is None or printer.awaiting_plate_clear:
         raise ProviderError("printer_not_ready")
-    profile = StoredRawGcodePrinterProfile.model_validate(preview.raw_gcode_profile)
     if binding["printer_id"] != printer_id or binding["profile_sha256"] != profile.sha256:
         raise ProviderError("profile_changed")
     if preview.approved_dispatch_profile_sha256 != profile.sha256:
@@ -180,7 +179,10 @@ async def dispatch_staged_raw_job(
         async with sessions() as db:
             _, preview, binding = await _check_current_job(db, queue_id, printer_id, operator_id)
             source = await resolve_verified_raw_gcode(db, PrintQueueItem(archive_id=archive_id), attempt.source_sha256)
-            profile = StoredRawGcodePrinterProfile.model_validate(preview.raw_gcode_profile)
+            profile = parse_stored_profile(preview.raw_gcode_profile, printer_id=printer_id)
+            if profile is None:
+                # The stored profile changed between the two reads of this dispatch.
+                raise ProviderError("profile_changed")
             if (
                 missing_compatibility_fields(source.metadata, profile, binding["material"])
                 != binding["confirmed_metadata_fields"]

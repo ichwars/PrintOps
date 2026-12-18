@@ -15,7 +15,7 @@ from backend.app.models.printer import PrinterIdentity
 from backend.app.models.printer_preview import PrinterPreview
 from backend.app.models.provider_dispatch import ACTIVE_DISPATCH_PHASES, DispatchPhase, ProviderDispatchAttempt
 from backend.app.services.printer_providers.beta import BETA_SETTING_KEYS
-from backend.app.services.raw_gcode_compatibility import StoredRawGcodePrinterProfile
+from backend.app.services.raw_gcode_compatibility import parse_stored_profile
 
 
 def _now() -> datetime:
@@ -69,13 +69,18 @@ async def active_for_printer(db: AsyncSession, printer_id: int) -> bool:
 
 
 def matches_reconciliation_profile(preview: PrinterPreview, attempt: ProviderDispatchAttempt) -> bool:
-    profile = preview.raw_gcode_profile
-    return (
-        preview.provider == attempt.provider
-        and (attempt.approval_revoked or preview.approved_dispatch_profile_sha256 == attempt.profile_sha256)
-        and bool(profile)
-        and StoredRawGcodePrinterProfile.model_validate(profile).sha256 == attempt.profile_sha256
-    )
+    """True while *attempt* may still be observed and resolved on this preview.
+
+    A stored profile written by an older schema cannot belong to the attempt, so
+    drift reads as "no match" (see ``parse_stored_profile``) instead of raising
+    a validation error out of the reconciliation loop.
+    """
+    if preview.provider != attempt.provider:
+        return False
+    if not (attempt.approval_revoked or preview.approved_dispatch_profile_sha256 == attempt.profile_sha256):
+        return False
+    profile = parse_stored_profile(preview.raw_gcode_profile, printer_id=preview.printer_id)
+    return profile is not None and profile.sha256 == attempt.profile_sha256
 
 
 async def revoke_profile_attempts(db: AsyncSession, preview: PrinterPreview, profile_sha256: str) -> None:

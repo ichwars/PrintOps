@@ -34,8 +34,8 @@ from backend.app.services.queue_position import next_queue_position
 from backend.app.services.queue_source_metadata import resolve_verified_raw_gcode
 from backend.app.services.raw_gcode_compatibility import (
     RawGcodeQueueCreate,
-    StoredRawGcodePrinterProfile,
     missing_compatibility_fields,
+    parse_stored_profile,
 )
 from backend.app.utils.library_files import RawGcodeError
 from backend.app.utils.local_time import to_naive_utc
@@ -115,7 +115,11 @@ async def stage_raw_gcode(
         printer, preview = target
         if not preview.raw_gcode_profile or printer.awaiting_plate_clear:
             raise HTTPException(409, "The printer profile or plate confirmation is unavailable.")
-        profile = StoredRawGcodePrinterProfile.model_validate(preview.raw_gcode_profile)
+        profile = parse_stored_profile(preview.raw_gcode_profile, printer_id=printer.id)
+        if profile is None:
+            # A profile from an older schema cannot be dispatched with; name it
+            # instead of letting pydantic fail the staging request with a 500.
+            raise HTTPException(409, detail={"code": "profile_invalid"})
         if profile.sha256 != data.profile_sha256:
             raise HTTPException(409, "The selected printer profile has changed.")
         material = data.material.upper()
