@@ -2,17 +2,20 @@ import asyncio
 from datetime import timedelta
 from io import BytesIO
 from unittest.mock import AsyncMock
+from uuid import uuid4
 
 import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestServer
 from PIL import Image
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from backend.app.core.auth import create_access_token, generate_api_key
 from backend.app.core.database import _safe_execute
 from backend.app.core.permissions import Permission
+from backend.app.core.printer_associations import OBICO_PRINTERS_KEY
 from backend.app.core.printer_provider_migration import (
     backfill_preview_printer_ids,
     migrate_printer_provider_columns,
@@ -20,6 +23,7 @@ from backend.app.core.printer_provider_migration import (
 )
 from backend.app.models.api_key import APIKey
 from backend.app.models.group import Group
+from backend.app.models.print_queue import PrintQueueItem
 from backend.app.models.printer import MoonrakerPrinter, Printer
 from backend.app.models.printer_preview import PrinterPreview
 from backend.app.models.settings import Settings
@@ -654,3 +658,179 @@ async def test_provider_preview_has_independent_live_gate_and_shared_permissions
     result = (await async_client.get(overview_path, headers=viewer)).json()
     assert result["moonraker_enabled"] is True
     assert result[f"{provider}_enabled"] is False and result[provider] == []
+
+
+async def test_delete_preview_keeps_archives_of_a_running_print(
+    async_client, db_session, preview_users, archive_factory
+):
+    admin = preview_users["admin"]
+    created = await async_client.post(
+        BASE + "/", headers=admin, json={"name": "Busy", "url": "http://192.168.21.40:7125"}
+    )
+    assert created.status_code == 201, created.text
+    printer_id = created.json()["id"]
+    archive = await archive_factory(printer_id, with_run=False)
+    queue = PrintQueueItem(printer_id=printer_id, archive_id=archive.id, status="printing")
+    db_session.add(queue)
+    await db_session.commit()
+
+    response = await async_client.delete(f"{BASE}/{printer_id}", headers=admin)
+    assert response.status_code == 409, response.text
+    await db_session.refresh(archive)
+    await db_session.refresh(queue)
+    assert archive.printer_id == printer_id
+    assert (queue.archive_id, queue.status) == (archive.id, "printing")
+    assert await db_session.get(MoonrakerPrinter, printer_id) is not None
+
+
+async def test_delete_preview_detaches_archives_and_prunes_printer_lists(
+    async_client, db_session, preview_users, archive_factory
+):
+    admin = preview_users["admin"]
+    created = await async_client.post(
+        BASE + "/", headers=admin, json={"name": "Detach", "url": "http://192.168.21.41:7125"}
+    )
+    assert created.status_code == 201, created.text
+    printer_id = created.json()["id"]
+    archive = await archive_factory(printer_id, with_run=False)
+    _token, digest, prefix = generate_api_key()
+    scoped_key = APIKey(name="Preview deletion", key_hash=digest, key_prefix=prefix, printer_ids=[printer_id])
+    obico = Settings(key=OBICO_PRINTERS_KEY, value=f"[{printer_id}]")
+    db_session.add_all([scoped_key, obico])
+    await db_session.commit()
+
+    response = await async_client.delete(f"{BASE}/{printer_id}", headers=admin)
+    assert response.status_code == 204, response.text
+    await db_session.refresh(archive)
+    await db_session.refresh(scoped_key)
+    await db_session.refresh(obico)
+    assert archive.printer_id is None
+    assert scoped_key.printer_ids == []
+    assert obico.value == "[]"
+    assert await db_session.get(MoonrakerPrinter, printer_id) is None
+    assert await db_session.scalar(select(PrinterPreview).where(PrinterPreview.printer_id == printer_id)) is None
+
+
+async def test_drifted_gcode_profile_cannot_break_the_dashboard(async_client, db_session, preview_users):
+    admin = preview_users["admin"]
+    created = await async_client.post(
+        BASE + "/", headers=admin, json={"name": "Drift", "url": "http://192.168.21.42:7125"}
+    )
+    assert created.status_code == 201, created.text
+    printer_id = created.json()["id"]
+    preview = await db_session.scalar(select(PrinterPreview).where(PrinterPreview.printer_id == printer_id))
+    assert preview is not None
+    preview.raw_gcode_profile = {
+        "name": "Saved",
+        "printer_model": "Sample",
+        "nozzle_mm": 0.4,
+        "binding_id": str(uuid4()),
+        "retired_field": True,
+    }
+    await db_session.commit()
+
+    listed = await async_client.get(BASE + "/", headers=admin)
+    assert listed.status_code == 200, listed.text
+    [row] = listed.json()
+    assert "raw_gcode_profile" not in row
+    assert row["profile_invalid"] is True
+    assert row["can_dispatch_raw_gcode"] is False
+
+    overview = await async_client.get(f"/api/v1/bulk/printer-overview?ids={printer_id}", headers=admin)
+    assert overview.status_code == 200, overview.text
+    [row] = overview.json()["moonraker"]
+    assert "raw_gcode_profile" not in row
+    assert row["profile_invalid"] is True
+
+
+async def test_duplicate_preview_url_is_reported_as_an_existing_target(async_client, db_session, preview_users):
+    admin = preview_users["admin"]
+    payload = {"name": "First", "url": "http://192.168.21.43:7125"}
+    created = await async_client.post(BASE + "/", headers=admin, json=payload)
+    assert created.status_code == 201, created.text
+    duplicate = await async_client.post(BASE + "/", headers=admin, json={**payload, "name": "Second"})
+    assert duplicate.status_code == 409, duplicate.text
+    assert duplicate.json()["detail"]["code"] == "target_exists"
+    assert (await db_session.scalars(select(MoonrakerPrinter.id))).all() == [created.json()["id"]]
+
+
+async def test_unreachable_provider_is_an_upstream_failure(async_client, preview_users):
+    admin = preview_users["admin"]
+    preview_users["observer"].side_effect = transport.ProviderError("unreachable")
+    response = await async_client.post(BASE + "/test", headers=admin, json={"url": "http://192.168.21.44:7125"})
+    assert response.status_code == 502, response.text
+    assert response.json()["detail"]["code"] == "unreachable"
+
+
+async def test_provider_error_codes_share_one_status_mapping():
+    from backend.app.api.routes.printer_previews import provider_error_response
+
+    expected = {
+        "invalid_target": 400,
+        "raw_gcode_unavailable": 400,
+        "dispatch_access_denied": 403,
+        "provider_beta_disabled": 403,
+        "profile_changed": 409,
+        "printer_not_idle": 409,
+        "unreachable": 502,
+        "tls_untrusted": 502,
+        "invalid_response": 502,
+    }
+    for code, status in expected.items():
+        assert provider_error_response(transport.ProviderError(code)).status_code == status, code
+    unknown = provider_error_response(transport.ProviderError("not_a_provider_code"))
+    assert (unknown.status_code, unknown.detail["code"]) == (500, "provider_error")
+
+
+async def test_preview_update_rejects_unknown_fields_and_control_characters(async_client, preview_users):
+    admin = preview_users["admin"]
+    created = await async_client.post(
+        BASE + "/", headers=admin, json={"name": "Strict", "url": "http://192.168.21.45:7125"}
+    )
+    assert created.status_code == 201, created.text
+    printer_id = created.json()["id"]
+    unknown = await async_client.patch(
+        f"{BASE}/{printer_id}", headers=admin, json={"name": "Strict", "provider": "prusalink"}
+    )
+    assert unknown.status_code == 422, unknown.text
+    control = await async_client.patch(
+        f"{BASE}/{printer_id}", headers=admin, json={"name": "Strict", "model": "Bad\u0000Model"}
+    )
+    assert (control.status_code, control.json()["detail"]["code"]) == (400, "invalid_model")
+    moved = await async_client.patch(
+        f"{BASE}/{printer_id}", headers=admin, json={"name": "Strict", "location": " Hall\u001b "}
+    )
+    assert (moved.status_code, moved.json()["detail"]["code"]) == (400, "invalid_location")
+    renamed = await async_client.patch(
+        f"{BASE}/{printer_id}", headers=admin, json={"name": "Strict", "model": " Prusa MK4S ", "location": None}
+    )
+    assert renamed.status_code == 200 and (renamed.json()["model"], renamed.json()["location"]) == ("Prusa MK4S", None)
+
+
+async def test_only_a_duplicate_url_counts_as_an_existing_target():
+    import sqlite3
+
+    from backend.app.api.routes.printer_previews import _is_duplicate_preview_url
+
+    def integrity_error(origin):
+        return IntegrityError("INSERT INTO printer_previews", {}, origin)
+
+    def postgres_error(*, constraint_name=None, table_name=None, column_name=None):
+        diag = type("Diag", (), {})()
+        diag.constraint_name = constraint_name
+        diag.table_name = table_name
+        diag.column_name = column_name
+        origin = Exception("duplicate key value violates unique constraint")
+        origin.diag = diag
+        return origin
+
+    url_clash = sqlite3.IntegrityError("UNIQUE constraint failed: printer_previews.url")
+    printer_clash = sqlite3.IntegrityError("UNIQUE constraint failed: printer_previews.printer_id")
+    assert _is_duplicate_preview_url(integrity_error(url_clash))
+    assert not _is_duplicate_preview_url(integrity_error(printer_clash))
+    assert not _is_duplicate_preview_url(integrity_error(sqlite3.IntegrityError("FOREIGN KEY constraint failed")))
+    assert _is_duplicate_preview_url(integrity_error(postgres_error(constraint_name="printer_previews_url_key")))
+    assert not _is_duplicate_preview_url(
+        integrity_error(postgres_error(constraint_name="printer_previews_printer_id_key"))
+    )
+    assert _is_duplicate_preview_url(integrity_error(postgres_error(table_name="printer_previews", column_name="url")))

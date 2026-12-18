@@ -1,8 +1,17 @@
-"""Remove printer-bound runtime state after its database deletion commits."""
+"""Delete a printer identity and remove its runtime state afterwards."""
 
 import asyncio
 import logging
+from collections.abc import Sequence
+from dataclasses import dataclass
 from functools import wraps
+from pathlib import Path
+
+from fastapi import HTTPException
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from backend.app.models.printer import PrinterIdentity
 
 
 async def forget_deleted_printer(printer_id: int) -> None:
@@ -191,3 +200,132 @@ async def detach_printers_archives(db, printer_id):
                 archive.failure_reason = "noStatusUpdate"
         if archive.printer_id == printer_id:
             archive.printer_id = None
+
+
+@dataclass(frozen=True, slots=True)
+class PrinterDeletion:
+    """Runtime resources a caller retires after the deletion has committed."""
+
+    serial_number: str
+    plugs: tuple[tuple[int, str], ...]
+    upload_dirs: dict[int, Path]
+
+
+async def delete_printer_identity_rows(
+    db: AsyncSession,
+    printer: PrinterIdentity,
+    *,
+    delete_archives: bool,
+    dependent_rows: Sequence[object] = (),
+    guard_running_print: bool | None = None,
+) -> PrinterDeletion:
+    """Delete one printer identity with every row that still references it.
+
+    The caller passes the row it already locked so each route keeps its own
+    lookup scope: ``DELETE /printers/{id}`` still ignores non-Bambu providers,
+    while the preview route resolves its own printer. ``dependent_rows`` are
+    removed first because SQLite installations may not enforce the foreign key
+    of provider-specific configuration tables.
+
+    ``guard_running_print`` rejects with 409 while a queued print still uses
+    this printer's archives. It follows ``delete_archives`` so the classic
+    printer route keeps its documented behaviour; callers that drop the
+    identity but keep archives pass True, because a running job cannot survive
+    the disappearance of its printer either way.
+    """
+    from sqlalchemy import delete as sql_delete, update
+
+    from backend.app.api.routes.virtual_printers import stage_virtual_printer_deletion
+    from backend.app.core.printer_associations import (
+        clear_legacy_virtual_printer_target,
+        delete_notification_provider_rows,
+        delete_smart_plug_rows,
+        prune_printer_lists,
+    )
+    from backend.app.core.user_printer_scope import remove_printer_grants
+    from backend.app.models.active_print_session import ActivePrintSession
+    from backend.app.models.active_print_spoolman import ActivePrintSpoolman
+    from backend.app.models.archive import PrintArchive
+    from backend.app.models.hms_notified_fault import HmsNotifiedFault
+    from backend.app.models.maintenance import MaintenanceHistory, PrinterMaintenance, PrinterMaintenancePrint
+    from backend.app.models.notification import NotificationProvider
+    from backend.app.models.pipeline_run import PipelineJob
+    from backend.app.models.slicer_pipeline import SlicerPipeline
+    from backend.app.models.smart_plug import SmartPlug
+    from backend.app.models.spool_assignment import SpoolAssignment
+    from backend.app.models.spoolman_slot_assignment import SpoolmanSlotAssignment
+    from backend.app.models.virtual_printer import VirtualPrinter
+    from backend.app.services.archive import lock_archive_queue_for_deletion
+
+    printer_id = printer.id
+    block_running_print = delete_archives if guard_running_print is None else guard_running_print
+    exclusive_archives = exclusive_archives_on_printer(printer_id)
+    if block_running_print and await lock_archive_queue_for_deletion(db, archive_deletion_guard_on_printer(printer_id)):
+        raise HTTPException(409, "A print is using this printer's archives. Keep the archives or stop the print first.")
+
+    for row in dependent_rows:
+        await db.delete(row)
+
+    # Remove bound providers before archives, including Telegram reaction grants.
+    provider_ids = await db.scalars(
+        select(NotificationProvider.id).where(NotificationProvider.printer_id == printer_id).with_for_update()
+    )
+    for provider_id in provider_ids.all():
+        await delete_notification_provider_rows(db, provider_id)
+
+    plugs = tuple(
+        (plug_id, plug_type)
+        for plug_id, plug_type in (
+            await db.execute(
+                select(SmartPlug.id, SmartPlug.plug_type).where(SmartPlug.printer_id == printer_id).with_for_update()
+            )
+        ).all()
+    )
+    for plug_id, _plug_type in plugs:
+        await delete_smart_plug_rows(db, plug_id)
+
+    virtual_printer_ids = await db.scalars(
+        select(VirtualPrinter.id).where(VirtualPrinter.target_printer_id == printer_id).with_for_update()
+    )
+    upload_dirs = {vp_id: await stage_virtual_printer_deletion(db, vp_id) for vp_id in virtual_printer_ids.all()}
+
+    # SQLite does not enforce these printer foreign keys.
+    await db.execute(sql_delete(ActivePrintSession).where(ActivePrintSession.printer_id == printer_id))
+    await db.execute(sql_delete(ActivePrintSpoolman).where(ActivePrintSpoolman.printer_id == printer_id))
+    await db.execute(
+        update(PipelineJob).where(PipelineJob.assigned_printer_id == printer_id).values(assigned_printer_id=None)
+    )
+    await db.execute(
+        update(SlicerPipeline).where(SlicerPipeline.target_printer_id == printer_id).values(target_printer_id=None)
+    )
+
+    if delete_archives:
+        await db.execute(sql_delete(PrintArchive).where(exclusive_archives))
+    await detach_printers_archives(db, printer_id)
+
+    await db.execute(sql_delete(SpoolAssignment).where(SpoolAssignment.printer_id == printer_id))
+    await db.execute(sql_delete(HmsNotifiedFault).where(HmsNotifiedFault.printer_id == printer_id))
+    # Delete slot assignments for this printer (SQLite doesn't enforce FK cascades)
+    await db.execute(sql_delete(SpoolmanSlotAssignment).where(SpoolmanSlotAssignment.printer_id == printer_id))
+
+    # SQLite does not enforce FK cascades for maintenance.
+    await db.execute(sql_delete(PrinterMaintenancePrint).where(PrinterMaintenancePrint.printer_id == printer_id))
+    maintenance_ids = (
+        (await db.execute(select(PrinterMaintenance.id).where(PrinterMaintenance.printer_id == printer_id)))
+        .scalars()
+        .all()
+    )
+    if maintenance_ids:
+        await db.execute(
+            sql_delete(MaintenanceHistory).where(MaintenanceHistory.printer_maintenance_id.in_(maintenance_ids))
+        )
+        await db.execute(sql_delete(PrinterMaintenance).where(PrinterMaintenance.printer_id == printer_id))
+
+    # Read before the row is gone: the caller retires MQTT discovery afterwards.
+    deletion = PrinterDeletion(serial_number=printer.serial_number, plugs=plugs, upload_dirs=upload_dirs)
+    await remove_printer_grants(db, printer_id)
+    await prune_printer_lists(db, deleting=printer_id)
+    await clear_legacy_virtual_printer_target(db, deleting=printer_id)
+    await db.delete(printer)
+    await db.commit()
+    return deletion

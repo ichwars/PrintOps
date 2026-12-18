@@ -151,11 +151,12 @@ class BetaStartRequest(BaseModel):
 
 
 def _provider_command_error(error: Exception) -> HTTPException:
-    code = str(error)
-    status = (
-        403 if code in {"dispatch_access_denied", "provider_dispatch_unapproved", "provider_beta_disabled"} else 409
-    )
-    return HTTPException(status, detail={"code": code})
+    # Shared semantics with the preview routes; the dispatch commands keep 409 as
+    # the status for codes the central table does not classify, so an unreachable
+    # printer stops looking like a conflict.
+    from backend.app.api.routes.printer_previews import provider_error_response
+
+    return provider_error_response(error, unmapped_status=409)
 
 
 @router.post("/{printer_id}/beta-jobs/{queue_id}/start", status_code=202)

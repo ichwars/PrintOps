@@ -7,7 +7,7 @@ from typing import Annotated, Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Response
-from pydantic import BaseModel, Field, SecretStr
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 from sqlalchemy import and_, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -23,12 +23,13 @@ from backend.app.core.encryption import is_encryption_active, mfa_encrypt
 from backend.app.core.permissions import Permission
 from backend.app.core.printer_provider_migration import preview_identity_fields
 from backend.app.core.row_visibility import resolve_printer_visibility
-from backend.app.core.user_printer_scope import prepare_printer_scope_write, remove_printer_grants
+from backend.app.core.user_printer_scope import prepare_printer_scope_write
 from backend.app.models.printer import MoonrakerPrinter, OctoPrintPrinter, PrinterIdentity, PrusaLinkPrinter
 from backend.app.models.printer_preview import PrinterPreview
 from backend.app.models.settings import Settings
 from backend.app.models.user import User
 from backend.app.services.camera_source_security import validate_local_http_camera
+from backend.app.services.printer_deletion import delete_printer_identity_rows, forget_deleted_printer
 from backend.app.services.printer_providers.beta import (
     BETA_SETTING_KEYS,
     PreviewProvider,
@@ -69,6 +70,9 @@ class PreviewPrinterInput(ConnectionDetails):
 
 
 class PreviewPrinterUpdate(BaseModel):
+    # A silently dropped field makes an edit look saved when it is not.
+    model_config = ConfigDict(extra="forbid")
+
     name: str = Field(min_length=1, max_length=100)
     model: str | None = Field(default=None, max_length=50)
     location: str | None = Field(default=None, max_length=100)
@@ -88,6 +92,66 @@ def _disabled() -> HTTPException:
 
 def _missing() -> HTTPException:
     return HTTPException(404, detail={"code": "preview_not_found"})
+
+
+# Single source of truth for provider error semantics: an unreachable printer
+# must not look like a validation error on one route and an upstream failure on
+# another. Codes missing here are unspecified failures and answer 500.
+PROVIDER_ERROR_STATUS = {
+    # The request itself cannot be honored.
+    "invalid_target": 400,
+    "invalid_key": 400,
+    "invalid_upload_size": 400,
+    "unsupported_source": 400,
+    "raw_gcode_unavailable": 400,
+    # The caller may not use this printer or this feature.
+    "access_denied": 403,
+    "dispatch_access_denied": 403,
+    "provider_dispatch_unapproved": 403,
+    "provider_beta_disabled": 403,
+    # The printer's state or a concurrent change blocks this request.
+    "different_device_job": 409,
+    "invalid_dispatch_binding": 409,
+    "profile_changed": 409,
+    "profile_required": 409,
+    "dispatch_active": 409,
+    "printer_not_idle": 409,
+    "plate_confirmation_required": 409,
+    "start_not_authorized": 409,
+    "dispatch_cancelled": 409,
+    "printer_not_ready": 409,
+    "dispatch_not_resolvable": 409,
+    # The printer, not the request, failed; retrying later may succeed.
+    "unreachable": 502,
+    "tls_untrusted": 502,
+    "invalid_response": 502,
+    "credentials_unavailable": 502,
+    "provider_credentials_unavailable": 502,
+    "unverified_remote_file": 502,
+    "unverified_upload": 502,
+    "unexpected_upload_start": 502,
+    # Temporary local overload of the camera relay.
+    "camera_busy": 503,
+}
+
+
+def provider_error_response(error: Exception, *, unmapped_status: int | None = None) -> HTTPException:
+    """Translate a provider error code into its documented HTTP status.
+
+    Args:
+        error: Provider error whose text is a stable code such as ``unreachable``.
+        unmapped_status: Status for codes this table does not classify. Callers
+            with an established contract (the raw dispatch commands) pass their
+            own conflict status instead of surfacing a generic failure.
+    """
+    code = str(error)
+    status = PROVIDER_ERROR_STATUS.get(code)
+    if status is None:
+        if unmapped_status is not None:
+            return HTTPException(unmapped_status, detail={"code": code})
+        _logger.error("Unmapped provider error code reached the API: %s", code)
+        return HTTPException(500, detail={"code": "provider_error"})
+    return HTTPException(status, detail={"code": code})
 
 
 async def _require_enabled(db: AsyncSession, authenticated: bool, provider: str, generation: int | None = None) -> int:
@@ -123,11 +187,19 @@ def _name(value: str) -> str:
     return name
 
 
+def _label(value: str | None, *, invalid_code: str) -> str | None:
+    """Trim an optional label and reject control characters like the name does."""
+    label = (value or "").strip()
+    if label and any(not char.isprintable() for char in label):
+        raise HTTPException(400, detail={"code": invalid_code})
+    return label or None
+
+
 async def _target(url: SecretStr) -> PrinterTarget:
     try:
         return await resolve_target(url.get_secret_value())
     except ProviderError as error:
-        raise HTTPException(400, detail={"code": str(error)}) from None
+        raise provider_error_response(error) from None
 
 
 async def _probe(db: AsyncSession, provider: str, generation: int, target: PrinterTarget, key: str | None) -> dict:
@@ -141,19 +213,40 @@ async def _probe(db: AsyncSession, provider: str, generation: int, target: Print
             raise _disabled()
         return asdict(observation)
     except ProviderError as error:
-        raise HTTPException(400, detail={"code": str(error)}) from None
+        raise provider_error_response(error) from None
     except asyncio.CancelledError:
         if generation != printer_preview_monitor.generation(provider):
             raise _disabled() from None
         raise
 
 
+_PREVIEW_URL_CONSTRAINTS = frozenset({"printer_previews_url_key", "ix_printer_previews_url", "uq_printer_previews_url"})
+
+
+def _is_duplicate_preview_url(error: IntegrityError) -> bool:
+    """Recognize the UNIQUE(printer_previews.url) violation on SQLite and PostgreSQL."""
+    origin = error.orig
+    diag = getattr(origin, "diag", None)
+    constraint = getattr(diag, "constraint_name", None)
+    if constraint is not None:
+        return constraint in _PREVIEW_URL_CONSTRAINTS
+    if getattr(diag, "table_name", None) == "printer_previews" and getattr(diag, "column_name", None) == "url":
+        return True
+    # SQLite has no named constraints and reports "UNIQUE constraint failed: table.column".
+    message = str(origin).replace('"', "")
+    return "unique" in message.lower() and "printer_previews.url" in message
+
+
 async def _commit(db: AsyncSession) -> None:
     try:
         await db.commit()
-    except IntegrityError:
+    except IntegrityError as error:
         await db.rollback()
-        raise HTTPException(409, detail={"code": "target_exists"}) from None
+        if _is_duplicate_preview_url(error):
+            raise HTTPException(409, detail={"code": "target_exists"}) from None
+        # Foreign keys and other unique columns are not a duplicate target.
+        _logger.exception("Unexpected integrity error while saving a printer preview")
+        raise HTTPException(409, detail={"code": "preview_conflict"}) from None
 
 
 async def _get_printer(
@@ -197,6 +290,36 @@ def _set_camera(printer: PrinterIdentity, camera: tuple[str, str] | None) -> Non
     printer.external_camera_enabled = camera is not None
 
 
+_INVALID_PROFILE_LOG_LIMIT = 64
+_reported_invalid_profiles: set[tuple[int, str]] = set()
+
+
+def _report_invalid_profile(printer_id: int, raw_profile: object) -> None:
+    """Report a drifted stored profile once, not on every dashboard poll."""
+    fingerprint = (printer_id, repr(raw_profile)[:512])
+    if fingerprint in _reported_invalid_profiles:
+        return
+    if len(_reported_invalid_profiles) >= _INVALID_PROFILE_LOG_LIMIT:
+        _reported_invalid_profiles.clear()
+    _reported_invalid_profiles.add(fingerprint)
+    _logger.error(
+        "Stored raw G-code profile does not match the current schema and is ignored; "
+        "save the profile again to re-enable raw dispatch: printer_id=%s",
+        printer_id,
+    )
+
+
+def _stored_profile(raw_profile: dict | None, *, printer_id: int) -> StoredRawGcodePrinterProfile | None:
+    """Parse a stored profile; schema drift means "no usable profile", not a 500."""
+    if raw_profile is None:
+        return None
+    try:
+        return StoredRawGcodePrinterProfile.model_validate(raw_profile)
+    except ValidationError:
+        _report_invalid_profile(printer_id, raw_profile)
+        return None
+
+
 def _view_fields(
     *,
     printer_id: int,
@@ -224,11 +347,14 @@ def _view_fields(
             "observation": vars(status.observation).copy() if status.observation is not None else None,
         },
     }
-    profile_sha256 = None
-    if raw_profile is not None:
-        profile = StoredRawGcodePrinterProfile.model_validate(raw_profile)
-        profile_sha256 = profile.sha256
+    profile = _stored_profile(raw_profile, printer_id=printer_id)
+    profile_sha256 = profile.sha256 if profile is not None else None
+    if profile is not None:
         result["raw_gcode_profile"] = {**profile.model_dump(exclude={"binding_id"}), "sha256": profile_sha256}
+    elif raw_profile is not None:
+        # The dashboard must keep working and offer a fresh save, not show a
+        # profile that cannot be dispatched with.
+        result["profile_invalid"] = True
     if can_manage:
         result.update(
             url=connection.target.url,
@@ -407,7 +533,7 @@ async def preview_camera_snapshot(printer_id: int, access: CameraAccess, db: Asy
         try:
             task = printer_preview_monitor.start_camera_read(*source, provider)
         except ProviderError as error:
-            raise HTTPException(503, detail={"code": str(error)}) from None
+            raise provider_error_response(error) from None
     try:
         frame = await task
     except asyncio.CancelledError:
@@ -444,6 +570,8 @@ async def create_preview(data: PreviewPrinterInput, admin: Admin, db: AsyncSessi
     provider = data.provider
     generation = await _start_configuration(db, admin, provider)
     name = _name(data.name)
+    model = _label(data.model, invalid_code="invalid_model")
+    location = _label(data.location, invalid_code="invalid_location")
     target = await _target(data.url)
     key = _read_api_key(data.api_key)
     encrypted_key = _encrypt_key(key)
@@ -454,8 +582,8 @@ async def create_preview(data: PreviewPrinterInput, admin: Admin, db: AsyncSessi
         await _require_enabled(db, True, provider, generation)
         identity = _PREVIEW_PRINTERS[provider](
             **preview_identity_fields(name, provider),
-            model=(data.model or "").strip() or None,
-            location=(data.location or "").strip() or None,
+            model=model,
+            location=location,
         )
         _set_camera(identity, camera)
         db.add(identity)
@@ -484,6 +612,8 @@ async def update_preview(
     if not user_can_access_printer(admin, printer_id):
         raise _missing()
     name = _name(data.name)
+    model = _label(data.model, invalid_code="invalid_model") if "model" in data.model_fields_set else None
+    location = _label(data.location, invalid_code="invalid_location") if "location" in data.model_fields_set else None
     async with printer_preview_monitor.activation_lock:
         printer, preview = await _get_printer(printer_id, db)
         provider = preview.provider
@@ -523,9 +653,9 @@ async def update_preview(
             preview.approved_dispatch_profile_sha256 = None
         printer.name = preview.name = name
         if "model" in data.model_fields_set:
-            printer.model = (data.model or "").strip() or None
+            printer.model = model
         if "location" in data.model_fields_set:
-            printer.location = (data.location or "").strip() or None
+            printer.location = location
         _set_camera(printer, camera)
         await _commit(db)
         await db.refresh(printer)
@@ -579,9 +709,10 @@ async def set_gcode_profile_approval(
             raise _missing()
         if data.approved:
             await _require_enabled(db, True, preview.provider)
-        if preview.raw_gcode_profile is None:
+        # A drifted profile is as unusable as a missing one and must be saved again.
+        profile = _stored_profile(preview.raw_gcode_profile, printer_id=printer_id)
+        if profile is None:
             raise HTTPException(409, detail={"code": "profile_required"})
-        profile = StoredRawGcodePrinterProfile.model_validate(preview.raw_gcode_profile)
         if profile.sha256 != data.profile_sha256:
             raise HTTPException(409, detail={"code": "profile_changed"})
 
@@ -605,6 +736,9 @@ async def set_gcode_profile_approval(
 
 @router.delete("/{printer_id}", status_code=204)
 async def delete_preview(printer_id: int, admin: Admin, db: AsyncSession = DB_SESSION) -> Response:
+    from backend.app.api.routes.smart_plugs import forget_deleted_smart_plug
+    from backend.app.api.routes.virtual_printers import finish_virtual_printer_deletions
+
     async with printer_preview_monitor.activation_lock:
         if admin is None or not user_can_access_printer(admin, printer_id):
             raise _missing() if admin is not None else _disabled()
@@ -613,11 +747,18 @@ async def delete_preview(printer_id: int, admin: Admin, db: AsyncSession = DB_SE
         await _require_enabled(db, True, preview.provider)
         if await active_for_printer(db, printer_id):
             raise HTTPException(409, detail={"code": "dispatch_active"})
-        await remove_printer_grants(db, printer_id)
-        # Explicit delete also covers SQLite installations with FK enforcement off.
-        await db.delete(preview)
-        await db.flush()
-        await db.delete(printer)
-        await _commit(db)
+        # Archives are observation history, not this preview's property: they are
+        # detached instead of deleted, and a running print blocks the removal.
+        deletion = await delete_printer_identity_rows(
+            db,
+            printer,
+            delete_archives=False,
+            dependent_rows=(preview,),
+            guard_running_print=True,
+        )
         printer_preview_monitor.discard(printer_id)
-        return Response(status_code=204)
+    for plug_id, plug_type in deletion.plugs:
+        forget_deleted_smart_plug(plug_id, plug_type)
+    await finish_virtual_printer_deletions(deletion.upload_dirs)
+    await forget_deleted_printer(printer_id)
+    return Response(status_code=204)
