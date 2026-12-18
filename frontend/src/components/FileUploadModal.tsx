@@ -39,9 +39,10 @@ interface FileUploadModalProps {
   accept?: string;
   /** Pre-seed the modal with files (e.g. from a page-wide drop) on first mount. */
   initialFiles?: File[];
+  allowBetaRawGcode?: boolean;
 }
 
-export function FileUploadModal({ folderId, onClose, onUploadComplete, onFileUploaded, autoUpload, validateFile, accept, initialFiles }: FileUploadModalProps) {
+export function FileUploadModal({ folderId, onClose, onUploadComplete, onFileUploaded, autoUpload, validateFile, accept, initialFiles, allowBetaRawGcode = false }: FileUploadModalProps) {
   const { t } = useTranslation();
   const [files, setFiles] = useState<UploadFile[]>([]);
   const [isDragging, setIsDragging] = useState(false);
@@ -49,6 +50,7 @@ export function FileUploadModal({ folderId, onClose, onUploadComplete, onFileUpl
   const [preserveZipStructure, setPreserveZipStructure] = useState(true);
   const [createFolderFromZip, setCreateFolderFromZip] = useState(false);
   const [generateStlThumbnails, setGenerateStlThumbnails] = useState(true);
+  const [betaRawGcode, setBetaRawGcode] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -95,7 +97,10 @@ export function FileUploadModal({ folderId, onClose, onUploadComplete, onFileUpl
             error: result.errors.length > 0 ? t('fileManager.zipFilesFailed', '{{count}} files failed', { count: result.errors.length }) : undefined,
           });
         } else {
-          const result = await api.uploadLibraryFile(uf.file, folderId, generateStlThumbnails);
+          const useBeta = allowBetaRawGcode && betaRawGcode && uf.file.name.toLowerCase().endsWith('.gcode');
+          const result = useBeta
+            ? await api.uploadLibraryFile(uf.file, folderId, generateStlThumbnails, true)
+            : await api.uploadLibraryFile(uf.file, folderId, generateStlThumbnails);
           updateFileStatus(uf.file, { status: 'success' });
           const error = onFileUploaded?.(result);
           if (error) {
@@ -168,6 +173,8 @@ export function FileUploadModal({ folderId, onClose, onUploadComplete, onFileUpl
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const showBetaOption = allowBetaRawGcode
+    && files.some((f) => f.status === 'pending' && f.file.name.toLowerCase().endsWith('.gcode'));
   const hasZipFiles = files.some((f) => f.isZip && f.status === 'pending');
   const hasStlFiles = files.some((f) => f.file.name.toLowerCase().endsWith('.stl') && f.status === 'pending');
   const has3mfFiles = files.some((f) => f.is3mf && f.status === 'pending');
@@ -212,6 +219,11 @@ export function FileUploadModal({ folderId, onClose, onUploadComplete, onFileUpl
             className="hidden"
             onChange={handleFileSelect}
           />
+
+          {showBetaOption && (
+            <Checkbox label={t('fileManager.betaRawGcode')} checked={betaRawGcode}
+              onCheckedChange={setBetaRawGcode} disabled={isUploading} />
+          )}
 
           {/* ZIP Options */}
           {hasZipFiles && (

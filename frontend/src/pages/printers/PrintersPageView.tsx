@@ -24,9 +24,12 @@ import { useToast } from '../../contexts/ToastContext';
 import { Collapsible } from '../../components/Collapsible';
 import type { PrinterMaintenanceInfo, SortOption, ViewMode } from './types';
 import { PrinterCard } from './PrinterCard';
+import { PrinterProviderCard } from './PrinterProviderPreview';
+import { previewProviders, printerOverviewKey, rawGcodeTargetsKey } from '../../api/client/printer-previews';
+import { usePrinterOverview } from './usePrinterOverview';
 import { PrinterCardTextScaleControl } from './PrinterCardTextScale';
 import { DRYING_PRESETS } from './printer-card-constants';
-import { STATUS_GROUP_META, STATUS_GROUP_ORDER, classifyPrinterStatus } from './printer-status';
+import { STATUS_GROUP_META, STATUS_GROUP_ORDER, classifyPrinterStatus, isPreviewPrinter, previewStatusGroup, type GridPrinter } from './printer-status';
 import { ToolbarDropdown, ToolbarMenu } from './printer-toolbar';
 import { StatusSummaryBar } from './printer-card-visuals';
 import { AddPrinterModal } from './AddPrinterModal';
@@ -200,13 +203,27 @@ export function PrintersPage() {
   });
   const queryClient = useQueryClient();
   const { showToast } = useToast();
-  const { hasPermission } = useAuth();
+  const { hasPermission, authEnabled, isAdmin } = useAuth();
   const { data: printers, isLoading } = useQuery({
     queryKey: ['printers'],
     queryFn: api.getPrinters,
   });
 
-  const linkedPrinterExists = linkedPrinterId !== null && printers?.some(printer => printer.id === linkedPrinterId);
+  const canReadPreview = authEnabled && hasPermission('printers:read');
+  const overview = usePrinterOverview(printers?.map((printer) => printer.id) ?? [], canReadPreview);
+  const enabledProviders = { moonraker: overview.enabled, prusalink: overview.prusalinkEnabled, octoprint: overview.octoprintEnabled };
+  const allowedBetaProviders = isAdmin && canReadPreview ? previewProviders.filter((provider) => enabledProviders[provider]) : [];
+  const canAddBambu = hasPermission('printers:create');
+  const canAddPrinter = canAddBambu || allowedBetaProviders.length > 0;
+  const gridPrinters = useMemo<GridPrinter[]>(() => [
+    ...(printers ?? []),
+    ...(canReadPreview && overview.enabled ? overview.previews ?? [] : []),
+    ...(canReadPreview && overview.prusalinkEnabled ? overview.prusalinkPreviews ?? [] : []),
+    ...(canReadPreview && overview.octoprintEnabled ? overview.octoprintPreviews ?? [] : []),
+  ], [printers, canReadPreview, overview.enabled, overview.previews, overview.prusalinkEnabled,
+    overview.prusalinkPreviews, overview.octoprintEnabled, overview.octoprintPreviews]);
+
+  const linkedPrinterExists = linkedPrinterId !== null && gridPrinters.some(printer => printer.id === linkedPrinterId);
   useEffect(() => {
     if (linkedPrinterExists && linkedPrinterId !== null) scrollPrinterIntoView(linkedPrinterId);
   }, [linkedPrinterExists, linkedPrinterId, navigationKey, scrollPrinterIntoView]);
@@ -529,8 +546,7 @@ export function PrintersPage() {
 
   // Filter printers by search term, status, and location
   const filteredPrinters = useMemo(() => {
-    if (!printers) return [];
-    let result = printers;
+    let result = gridPrinters;
 
     // Text search
     if (search.trim()) {
@@ -539,7 +555,7 @@ export function PrintersPage() {
         p.name.toLowerCase().includes(q) ||
         (p.model || '').toLowerCase().includes(q) ||
         (p.location || '').toLowerCase().includes(q) ||
-        (p.serial_number || '').toLowerCase().includes(q)
+        (isPreviewPrinter(p) ? p.provider : p.serial_number || '').toLowerCase().includes(q)
       );
     }
 
@@ -551,6 +567,7 @@ export function PrintersPage() {
     // Status filter
     if (statusFilter !== 'all') {
       result = result.filter(p => {
+        if (isPreviewPrinter(p)) return previewStatusGroup(p) === statusFilter;
         const status = queryClient.getQueryData<{ connected: boolean; state: string | null; hms_errors?: HMSError[] }>(['printerStatus', p.id]);
         if (!status?.connected) return statusFilter === 'offline';
         const hmsErrors = status.hms_errors ? filterKnownHMSErrors(status.hms_errors) : [];
@@ -566,15 +583,15 @@ export function PrintersPage() {
       });
     }
 
-    return result;
+    return result.filter((printer) => !isPreviewPrinter(printer) || !hideDisconnected
+      || printer.id === linkedPrinterId || printer.status.freshness !== 'offline');
   // eslint-disable-next-line react-hooks/exhaustive-deps -- statusCacheVersion is intentional: it forces recompute when WebSocket updates printer status cache
-  }, [printers, search, statusFilter, locationFilter, queryClient, statusCacheVersion]);
+  }, [gridPrinters, search, statusFilter, locationFilter, queryClient, statusCacheVersion, hideDisconnected, linkedPrinterId]);
 
   // Derive unique locations for the location filter dropdown
   const availableLocations = useMemo(() => {
-    if (!printers) return [];
-    return [...new Set(printers.map(p => p.location || '').filter(Boolean))].sort();
-  }, [printers]);
+    return [...new Set(gridPrinters.map(p => p.location || '').filter(Boolean))].sort();
+  }, [gridPrinters]);
 
   // Sort printers based on selected option
   const sortedPrinters = useMemo(() => {
@@ -600,18 +617,17 @@ export function PrintersPage() {
       case 'status':
         // Sort by status: HMS errors > printing > idle > offline
         sorted.sort((a, b) => {
-          const statusA = queryClient.getQueryData<{ connected: boolean; state: string | null; hms_errors?: HMSError[] }>(['printerStatus', a.id]);
-          const statusB = queryClient.getQueryData<{ connected: boolean; state: string | null; hms_errors?: HMSError[] }>(['printerStatus', b.id]);
-
-          const getPriority = (s: typeof statusA) => {
-            if (!s?.connected) return 3; // offline
-            const hmsErrors = s.hms_errors ? filterKnownHMSErrors(s.hms_errors) : [];
-            if (hmsErrors.length > 0) return 0; // HMS errors - top priority
-            if (s.state === 'RUNNING') return 1; // printing
-            return 2; // idle
+          const priority = (printer: GridPrinter) => {
+            if (isPreviewPrinter(printer)) {
+              const group = previewStatusGroup(printer);
+              return group === 'error' ? 0 : group === 'printing' ? 1 : group === 'offline' ? 3 : 2;
+            }
+            const status = queryClient.getQueryData<{ connected: boolean; state: string | null; hms_errors?: HMSError[] }>(['printerStatus', printer.id]);
+            if (!status?.connected) return 3;
+            if (status.hms_errors && filterKnownHMSErrors(status.hms_errors).length > 0) return 0;
+            return status.state === 'RUNNING' ? 1 : 2;
           };
-
-          return getPriority(statusA) - getPriority(statusB);
+          return priority(a) - priority(b);
         });
         break;
       case 'eta':
@@ -619,15 +635,19 @@ export function PrintersPage() {
           const statusA = queryClient.getQueryData<{ connected: boolean; state: string | null; remaining_time: number | null }>(['printerStatus', a.id]);
           const statusB = queryClient.getQueryData<{ connected: boolean; state: string | null; remaining_time: number | null }>(['printerStatus', b.id]);
 
-          const tier = (s: typeof statusA) => {
+          const tier = (printer: GridPrinter, s: typeof statusA) => {
+            if (isPreviewPrinter(printer)) {
+              const group = previewStatusGroup(printer);
+              return group === 'printing' ? 1 : group === 'offline' ? 3 : 2;
+            }
             if (!s?.connected) return 3; // offline last
             if (s.state === 'RUNNING' && s.remaining_time != null && s.remaining_time > 0) return 0; // printing with ETA
             if (s.state === 'RUNNING') return 1; // printing without ETA
             return 2; // idle
           };
 
-          const ta = tier(statusA);
-          const tb = tier(statusB);
+          const ta = tier(a, statusA);
+          const tb = tier(b, statusB);
           if (ta !== tb) return ta - tb;
           if (ta === 0) {
             const diff = (statusA!.remaining_time ?? 0) - (statusB!.remaining_time ?? 0);
@@ -646,40 +666,42 @@ export function PrintersPage() {
     return sorted;
   }, [filteredPrinters, sortBy, sortAsc, queryClient]);
 
+  const sortedBambuPrinters = useMemo(() => sortedPrinters.filter((printer): printer is Printer => !isPreviewPrinter(printer)), [sortedPrinters]);
+
   const selectAll = useCallback(() => {
-    setSelectedPrinterIds(new Set(sortedPrinters.map(p => p.id)));
+    setSelectedPrinterIds(new Set(sortedBambuPrinters.map(p => p.id)));
     setIsSelectionMode(true);
-  }, [sortedPrinters]);
+  }, [sortedBambuPrinters]);
 
   const selectByState = useCallback((state: PrinterState) => {
     setSelectedPrinterIds(prev => {
       const next = new Set(prev);
-      sortedPrinters.forEach(p => {
+      sortedBambuPrinters.forEach(p => {
         const status = queryClient.getQueryData<{ connected: boolean; state: string | null; hms_errors?: HMSError[] }>(['printerStatus', p.id]);
         if (classifyPrinterStatus(status) === state) next.add(p.id);
       });
       return next;
     });
     setIsSelectionMode(true);
-  }, [sortedPrinters, queryClient]);
+  }, [sortedBambuPrinters, queryClient]);
 
   const selectByLocation = useCallback((location: string) => {
     setSelectedPrinterIds(prev => {
       const next = new Set(prev);
-      sortedPrinters.filter(p => (p.location || '') === location).forEach(p => next.add(p.id));
+      sortedBambuPrinters.filter(p => (p.location || '') === location).forEach(p => next.add(p.id));
       return next;
     });
     setIsSelectionMode(true);
-  }, [sortedPrinters]);
+  }, [sortedBambuPrinters]);
 
   const selectByModel = useCallback((model: string) => {
     setSelectedPrinterIds(prev => {
       const next = new Set(prev);
-      sortedPrinters.filter(p => (p.model || 'Unknown') === model).forEach(p => next.add(p.id));
+      sortedBambuPrinters.filter(p => (p.model || 'Unknown') === model).forEach(p => next.add(p.id));
       return next;
     });
     setIsSelectionMode(true);
-  }, [sortedPrinters]);
+  }, [sortedBambuPrinters]);
 
   const setSectionOpen = useCallback((key: string, open: boolean) => {
     setCollapsedSections(prev => {
@@ -710,7 +732,7 @@ export function PrintersPage() {
     } else if (sortBy === 'status') {
       sortedPrinters.forEach(printer => {
         const status = queryClient.getQueryData<{ connected: boolean; state: string | null; hms_errors?: HMSError[] }>(['printerStatus', printer.id]);
-        const group = classifyPrinterStatus(status);
+        const group = isPreviewPrinter(printer) ? previewStatusGroup(printer) : classifyPrinterStatus(status);
         if (!groups[group]) groups[group] = [];
         groups[group].push(printer);
       });
@@ -763,6 +785,9 @@ export function PrintersPage() {
   }, [
     measureToolbar,
     printers?.length,
+    // The filter controls render from the grid, so a later preview load
+    // changes the toolbar width as well.
+    gridPrinters.length,
     availableLocations.length,
     hideDisconnected,
     smartPlugCount,
@@ -770,8 +795,9 @@ export function PrintersPage() {
 
   const renderFilterControls = (inMenu = false) => (
     <>
-      {/* Status filter */}
-      {printers && printers.length > 0 && (
+      {/* Status filter — gated on the rendered grid, so installations that only
+          run beta-provider printers get the filter as well. */}
+      {gridPrinters.length > 0 && (
         <ToolbarDropdown
           value={statusFilter}
           onChange={setStatusFilter}
@@ -788,8 +814,8 @@ export function PrintersPage() {
         />
       )}
 
-      {/* Location filter — only shown when at least one printer has a location */}
-      {printers && printers.length > 0 && availableLocations.length > 0 && (
+      {/* Location filter — only shown when at least one grid printer has a location */}
+      {gridPrinters.length > 0 && availableLocations.length > 0 && (
         <ToolbarDropdown
           value={locationFilter}
           onChange={setLocationFilter}
@@ -993,14 +1019,58 @@ export function PrintersPage() {
       )}
       <Button
         onClick={() => setShowAddModal(true)}
-        disabled={!hasPermission('printers:create')}
-        title={!hasPermission('printers:create') ? t('printers.permission.noAdd') : undefined}
+        disabled={!canAddPrinter}
+        title={!canAddPrinter ? t('printers.permission.noAdd') : undefined}
         className={`!h-8 !min-h-8 px-2 py-0 ${inMenu ? 'w-full' : ''}`}
       >
         <Plus className="w-4 h-4" />
         {t('printers.addPrinter')}
       </Button>
     </>
+  );
+
+  const renderPrinterCard = (printer: GridPrinter) => isPreviewPrinter(printer) ? (
+    <PrinterProviderCard key={printer.id} printer={printer} cardSize={cardSize} viewMode={viewMode}
+      canManage={isAdmin} canViewCamera={hasPermission('camera:view')} onOpenCompactCard={openCompactCard} />
+  ) : (
+      <PrinterCard
+        key={printer.id}
+        printer={printer}
+        readStatus={overview.readBambuStatus}
+        hideIfDisconnected={hideDisconnected && printer.id !== linkedPrinterId}
+        maintenanceInfo={maintenanceByPrinter[printer.id]}
+        viewMode={viewMode}
+        cardSize={cardSize}
+        spoolmanEnabled={spoolmanEnabled}
+        linkedSpools={linkedSpools}
+        spoolmanUrl={spoolmanStatus?.url}
+        onGetAssignment={getAssignment}
+        onUnassignSpool={(pid, aid, tid) => unassignMutation.mutate({ printerId: pid, amsId: aid, trayId: tid })}
+        spoolmanSpools={spoolmanSpools}
+        spoolmanSlotAssignments={spoolmanSlotAssignments}
+        spoolmanLoading={spoolmanSpoolsLoading || spoolmanAssignmentsLoading}
+        onUnassignSpoolmanSpool={(id) => unassignSpoolmanMutation.mutate(id)}
+        amsThresholds={settings ? {
+          humidityGood: Number(settings.ams_humidity_good) || 40,
+          humidityFair: Number(settings.ams_humidity_fair) || 60,
+          tempGood: Number(settings.ams_temp_good) || 28,
+          tempFair: Number(settings.ams_temp_fair) || 35,
+        } : undefined}
+        timeFormat={settings?.time_format || 'system'}
+        cameraViewMode={settings?.camera_view_mode || 'window'}
+        onOpenEmbeddedCamera={openEmbeddedCamera}
+        checkPrinterFirmware={settings?.check_printer_firmware !== false}
+        dryingPresets={effectiveDryingPresets}
+        nozzleTempPresets={effectiveNozzleTempPresets}
+        bedTempPresets={effectiveBedTempPresets}
+        chamberTempPresets={effectiveChamberTempPresets}
+        fanSpeedPresets={effectiveFanSpeedPresets}
+        requirePlateClear={printer.require_plate_clear ?? settings?.require_plate_clear === true}
+        selectionMode={selectionMode}
+        isSelected={selectedPrinterIds.has(printer.id)}
+        onToggleSelect={toggleSelect}
+        onOpenCompactCard={openCompactCard}
+      />
   );
 
   return (
@@ -1011,11 +1081,11 @@ export function PrintersPage() {
             <PrinterIcon className="w-7 h-7 text-bambu-green" />
             {t('printers.title')}
           </h1>
-          <StatusSummaryBar printers={printers} />
+          <StatusSummaryBar printers={gridPrinters} />
         </div>
         <div ref={toolbarRef} className="relative flex items-center gap-2">
           {/* Only show search bar when printers exist */}
-          {printers && printers.length > 0 && (
+          {gridPrinters.length > 0 && (
             <div className="relative min-w-0 flex-1">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-bambu-gray/50" />
               <TextField
@@ -1072,16 +1142,22 @@ export function PrintersPage() {
         </div>
       </div>
 
+      {canReadPreview && overview.failed && (
+        <div role="alert" className="mb-4 space-y-1 text-sm text-status-error">
+          {overview.statusFailed && <p>{t('printers.statusLoadFailed')}</p>}
+          {overview.configurationFailed && <p>{t('printers.previewConfigurationUnavailable')}</p>}
+        </div>
+      )}
       {isLoading ? (
         <div className="text-center py-12 text-bambu-gray">{t('common.loading')}</div>
-      ) : printers?.length === 0 ? (
+      ) : gridPrinters.length === 0 ? (
         <Card>
           <CardContent className="text-center py-12">
             <p className="text-bambu-gray mb-4">{t('printers.noPrintersConfigured')}</p>
             <Button
               onClick={() => setShowAddModal(true)}
-              disabled={!hasPermission('printers:create')}
-              title={!hasPermission('printers:create') ? t('printers.permission.noAdd') : undefined}
+              disabled={!canAddPrinter}
+              title={!canAddPrinter ? t('printers.permission.noAdd') : undefined}
             >
               <Plus className="w-4 h-4" />
               {t('printers.addPrinter')}
@@ -1096,7 +1172,7 @@ export function PrintersPage() {
         </Card>
       ) : pageView === 'camwall' ? (
         <CameraWall
-          printers={sortedPrinters}
+          printers={sortedBambuPrinters}
           maxLive={camWallMaxLive}
           tileSize={camWallSize}
           snapshotIntervalSec={camWallSnapshotSec}
@@ -1166,7 +1242,7 @@ export function PrintersPage() {
                     <span className={`w-2 h-2 rounded-full ${dot}`} />
                     {label}
                     <span className="text-sm font-normal text-bambu-gray">({groupPrinters.length})</span>
-                    {selectionMode && (
+                    {selectionMode && groupPrinters.some((printer) => !isPreviewPrinter(printer)) && (
                       <button
                         onClick={(e) => {
                           e.stopPropagation();
@@ -1183,45 +1259,7 @@ export function PrintersPage() {
                 }
               >
                 <div className={`grid gap-4 ${cardSize >= 3 ? 'gap-6' : ''} ${getGridClasses()}`}>
-                  {groupPrinters.map((printer) => (
-                    <PrinterCard
-                      key={printer.id}
-                      printer={printer}
-                      hideIfDisconnected={hideDisconnected && printer.id !== linkedPrinterId}
-                      maintenanceInfo={maintenanceByPrinter[printer.id]}
-                      viewMode={viewMode}
-                      cardSize={cardSize}
-                      amsThresholds={settings ? {
-                        humidityGood: Number(settings.ams_humidity_good) || 40,
-                        humidityFair: Number(settings.ams_humidity_fair) || 60,
-                        tempGood: Number(settings.ams_temp_good) || 28,
-                        tempFair: Number(settings.ams_temp_fair) || 35,
-                      } : undefined}
-                      spoolmanEnabled={spoolmanEnabled}
-                      linkedSpools={linkedSpools}
-                      spoolmanUrl={spoolmanStatus?.url}
-                      onGetAssignment={getAssignment}
-                      onUnassignSpool={(pid, aid, tid) => unassignMutation.mutate({ printerId: pid, amsId: aid, trayId: tid })}
-                      spoolmanSpools={spoolmanSpools}
-                      spoolmanSlotAssignments={spoolmanSlotAssignments}
-                      spoolmanLoading={spoolmanSpoolsLoading || spoolmanAssignmentsLoading}
-                      onUnassignSpoolmanSpool={(id) => unassignSpoolmanMutation.mutate(id)}
-                      timeFormat={settings?.time_format || 'system'}
-                      cameraViewMode={settings?.camera_view_mode || 'window'}
-                      onOpenEmbeddedCamera={openEmbeddedCamera}
-                      checkPrinterFirmware={settings?.check_printer_firmware !== false}
-                      dryingPresets={effectiveDryingPresets}
-                      nozzleTempPresets={effectiveNozzleTempPresets}
-                      bedTempPresets={effectiveBedTempPresets}
-                      chamberTempPresets={effectiveChamberTempPresets}
-                      fanSpeedPresets={effectiveFanSpeedPresets}
-                      requirePlateClear={printer.require_plate_clear ?? settings?.require_plate_clear === true}
-                      selectionMode={selectionMode}
-                      isSelected={selectedPrinterIds.has(printer.id)}
-                      onToggleSelect={toggleSelect}
-                      onOpenCompactCard={openCompactCard}
-                    />
-                  ))}
+                  {groupPrinters.map(renderPrinterCard)}
                 </div>
               </Collapsible>
             );
@@ -1230,45 +1268,7 @@ export function PrintersPage() {
       ) : (
         /* Regular grid view */
         <div className={`grid gap-4 ${cardSize >= 3 ? 'gap-6' : ''} ${getGridClasses()}`}>
-          {sortedPrinters.map((printer) => (
-            <PrinterCard
-              key={printer.id}
-              printer={printer}
-              hideIfDisconnected={hideDisconnected && printer.id !== linkedPrinterId}
-              maintenanceInfo={maintenanceByPrinter[printer.id]}
-              viewMode={viewMode}
-              cardSize={cardSize}
-              spoolmanEnabled={spoolmanEnabled}
-              linkedSpools={linkedSpools}
-              spoolmanUrl={spoolmanStatus?.url}
-              onGetAssignment={getAssignment}
-              onUnassignSpool={(pid, aid, tid) => unassignMutation.mutate({ printerId: pid, amsId: aid, trayId: tid })}
-              spoolmanSpools={spoolmanSpools}
-              spoolmanSlotAssignments={spoolmanSlotAssignments}
-              spoolmanLoading={spoolmanSpoolsLoading || spoolmanAssignmentsLoading}
-              onUnassignSpoolmanSpool={(id) => unassignSpoolmanMutation.mutate(id)}
-              amsThresholds={settings ? {
-                humidityGood: Number(settings.ams_humidity_good) || 40,
-                humidityFair: Number(settings.ams_humidity_fair) || 60,
-                tempGood: Number(settings.ams_temp_good) || 28,
-                tempFair: Number(settings.ams_temp_fair) || 35,
-              } : undefined}
-              timeFormat={settings?.time_format || 'system'}
-              cameraViewMode={settings?.camera_view_mode || 'window'}
-              onOpenEmbeddedCamera={openEmbeddedCamera}
-              checkPrinterFirmware={settings?.check_printer_firmware !== false}
-              dryingPresets={effectiveDryingPresets}
-              nozzleTempPresets={effectiveNozzleTempPresets}
-              bedTempPresets={effectiveBedTempPresets}
-              chamberTempPresets={effectiveChamberTempPresets}
-              fanSpeedPresets={effectiveFanSpeedPresets}
-              requirePlateClear={printer.require_plate_clear ?? settings?.require_plate_clear === true}
-              selectionMode={selectionMode}
-              isSelected={selectedPrinterIds.has(printer.id)}
-              onToggleSelect={toggleSelect}
-              onOpenCompactCard={openCompactCard}
-            />
-          ))}
+          {sortedPrinters.map(renderPrinterCard)}
         </div>
       )}
 
@@ -1290,6 +1290,13 @@ export function PrintersPage() {
           onAdd={(data) => addMutation.mutate(data)}
           isSaving={addMutation.isPending}
           existingSerials={printers?.map(p => p.serial_number) || []}
+          allowBambu={canAddBambu}
+          betaProviders={allowedBetaProviders}
+          onPreviewAdded={() => {
+            void queryClient.invalidateQueries({ queryKey: printerOverviewKey });
+            void queryClient.invalidateQueries({ queryKey: ['printer-scope-options'] });
+            void queryClient.invalidateQueries({ queryKey: rawGcodeTargetsKey });
+          }}
         />
       )}
 

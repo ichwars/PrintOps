@@ -161,6 +161,9 @@ class ColorSubstitution(BaseModel):
 
 class PrintQueueItemResponse(BaseModel):
     id: int
+    raw_gcode_staged: bool = False
+    raw_gcode_phase: str | None = None
+    raw_gcode_dispatch_available: bool = False
     printer_id: int | None  # None = unassigned
     target_model: str | None = None  # Target printer model for model-based assignment
     target_location: str | None = None  # Target location filter for model-based assignment

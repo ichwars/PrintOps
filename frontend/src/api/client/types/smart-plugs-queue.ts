@@ -318,6 +318,9 @@ export interface PrintQueueHistoryResponse {
 }
 
 export interface PrintQueueItem {
+  raw_gcode_staged?: boolean;
+  raw_gcode_phase?: string | null;
+  raw_gcode_dispatch_available?: boolean;
   confirm_outcome?: boolean;
   expected_parts?: number | null;
   id: number;

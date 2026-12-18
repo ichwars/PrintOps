@@ -56,6 +56,9 @@ const dryer = {
 
 function useDeviceHandlers() {
   server.use(
+    http.get('/api/v1/printers/costs', () => HttpResponse.json({
+      printers: [{ ...printer, provider: 'bambu' }], beta_providers: [],
+    })),
     http.get('/api/v1/printers/', () => HttpResponse.json([printer])),
     http.get('/api/v1/equipment/', () => HttpResponse.json([dryer])),
   );
@@ -91,7 +94,7 @@ describe('DeviceManagement cards', () => {
     expect(container.querySelector('.bg-bambu-orange')).toBeNull();
   });
 
-  it('opens and closes both inline add forms without submitting', async () => {
+  it('opens the shared app-locale printer dialog and the German dryer form without submitting', async () => {
     useDeviceHandlers();
     const user = userEvent.setup();
     render(
@@ -101,10 +104,14 @@ describe('DeviceManagement cards', () => {
       </>,
     );
 
+    // The card labels follow the requested locale; the shared add-printer
+    // dialog is the one from the printers page and follows the app locale
+    // (English in tests).
     await user.click(await screen.findByRole('button', { name: 'Drucker hinzufügen' }));
-    expect(screen.getByLabelText('Seriennummer')).toBeInTheDocument();
-    await user.click(screen.getAllByRole('button', { name: 'Abbrechen' })[0]);
-    expect(screen.queryByLabelText('Seriennummer')).not.toBeInTheDocument();
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByPlaceholderText('01P00A000000000')).toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Trockner hinzufügen' }));
     expect(screen.getByLabelText('Bezeichnung')).toBeInTheDocument();
@@ -112,59 +119,83 @@ describe('DeviceManagement cards', () => {
     expect(screen.queryByLabelText('Bezeichnung')).not.toBeInTheDocument();
   });
 
-  it('keeps the selected printer model on a connection error and sends it again on retry', async () => {
+  it('keeps the printer dialog open and reports the failed connection on a rejected add', async () => {
     useDeviceHandlers();
-    const submissions: unknown[] = [];
+    const submissions: Record<string, unknown>[] = [];
     server.use(
+      http.post('/api/v1/printers/diagnostic', () => HttpResponse.json({
+        printer_id: null,
+        ip_address: '192.0.2.1',
+        overall: 'ok',
+        checks: [],
+      })),
       http.post('/api/v1/printers/', async ({ request }) => {
-        submissions.push(await request.json());
-        if (submissions.length === 1) {
-          return HttpResponse.json({
-            detail: { code: 'printer_connection_failed', message: 'MQTT probe failed' },
-          }, { status: 400 });
-        }
-        return HttpResponse.json(printer);
+        submissions.push(await request.json() as Record<string, unknown>);
+        return HttpResponse.json({
+          detail: { code: 'printer_connection_failed', message: 'MQTT probe failed' },
+        }, { status: 400 });
       }),
     );
     const user = userEvent.setup();
     render(<PrinterManagementCard locale="de-DE" />);
 
     await user.click(await screen.findByRole('button', { name: 'Drucker hinzufügen' }));
-    await user.type(screen.getByLabelText('Bezeichnung'), 'Testdrucker');
-    await user.type(screen.getByLabelText('Seriennummer'), 'TESTP2S00000001');
-    await user.type(screen.getByLabelText('IP / Hostname'), '192.0.2.1');
-    await user.type(screen.getByLabelText('Zugriffscode'), 'testcode');
+    const dialog = within(screen.getByRole('dialog'));
+    await user.type(dialog.getByPlaceholderText('My Printer'), 'Testdrucker');
+    await user.type(dialog.getByPlaceholderText('192.168.1.100 or printer.local'), '192.0.2.1');
+    await user.type(dialog.getByPlaceholderText('01P00A000000000'), 'TESTP2S00000001');
+    await user.type(dialog.getByPlaceholderText('From printer settings'), 'testcode');
+    await user.click(dialog.getByRole('button', { name: 'Add Printer' }));
 
-    const save = screen.getByRole('button', { name: 'Drucker speichern' });
-    const model = screen.getByRole('combobox', { name: 'Modell (optional)' });
-    expect(save).toBeEnabled();
-
-    await user.click(model);
-    await user.click(screen.getByRole('option', { name: 'H2C', exact: true }));
-    expect(save).toBeDisabled();
-    await user.click(screen.getByRole('combobox', { name: /Modellcode/i }));
-    await user.click(screen.getByRole('option', { name: 'O1C', exact: true }));
-    expect(save).toBeEnabled();
-
-    await user.click(model);
-    await user.click(screen.getByRole('option', { name: 'P2S', exact: true }));
-    expect(screen.queryByRole('combobox', { name: /Modellcode/i })).not.toBeInTheDocument();
-    await user.click(save);
-    expect(await screen.findByRole('alert')).toHaveTextContent('Prüfen Sie IP-Adresse, Seriennummer und Zugangscode.');
-    expect(screen.getByLabelText('Bezeichnung')).toHaveValue('Testdrucker');
-    expect(model).toHaveTextContent('P2S');
-
-    await user.click(save);
-    await waitFor(() => expect(screen.queryByLabelText('Seriennummer')).not.toBeInTheDocument());
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(submissions).toHaveLength(2);
-    for (const submission of submissions) {
-      expect(submission).toMatchObject({ model: 'P2S' });
-      expect(submission).not.toHaveProperty('model_code');
-    }
+    await waitFor(() => expect(submissions).toHaveLength(1));
+    expect(submissions[0]).toMatchObject({
+      name: 'Testdrucker',
+      serial_number: 'TESTP2S00000001',
+      ip_address: '192.0.2.1',
+    });
+    // The dialog stays open so the operator can correct the input, and the
+    // toast uses the locale of the card for this exact error code.
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(await screen.findByText(/Keine Verbindung zum Drucker möglich/)).toBeInTheDocument();
   });
 
-  it('renders Dutch device labels and accessible add forms using the requested locale', async () => {
+  it('lists Beta printers with costs and opens the same provider and model selection', async () => {
+    useDeviceHandlers();
+    const update: unknown[] = [];
+    const preview = { ...printer, id: 8, provider: 'prusalink', name: 'Prusa Simulator', model: 'Prusa MK4S' };
+    server.use(
+      http.get('/api/v1/printers/costs', () => HttpResponse.json({
+        printers: [{ ...printer, provider: 'bambu' }, preview],
+        beta_providers: ['moonraker', 'prusalink', 'octoprint'],
+      })),
+      http.patch('/api/v1/printers/8/costs', async ({ request }) => {
+        update.push(await request.json());
+        return HttpResponse.json(preview);
+      }),
+    );
+    const user = userEvent.setup();
+    render(<PrinterManagementCard locale="de-DE" />);
+
+    const costCard = within((await screen.findByRole('heading', { name: 'Prusa Simulator' })).closest('article')!);
+    expect(costCard.getByText('Prusa MK4S · PrusaLink')).toBeInTheDocument();
+    const hours = costCard.getByLabelText('Betriebsstunden/Jahr');
+    await user.clear(hours);
+    await user.type(hours, '900');
+    await user.click(costCard.getByRole('button', { name: 'Kostenwerte speichern' }));
+    await waitFor(() => expect(update).toEqual([expect.objectContaining({ annual_hours: '900' })]));
+
+    await user.click(screen.getByRole('button', { name: 'Drucker hinzufügen' }));
+    const dialog = within(screen.getByRole('dialog'));
+    await user.click(dialog.getByRole('combobox', { name: 'Connection type' }));
+    for (const provider of ['Bambu Lab', 'Moonraker', 'PrusaLink', 'OctoPrint']) {
+      expect(screen.getByRole('option', { name: provider, exact: true })).toBeVisible();
+    }
+    await user.click(screen.getByRole('option', { name: 'PrusaLink' }));
+    await user.type(dialog.getByRole('combobox', { name: 'Model (optional)' }), 'mk4s');
+    expect(screen.getByRole('option', { name: 'Prusa MK4S' })).toBeVisible();
+  });
+
+  it('renders Dutch device labels and keeps the shared add-printer dialog in the app locale', async () => {
     useDeviceHandlers();
     const user = userEvent.setup();
     render(
@@ -181,12 +212,12 @@ describe('DeviceManagement cards', () => {
     expect(screen.getAllByText('Uurtarief')).toHaveLength(2);
     expect(screen.getByRole('button', { name: 'Droger bewerken' })).toBeInTheDocument();
 
+    // The card is Dutch; the shared add-printer dialog keeps the app locale
+    // (English in tests), so its labels are asserted in English on purpose.
     await user.click(screen.getByRole('button', { name: 'Printer toevoegen' }));
-    expect(screen.getByLabelText('Serienummer')).toBeInTheDocument();
-    expect(screen.getByLabelText('IP / hostnaam')).toBeInTheDocument();
-    expect(screen.getByLabelText('Toegangscode')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Printer opslaan' })).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Annuleren' }));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByPlaceholderText('01P00A000000000')).toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'Cancel' }));
 
     await user.click(screen.getByRole('button', { name: 'Droger toevoegen' }));
     const dryerCard = within(screen.getByRole('heading', { name: 'Drogers' }).closest('section')!);

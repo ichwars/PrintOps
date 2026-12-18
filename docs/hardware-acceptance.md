@@ -11,6 +11,19 @@ Die Bewertung bezieht sich auf den integrierten Stand `4d8db877` und die
 Akzeptanzkriterien der unten verlinkten Issues. Sie ist keine Behauptung über
 erfolgreich ausgeführte Druck-, Heiz- oder Trocknungsversuche.
 
+## Geltungsbereich der Mehrdrucker-Beta
+
+Für die lokalen Anbindungen Moonraker, PrusaLink und OctoPrint wird **keine
+physische Geräteabnahme** durchgeführt, weil kein Contributor ein
+Referenzgerät besitzt. Maßgeblich ist dort die Softwareabnahme: Simulatorläufe,
+Integrationstests, Produktionscontainerprüfung, Sicherheits- und
+Migrationsprüfungen sowie die Rückkehrprobe auf SQLite und PostgreSQL 16. Die
+Abschnitte zu Moonraker und zu den weiteren Beta-Adaptern unten halten fest,
+welche Beobachtung am realen Gerät damit fehlt. Die Einträge **BLOCKED** und
+„nicht durchgeführt“ in der Abnahmematrix betreffen die Bambu-Gerätelinien und
+bleiben unverändert. Das Restrisiko steht in der
+[WP5-Softwareabnahme](../specs/001-multi-printer-beta/wp5-software-acceptance.md#restrisiko-ohne-geräteabnahme).
+
 ## Abnahmematrix
 
 | Issue | Erfüllte Software-Kriterien | Geräte-Nachweis | Entscheidung |
@@ -26,6 +39,10 @@ Für #147 ist die geplante Freigabe strenger als die allgemeine Anzeige
 eine gültige vierteilige Version und ein in der aktuellen Verbindung tatsächlich
 gemeldetes Heiz-AMS sind erforderlich. Eine erfolgreiche Veröffentlichung oder
 ein positives Command-Receipt erfüllt weder „Trocknung läuft“ noch „Druck läuft“.
+
+## Moonraker WP2
+
+Die [WP2-Abnahme](../specs/001-multi-printer-beta/wp2-acceptance.md) zum Beta-Branch verwendet den P2S als Bambu-Referenz. Die Softwareprobe läuft mit simuliertem P2S-Status und neun lokalen HTTP-Quellen. Eine Geräteabnahme findet für diese Beta nicht statt, weil kein Moonraker-Referenzgerät verfügbar ist. Reale Mischbetriebs-, Referenzlauf- und native Kameradaten liegen deshalb nicht vor; die Softwarenachweise stehen in der verlinkten WP2-Seite. [#507](https://github.com/ichwars/PrintOps/issues/507)
 
 ## Exakte Vergleichskonfigurationen
 
@@ -269,3 +286,26 @@ Zusätzlich deckt `backend/tests/postgres/test_issue_149_k_profile_contexts.py`
 die PostgreSQL-Migration ab; hierfür ist die separate isolierte PostgreSQL-
 Testumgebung erforderlich. Datenbank-/Transporttests sind kein Ersatz für die
 in #126, #150 und #149 ausdrücklich geforderten Gerätenachweise.
+
+## Moonraker-Datei- und Auftragsbeta
+
+| Kombination | Im Simulator belegt | Geräteabnahme |
+| --- | --- | --- |
+| Moonraker und Klipper mit einem Werkzeug, Raw-G-Code, festem Slicer-Profil | Upload ohne Autostart, einmaliger Startversand, Zuordnung der Gerätehistorie, Pause, Fortsetzen und Abbruch nur für den passenden aktiven Auftrag | Nicht durchgeführt, da kein Referenzgerät verfügbar ist. Modell, Firmware und Slicer-Profil sind nicht geprüft. |
+| Moonraker und Klipper mit mehreren Werkzeugen oder Materialzuführungen | Strukturprüfung erfasst erkannte abweichende Werkzeugkennungen und weist sie für diese Stufe ab. | Gesperrt. |
+| Lokaler Mischbetrieb des Referenzpaares mit P2S | Separater Software-Probelauf der Statusansicht und isolierte Prüfung der Gerätebefehle. | Nicht durchgeführt, da kein physisches Referenzpaar verfügbar ist. |
+
+Für die voreingestellte Lesevorschau und das Vormerken von Dateien gelten die Schritte in der [Beta-Anleitung](moonraker-beta.md). Eine Übernahme von Schreibfreigaben beim Vollrestore ist unterbunden. Vor jedem Start prüft die Software erneut den Beta-Schalter, die Gerätebindung samt Profil-Hash, die administrative Profilfreigabe und den Quell-Hash. Pause, Fortsetzen und Abbruch prüfen die Gerätebindung; das Fortsetzen verlangt zusätzlich die gültige Profilfreigabe, während Pause und Abbruch auch nach einem Widerruf möglich bleiben, damit ein laufender Auftrag bedienbar ist. Die API-Version wird in der Verbindungsprobe und bei OctoPrint zusätzlich einmal vor dem Upload geprüft, nicht bei jedem Steuerbefehl. Drucker, Firmware, API-Version, Slicer-Profil und Kamerapfad für genau eine getestete Kombination werden für diese Beta nicht erhoben; ein Schreibstart braucht die administrative Profilfreigabe je Gerät.
+
+## Moonraker-Lesevorschau
+
+Der Softwarepfad verwendet simulierte Verbindungen und beobachtet bereit, druckend, veraltet, offline und wieder verbunden. Eine Abnahme an einem realen Moonraker-/Klipper-System findet für diese Beta nicht statt, weil kein Referenzgerät verfügbar ist und die Softwarenachweise maßgeblich sind. Modell, Firmware und API-Version am realen Gerät sind deshalb nicht erfasst. [#507](https://github.com/ichwars/PrintOps/issues/507) [Einrichtung der Vorschau](moonraker-beta.md)
+
+## Weitere Beta-Adapter
+
+| Kombination | Im Adaptertest belegt | Geräteabnahme |
+| --- | --- | --- |
+| PrusaLink über die moderne lokale Buddy-API, USB und Roh-G-Code | Verbindungsprobe, frischer Speicherstatus, Upload ohne Autostart, exakte Dateibytes und Zuordnung über Langname, FAT-Kurzname und Job-ID. Ein weiterhin sichtbares passendes Jobdetail kann den Endzustand belegen. | Nicht durchgeführt, da kein Referenzgerät verfügbar ist. Referenzmodell und Firmware sind nicht geprüft. Ein Abschluss wird nur nach vorheriger Live-Beobachtung erkannt; sonst bleibt der Versuch ungeklärt. `.bgcode` braucht eine eigene Prüfung. [WP6](../specs/001-multi-printer-beta/tasks.md#wp6--prusalink-als-eigene-beta-welle) |
+| OctoPrint über die Kompatibilitäts-API `0.1`, lokale Host-Datei und Roh-G-Code | Versionsprobe, getrennte Herkunft und vollständige Pfade, Dateibytes, dateibezogener Start sowie Ergebnis aus Terminalereignis oder eindeutigem positiven Dateiverlauf. | Nicht durchgeführt, da kein Referenzhost verfügbar ist. Firmware, lokale Rolle, Proxy und geräteweite Bedienbefehle sind nicht geprüft. [WP7](../specs/001-multi-printer-beta/tasks.md#wp7--octoprint-als-eigene-beta-welle) |
+
+Für jede Kombination sind die genaue Firmware, der Serverstand, die Berechtigungen und erreichbare Belege für Beginn und Ende des Drucklaufs die Voraussetzung einer Geräteabnahme. Für diese Beta werden diese Angaben nicht erhoben, weil keine Geräteabnahme stattfindet. Der [Abnahmeplan](../specs/001-multi-printer-beta/quickstart.md#abnahmematrix) enthält die passenden Fälle für einen späteren Lauf.

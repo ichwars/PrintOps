@@ -301,11 +301,13 @@ def load_all_models():
         print_queue,
         printer,
         printer_ha_sensor,
+        printer_preview,
         printer_sensor_history,
         procurement,
         project,
         project_bom,
         project_production,
+        provider_dispatch,
         settings,
         shopping_list,
         slicer_pipeline,
@@ -354,6 +356,7 @@ async def init_db():
         from backend.app.core.postgres_column_types import migrate_postgres_column_types
         from backend.app.core.printer_associations import repair_deleted_printer_associations
         from backend.app.core.printer_maintenance_migration import migrate_printer_maintenance
+        from backend.app.core.printer_provider_migration import backfill_preview_printer_ids
         from backend.app.core.spool_usage_migration import migrate_spool_usage_history
         from backend.app.services.project_lifecycle import repair_project_choices
 
@@ -367,6 +370,7 @@ async def init_db():
         await repair_project_choices(conn)
         await migrate_account_templates(conn)
         await migrate_identity_sequences(conn, Base.metadata)
+        await backfill_preview_printer_ids(conn)
         await migrate_spool_usage_history(conn)
         await migrate_archive_relations(conn, Base.metadata)
         await migrate_auth_timestamps(conn)
@@ -763,6 +767,9 @@ async def run_migrations(conn):
     """
     from sqlalchemy import text
 
+    from backend.app.core.printer_provider_migration import migrate_printer_provider_columns
+
+    await migrate_printer_provider_columns(conn, _safe_execute)
     await _safe_execute(conn, "ALTER TABLE groups ADD COLUMN filament_type_allowlist JSON")
     async with conn.begin_nested():
         await conn.execute(text("DELETE FROM settings WHERE id NOT IN (SELECT MIN(id) FROM settings GROUP BY key)"))
@@ -1044,7 +1051,13 @@ async def run_migrations(conn):
     # Migration: Add quantity column to print_archives for tracking item count
     await _safe_execute(conn, "ALTER TABLE print_archives ADD COLUMN quantity INTEGER DEFAULT 1")
 
-    # Migration: Add manual_start column to print_queue for staged prints
+    # Migration: staged raw jobs bind to their verified provider attempt; manual_start gates them
+    await _safe_execute(conn, "ALTER TABLE print_queue ADD COLUMN raw_gcode_binding JSON")
+    await _safe_execute(conn, "ALTER TABLE print_log_entries ADD COLUMN provider_attempt_id VARCHAR(32)")
+    await _safe_execute(
+        conn,
+        "CREATE UNIQUE INDEX IF NOT EXISTS ux_print_log_provider_attempt ON print_log_entries (provider_attempt_id)",
+    )
     await _safe_execute(conn, "ALTER TABLE print_queue ADD COLUMN manual_start BOOLEAN DEFAULT 0")
 
     await _safe_execute(conn, "ALTER TABLE maintenance_types ADD COLUMN wiki_url VARCHAR(500)")
@@ -1965,7 +1978,7 @@ async def run_migrations(conn):
             "SELECT vp.id AS vp_id, vp.name AS vp_name, p.name AS target_name "
             "FROM virtual_printers vp "
             "JOIN printers p ON vp.target_printer_id = p.id "
-            "WHERE vp.mode != 'proxy' "
+            "WHERE p.provider = 'bambu' AND vp.mode != 'proxy' "
             "  AND (vp.access_code IS NULL OR vp.access_code != p.access_code)"
         )
     )
@@ -1983,6 +1996,7 @@ async def run_migrations(conn):
             "    SELECT access_code FROM printers WHERE printers.id = virtual_printers.target_printer_id"
             ") "
             "WHERE virtual_printers.target_printer_id IS NOT NULL "
+            "  AND virtual_printers.target_printer_id IN (SELECT id FROM printers WHERE provider = 'bambu') "
             "  AND virtual_printers.mode != 'proxy' "
             "  AND (virtual_printers.access_code IS NULL OR virtual_printers.access_code != ("
             "      SELECT access_code FROM printers WHERE printers.id = virtual_printers.target_printer_id"
