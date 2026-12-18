@@ -2746,6 +2746,8 @@ export default {
     noPrintersConfigured: 'Aún no hay impresoras configuradas',
     search: 'Buscar impresoras...',
     noSearchResults: 'Ninguna impresora coincide con su búsqueda o filtros',
+    statusLoadFailed: 'No se pudo cargar el estado de las impresoras.',
+    previewConfigurationUnavailable: 'No se puede acceder a la configuración de vista previa. Las impresoras de vista previa permanecen ocultas.',
     filter: {
       allStatuses: 'Todos los estados',
       allLocations: 'Todas las ubicaciones',

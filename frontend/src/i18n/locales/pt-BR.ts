@@ -2740,6 +2740,8 @@ export default {
     noPrintersConfigured: 'Nenhuma impressora configurada ainda',
     search: 'Pesquisar impressoras...',
     noSearchResults: 'Nenhuma impressora corresponde à sua pesquisa ou filtros',
+    statusLoadFailed: 'Não foi possível carregar o status das impressoras.',
+    previewConfigurationUnavailable: 'A configuração de visualização não está acessível. As impressoras de visualização continuam ocultas.',
     filter: {
       allStatuses: 'Todos os status',
       allLocations: 'Todos os locais',

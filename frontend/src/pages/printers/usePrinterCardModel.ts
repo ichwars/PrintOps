@@ -1282,10 +1282,7 @@ if (shouldHide) {
     return null;
   }
 
-const { image, title, spacing } = printerCardSizes(cardSize);
-const getImageSize = () => image;
-const getTitleSize = () => title;
-const getSpacing = () => spacing;
+const sizes = printerCardSizes(cardSize);
 
 const canDrop = isConnected && status?.state !== 'RUNNING' && status?.state !== 'PAUSE' && hasPermission('printers:control');
 
@@ -1411,7 +1408,7 @@ const footerIconButtonClass = '!h-8 !min-h-8 !w-8 !px-0 !py-0';
     refreshAmsSlotMutation, loadAmsTrayMutation, unloadAmsMutation, plateReferences, trayLayout,
     editingRefLabel, setEditingRefLabel, handleTogglePlateDetection, handleOpenPlateManagement,
     closePlateCheckModal, handleCalibratePlate, handleUpdateRefLabel, handleDeleteRef,
-    handleSaveRoi, getImageSize, getTitleSize, getSpacing,
+    handleSaveRoi, sizes,
     canDrop, handleCardDragEnter, handleCardDragOver, handleCardDragLeave,
     handleCardDrop, handleCardClick, footerActionButtonClass, footerIconButtonClass,
   };

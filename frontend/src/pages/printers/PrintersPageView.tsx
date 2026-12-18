@@ -785,6 +785,9 @@ export function PrintersPage() {
   }, [
     measureToolbar,
     printers?.length,
+    // The filter controls render from the grid, so a later preview load
+    // changes the toolbar width as well.
+    gridPrinters.length,
     availableLocations.length,
     hideDisconnected,
     smartPlugCount,
@@ -792,8 +795,9 @@ export function PrintersPage() {
 
   const renderFilterControls = (inMenu = false) => (
     <>
-      {/* Status filter */}
-      {printers && printers.length > 0 && (
+      {/* Status filter — gated on the rendered grid, so installations that only
+          run beta-provider printers get the filter as well. */}
+      {gridPrinters.length > 0 && (
         <ToolbarDropdown
           value={statusFilter}
           onChange={setStatusFilter}
@@ -810,8 +814,8 @@ export function PrintersPage() {
         />
       )}
 
-      {/* Location filter — only shown when at least one printer has a location */}
-      {printers && printers.length > 0 && availableLocations.length > 0 && (
+      {/* Location filter — only shown when at least one grid printer has a location */}
+      {gridPrinters.length > 0 && availableLocations.length > 0 && (
         <ToolbarDropdown
           value={locationFilter}
           onChange={setLocationFilter}
@@ -1139,7 +1143,10 @@ export function PrintersPage() {
       </div>
 
       {canReadPreview && overview.failed && (
-        <p role="alert" className="mb-4 text-sm text-status-error">{t('moonrakerPreview.errors.generic')}</p>
+        <div role="alert" className="mb-4 space-y-1 text-sm text-status-error">
+          {overview.statusFailed && <p>{t('printers.statusLoadFailed')}</p>}
+          {overview.configurationFailed && <p>{t('printers.previewConfigurationUnavailable')}</p>}
+        </div>
       )}
       {isLoading ? (
         <div className="text-center py-12 text-bambu-gray">{t('common.loading')}</div>

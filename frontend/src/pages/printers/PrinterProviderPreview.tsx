@@ -141,7 +141,7 @@ function PreviewCard({ printer, canViewCamera, onEdit, onRemove, cardSize, viewM
                 <HeaterTemperatureReadings actual={actual ?? undefined} />
               </div>)}
             </div>}
-            {status.error && <p className="mt-2 text-sm text-status-error">{t(`${prefix}.errors.${status.error}`, {
+            {status.error && <p role="alert" className="mt-2 text-sm text-status-error">{t(`${prefix}.errors.${status.error}`, {
               defaultValue: t('moonrakerPreview.errors.generic'),
             })}</p>}
             {showCamera && cameraOpen && <div className="mt-2">
@@ -401,7 +401,9 @@ export function PrinterProviderCard({ printer, canManage, canViewCamera, cardSiz
         title={t('printers.editPrinter')} className="max-w-md">
         <PreviewForm provider={editing.provider} printer={editing} onClose={closeEditor}
           onBusyChange={setEditingBusy} onSaved={(updated) => { setEditing(updated); refresh(); }} />
-        <div className="mt-4"><RawGcodeProfileForm printer={editing} onUpdated={setEditing} /></div>
+        {/* The profile form seeds its fields on mount, so it has to remount
+            when the dialog saves a different model. */}
+        <div className="mt-4"><RawGcodeProfileForm key={`${editing.id}-${editing.model ?? ''}`} printer={editing} onUpdated={setEditing} /></div>
       </Modal>}
       {remove.isError && <p role="alert" className="text-sm text-status-error">{t('moonrakerPreview.errors.generic')}</p>}
       {removing && <ConfirmModal

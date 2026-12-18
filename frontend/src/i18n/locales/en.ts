@@ -2777,6 +2777,8 @@ export default {
     noPrintersConfigured: 'No printers configured yet',
     search: 'Search printers...',
     noSearchResults: 'No printers match your search or filters',
+    statusLoadFailed: 'Printer status could not be loaded.',
+    previewConfigurationUnavailable: 'The preview configuration is not reachable. Preview printers stay hidden.',
     filter: {
       allStatuses: 'All statuses',
       allLocations: 'All locations',

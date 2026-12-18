@@ -2779,6 +2779,8 @@ export default {
     noPrintersConfigured: "Nog geen printers geconfigureerd",
     search: "Printers zoeken...",
     noSearchResults: "Geen printers komen overeen met je zoekopdracht of filters",
+    statusLoadFailed: 'De printerstatus kon niet worden geladen.',
+    previewConfigurationUnavailable: 'De previewconfiguratie is niet bereikbaar. Preview-printers blijven verborgen.',
     filter: {
       allStatuses: "Alle statussen",
       allLocations: "Alle locaties",

@@ -2740,6 +2740,8 @@ export default {
     noPrintersConfigured: '尚未配置打印机',
     search: '搜索打印机...',
     noSearchResults: '没有打印机符合您的搜索或筛选条件',
+    statusLoadFailed: '无法加载打印机状态。',
+    previewConfigurationUnavailable: '无法访问预览配置，预览打印机将保持隐藏。',
     filter: {
       allStatuses: '所有状态',
       allLocations: '所有位置',

@@ -2725,6 +2725,8 @@ export default {
     noPrintersConfigured: '아직 설정된 프린터가 없습니다',
     search: '프린터 검색...',
     noSearchResults: '검색 또는 필터 조건에 맞는 프린터가 없습니다',
+    statusLoadFailed: '프린터 상태를 불러오지 못했습니다.',
+    previewConfigurationUnavailable: '미리보기 구성을 불러올 수 없어 미리보기 프린터가 계속 숨겨져 있습니다.',
     filter: {
       allStatuses: '모든 상태',
       allLocations: '모든 위치'

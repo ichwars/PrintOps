@@ -11,8 +11,12 @@ export function isPreviewPrinter(printer: GridPrinter): printer is PreviewPrinte
 }
 
 export function previewStatusGroup({ status }: PreviewPrinter): PrinterState {
+  // 'connecting' and 'offline' carry no usable observation and can only be
+  // reported as offline. A 'stale' printer still shows its last known job on
+  // the card (progress, filename) next to the "status is stale" hint, so the
+  // summary and sorting must group it by that observation too — otherwise the
+  // header claims the printer is idle while its card reports a running job.
   if (status.freshness === 'connecting' || status.freshness === 'offline') return 'offline';
-  if (status.freshness === 'stale') return 'idle';
   switch (status.observation?.activity) {
     case 'printing': return 'printing';
     case 'paused': return 'paused';

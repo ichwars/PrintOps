@@ -2740,6 +2740,8 @@ export default {
     noPrintersConfigured: '尚未設定印表機',
     search: '搜尋印表機...',
     noSearchResults: '沒有印表機符合您的搜尋或篩選條件',
+    statusLoadFailed: '無法載入印表機狀態。',
+    previewConfigurationUnavailable: '無法連線預覽設定，預覽印表機將保持隱藏。',
     filter: {
       allStatuses: '所有狀態',
       allLocations: '所有位置',

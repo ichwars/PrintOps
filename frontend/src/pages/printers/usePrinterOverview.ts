@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/client';
+import type { PrinterStatus } from '../../api/client';
 import { ApiError, getAuthSessionId } from '../../api/client/core';
 import { previewConfigurationAllKey, previewProviders, printerOverviewKey, printerPreviews } from '../../api/client/printer-previews';
 
@@ -11,7 +12,10 @@ export function usePrinterOverview(printerIds: number[], canRead: boolean) {
     queryKey: configurationKey,
     queryFn: printerPreviews.rawGcodeConfiguration,
     enabled: canRead,
-    refetchInterval: (query) => query.state.data?.enabled ? false : 5000,
+    // Once the beta preview is enabled the flag cannot change without the
+    // settings toggle, which invalidates this key itself. Until then a slow
+    // poll only needs to pick up a change made in another session.
+    refetchInterval: (query) => (query.state.data?.enabled ? false : 60_000),
     retry: false,
   });
   const providers = configuration.data?.providers;
@@ -49,6 +53,12 @@ export function usePrinterOverview(printerIds: number[], canRead: boolean) {
 
   const readBambuStatus = async (id: number) => {
     if (enabled && ids.includes(id)) {
+      // The overview query mirrors every Bambu status into this cache every
+      // 5 s, so a cached entry is at least as fresh as a new bulk request —
+      // reading it first keeps the per-card refetch from pulling the whole
+      // fleet again.
+      const cached = client.getQueryData<PrinterStatus>(['printerStatus', id]);
+      if (cached && getAuthSessionId() === sessionId) return cached;
       try {
         const response = await client.fetchQuery(options);
         const status = response.bambu.find((item) => item.id === id);
@@ -65,6 +75,9 @@ export function usePrinterOverview(printerIds: number[], canRead: boolean) {
     return api.getPrinterStatus(id);
   };
 
+  const configurationFailed = configuration.isError;
+  const statusFailed = overview.isError;
+
   return {
     enabled: enabled && providers?.moonraker === true,
     previews: overview.data?.moonraker,
@@ -72,7 +85,12 @@ export function usePrinterOverview(printerIds: number[], canRead: boolean) {
     prusalinkPreviews: overview.data?.prusalink,
     octoprintEnabled: enabled && providers?.octoprint === true,
     octoprintPreviews: overview.data?.octoprint,
-    failed: overview.isError,
+    // A failing configuration read disables the overview query entirely, so the
+    // error has to be reported here — otherwise preview printers vanish without
+    // any message.
+    failed: configurationFailed || statusFailed,
+    configurationFailed,
+    statusFailed,
     readBambuStatus: enabled ? readBambuStatus : undefined,
   };
 }

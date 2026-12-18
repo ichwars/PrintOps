@@ -2739,6 +2739,8 @@ export default {
     noPrintersConfigured: 'Henüz yapılandırılmış yazıcı yok',
     search: 'Yazıcı ara...',
     noSearchResults: 'Aramanıza veya filtrelerinize uyan yazıcı yok',
+    statusLoadFailed: 'Yazıcı durumu yüklenemedi.',
+    previewConfigurationUnavailable: 'Önizleme yapılandırmasına ulaşılamıyor. Önizleme yazıcıları gizli kalıyor.',
     filter: {
       allStatuses: 'Tüm durumlar',
       allLocations: 'Tüm konumlar',

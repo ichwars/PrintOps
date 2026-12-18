@@ -2740,6 +2740,8 @@ export default {
     noPrintersConfigured: 'Aucune imprimante configurée pour le moment',
     search: 'Rechercher des imprimantes...',
     noSearchResults: 'Aucune imprimante ne correspond à votre recherche ou à vos filtres',
+    statusLoadFailed: "L'état des imprimantes n'a pas pu être chargé.",
+    previewConfigurationUnavailable: "La configuration des aperçus est inaccessible. Les imprimantes d'aperçu restent masquées.",
     filter: {
       allStatuses: 'Tous les statuts',
       allLocations: 'Tous les emplacements',

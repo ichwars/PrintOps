@@ -82,7 +82,7 @@ export function PrinterCard(props: PrinterCardProps) {
     chamberTemperatureMutation, fanSpeedMutation, selectExtruderMutation, chamberLightMutation,
     printSpeedMutation, airductMutation, bedJogMutation, xyJogMutation, extruderJogMutation,
     homeAxesMutation, plateDetectionMutation, maintenanceMutation, objectsData, refreshingSlot,
-    handleTogglePlateDetection, handleOpenPlateManagement, getImageSize, getTitleSize, getSpacing,
+    handleTogglePlateDetection, handleOpenPlateManagement, sizes,
     canDrop, handleCardDragEnter, handleCardDragOver, handleCardDragLeave, handleCardDrop,
     handleCardClick, footerActionButtonClass, footerIconButtonClass, trayLayout,
   } = model;
@@ -152,16 +152,16 @@ return (
       )}
       <PrinterCardScaledContent className={`${cardSize >= 3 ? 'p-5' : ''} flex flex-1 flex-col`}>
         {/* Header */}
-        <div className={getSpacing()}>
+        <div className={sizes.spacing}>
           {/* Top row: Image, Name, Menu */}
           <div className="flex items-start justify-between gap-2">
             <div className="flex items-center gap-3 min-w-0 flex-1">
               {/* Printer Model Image */}
-              <PrinterCardModelImage model={printer.model} className={getImageSize()} />
+              <PrinterCardModelImage model={printer.model} className={sizes.image} />
               <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-2">
-                    <h3 className={`font-semibold text-white ${getTitleSize()}`}>{printer.name}</h3>
+                    <h3 className={`font-semibold text-white ${sizes.title}`}>{printer.name}</h3>
                     {viewMode === 'compact' && <PrinterConnectionIndicator connected={isConnected} failed={statusFailed} errors={status?.hms_errors} compact />}
                   </div>
                   {viewMode === 'compact' && showClearPlateButton && (

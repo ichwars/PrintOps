@@ -2777,6 +2777,8 @@ export default {
     noPrintersConfigured: 'Noch keine Drucker konfiguriert',
     search: 'Drucker suchen...',
     noSearchResults: 'Keine Drucker entsprechen deiner Suche oder deinen Filtern',
+    statusLoadFailed: 'Druckerstatus konnte nicht geladen werden.',
+    previewConfigurationUnavailable: 'Die Vorschau-Konfiguration ist nicht erreichbar. Vorschau-Drucker bleiben ausgeblendet.',
     filter: {
       allStatuses: 'Alle Status',
       allLocations: 'Alle Standorte',

@@ -2740,6 +2740,8 @@ export default {
     noPrintersConfigured: 'Nessuna stampante configurata',
     search: 'Cerca stampanti...',
     noSearchResults: 'Nessuna stampante corrisponde alla tua ricerca o ai tuoi filtri',
+    statusLoadFailed: 'Impossibile caricare lo stato delle stampanti.',
+    previewConfigurationUnavailable: 'Impossibile raggiungere la configurazione delle anteprime. Le stampanti in anteprima restano nascoste.',
     filter: {
       allStatuses: 'Tutti gli stati',
       allLocations: 'Tutti i luoghi',

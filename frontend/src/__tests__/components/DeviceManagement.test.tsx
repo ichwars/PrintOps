@@ -94,7 +94,7 @@ describe('DeviceManagement cards', () => {
     expect(container.querySelector('.bg-bambu-orange')).toBeNull();
   });
 
-  it('opens the standard printer dialog and the dryer form without submitting', async () => {
+  it('opens the shared app-locale printer dialog and the German dryer form without submitting', async () => {
     useDeviceHandlers();
     const user = userEvent.setup();
     render(
@@ -104,6 +104,9 @@ describe('DeviceManagement cards', () => {
       </>,
     );
 
+    // The card labels follow the requested locale; the shared add-printer
+    // dialog is the one from the printers page and follows the app locale
+    // (English in tests).
     await user.click(await screen.findByRole('button', { name: 'Drucker hinzufügen' }));
     const dialog = within(screen.getByRole('dialog'));
     expect(dialog.getByPlaceholderText('01P00A000000000')).toBeInTheDocument();
@@ -114,6 +117,46 @@ describe('DeviceManagement cards', () => {
     expect(screen.getByLabelText('Bezeichnung')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Abbrechen' }));
     expect(screen.queryByLabelText('Bezeichnung')).not.toBeInTheDocument();
+  });
+
+  it('keeps the printer dialog open and reports the failed connection on a rejected add', async () => {
+    useDeviceHandlers();
+    const submissions: Record<string, unknown>[] = [];
+    server.use(
+      http.post('/api/v1/printers/diagnostic', () => HttpResponse.json({
+        printer_id: null,
+        ip_address: '192.0.2.1',
+        overall: 'ok',
+        checks: [],
+      })),
+      http.post('/api/v1/printers/', async ({ request }) => {
+        submissions.push(await request.json() as Record<string, unknown>);
+        return HttpResponse.json({
+          detail: { code: 'printer_connection_failed', message: 'MQTT probe failed' },
+        }, { status: 400 });
+      }),
+    );
+    const user = userEvent.setup();
+    render(<PrinterManagementCard locale="de-DE" />);
+
+    await user.click(await screen.findByRole('button', { name: 'Drucker hinzufügen' }));
+    const dialog = within(screen.getByRole('dialog'));
+    await user.type(dialog.getByPlaceholderText('My Printer'), 'Testdrucker');
+    await user.type(dialog.getByPlaceholderText('192.168.1.100 or printer.local'), '192.0.2.1');
+    await user.type(dialog.getByPlaceholderText('01P00A000000000'), 'TESTP2S00000001');
+    await user.type(dialog.getByPlaceholderText('From printer settings'), 'testcode');
+    await user.click(dialog.getByRole('button', { name: 'Add Printer' }));
+
+    await waitFor(() => expect(submissions).toHaveLength(1));
+    expect(submissions[0]).toMatchObject({
+      name: 'Testdrucker',
+      serial_number: 'TESTP2S00000001',
+      ip_address: '192.0.2.1',
+    });
+    // The dialog stays open so the operator can correct the input, and the
+    // toast uses the locale of the card for this exact error code.
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(await screen.findByText(/Keine Verbindung zum Drucker möglich/)).toBeInTheDocument();
   });
 
   it('lists Beta printers with costs and opens the same provider and model selection', async () => {
@@ -152,7 +195,7 @@ describe('DeviceManagement cards', () => {
     expect(screen.getByRole('option', { name: 'Prusa MK4S' })).toBeVisible();
   });
 
-  it('renders Dutch device labels and accessible add forms using the requested locale', async () => {
+  it('renders Dutch device labels and keeps the shared add-printer dialog in the app locale', async () => {
     useDeviceHandlers();
     const user = userEvent.setup();
     render(
@@ -169,6 +212,8 @@ describe('DeviceManagement cards', () => {
     expect(screen.getAllByText('Uurtarief')).toHaveLength(2);
     expect(screen.getByRole('button', { name: 'Droger bewerken' })).toBeInTheDocument();
 
+    // The card is Dutch; the shared add-printer dialog keeps the app locale
+    // (English in tests), so its labels are asserted in English on purpose.
     await user.click(screen.getByRole('button', { name: 'Printer toevoegen' }));
     const dialog = within(screen.getByRole('dialog'));
     expect(dialog.getByPlaceholderText('01P00A000000000')).toBeInTheDocument();

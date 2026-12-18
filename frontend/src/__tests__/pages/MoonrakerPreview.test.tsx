@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
 import { expect, it, vi } from 'vitest';
-import type { PreviewPrinter } from '../../api/client/printer-previews';
+import { printerOverviewKey, type PreviewPrinter } from '../../api/client/printer-previews';
 import { PrinterProviderBetaSettings } from '../../components/settings/PrinterProviderBetaSettings';
 import { PrinterProviderCard } from '../../pages/printers/PrinterProviderPreview';
 import { AddPrinterModal } from '../../pages/printers/AddPrinterModal';
@@ -73,6 +73,7 @@ it('loads both statuses in one request and exposes the preview configuration act
   expect(screen.getByText(/Status is stale/)).toBeInTheDocument();
   expect(screen.getByText('60%')).toBeInTheDocument();
   expect(screen.getByText('Moonraker could not be reached.')).toBeInTheDocument();
+  expect(screen.getByRole('alert')).toHaveTextContent('Moonraker could not be reached.');
   expect(screen.queryByRole('button', { name: /start print/i })).not.toBeInTheDocument();
   openEditor();
   expect(screen.getByLabelText('API key (optional)')).toHaveValue('');
@@ -271,4 +272,78 @@ it('loads the third provider and Bambu through the same overview request', async
   expect(await screen.findByText('Bambu online')).toBeInTheDocument();
   expect(configurationReads).toBe(1);
   expect(overviewReads).toBe(1);
+});
+
+it('serves card refetches from the mirrored status cache instead of a second bulk read', async () => {
+  let overviewReads = 0;
+  server.use(
+    http.get('/api/v1/printer-previews/configuration', () => HttpResponse.json({ enabled: true, providers: { moonraker: true } })),
+    http.get('/api/v1/bulk/printer-overview', () => {
+      overviewReads++;
+      return HttpResponse.json({ bambu: [{ id: 7, connected: true }], moonraker_enabled: true, moonraker: [] });
+    }),
+  );
+  const queryClient = createTestQueryClient();
+  render(<QueryClientProvider client={queryClient}><OverviewPreview canManage={false} /></QueryClientProvider>);
+  expect(await screen.findByText('Bambu online')).toBeInTheDocument();
+  expect(overviewReads).toBe(1);
+
+  // Mark the overview stale without refetching it: a card refetch would now
+  // have to hit the network if it did not read the mirrored status first.
+  await queryClient.invalidateQueries({ queryKey: printerOverviewKey, refetchType: 'none' });
+  await queryClient.refetchQueries({ queryKey: ['printerStatus', 7] });
+
+  expect(overviewReads).toBe(1);
+  expect(screen.getByText('Bambu online')).toBeInTheDocument();
+});
+
+it('seeds the raw G-code profile form with the model saved in the dialog', async () => {
+  const printer: PreviewPrinter = {
+    ...scopedCameraPrinter,
+    url: 'http://printer.local:7125',
+    model: 'Original model',
+  };
+  server.use(http.patch('/api/v1/printer-previews/52', async ({ request }) => {
+    const update = await request.json() as { model?: string | null };
+    return HttpResponse.json({ ...printer, model: update.model });
+  }));
+
+  render(renderCard(printer));
+  openEditor();
+  const model = screen.getByRole('combobox', { name: /Model/ });
+  fireEvent.change(model, { target: { value: 'mk4s' } });
+  fireEvent.keyDown(model, { key: 'ArrowDown' });
+  fireEvent.keyDown(model, { key: 'Enter' });
+  expect(model).toHaveValue('Prusa MK4S');
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled());
+
+  fireEvent.click(screen.getByRole('button', { name: 'G-code profile' }));
+  const profileForm = screen.getByRole('heading', { name: 'G-code profile' }).closest('form') as HTMLElement;
+  // The form seeds its fields on mount, so it has to remount when the dialog
+  // saves a different model.
+  expect(within(profileForm).getByLabelText(/Slicer printer model/)).toHaveValue('Prusa MK4S');
+});
+
+it('polls the preview configuration at most once a minute while the beta is disabled', async () => {
+  vi.useFakeTimers();
+  try {
+    let configurationReads = 0;
+    server.use(http.get('/api/v1/printer-previews/configuration', () => {
+      configurationReads++;
+      return HttpResponse.json({ enabled: false, providers: { moonraker: false } });
+    }));
+
+    render(<OverviewPreview canManage={false} />);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(configurationReads).toBe(1);
+    // Regression: the flag was re-read every 5 s although the beta settings
+    // toggle invalidates it on its own.
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(configurationReads).toBe(1);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(configurationReads).toBeGreaterThanOrEqual(2);
+  } finally {
+    vi.useRealTimers();
+  }
 });

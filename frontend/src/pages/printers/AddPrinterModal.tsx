@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Checkbox, LegacySelect, Select, TextField } from '../../components/ui';
+import { useModalFocusLifecycle } from '../../hooks/useModalFocusLifecycle';
 import { AlertTriangle, ChevronDown, Search, Loader2, Stethoscope } from 'lucide-react';
 import { api, discoveryApi } from '../../api/client';
 import type { PrinterCreate, DiscoveredPrinter, PrinterDiagnosticResult } from '../../api/client';
@@ -249,14 +250,12 @@ export function AddPrinterModal({
     onClose();
   }, [isSaving, onClose, providerBusy]);
 
-  // Close on Escape key
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') handleClose();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleClose]);
+  // role="dialog" without focus handling leaves keyboard users behind the
+  // overlay; reuse the shared modal lifecycle (initial focus, trap, restore).
+  const { dialogRef, onKeyDown } = useModalFocusLifecycle<HTMLDivElement>({
+    onClose: handleClose,
+    canClose: !isSaving && !providerBusy,
+  });
 
   return (
     <>
@@ -264,7 +263,8 @@ export function AddPrinterModal({
       className="fixed inset-0 bg-black/50 flex items-start sm:items-center justify-center z-50 p-4 overflow-y-auto"
       onClick={handleClose}
     >
-      <Card role="dialog" aria-modal="true" aria-labelledby="add-printer-title"
+      <Card ref={dialogRef} onKeyDown={onKeyDown} tabIndex={-1}
+        role="dialog" aria-modal="true" aria-labelledby="add-printer-title"
         className="w-full max-w-md my-auto max-h-[calc(100vh-2rem)] overflow-y-auto" onClick={(e: React.MouseEvent) => e.stopPropagation()}>
         <CardContent>
           <h2 id="add-printer-title" className="text-xl font-semibold mb-4">{t('printers.addPrinter')}</h2>

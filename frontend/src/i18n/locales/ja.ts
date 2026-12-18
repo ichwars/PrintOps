@@ -2739,6 +2739,8 @@ export default {
     noPrintersConfigured: 'プリンターが設定されていません',
     search: 'プリンターを検索...',
     noSearchResults: '検索またはフィルターに一致するプリンターがありません',
+    statusLoadFailed: 'プリンターのステータスを読み込めませんでした。',
+    previewConfigurationUnavailable: 'プレビュー設定に接続できません。プレビュー対象のプリンターは非表示のままです。',
     filter: {
       allStatuses: 'すべてのステータス',
       allLocations: 'すべての場所',
