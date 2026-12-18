@@ -18,7 +18,7 @@
 | Anforderungen und Arbeitspakete | 22 von 22 Anforderungen sind mindestens einer Aufgabe und einem Abnahmeszenario zugeordnet. Jede Anforderung besitzt mindestens eine direkte Aufgabe/Abnahme-Kette. |
 | Erfolgskriterien | 9 von 9 Kriterien erscheinen in der Abnahmematrix. |
 | Nutzerszenarien | 5 von 5 sind in den Aufgaben referenziert. |
-| Aufgaben und Tests | 28 nummerierte Aufgaben in sieben Paketen. Alle 13 Abnahmeszenarien sind referenziert. |
+| Aufgaben und Tests | 29 nummerierte Aufgaben in sieben Paketen und der gemeinsamen Beta-Abnahme. Alle 13 Abnahmeszenarien sind referenziert. |
 | Widerspruch zwischen Lesemodus und Befehlen | Bereinigt. Beta-Einrichtung und physische Beta-Aktionen benötigen aktivierte Authentifizierung. Lesemodus, Dispatch-Freigabe und Auslauf verhalten sich getrennt. |
 | Sonderfälle der Gerätezuordnung | Fehlende Endevidenz, doppelte Ereignisse, veraltete Historie, unbekannter Verbrauch und ein nativer Parallelbefehl sind ausdrücklich beschrieben. |
 | Projektvorgaben | Issue-Zuordnung, Nachweise, Rechte, Schutz externer Dateien, i18n und Veröffentlichungsdokumentation sind den Arbeitspaketen zugeordnet. |

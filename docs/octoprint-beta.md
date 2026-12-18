@@ -8,6 +8,8 @@ Die Lesevorschau zeigt Zustand, Temperaturen, Dateipfad und Fortschritt, soweit 
 2. Wähle unter **Drucker → Drucker hinzufügen** die Anbindung **OctoPrint**. Gib die vollständige lokale HTTP(S)-Basisadresse einschließlich eines gegebenenfalls eingerichteten Proxy-Pfads ein. Die App prüft die Kompatibilitäts-API `0.1` und verlangt einen zur Statusabfrage berechtigten API-Schlüssel. Teste die Verbindung und speichere den Eintrag. Das optionale Modell lässt sich per Texteingabe suchen oder frei eintragen. Das Gerät erscheint im gemeinsamen Druckerraster.
 3. Weise den Drucker in der Benutzerverwaltung den berechtigten Konten zu. Eine optionale lokale Snapshot- oder MJPEG-Kamera wird am Druckereintrag separat hinterlegt. Für ihren Abruf gelten Druckerzuweisung und Kamera-Leserecht.
 
+**Hinweis zu HTTPS:** PrintOps prüft das Zertifikat der Geräteverbindung ausschließlich gegen den Zertifikatsspeicher des mitgelieferten Pakets certifi. Der Zertifikatsspeicher des Betriebssystems und Zertifikate aus Umgebungsvariablen bleiben unberücksichtigt. Selbstsignierte Druckerzertifikate und Zertifikate einer eigenen Zertifizierungsstelle lehnt PrintOps deshalb ab; die Vorschau meldet für dieses Gerät einen Verbindungsfehler. Für HTTPS braucht es ein Zertifikat, dem certifi vertraut, üblicherweise über einen lokalen Reverse-Proxy. Im vertrauenswürdigen lokalen Netz bleibt die unverschlüsselte HTTP-Adresse zulässig.
+
 Beim Adresswechsel ist der API-Schlüssel erneut einzugeben. Ein Schlüssel für ein eigenes Konto oder eine eigene Anwendung erleichtert den gezielten Widerruf auf dem Host.
 
 ## Roh-G-Code vormerken

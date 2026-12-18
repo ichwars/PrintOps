@@ -10,7 +10,7 @@
 | WP4 | [#509](https://github.com/ichwars/PrintOps/issues/509) | Wiederanlauf und Abschluss im Simulator geprüft |
 | WP5 | [#510](https://github.com/ichwars/PrintOps/issues/510) | Softwareabnahme läuft. Physische Gerätefreigabe offen |
 | WP6 | [#511](https://github.com/ichwars/PrintOps/issues/511) | Lesevorschau und gemeinsame Roh-G-Code-Warteschlange integriert. Gerätefreigabe offen |
-| WP7 | [#512](https://github.com/ichwars/PrintOps/issues/512) | Geplant |
+| WP7 | [#512](https://github.com/ichwars/PrintOps/issues/512) | Lesevorschau und Roh-G-Code-Warteschlange im Softwarestand integriert. Geräte- und Rückkehrabnahme offen |
 
 WP1 bis WP7 sind separat abnehmbare Einheiten. Vor Beginn eines Pakets vorhandene Issues prüfen und die verantwortliche Person, Abhängigkeiten und Abnahmekriterien festhalten. GitHub-Texte zuerst Deutsch und anschließend Englisch. Labels und Status folgen `CONTRIBUTING.md`. Planungsstand und tatsächlich aktive Umsetzung werden im Issue unterschieden.
 

@@ -8,6 +8,8 @@ Ein lokaler PrusaLink-Drucker bekommt eine gemeinsame PrintOps-Drucker-ID für d
 2. Wähle unter **Drucker → Drucker hinzufügen** die Anbindung **PrusaLink**. Gib die lokale HTTP(S)-Adresse und den API-Schlüssel des Druckers ein. Teste die Verbindung und speichere den Eintrag. Das optionale Modell lässt sich per Texteingabe suchen oder frei eintragen. Das Gerät erscheint im gemeinsamen Druckerraster.
 3. Weise den Drucker in der Benutzerverwaltung den berechtigten Konten zu. Für eine optionale lokale Snapshot- oder MJPEG-Kamera verwende das Kamerafeld dieses Druckereintrags. Ein Schnappschuss erfordert den Gerätescope und das Kamera-Leserecht.
 
+**Hinweis zu HTTPS:** PrintOps prüft das Zertifikat der Geräteverbindung ausschließlich gegen den Zertifikatsspeicher des mitgelieferten Pakets certifi. Der Zertifikatsspeicher des Betriebssystems und Zertifikate aus Umgebungsvariablen bleiben unberücksichtigt. Selbstsignierte Druckerzertifikate und Zertifikate einer eigenen Zertifizierungsstelle lehnt PrintOps deshalb ab; die Vorschau meldet für dieses Gerät einen Verbindungsfehler. Für HTTPS braucht es ein Zertifikat, dem certifi vertraut, üblicherweise über einen lokalen Reverse-Proxy. Im vertrauenswürdigen lokalen Netz bleibt die unverschlüsselte HTTP-Adresse zulässig.
+
 Die Adresse und der Hinweis auf den hinterlegten Schlüssel stehen Administratoren in der Verwaltung zur Verfügung. Beim Wechsel der Adresse musst du den API-Schlüssel erneut eingeben. Die App-Einrichtung verwendet einen API-Schlüssel für die moderne lokale Schnittstelle.
 
 ## Roh-G-Code vormerken

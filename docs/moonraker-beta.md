@@ -8,7 +8,9 @@ Die Vorschau zeigt lokale Klipper-Drucker in der Druckerübersicht an. Sie umfas
 2. Auf **Drucker → Drucker hinzufügen** die Anbindung **Moonraker** wählen und die Verbindung testen. Trage die lokale HTTP(S)-Adresse von Moonraker ein. Der native HTTP-Port ist häufig 7125. Ein lokaler Reverse-Proxy mit HTTPS und festem Pfad ist ebenfalls möglich. Wenn Moonraker einen API-Schlüssel verlangt, trage ihn im separaten Formularfeld ein. Das optionale Modell lässt sich per Texteingabe suchen oder frei eintragen. Das Gerät erscheint im gemeinsamen Druckerraster.
 3. Bei sichtbarem Status die Angaben mit der Geräteoberfläche vergleichen. Ein erreichbarer Moonraker-Server kann einen noch nicht betriebsbereiten Klipper melden.
 
-Geräte erhalten eine feste PrintOps-Drucker-ID. Beim Upgrade werden bestehende Einträge aus der ersten Vorschau automatisch in die gemeinsame ID-Vergabe übernommen. Ein vorher genutzter Schalter `ENABLE_MOONRAKER_BETA` wird durch die Einstellung in der App ersetzt.
+**Hinweis zu HTTPS:** PrintOps prüft das Zertifikat der Geräteverbindung ausschließlich gegen den Zertifikatsspeicher des mitgelieferten Pakets certifi. Der Zertifikatsspeicher des Betriebssystems und Zertifikate aus Umgebungsvariablen bleiben unberücksichtigt. Selbstsignierte Druckerzertifikate und Zertifikate einer eigenen Zertifizierungsstelle lehnt PrintOps deshalb ab; die Vorschau meldet für dieses Gerät einen Verbindungsfehler. Für HTTPS braucht es ein Zertifikat, dem certifi vertraut, üblicherweise über einen lokalen Reverse-Proxy. Im vertrauenswürdigen lokalen Netz bleibt die unverschlüsselte HTTP-Adresse zulässig.
+
+Geräte erhalten eine feste PrintOps-Drucker-ID. Beim Upgrade werden bestehende Einträge aus der ersten Vorschau automatisch in die gemeinsame ID-Vergabe übernommen.
 
 ## Gerätezugriff
 
