@@ -12,12 +12,33 @@
  * a continuous visual indicator while a long slice is running. The toast
  * is replaced by a transient success/error toast on terminal state.
  */
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
 import { api, type SliceJobProgress, type SliceJobState, type SliceJobStatus } from '../api/client';
 import { useToast } from './ToastContext';
 import { AlertModal } from '../components/AlertModal';
+import { useAuth } from './AuthContext';
+
+const PrintModal = lazy(() => import('../components/PrintModal').then(({ PrintModal }) => ({ default: PrintModal })));
+
+type SlicePrintTarget = { archiveId: number; libraryFileId?: never; name: string }
+  | { archiveId?: never; libraryFileId: number; name: string };
+
+function printTargetFor(state: SliceJobState, can: ReturnType<typeof useAuth>['hasPermission']): SlicePrintTarget | null {
+  const result = state.result;
+  if (!result || !can('queue:create')) return null;
+  if (state.kind === 'archive' && 'archive_id' in result && result.archive_id > 0) {
+    const canRead = can('archives:read') || can('archives:read_own') || can('archives:read_all');
+    const canReprint = can('archives:reprint_own') || can('archives:reprint_all');
+    return canRead && canReprint ? { archiveId: result.archive_id, name: result.name } : null;
+  }
+  if (state.kind === 'library_file' && 'library_file_id' in result && result.library_file_id > 0) {
+    const canRead = can('library:read') || can('library:read_own') || can('library:read_all');
+    return canRead ? { libraryFileId: result.library_file_id, name: result.name } : null;
+  }
+  return null;
+}
 
 interface TrackedJob {
   id: number;
@@ -66,7 +87,11 @@ function formatElapsed(seconds: number): string {
 export function SliceJobTrackerProvider({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
   const { showToast, showPersistentToast, dismissToast } = useToast();
+  const { hasPermission, user } = useAuth();
+  const auth = useRef({ hasPermission, userId: user?.id });
+  auth.current = { hasPermission, userId: user?.id };
   const queryClient = useQueryClient();
+  const [printTarget, setPrintTarget] = useState<SlicePrintTarget | null>(null);
   const [activeJobs, setActiveJobs] = useState<TrackedJob[]>([]);
   // A failed slice surfaces as an acknowledge-only modal, not a toast: the
   // slicer's reason (e.g. "objects over the bed boundary") is actionable and
@@ -183,10 +208,17 @@ export function SliceJobTrackerProvider({ children }: { children: ReactNode }) {
         // firing on essentially every slice (3MF inputs trigger the
         // embedded-settings fallback as a normal path) and just added
         // noise — see the trailing yellow toast complaint, removed.
-        showToast(
-          t('slice.completedToast', 'Sliced {{name}}', { name: prettifyFilename(job.sourceName) }),
-          'success',
-        );
+        const message = t('slice.completedToast', 'Sliced {{name}}', { name: prettifyFilename(job.sourceName) });
+        const callerId = auth.current.userId;
+        const target = printTargetFor(state, auth.current.hasPermission);
+        showToast(message, 'success', target ? {
+          label: t('slice.addToQueue'),
+          onClick: () => {
+            if (callerId === auth.current.userId) {
+              setPrintTarget(printTargetFor(state, auth.current.hasPermission));
+            }
+          },
+        } : undefined);
       } else if (state.status === 'failed') {
         setSliceError({
           name: prettifyFilename(job.sourceName),
@@ -255,6 +287,19 @@ export function SliceJobTrackerProvider({ children }: { children: ReactNode }) {
   return (
     <SliceJobTrackerContext.Provider value={{ trackJob, activeJobs }}>
       {children}
+      {printTarget && (
+        <Suspense fallback={null}>
+          <PrintModal
+            key={printTarget.archiveId ? `archive-${printTarget.archiveId}` : `library-${printTarget.libraryFileId}`}
+            mode="create"
+            archiveId={printTarget.archiveId}
+            libraryFileId={printTarget.libraryFileId}
+            archiveName={prettifyFilename(printTarget.name)}
+            onClose={() => setPrintTarget(null)}
+            onSuccess={() => setPrintTarget(null)}
+          />
+        </Suspense>
+      )}
       {sliceError && (
         <AlertModal
           title={t('slice.failedTitle')}

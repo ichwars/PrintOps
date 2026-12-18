@@ -19,7 +19,7 @@
     "express": "^5.1.0",
     "multer": "^2.5.0",
     "swagger-ui-express": "^5.0.1",
-    "unzipper": "^0.12.3"
+    "unzipper": "^0.12.5"
   },
   "type": "module",
   "overrides": {

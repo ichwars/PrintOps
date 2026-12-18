@@ -281,6 +281,20 @@ describe('Slicer download URLs', () => {
 
     expect(path).toBe('/api/v1/library/files/12/dl/token-abc/folder_model_bad_name.3mf');
   });
+  it.each([
+    ['bracket.stl', 'stl', 'bracket.stl'],
+    ['bracket.stl', undefined, 'bracket.stl'],
+    ['Housing.STEP', 'step', 'Housing.STEP'],
+    ['Housing.stp', 'step', 'Housing.stp'],
+    ['Bracket v2', 'stl', 'Bracket%20v2.stl'],
+    ['Fixture', 'step', 'Fixture.step'],
+    ['Statue', 'gcode.3mf', 'Statue.3mf'],
+    ['model.gcode.3mf', '3mf', 'model.gcode.3mf'],
+  ])('uses the supported extension for %s (%s)', (name, type, expected) => {
+    expect(api.getLibrarySlicerDownloadUrl(12, 'token-abc', name, type)).toBe(
+      `/api/v1/library/files/12/dl/token-abc/${expected}`,
+    );
+  });
 });
 
 describe('FormData requests include auth header', () => {

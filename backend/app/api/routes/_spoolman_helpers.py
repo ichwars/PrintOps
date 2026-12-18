@@ -19,6 +19,7 @@ from backend.app.services.spoolman import BAMBU_WEIGHT_USED_BASELINE_KEY
 from backend.app.services.spoolman_costs import cost_per_kg_from_spoolman_full_price, spoolman_usage_cost
 from backend.app.services.spoolman_weights import spoolman_net_weight, spoolman_price_weight, spoolman_tare
 from backend.app.utils.local_time import to_naive_utc
+from backend.app.utils.spoolman_filament_name import split_spoolman_filament_name
 
 logger = logging.getLogger(__name__)
 
@@ -82,6 +83,7 @@ class NormalizedFilament(TypedDict):
     id: int
     name: str
     material: str | None
+    subtype: str | None
     color_hex: str | None
     color_name: str | None
     weight: int | None
@@ -235,13 +237,9 @@ def _map_spoolman_spool(spool: dict) -> MappedSpoolFields:
     if tray_uuid is None and _raw_tag_is_hex and len(raw_tag) == 32:
         tray_uuid = raw_tag
 
-    # Subtype = filament name with material prefix stripped
     material: str = (filament.get("material") or "").strip()
     filament_name: str = (filament.get("name") or "").strip()
-    if material and filament_name.upper().startswith(material.upper()):
-        subtype: str | None = filament_name[len(material) :].strip() or None
-    else:
-        subtype = filament_name or None
+    subtype, name_color = split_spoolman_filament_name(material, filament_name)
 
     # Colour: validate as 6-char hex; fall back to neutral grey for invalid values
     raw_color = (filament.get("color_hex") or "").upper().removeprefix("#")
@@ -292,14 +290,16 @@ def _map_spoolman_spool(spool: dict) -> MappedSpoolFields:
     #   2. filament.color_name (forward-compat — picks up the value if a
     #      future Spoolman release adds the field, or if an admin populated
     #      it via a custom extra-field they registered themselves)
-    #   3. subtype (synth fallback so the inventory list isn't a sea of
+    #   3. the colour from a product name, unless the canonical field was cleared
+    #   4. subtype (synth fallback so the inventory list isn't a sea of
     #      "Unknown color" entries on installs with neither field set)
     #
     # color_name_is_synthesized = True only when we fell back to subtype.
     # The edit form uses it to leave the input blank, so the user doesn't
     # round-trip the synth value back as if they had set it.
     extra_color_name = _extract_extra_str(extra, "bambu_color_name") or None
-    stored_color_name = extra_color_name or (filament.get("color_name") or None)
+    explicitly_cleared = extra.get("bambu_color_name") in ("", '""')
+    stored_color_name = extra_color_name or filament.get("color_name") or (None if explicitly_cleared else name_color)
     color_name: str | None = stored_color_name or subtype or None
     color_name_is_synthesized: bool = stored_color_name is None and color_name is not None
 

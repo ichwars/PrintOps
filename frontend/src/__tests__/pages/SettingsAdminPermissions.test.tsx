@@ -1,4 +1,4 @@
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
@@ -7,6 +7,9 @@ import { SettingsPage } from '../../pages/SettingsPage';
 import { server } from '../mocks/server';
 import { render } from '../utils';
 
+beforeAll(() => {
+  Element.prototype.scrollIntoView = vi.fn();
+});
 afterEach(() => setAuthToken(null));
 
 it('saves an ordinary edit without resubmitting administrator settings', async () => {
@@ -47,5 +50,32 @@ it('saves an ordinary edit without resubmitting administrator settings', async (
   expect(writes[0].show_sponsor_prompts).toBe(false);
   for (const key of ['external_url', 'local_login_enabled', 'session_max_hours', 'prometheus_enabled', 'prometheus_token']) {
     expect(writes[0]).not.toHaveProperty(key);
+  }
+});
+
+it.each([false, true])('reflects administrator-only user and group writes (administrator: %s)', async (isAdmin) => {
+  window.history.replaceState({}, '', '/settings?tab=users');
+  setAuthToken('test-token', 'session');
+  server.use(
+    http.get('/api/v1/auth/status', () => HttpResponse.json({ auth_enabled: true, requires_setup: false })),
+    http.get('/api/v1/auth/me', () => HttpResponse.json({
+      id: 1, username: 'operator', is_admin: isAdmin, groups: [],
+      permissions: ['settings:read', 'users:read', 'users:update', 'groups:read', 'groups:update'],
+    })),
+    http.get('/api/v1/users/', () => HttpResponse.json([
+      { id: 2, username: 'fixture-user', is_active: true, role: 'user', groups: [] },
+    ])),
+    http.get('/api/v1/groups/', () => HttpResponse.json([
+      { id: 3, name: 'fixture-group', is_system: false, permissions: [], user_count: 1 },
+    ])),
+  );
+  render(<SettingsPage />);
+  expect(await screen.findByText('fixture-user')).toBeVisible();
+  expect(await screen.findByText('fixture-group')).toBeVisible();
+
+  for (const name of ['Edit: fixture-user', 'Edit: fixture-group']) {
+    const action = screen.queryByRole('button', { name });
+    if (isAdmin) expect(action).toBeVisible();
+    else expect(action).not.toBeInTheDocument();
   }
 });

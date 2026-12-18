@@ -1,3 +1,4 @@
+import { LABEL_SHEET_CAPACITY as SHEET_CAPACITY, LABEL_TEMPLATE_OPTIONS as TEMPLATE_OPTIONS } from '../utils/labelTemplates';
 import { LabelContentOptions } from "./LabelContentOptions";
 import { LabelSheetLayoutEditor } from "./LabelSheetLayoutEditor";
 import { DEFAULT_SHEET_DRAFT, parseSheetDraft } from "../utils/labelSheetLayout";
@@ -8,6 +9,8 @@ import { useTranslation } from 'react-i18next';
 import { X, Loader2, Printer, CheckSquare, Square, Search } from 'lucide-react';
 import { api, type SpoolLabelTemplate, type InventorySpool, type LabelSheetLayout } from '../api/client';
 import { smallPartsApi, type SmallPart } from '../api/smallParts';
+import { BrotherQLPrint } from './BrotherQLPrint';
+import { brotherQLApi, type BrotherQLSettings } from '../api/client/brother-ql';
 import { Button } from './Button';
 import { useToast } from '../contexts/ToastContext';
 import { getSwatchStyle } from '../utils/colors';
@@ -42,55 +45,8 @@ interface LabelTemplatePickerModalProps {
   initialSelectedIds: number[];
   spoolmanMode?: boolean;
   resourceType?: 'spool' | 'material';
+  brotherQL?: BrotherQLSettings | null;
 }
-
-interface TemplateOption {
-  value: SpoolLabelTemplate;
-  i18nKey: string;
-  fallbackLabel: string;
-  fallbackHint: string;
-}
-
-const TEMPLATE_OPTIONS: TemplateOption[] = [
-  {
-    value: 'ams_holder_74x33',
-    i18nKey: 'amsHolderSmall',
-    fallbackLabel: 'AMS holder — small (74 × 33 mm)',
-    fallbackHint: 'Single label per page; matches the printable label from MakerWorld model 752566 (AMS Filament Label Holder).',
-  },
-  {
-    value: 'ams_holder_75x55',
-    i18nKey: 'amsHolderLarge',
-    fallbackLabel: 'AMS holder — large (75 × 55 mm)',
-    fallbackHint: 'Single label per page; fits the cardstock-insert variant of the AMS Filament Label Holder. Roomy enough for swatch, brand, material, ID, and QR code.',
-  },
-  {
-    value: 'box_40x30',
-    i18nKey: 'box40x30',
-    fallbackLabel: 'Box label (40 × 30 mm)',
-    fallbackHint: 'Single label per page; common DK/Brother roll size, good for filament-bag and storage-bin labels.',
-  },
-  {
-    value: 'box_62x29',
-    i18nKey: 'box',
-    fallbackLabel: 'Box label (62 × 29 mm)',
-    fallbackHint: 'Single label per page; sized for Brother PT/QL and Dymo small labels.',
-  },
-  {
-    value: 'avery_l7160',
-    i18nKey: 'averyL7160',
-    fallbackLabel: 'Avery L7160 — A4 sheet (38.1 × 63.5 mm × 21)',
-    fallbackHint: 'EU sheet stock; 21 labels per A4 page.',
-  },
-  {
-    value: 'avery_5160',
-    i18nKey: 'avery5160',
-    fallbackLabel: 'Avery 5160 — US Letter sheet (25.4 × 66.7 mm × 30)',
-    fallbackHint: 'US sheet stock; 30 labels per Letter page.',
-  },
-];
-
-const SHEET_CAPACITY: Partial<Record<SpoolLabelTemplate, number>> = { avery_l7160: 21, avery_5160: 30 };
 
 function openBlobInNewTab(blob: Blob): void {
   const url = window.URL.createObjectURL(blob);
@@ -216,6 +172,7 @@ export function LabelTemplatePickerModal({
   initialSelectedIds,
   spoolmanMode = false,
   resourceType = 'spool',
+  brotherQL,
 }: LabelTemplatePickerModalProps) {
   const { t } = useTranslation();
   const { showToast } = useToast();
@@ -301,6 +258,12 @@ export function LabelTemplatePickerModal({
 
   const selectedCount = selectedIds.size;
   const noSelection = selectedCount === 0;
+  const printSpools = (length?: number) => brotherQLApi.printSpools(
+    spoolmanMode,
+    sortedItems.filter((item) => selectedIds.has(item.id)).map((item) => item.id),
+    preferences.fields,
+    length,
+  );
 
   function toggleOne(id: number) {
     setSelectedIds((prev) => {
@@ -575,6 +538,12 @@ export function LabelTemplatePickerModal({
 
         <LabelContentOptions source={resourceType === 'material' ? 'small-parts' : spoolmanMode ? 'spoolman' : 'inventory'}
           id={sortedItems.find(item => selectedIds.has(item.id))?.id} preferences={preferences} onChange={setPreferences} sheetLayout={customOpen ? sheetLayout : undefined} />
+
+        {resourceType === 'spool' && brotherQL && (
+          <section aria-label={t('inventory.labels.brotherQL.title')} className="mx-3 my-2 rounded-lg border border-bambu-dark-tertiary p-3">
+            <BrotherQLPrint printer={brotherQL} count={selectedCount} onPrint={printSpools} disabled={pending !== null} />
+          </section>
+        )}
 
         {/* Templates — 2x2 grid on >= sm so all 4 plus the Cancel footer fit
             inside max-h-[90vh] even when browser chrome eats into the viewport

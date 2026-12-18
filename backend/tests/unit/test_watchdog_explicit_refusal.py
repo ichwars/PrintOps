@@ -58,6 +58,9 @@ async def test_an_explicit_refusal_in_either_phase_never_forces_a_reconnect(db_s
     client.force_reconnect_stale_session.assert_not_called()
     async with db_session() as db:
         item = await db.get(PrintQueueItem, 1)
-        assert item.status == ("failed" if kind == "developer_mode" else "pending")
+        assert item.status == "failed"
+        assert item.dispatch_attempts == 0
         if kind == "developer_mode":
             assert "Developer Mode" in item.error_message
+        else:
+            assert item.error_message == "refused"

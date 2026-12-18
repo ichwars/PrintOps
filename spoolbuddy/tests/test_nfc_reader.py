@@ -212,3 +212,79 @@ class TestCapacityRefusal:
     def test_an_unread_cc_proves_nothing(self):
         assert capacity_refusal(None, 500) is None
         assert capacity_refusal(b"\xe1", 500) is None
+
+
+class TestReadNtagOnScan:
+    UID = bytes.fromhex("04A1B2C3D4E5F6")
+
+    def _reader(self, sak=0x00):
+        reader = NFCReader.__new__(NFCReader)
+        reader._state = NFCState.IDLE
+        reader._current_uid = None
+        reader._current_sak = None
+        reader._miss_count = 0
+        reader._ok = True
+        reader._error_count = 0
+        reader._poll_count = 0
+        reader._last_status_log = 0.0
+        reader._init_rf = MagicMock()
+        reader._nfc = MagicMock()
+        reader._nfc.activate_type_a.return_value = (self.UID, sak)
+        reader._nfc.reactivate_card.return_value = (self.UID, sak)
+        return reader, reader._nfc
+
+    def test_reads_bounded_ntag216_data_with_overlapping_last_window(self):
+        reader, nfc = self._reader()
+        raw = (b"\x03\x04\xd1\x01\x00T\xfe" + bytes(range(256)) * 4)[:872]
+        cc = bytes([0xE1, 0x10, 0x6D, 0x00])
+
+        def read_pages(start_page, num_pages):
+            if start_page == 3:
+                return cc
+            assert num_pages % 4 == 0
+            offset = (start_page - 4) * 4
+            assert 0 <= offset < offset + num_pages * 4 <= len(raw)
+            return raw[offset : offset + num_pages * 4]
+
+        nfc.ntag_read_pages.side_effect = read_pages
+        event, data = reader.poll()
+        assert event == "tag_detected"
+        assert data["tag_uid"] == self.UID.hex().upper()
+        assert data["ndef_hex"] == raw.hex()
+        assert nfc.ntag_read_pages.call_args_list[-1].kwargs == {"start_page": 218, "num_pages": 4}
+        nfc.reactivate_card.assert_called_once()
+        nfc.ntag_write_pages.assert_not_called()
+
+    def test_blank_ntag_still_reports_uid_and_user_data(self):
+        reader, nfc = self._reader()
+        raw = b"\x03\x00\xfe" + bytes(141)
+        nfc.ntag_read_pages.side_effect = [bytes([0xE1, 0x10, 0x12, 0x00]), raw]
+        event, data = reader.poll()
+        assert event == "tag_detected"
+        assert data["ndef_hex"] == raw.hex()
+        assert data["tag_type"] == "ntag"
+
+    def test_unavailable_bad_or_swapped_tag_preserves_uid_only_scan(self):
+        good_cc = bytes([0xE1, 0x10, 0x12, 0x00])
+        for packets, reselected in (
+            ([None], (self.UID, 0x00)),
+            ([bytes([0xE1, 0x10, 0xFF, 0x00])], (self.UID, 0x00)),
+            ([bytes([0xE1, 0x10, 0x12, 0xF0])], (self.UID, 0x00)),
+            ([good_cc, b"\x03\x00"], (self.UID, 0x00)),
+            ([good_cc, bytes(144)], (b"other", 0x00)),
+        ):
+            reader, nfc = self._reader()
+            nfc.ntag_read_pages.side_effect = packets
+            nfc.reactivate_card.return_value = reselected
+            event, data = reader.poll()
+            assert event == "tag_detected" and data["tag_uid"] == self.UID.hex().upper()
+            assert "ndef_hex" not in data
+
+    def test_mifare_classic_stays_on_its_existing_read_path(self):
+        reader, nfc = self._reader(sak=0x08)
+        nfc.read_bambu_tag.return_value = None
+        event, data = reader.poll()
+        assert event == "tag_detected" and data["tag_type"] == "mifare_classic"
+        assert "ndef_hex" not in data
+        nfc.read_bambu_tag.assert_called_once_with(self.UID)
+        nfc.ntag_read_pages.assert_not_called()

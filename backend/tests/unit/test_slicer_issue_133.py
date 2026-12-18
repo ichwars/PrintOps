@@ -11,7 +11,7 @@ from backend.app.api.routes import slicer_presets as sp
 from backend.app.api.routes.library import _run_slicer_with_fallback
 from backend.app.schemas.slicer import PresetRef, SliceRequest
 from backend.app.services.slice_output_check import slicer_output_error
-from backend.app.services.slicer_profile_patch import patch_filament_colours
+from backend.app.services.slicer_profile_patch import patch_filament_profiles
 from backend.app.utils.archive_budget import ArchiveBudgetError
 
 pytestmark = pytest.mark.unit
@@ -86,7 +86,7 @@ class TestFilamentColours:
             json.dumps({"name": "PLA", "type": "filament"}),
             json.dumps({"name": "PETG", "type": "filament"}),
         ]
-        patched = patch_filament_colours(profiles, ["#112233", "#AABBCC"], b"")
+        patched = patch_filament_profiles(profiles, ["#112233", "#AABBCC"], b"")
 
         assert [json.loads(profile)["filament_colour"] for profile in patched] == [
             ["#112233"],
@@ -95,7 +95,7 @@ class TestFilamentColours:
 
     def test_source_plate_colour_is_the_fallback_for_older_clients(self):
         source = _3mf({"filament_type": ["PLA"], "filament_colour": ["#ABCDEF"]})
-        patched = patch_filament_colours([json.dumps({"name": "PLA"})], [], source)
+        patched = patch_filament_profiles([json.dumps({"name": "PLA"})], [], source)
         assert json.loads(patched[0])["filament_colour"] == ["#ABCDEF"]
 
 

@@ -1,11 +1,12 @@
 from datetime import datetime
 
-from sqlalchemy import JSON, Boolean, CheckConstraint, DateTime, Float, ForeignKey, Integer, String, event, func
+from sqlalchemy import JSON, Boolean, CheckConstraint, DateTime, Float, ForeignKey, Index, Integer, String, event, func
 from sqlalchemy.orm import Mapped, ORMExecuteState, Session, mapped_column, with_loader_criteria
 
 from backend.app.core.database import Base
 
 RUN_OPEN = "printing"
+RUN_OUTCOME_UNKNOWN = "outcome_unknown"
 INCLUDE_OPEN_RUNS = "include_open_runs"
 
 
@@ -23,6 +24,7 @@ class PrintLogEntry(Base):
 
     __tablename__ = "print_log_entries"
     __table_args__ = (
+        Index("ux_print_log_provider_attempt", "provider_attempt_id", unique=True),
         CheckConstraint(
             "quantity >= 1 AND ((good_quantity IS NULL AND reject_quantity IS NULL) OR "
             "(good_quantity IS NOT NULL AND reject_quantity IS NOT NULL AND "
@@ -32,6 +34,7 @@ class PrintLogEntry(Base):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    provider_attempt_id: Mapped[str | None] = mapped_column(String(32))
     archive_id: Mapped[int | None] = mapped_column(
         ForeignKey("print_archives.id", ondelete="SET NULL"), nullable=True, index=True
     )
@@ -82,6 +85,7 @@ class PrintLogEntry(Base):
     failure_reason: Mapped[str | None] = mapped_column(String(100))
     thumbnail_path: Mapped[str | None] = mapped_column(String(500))
     timelapse_path: Mapped[str | None] = mapped_column(String(500))
+    layer_timelapse_path: Mapped[str | None] = mapped_column(String(500))
     timelapse_baseline: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
     photos: Mapped[list[str] | None] = mapped_column(JSON(none_as_null=True))
     created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)

@@ -15,8 +15,9 @@ from sqlalchemy import and_, case as case, false, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
+from backend.app.api.archive_video import TimelapseSource, archive_video_response
 from backend.app.api.gcode_preview import gcode_preview_response
-from backend.app.api.routes import archive_merges
+from backend.app.api.routes import archive_merges, archive_neutral_closure
 from backend.app.api.routes.archives_runs import (
     _load_run_aggregates as _load_run_aggregates,
     archive_to_response as archive_to_response,
@@ -37,7 +38,7 @@ from backend.app.core.database import DB_SESSION
 from backend.app.core.permissions import Permission
 from backend.app.core.row_visibility import RowVisibility, require_archive_source, resolve_row_visibility
 from backend.app.models.archive import PrintArchive
-from backend.app.models.print_log import PrintLogEntry as PrintLogEntry
+from backend.app.models.print_log import RUN_OUTCOME_UNKNOWN, PrintLogEntry as PrintLogEntry
 from backend.app.models.printer import Printer
 from backend.app.models.project import Project
 from backend.app.models.user import User
@@ -73,7 +74,12 @@ from backend.app.services.slice_formats import (
     is_server_sliceable_filename,
     unsliceable_detail,
 )
-from backend.app.utils.archive_budget import MAX_TIMELAPSE_UPLOAD_BYTES, ArchiveBudgetError, read_upload_limited
+from backend.app.utils.archive_budget import (
+    MAX_TIMELAPSE_UPLOAD_BYTES,
+    ArchiveBudgetError,
+    read_json_member,
+    read_upload_limited,
+)
 from backend.app.utils.http import build_content_disposition
 from backend.app.utils.local_time import calendar_bounds, parse_calendar_bound
 from backend.app.utils.safe_path import assert_under, safe_join_under
@@ -81,13 +87,18 @@ from backend.app.utils.threemf_tools import (
     extract_embedded_presets_from_3mf,
     extract_nozzle_mapping_from_3mf,
     extract_project_filaments_from_3mf,
+    extract_source_filament_slots,
+    extract_support_filament_slots_from_3mf,
     names_carry_gcode,
+    preview_build_volume,
+    slice_filament_is_used,
 )
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/archives", tags=["archives"])
 router.include_router(archive_merges.router)
+router.include_router(archive_neutral_closure.router)
 
 
 @router.post("/{archive_id}/runs/{run_id}/outcome")
@@ -1075,8 +1086,6 @@ async def get_archive_stats(
     so its filament/cost/time/energy add to the totals instead of overwriting
     the source archive's first-run values (#1378).
     """
-    from backend.app.models.print_log import PrintLogEntry
-
     visibility = await resolve_row_visibility(db, access.user, access.api_key)
     _validate_user_filter_permission(visibility.user, created_by_id)
 
@@ -1625,12 +1634,13 @@ async def list_archive_runs(
     )
     items = []
     for run in rows.scalars():
-        seconds, grams = estimate_for_plate(
-            archive.plate_estimates, run.plate_id, archive.print_time_seconds, archive.filament_used_grams
-        )
         item = PrintLogEntrySchema.model_validate(run)
-        item.estimate_seconds, item.estimate_grams = seconds, grams
+        if run.status != RUN_OUTCOME_UNKNOWN:
+            item.estimate_seconds, item.estimate_grams = estimate_for_plate(
+                archive.plate_estimates, run.plate_id, archive.print_time_seconds, archive.filament_used_grams
+            )
         item.has_timelapse = bool(run.timelapse_path)
+        item.has_layer_timelapse = bool(run.layer_timelapse_path)
         items.append(item)
     return PrintLogResponse(items=items, total=len(items))
 
@@ -2147,6 +2157,7 @@ async def _visible_archive_run(db, archive_id, run_id, access):
 async def get_timelapse(
     archive_id: int,
     run_id: int | None = Query(None, gt=0),
+    source: TimelapseSource | None = Query(None),
     db: AsyncSession = DB_SESSION,
     auth_result: OwnershipAccess = Depends(
         require_media_token_ownership(Permission.ARCHIVES_READ_ALL, Permission.ARCHIVES_READ_OWN, include_api_key=True)
@@ -2160,34 +2171,10 @@ async def get_timelapse(
     archive = await _ensure_archive_history_visible(db, await service.get_archive(archive_id), auth_result)
     if run_id is None:
         await ensure_whole_archive_visible(db, archive, auth_result)
-        path = archive.timelapse_path
+        recording = archive
     else:
-        run = await _visible_archive_run(db, archive_id, run_id, auth_result)
-        path = run.timelapse_path
-    if not path:
-        raise HTTPException(404, "Timelapse not found")
-
-    timelapse_path = safe_join_under(settings.base_dir, path)
-    if not timelapse_path.exists():
-        raise HTTPException(404, "Timelapse file not found")
-
-    # Use file modification time as ETag to bust cache after processing
-    mtime = int(timelapse_path.stat().st_mtime)
-
-    # Detect media type from file extension (AVI from P1S before background conversion)
-    suffix = timelapse_path.suffix.lower()
-    media_type = {".mp4": "video/mp4", ".avi": "video/x-msvideo", ".mkv": "video/x-matroska"}.get(suffix, "video/mp4")
-    ext = suffix if suffix in (".mp4", ".avi", ".mkv") else ".mp4"
-
-    return FileResponse(
-        path=timelapse_path,
-        media_type=media_type,
-        filename=f"{archive.print_name or 'timelapse'}{ext}",
-        headers={
-            "Cache-Control": "no-cache, must-revalidate",
-            "ETag": f'"{mtime}"',
-        },
-    )
+        recording = await _visible_archive_run(db, archive_id, run_id, auth_result)
+    return archive_video_response(settings.base_dir, recording, source, archive.print_name)
 
 
 @router.delete("/{archive_id}/timelapse")
@@ -3074,35 +3061,9 @@ async def get_archive_capabilities(
                 # Extract filament colors from project_settings.config
                 if "Metadata/project_settings.config" in names:
                     try:
-                        config_content = zf.read("Metadata/project_settings.config").decode("utf-8")
-                        config_data = json.loads(config_content)
+                        config_data = read_json_member(zf, "Metadata/project_settings.config")
 
-                        # Parse printable_area: ['0x0', '256x0', '256x256', '0x256']
-                        printable_area = config_data.get("printable_area", [])
-                        if printable_area and len(printable_area) >= 3:
-                            max_x = 0
-                            max_y = 0
-                            for coord in printable_area:
-                                if "x" in coord:
-                                    parts = coord.split("x")
-                                    if len(parts) == 2:
-                                        try:
-                                            x, y = int(parts[0]), int(parts[1])
-                                            max_x = max(max_x, x)
-                                            max_y = max(max_y, y)
-                                        except ValueError:
-                                            pass  # Skip non-numeric printable_area coordinate
-                            if max_x > 0 and max_y > 0:
-                                volume["x"] = max_x
-                                volume["y"] = max_y
-
-                        # Parse printable_height
-                        printable_height = config_data.get("printable_height")
-                        if printable_height:
-                            try:
-                                volume["z"] = int(printable_height)
-                            except (ValueError, TypeError):
-                                pass  # Skip unparseable printable_height value
+                        volume = preview_build_volume(config_data) or volume
 
                         # Extract filament colors
                         raw_colors = config_data.get("filament_colour", [])
@@ -3187,33 +3148,9 @@ async def get_archive_capabilities(
             if build_volume["x"] == 256 and build_volume["y"] == 256:
                 if "Metadata/project_settings.config" in names:
                     try:
-                        config_content = zf.read("Metadata/project_settings.config").decode("utf-8")
-                        config_data = json.loads(config_content)
+                        config_data = read_json_member(zf, "Metadata/project_settings.config")
 
-                        printable_area = config_data.get("printable_area", [])
-                        if printable_area and len(printable_area) >= 3:
-                            max_x = 0
-                            max_y = 0
-                            for coord in printable_area:
-                                if "x" in coord:
-                                    parts = coord.split("x")
-                                    if len(parts) == 2:
-                                        try:
-                                            x, y = int(parts[0]), int(parts[1])
-                                            max_x = max(max_x, x)
-                                            max_y = max(max_y, y)
-                                        except ValueError:
-                                            pass  # Skip non-numeric printable_area coordinate
-                            if max_x > 0 and max_y > 0:
-                                build_volume["x"] = max_x
-                                build_volume["y"] = max_y
-
-                        printable_height = config_data.get("printable_height")
-                        if printable_height:
-                            try:
-                                build_volume["z"] = int(printable_height)
-                            except (ValueError, TypeError):
-                                pass  # Skip unparseable printable_height value
+                        build_volume = preview_build_volume(config_data) or build_volume
 
                         # Fallback colors from project_settings if still empty
                         if not filament_colors:
@@ -3637,7 +3574,7 @@ async def get_archive_plates(
                         except (ValueError, TypeError):
                             used_grams = 0
 
-                        if used_grams > 0 and filament_id:
+                        if slice_filament_is_used(filament_elem, used_grams) and filament_id:
                             plate_info["filaments"].append(
                                 {
                                     "slot_id": int(filament_id),
@@ -3897,7 +3834,7 @@ async def get_filament_requirements(
                                 except (ValueError, TypeError):
                                     used_grams = 0
 
-                                if used_grams > 0 and filament_id:
+                                if slice_filament_is_used(filament_elem, used_grams) and filament_id:
                                     filaments.append(
                                         {
                                             "slot_id": int(filament_id),
@@ -3911,8 +3848,7 @@ async def get_filament_requirements(
                                     )
                             break
                 else:
-                    # No plate_id specified - extract all filaments with used_g > 0
-                    # This is the legacy behavior for single-plate files
+                    # Single-plate files may not have a plate ID.
                     for filament_elem in root.findall(".//filament"):
                         filament_id = filament_elem.get("id")
                         filament_type = filament_elem.get("type", "")
@@ -3928,7 +3864,7 @@ async def get_filament_requirements(
                         except (ValueError, TypeError):
                             used_grams = 0
 
-                        if used_grams > 0 and filament_id:
+                        if slice_filament_is_used(filament_elem, used_grams) and filament_id:
                             filaments.append(
                                 {
                                     "slot_id": int(filament_id),
@@ -3941,34 +3877,32 @@ async def get_filament_requirements(
                                 }
                             )
 
-            # Unsliced project files: see library.py for full rationale.
-            # Return the FULL project_settings.config slot list with a
-            # used_in_plate flag derived from the preview slice; the
-            # CLI needs every slot pre-filled to avoid silent default
-            # substitution.
+            # Keep all project slots for CLI defaults. Mark the ones
+            # used by the source plate, falling back to the preview.
             if not filaments:
                 project_filaments = extract_project_filaments_from_3mf(zf)
                 used_slot_ids: set[int] = set()
                 if project_filaments and plate_id is not None:
-                    preview = await _try_preview_slice_filaments(
-                        db,
-                        kind="archive",
-                        source_id=archive_id,
-                        plate_id=plate_id,
-                        file_path=file_path,
-                        request_id=request_id,
-                    )
-                    if preview is not None:
-                        used_slot_ids = {f["slot_id"] for f in preview}
+                    used_slot_ids = extract_source_filament_slots(zf, plate_id)
+                    if not used_slot_ids:
+                        preview = await _try_preview_slice_filaments(
+                            db,
+                            kind="archive",
+                            source_id=archive_id,
+                            plate_id=plate_id,
+                            file_path=file_path,
+                            request_id=request_id,
+                        )
+                        if preview:
+                            used_slot_ids = {f["slot_id"] for f in preview} | extract_support_filament_slots_from_3mf(
+                                zf
+                            )
                 fallback_all_used = not used_slot_ids
                 for f in project_filaments:
                     f["used_in_plate"] = fallback_all_used or f["slot_id"] in used_slot_ids
                 filaments = project_filaments
 
-            # Sort by slot ID
             filaments.sort(key=lambda x: x["slot_id"])
-
-            # Enrich with nozzle mapping for dual-nozzle printers
             nozzle_mapping = extract_nozzle_mapping_from_3mf(zf, plate_id=plate_id)
             if nozzle_mapping:
                 for filament in filaments:

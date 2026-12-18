@@ -526,3 +526,79 @@ async def test_printer_scan_uses_the_runs_printer_and_saved_baseline(
     await db_session.refresh(run)
     assert (video_settings.base_dir / run.timelapse_path).read_bytes() == b"first printer video"
     assert download.await_args.args[2] == "/timelapse/run-one.mp4"
+
+
+@pytest.mark.parametrize("test_engine", ["file"], indirect=True)
+@pytest.mark.parametrize("order", ["layer-first", "printer-first", "parallel"])
+async def test_printer_and_external_timelapse_both_remain_available(
+    order, monkeypatch, test_engine, db_session, async_client, printer_factory, archive_factory, video_settings
+):
+    from backend.app.api.routes import archives
+    from backend.app.services import layer_timelapse
+    from backend.app.services.print_log import write_log_entry
+
+    printer = await printer_factory()
+    archive = await archive_factory(printer.id, with_run=False, started_at=STARTED, file_path="archives/dual/file.3mf")
+    run = await write_log_entry(
+        db_session, archive_id=archive.id, printer_id=printer.id, status="completed", started_at=STARTED, plate_id=1
+    )
+    await db_session.commit()
+    factory = async_sessionmaker(test_engine, expire_on_commit=False)
+    stitched = video_settings.base_dir / "stitched.mp4"
+    stitched.write_bytes(b"external recording")
+    monkeypatch.setattr(layer_timelapse, "on_print_complete", AsyncMock(return_value=stitched))
+    monkeypatch.setattr(bambu_ftp, "download_file_bytes_async", AsyncMock(return_value=b"printer recording"))
+    monkeypatch.setattr(asyncio, "sleep", AsyncMock())
+    monkeypatch.setattr(archives, "settings", video_settings)
+
+    async def attach_layer():
+        await complete_layer_timelapse(
+            printer.id,
+            "completed",
+            archive.id,
+            archive_timelapse.logger,
+            async_session=factory,
+            ArchiveService=ArchiveService,
+            asyncio=asyncio,
+            run_id=run.id,
+        )
+
+    async def attach_printer():
+        await scan_for_timelapse_with_retries(
+            archive.id,
+            set(),
+            session_factory=factory,
+            archive_service_factory=ArchiveService,
+            list_videos=AsyncMock(return_value=([{"name": "printer.mp4"}], "/timelapse")),
+            websocket_manager=AsyncMock(),
+            run_id=run.id,
+        )
+
+    if order == "parallel":
+        await asyncio.gather(attach_layer(), attach_printer())
+    elif order == "layer-first":
+        await attach_layer()
+        await attach_printer()
+    else:
+        await attach_printer()
+        await attach_layer()
+
+    path = f"/api/v1/archives/{archive.id}"
+    history = (await async_client.get(f"{path}/runs")).json()["items"]
+    assert history[0]["has_timelapse"] and history[0]["has_layer_timelapse"]
+    for source, expected in (("primary", b"printer recording"), ("layer", b"external recording")):
+        response = await async_client.get(f"{path}/timelapse", params={"run_id": run.id, "source": source})
+        assert response.status_code == 200, response.text
+        assert response.content == expected
+
+    await db_session.refresh(archive)
+    await db_session.refresh(run)
+    assert (archive.timelapse_path, archive.layer_timelapse_path) == (run.timelapse_path, run.layer_timelapse_path)
+    assert not stitched.exists()
+    archive.started_at = STARTED + timedelta(hours=1)
+    previous = await archive_timelapse.reset_for_reprint(archive, 1, base_dir=video_settings.base_dir)
+    await db_session.commit()
+    await archive_timelapse.remove_reprint_video(db_session, archive, previous, settings=video_settings, plate_id=1)
+    await db_session.refresh(run)
+    assert (video_settings.base_dir / run.timelapse_path).read_bytes() == b"printer recording"
+    assert (video_settings.base_dir / run.layer_timelapse_path).read_bytes() == b"external recording"

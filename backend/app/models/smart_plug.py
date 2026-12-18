@@ -96,7 +96,9 @@ class SmartPlug(Base):
     # Turn-off delay mode: "time" or "temperature"
     off_delay_mode: Mapped[str] = mapped_column(String(20), default="time")
     off_delay_minutes: Mapped[int] = mapped_column(Integer, default=5)  # For time mode
-    off_temp_threshold: Mapped[int] = mapped_column(Integer, default=70)  # For temp mode (°C)
+    off_temp_threshold: Mapped[int] = mapped_column(Integer, default=70)  # Nozzle threshold (°C)
+    off_temp_source: Mapped[str] = mapped_column(String(20), default="nozzle", server_default="nozzle")
+    off_bed_temp_threshold: Mapped[int] = mapped_column(Integer, default=35, server_default="35")
 
     # Auto-off after AMS drying completes (#1349). Independent of `auto_off`
     # (which only fires after a print finishes). Uses its own delay because

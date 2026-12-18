@@ -333,6 +333,68 @@ describe('FileManagerPage', () => {
   });
 
   describe('file display', () => {
+    it('renders a bounded page in both modes while keeping selection and filtering across all files', async () => {
+      const fixture = Array.from({ length: 205 }, (_, i) => ({
+        ...mockFiles[1], id: i + 1, filename: `part-${String(i + 1).padStart(3, '0')}.stl`,
+      }));
+      server.use(http.get('/api/v1/library/files', () => HttpResponse.json(fixture)));
+      const { container } = render(<FileManagerPage />);
+      const rows = () => container.querySelectorAll('[data-library-file-id]');
+      await screen.findByText('part-001.stl');
+      expect(rows()).toHaveLength(200);
+      expect(screen.queryByText('part-205.stl')).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByText('Select All'));
+      expect(screen.getByText(/205 selected/)).toBeInTheDocument();
+      fireEvent.click(screen.getByTitle('List view'));
+      expect(rows()).toHaveLength(200);
+      fireEvent.click(screen.getByText('Show more', { selector: 'button' }));
+      expect(rows()).toHaveLength(205);
+
+      fireEvent.change(screen.getByPlaceholderText('Search files...'), { target: { value: 'part-205' } });
+      expect(rows()).toHaveLength(1);
+      expect(screen.getByText('part-205.stl')).toBeInTheDocument();
+    });
+
+    it('reveals a deep-linked file outside the initial page', async () => {
+      const files = Array.from({ length: 205 }, (_, i) => ({
+        ...mockFiles[1], id: i + 1, filename: `part-${String(i + 1).padStart(3, '0')}.stl`,
+      }));
+      server.use(
+        http.get('/api/v1/library/files', () => HttpResponse.json(files)),
+        http.get('/api/v1/library/files/205', () => HttpResponse.json(files[204])),
+      );
+      window.history.pushState({}, '', '/files?highlight=205');
+      try {
+        const { container } = render(<FileManagerPage />);
+        const row = () => container.querySelector('[data-library-file-id="205"]');
+        await waitFor(() => expect(row()).toHaveAttribute('data-highlighted', 'true'));
+      } finally {
+        window.history.replaceState({}, '', '/');
+      }
+    });
+
+    it('collapses visible versions in grid and list and exposes only returned files', async () => {
+      server.use(http.get('/api/v1/library/files', () => HttpResponse.json(mockFiles.map(file =>
+        file.id === 1 || file.id === 3 ? { ...file, variant_group_id: 7, variant_count: 3 } : file
+      ))));
+      const { container } = render(<FileManagerPage />);
+      const rows = () => container.querySelectorAll('[data-library-file-id]');
+      const versions = await screen.findByRole('button', { name: /2 versions/ });
+      expect(versions).toHaveAttribute('aria-expanded', 'false');
+      expect(rows()).toHaveLength(2);
+      fireEvent.click(versions);
+      expect(versions).toHaveAttribute('aria-expanded', 'true');
+      expect(rows()).toHaveLength(3);
+      expect(screen.getByText('Benchy')).toBeInTheDocument();
+      expect(screen.getByText('Cube')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByTitle('List view'));
+      expect(rows()).toHaveLength(3);
+      fireEvent.click(screen.getByRole('button', { name: /2 versions/ }));
+      expect(rows()).toHaveLength(2);
+    });
+
     it('opens and highlights a linked file in its current folder', async () => {
       const fetchedFolders: string[] = [];
       const linked = { ...mockFiles[0], id: 92, folder_id: 2, filename: 'linked.gcode.3mf', print_name: 'Linked print' };
@@ -811,8 +873,8 @@ describe('FileManagerPage', () => {
         )
       );
       render(<FileManagerPage />);
-      await waitFor(() => expect(screen.getByText('Benchy')).toBeInTheDocument());
-
+      const versions = await screen.findByRole('button', { name: /2 versions/ });
+      await user.click(versions);
       await user.click(screen.getByText('Benchy').closest('[data-library-file-id]') as HTMLElement);
       await user.click(await screen.findByRole('button', { name: /^Print$/ }));
 

@@ -2,10 +2,11 @@ from datetime import date, datetime
 from decimal import Decimal
 from urllib.parse import urlparse
 
-from pydantic import BaseModel, Field, field_serializer, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator, model_validator
 
 from backend.app.core.logging_filters import redact_camera_url
 from backend.app.schemas.not_null import IgnoresNullForRequiredColumns
+from backend.app.schemas.preheat_status import QueuePreheatStatus
 from backend.app.services.equipment_costs import calculate_hourly_rate, calculate_residual_value
 from backend.app.utils.printer_models import supports_nozzle_flow_type
 
@@ -128,6 +129,7 @@ class PrinterBase(BaseModel):
 
     location: str | None = None  # Group/location name
     auto_archive: bool = True
+    require_plate_clear: bool | None = None
     external_camera_url: str | None = None
     external_camera_type: str | None = None  # "mjpeg", "rtsp", "snapshot", "usb"
     external_camera_enabled: bool = False
@@ -167,7 +169,36 @@ class PlateDetectionROI(BaseModel):
     h: float = Field(..., ge=0.0, le=1.0)  # Height %
 
 
-class PrinterUpdate(IgnoresNullForRequiredColumns):
+class PrinterCostValues(BaseModel):
+    acquisition_date: date | None = None
+    acquisition_value: Decimal | None = Field(default=None, ge=0)
+    service_years: Decimal | None = Field(default=None, gt=0)
+    annual_hours: Decimal | None = Field(default=None, gt=0)
+    maintenance_rate: Decimal | None = Field(default=None, ge=0)
+    nominal_power_watts: Decimal | None = Field(default=None, ge=0)
+
+
+class PrinterCostUpdate(PrinterCostValues):
+    model_config = ConfigDict(extra="forbid")
+
+
+class PrinterCostEntry(PrinterCostValues):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    provider: str
+    name: str
+    model: str | None
+    residual_value: Decimal | None
+    hourly_rate: Decimal | None
+
+
+class PrinterCostInventory(BaseModel):
+    printers: list[PrinterCostEntry]
+    beta_providers: set[str]
+
+
+class PrinterUpdate(IgnoresNullForRequiredColumns, PrinterCostValues):
     __orm_table__ = "printers"
 
     name: str | None = None
@@ -182,6 +213,7 @@ class PrinterUpdate(IgnoresNullForRequiredColumns):
     location: str | None = None
     is_active: bool | None = None
     auto_archive: bool | None = None
+    require_plate_clear: bool | None = None
     print_hours_offset: float | None = None
     external_camera_url: str | None = None
     external_camera_type: str | None = None
@@ -191,12 +223,6 @@ class PrinterUpdate(IgnoresNullForRequiredColumns):
     camera_rotation: int | None = None  # 0, 90, 180, 270 degrees
     plate_detection_enabled: bool | None = None
     plate_detection_roi: PlateDetectionROI | None = None
-    acquisition_date: date | None = None
-    acquisition_value: Decimal | None = Field(default=None, ge=0)
-    service_years: Decimal | None = Field(default=None, gt=0)
-    annual_hours: Decimal | None = Field(default=None, gt=0)
-    maintenance_rate: Decimal | None = Field(default=None, ge=0)
-    nominal_power_watts: Decimal | None = Field(default=None, ge=0)
     wled_config: WLEDConfig | None = None
 
 
@@ -372,6 +398,8 @@ class AMSTray(BaseModel):
     drying_temp: int | None = None  # RFID-recommended drying temp
     drying_time: int | None = None  # RFID-recommended drying time (hours)
     state: int | None = None  # AMS tray state: 9=empty, 10=spool present not loaded, 11=loaded
+    hotend_installed: bool | None = None
+    in_hotend: bool | None = None
     exists: bool | None = None  # Physical spool presence from tray_exist_bits, if available
 
 
@@ -498,12 +526,14 @@ class PrinterStatus(BaseModel):
     name: str
     connected: bool
     state: str | None = None
+    plate_detection_paused: bool = False
     current_print: str | None = None
     subtask_name: str | None = None
     gcode_file: str | None = None
     progress: float | None = None
     remaining_time: int | None = None
     next_pause: NextPause | None = None
+    queue_preheat: QueuePreheatStatus | None = None
     layer_num: int | None = None
     total_layers: int | None = None
     temperatures: dict | None = None

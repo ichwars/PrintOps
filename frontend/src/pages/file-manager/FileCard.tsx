@@ -1,7 +1,8 @@
 import {
   Box, CalendarClock, Clock, Cog, Download, Eye, FileBox, Image, Info,
-  Layers, Pencil, Play, Printer, Tag as TagIcon, Trash2, User,
+  Pencil, Play, Printer, Tag as TagIcon, Trash2, User,
 } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { api } from '../../api/client';
 import type { LibraryFileListItem, Permission } from '../../api/client';
 import { ActionMenu } from '../../components/ui/ActionMenu';
@@ -18,6 +19,7 @@ interface FileCardProps {
   file: LibraryFileListItem;
   isSelected: boolean;
   highlighted?: boolean;
+  versionControl?: ReactNode;
   onSelect: (id: number) => void;
   onDelete: (id: number) => void;
   onDownload: (id: number) => void;
@@ -40,7 +42,7 @@ interface FileCardProps {
   t: TFunction;
 }
 
-export function FileCard({ file, isSelected, highlighted, onSelect, onDelete, onDownload, onDetails, onPrint, onSlice, onRunPipeline, useSlicerApi, desktopSlicer, onPreviewDocument, onPreview3d, onRename, onGenerateThumbnail, onTagClick, thumbnailVersion, hasPermission, canModify, authEnabled, showModified, t }: FileCardProps) {
+export function FileCard({ file, isSelected, highlighted, versionControl, onSelect, onDelete, onDownload, onDetails, onPrint, onSlice, onRunPipeline, useSlicerApi, desktopSlicer, onPreviewDocument, onPreview3d, onRename, onGenerateThumbnail, onTagClick, thumbnailVersion, hasPermission, canModify, authEnabled, showModified, t }: FileCardProps) {
   return (
     <div
       data-library-file-id={file.id}
@@ -99,14 +101,7 @@ export function FileCard({ file, isSelected, highlighted, onSelect, onDelete, on
             {file.sliced_for_model}
           </div>
         )}
-        {/* Counts the whole group, including members in other folders (#671 /
-            #2570) — printing this file will offer all of them. */}
-        {(file.variant_count ?? 0) > 1 && (
-          <div className="mt-1 text-xs text-bambu-green flex items-center gap-1">
-            <Layers className="w-3 h-3" />
-            {t('fileManager.variants.badge', { count: file.variant_count })}
-          </div>
-        )}
+        {versionControl}
         {file.print_count > 0 && (
           <div className="mt-1 text-xs text-bambu-green">
             {t('fileManager.printedCount', { count: file.print_count })}

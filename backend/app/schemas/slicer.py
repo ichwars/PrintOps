@@ -1,9 +1,13 @@
 """Pydantic schemas for slice requests."""
 
 import re
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
+
+NozzleTemperature = Annotated[int, Field(strict=True, ge=165, le=360)]
+FilamentFlowRatio = Annotated[float, Field(strict=True, gt=0, le=2, allow_inf_nan=False)]
+_MAX_FILAMENT_OVERRIDE_SLOTS = 16
 
 _HEX_COLOUR = re.compile(r"#[0-9A-Fa-f]{6}(?:[0-9A-Fa-f]{2})?")
 
@@ -110,6 +114,37 @@ class SliceRequest(BaseModel):
         ),
     )
 
+    add_support_interface_filament: bool = Field(
+        default=False,
+        description="Add slot 2 as the support interface of a supported single-plate, one-filament 3MF.",
+    )
+
+    nozzle_temperatures: list[NozzleTemperature | None] = Field(
+        default_factory=list,
+        max_length=_MAX_FILAMENT_OVERRIDE_SLOTS,
+        description=(
+            "Per-slot nozzle temperatures for normal layers, aligned with filament_presets. "
+            "Whole degrees Celsius, 165 to 360; null inherits the selected profile."
+        ),
+    )
+
+    initial_layer_nozzle_temperatures: list[NozzleTemperature | None] = Field(
+        default_factory=list,
+        max_length=_MAX_FILAMENT_OVERRIDE_SLOTS,
+        description=(
+            "Per-slot nozzle temperatures for the first layer, aligned with filament_presets. "
+            "Whole degrees Celsius, 165 to 360; null inherits the selected profile."
+        ),
+    )
+    filament_flow_ratios: list[FilamentFlowRatio | None] = Field(
+        default_factory=list,
+        max_length=_MAX_FILAMENT_OVERRIDE_SLOTS,
+        description=(
+            "Per-slot filament flow ratios aligned with filament_presets. "
+            "A multiplier above 0 and at most 2; null inherits the selected profile."
+        ),
+    )
+
     plate: int | None = Field(
         default=None,
         ge=0,
@@ -163,6 +198,15 @@ class SliceRequest(BaseModel):
         ),
     )
 
+    @property
+    def has_filament_overrides(self) -> bool:
+        return (
+            self.add_support_interface_filament
+            or any(self.nozzle_temperatures)
+            or any(self.initial_layer_nozzle_temperatures)
+            or any(self.filament_flow_ratios)
+        )
+
     @field_validator("bed_type")
     @classmethod
     def validate_bed_type(cls, value: str | None) -> str | None:
@@ -177,6 +221,19 @@ class SliceRequest(BaseModel):
         empty list falls back to the singular fields, which then promote
         into a one-element list.
         """
+        overrides = (
+            ("nozzle_temperatures", self.nozzle_temperatures),
+            ("initial_layer_nozzle_temperatures", self.initial_layer_nozzle_temperatures),
+            ("filament_flow_ratios", self.filament_flow_ratios),
+        )
+        if self.add_support_interface_filament and (
+            self.use_embedded_settings or self.plate not in (None, 1) or len(self.filament_presets) != 2
+        ):
+            raise ValueError("An added support interface requires two picked filaments on a single build plate")
+        if self.use_embedded_settings:
+            for field, values in overrides:
+                if any(values):
+                    raise ValueError(f"{field} require picked profiles, not embedded settings")
         for slot, ref_attr, legacy_attr in (
             ("printer", "printer_preset", "printer_preset_id"),
             ("process", "process_preset", "process_preset_id"),
@@ -216,6 +273,9 @@ class SliceRequest(BaseModel):
             # so callers that still read the legacy field see a stable value.
             self.filament_preset = self.filament_presets[0]
 
+        for field, values in overrides:
+            if len(values) > len(self.filament_presets):
+                raise ValueError(f"{field} must align with filament_presets")
         normalised_colours: list[str] = []
         for index, colour in enumerate(self.filament_colours):
             value = (colour or "").strip()

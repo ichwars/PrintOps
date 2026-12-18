@@ -1,15 +1,18 @@
 """Maintenance tracking API routes."""
 
+import csv
 import logging
+from contextlib import aclosing
 from datetime import datetime, timezone
+from io import StringIO
 
-from fastapi import APIRouter, HTTPException
-from sqlalchemy import select, text
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from sqlalchemy import or_, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from backend.app.core.auth import RequirePermissionIfAuthEnabled
+from backend.app.core.auth import OwnershipAccess, RequirePermissionIfAuthEnabled, require_permission_with_key
 from backend.app.core.database import DB_SESSION
 from backend.app.core.permissions import Permission
 from backend.app.models.maintenance import MaintenanceHistory, MaintenanceType, PrinterMaintenance
@@ -22,10 +25,12 @@ from backend.app.schemas.maintenance import (
     MaintenanceTypeResponse,
     MaintenanceTypeUpdate,
     PerformMaintenanceRequest,
+    PrinterMaintenanceHistoryResponse,
     PrinterMaintenanceOverview,
     PrinterMaintenanceResponse,
     PrinterMaintenanceUpdate,
 )
+from backend.app.services.maintenance_print_counter import confirmed_prints_count, get_confirmed_prints
 from backend.app.services.notification_service import notification_service
 from backend.app.utils.printer_models import get_rod_type, normalize_printer_model_id
 
@@ -230,10 +235,14 @@ MODEL_MAINTENANCE_TYPES: dict[str, list[dict]] = {"H3C": H3C_MAINTENANCE_TYPES}
 _MODEL_ONLY_TYPES: dict[str, str] = {t["name"]: m for m, types in MODEL_MAINTENANCE_TYPES.items() for t in types}
 
 _H3C_MODELS = frozenset(["H3C"])
-# Generic system types a model's own one replaces there.
+# Generic system types a model's own one replaces there. The H3C runs on
+# metal linear rods (rods class), so its own X/Y-rail tasks replace BOTH
+# the generic rail tasks and the generic steel-rod tasks.
 _REPLACED_ON_MODELS: dict[str, frozenset[str]] = {
     "Lubricate Linear Rails": _H3C_MODELS,  # -> X/Y rails + Z lead screws
     "Clean Linear Rails": _H3C_MODELS,  # -> X/Y rails (wiped before oiling)
+    "Lubricate Steel Rods": _H3C_MODELS,  # same physical X/Y rods
+    "Clean Steel Rods": _H3C_MODELS,
     "Clean Nozzle/Hotend": _H3C_MODELS,  # -> Clean Hotends
     "Check PTFE Tube": _H3C_MODELS,  # -> Check Filament Tubes
 }
@@ -416,6 +425,16 @@ async def update_maintenance_type(
         raise HTTPException(status_code=404, detail="Maintenance type not found")
 
     update_data = data.model_dump(exclude_unset=True)
+    if update_data.get("interval_type") == "prints" and maint_type.interval_type != "prints":
+        inherited_count = confirmed_prints_count(PrinterMaintenance.printer_id).correlate(PrinterMaintenance)
+        await db.execute(
+            update(PrinterMaintenance)
+            .where(
+                PrinterMaintenance.maintenance_type_id == maint_type.id,
+                or_(PrinterMaintenance.custom_interval_type.is_(None), PrinterMaintenance.custom_interval_type == ""),
+            )
+            .values(last_performed_prints=inherited_count.scalar_subquery())
+        )
     for key, value in update_data.items():
         setattr(maint_type, key, value)
 
@@ -468,13 +487,14 @@ async def restore_default_maintenance_types(
 
 
 async def _get_or_create_maintenance_item(
-    db: AsyncSession, printer_id: int, type_id: int
+    db: AsyncSession, printer_id: int, type_id: int, *, initial_prints: int = 0
 ) -> tuple[PrinterMaintenance, bool]:
     item = PrinterMaintenance(
         printer_id=printer_id,
         maintenance_type_id=type_id,
         enabled=True,
         last_performed_hours=0.0,
+        last_performed_prints=initial_prints,
     )
     try:
         async with db.begin_nested():
@@ -531,6 +551,12 @@ async def _get_printer_maintenance_internal(
     )
     existing_items = {item.maintenance_type_id: item for item in result.scalars().all()}
 
+    has_print_intervals = any(
+        (item.custom_interval_type or item.maintenance_type.interval_type) == "prints"
+        for item in existing_items.values()
+    ) or any(maint_type.is_system and maint_type.interval_type == "prints" for maint_type in all_types)
+    total_prints = await get_confirmed_prints(db, printer_id) if has_print_intervals else 0
+
     maintenance_items = []
     due_count = 0
     warning_count = 0
@@ -549,7 +575,10 @@ async def _get_printer_maintenance_internal(
         if item is None:
             if not maint_type.is_system:
                 continue
-            item, _ = await _get_or_create_maintenance_item(db, printer_id, maint_type.id)
+            initial_prints = total_prints if default_interval_type == "prints" else 0
+            item, _ = await _get_or_create_maintenance_item(
+                db, printer_id, maint_type.id, initial_prints=initial_prints
+            )
 
         _start_model_task_clock(item, maint_type, printer, now)
         interval = item.custom_interval_hours or maint_type.default_interval_hours
@@ -559,40 +588,25 @@ async def _get_printer_maintenance_internal(
         last_performed_at = item.last_performed_at
         item_id = item.id
 
-        # Calculate status based on interval type
-        if interval_type == "days":
-            # Time-based: calculate days since last performed
-            if last_performed_at:
-                # DB stores naive datetimes; treat as UTC for comparison
-                if last_performed_at.tzinfo is None:
-                    last_performed_at = last_performed_at.replace(tzinfo=timezone.utc)
-                days_since = (now - last_performed_at).total_seconds() / 86400.0
-            else:
-                # Never performed - consider it due
-                days_since = interval + 1
+        hours_since = total_hours - last_performed_hours
+        hours_until = 0.0
+        days_since = days_until = None
+        prints_since = prints_until = None
 
-            days_until = interval - days_since
-            is_due = days_until <= 0
-            is_warning = days_until <= (interval * 0.1) and not is_due
+        if last_performed_at and last_performed_at.tzinfo is None:
+            last_performed_at = last_performed_at.replace(tzinfo=timezone.utc)
 
-            # For compatibility, also set hours values (but they won't be primary)
-            hours_since = total_hours - last_performed_hours
-            hours_until = 0  # Not applicable for time-based
+        if interval_type == "prints":
+            prints_since = max(0, total_prints - item.last_performed_prints)
+            prints_until = remaining = interval - prints_since
+        elif interval_type == "days":
+            days_since = (now - last_performed_at).total_seconds() / 86400.0 if last_performed_at else interval + 1
+            days_until = remaining = interval - days_since
         else:
-            # Print-hours based (default)
-            hours_since = total_hours - last_performed_hours
-            hours_until = interval - hours_since
-            is_due = hours_until <= 0
-            is_warning = hours_until <= (interval * 0.1) and not is_due
+            hours_until = remaining = interval - hours_since
 
-            # Calculate days for reference
-            if last_performed_at:
-                if last_performed_at.tzinfo is None:
-                    last_performed_at = last_performed_at.replace(tzinfo=timezone.utc)
-                days_since = (now - last_performed_at).total_seconds() / 86400.0
-            else:
-                days_since = None
-            days_until = None
+        is_due = remaining <= 0
+        is_warning = not is_due and remaining <= interval * 0.1
 
         if enabled:
             if is_due:
@@ -608,6 +622,7 @@ async def _get_printer_maintenance_internal(
                 printer_model=printer.model,
                 maintenance_type_id=maint_type.id,
                 maintenance_type_name=maint_type.name,
+                maintenance_type_is_system=maint_type.is_system,
                 maintenance_type_icon=maint_type.icon,
                 maintenance_type_wiki_url=getattr(maint_type, "wiki_url", None),
                 enabled=enabled,
@@ -616,8 +631,10 @@ async def _get_printer_maintenance_internal(
                 current_hours=total_hours,
                 hours_since_maintenance=hours_since,
                 hours_until_due=hours_until,
-                days_since_maintenance=days_since if interval_type == "days" else None,
-                days_until_due=days_until if interval_type == "days" else None,
+                days_since_maintenance=days_since,
+                days_until_due=days_until,
+                prints_since_maintenance=prints_since,
+                prints_until_due=prints_until,
                 is_due=is_due,
                 is_warning=is_warning,
                 last_performed_at=last_performed_at,
@@ -689,6 +706,10 @@ async def update_printer_maintenance(
         raise HTTPException(status_code=404, detail="Maintenance item not found")
 
     update_data = data.model_dump(exclude_unset=True)
+    current_unit = item.custom_interval_type or item.maintenance_type.interval_type
+    new_unit = update_data.get("custom_interval_type", item.custom_interval_type) or item.maintenance_type.interval_type
+    if current_unit != "prints" and new_unit == "prints":
+        item.last_performed_prints = await get_confirmed_prints(db, item.printer_id)
     for key, value in update_data.items():
         setattr(item, key, value)
 
@@ -717,7 +738,8 @@ async def assign_maintenance_type(
     if not maint_type:
         raise HTTPException(status_code=404, detail="Maintenance type not found")
 
-    item, created = await _get_or_create_maintenance_item(db, printer_id, type_id)
+    initial_prints = await get_confirmed_prints(db, printer_id) if maint_type.interval_type == "prints" else 0
+    item, created = await _get_or_create_maintenance_item(db, printer_id, type_id, initial_prints=initial_prints)
     if not created:
         raise HTTPException(status_code=400, detail="Maintenance type already assigned to this printer")
     await db.commit()
@@ -766,7 +788,7 @@ async def perform_maintenance(
     item_id: int,
     data: PerformMaintenanceRequest,
     db: AsyncSession = DB_SESSION,
-    _: User | None = RequirePermissionIfAuthEnabled(Permission.MAINTENANCE_UPDATE),
+    user: User | None = RequirePermissionIfAuthEnabled(Permission.MAINTENANCE_UPDATE),
 ):
     """Mark maintenance as performed (reset the counter)."""
     result = await db.execute(
@@ -790,12 +812,18 @@ async def perform_maintenance(
         printer_maintenance_id=item.id,
         hours_at_maintenance=current_hours,
         notes=data.notes,
+        performed_by=user.username if user is not None else None,
+        printer_name_at_reset=printer.name,
+        task_name_at_reset=item.maintenance_type.name,
     )
     db.add(history)
 
     # Update item
     item.last_performed_at = datetime.now(timezone.utc)
     item.last_performed_hours = current_hours
+    interval_type = item.custom_interval_type or item.maintenance_type.interval_type or "hours"
+    if interval_type == "prints":
+        item.last_performed_prints = await get_confirmed_prints(db, item.printer_id)
 
     await db.commit()
 
@@ -813,7 +841,6 @@ async def perform_maintenance(
 
     # Calculate status
     interval = item.custom_interval_hours or item.maintenance_type.default_interval_hours
-    interval_type = item.custom_interval_type or item.maintenance_type.interval_type or "hours"
     hours_since = current_hours - item.last_performed_hours
     hours_until = interval - hours_since
 
@@ -824,6 +851,7 @@ async def perform_maintenance(
         printer_model=printer.model,
         maintenance_type_id=item.maintenance_type_id,
         maintenance_type_name=item.maintenance_type.name,
+        maintenance_type_is_system=item.maintenance_type.is_system,
         maintenance_type_icon=item.maintenance_type.icon,
         maintenance_type_wiki_url=getattr(item.maintenance_type, "wiki_url", None),
         enabled=item.enabled,
@@ -834,6 +862,8 @@ async def perform_maintenance(
         hours_until_due=hours_until if interval_type == "hours" else 0,
         days_since_maintenance=0 if interval_type == "days" else None,
         days_until_due=interval if interval_type == "days" else None,
+        prints_since_maintenance=0 if interval_type == "prints" else None,
+        prints_until_due=interval if interval_type == "prints" else None,
         is_due=False,
         is_warning=False,
         last_performed_at=item.last_performed_at,
@@ -844,15 +874,141 @@ async def perform_maintenance(
 async def get_maintenance_history(
     item_id: int,
     db: AsyncSession = DB_SESSION,
-    _: User | None = RequirePermissionIfAuthEnabled(Permission.MAINTENANCE_READ),
+    access: OwnershipAccess = Depends(require_permission_with_key(Permission.MAINTENANCE_READ)),
 ):
-    """Get maintenance history for a specific item."""
-    result = await db.execute(
+    """Get maintenance history for a specific item on a permitted printer."""
+    query = (
         select(MaintenanceHistory)
-        .where(MaintenanceHistory.printer_maintenance_id == item_id)
-        .order_by(MaintenanceHistory.performed_at.desc())
+        .join(PrinterMaintenance)
+        .where(PrinterMaintenance.id == item_id)
+        .order_by(MaintenanceHistory.performed_at.desc(), MaintenanceHistory.id.desc())
     )
-    return result.scalars().all()
+    if access.printer_ids is not None:
+        query = query.where(PrinterMaintenance.printer_id.in_(access.printer_ids))
+    return (await db.scalars(query)).all()
+
+
+def _literal_csv_text(value: str | None) -> str:
+    if value and (value.startswith(("\t", "\r", "\n")) or value.lstrip().startswith(("=", "+", "-", "@"))):
+        return "'" + value
+    return value or ""
+
+
+async def _visible_history_rows(db: AsyncSession, access: OwnershipAccess, printer_id: int | None):
+    """Stream retained resets for visible tasks on permitted active printers."""
+    query = (
+        select(
+            MaintenanceHistory.id,
+            Printer.id.label("printer_id"),
+            Printer.name.label("printer_name"),
+            Printer.model,
+            PrinterMaintenance.id.label("maintenance_item_id"),
+            MaintenanceType.id.label("maintenance_type_id"),
+            MaintenanceType.name.label("maintenance_type_name"),
+            MaintenanceType.is_system,
+            MaintenanceHistory.performed_at,
+            MaintenanceHistory.hours_at_maintenance,
+            MaintenanceHistory.notes,
+            MaintenanceHistory.performed_by,
+            MaintenanceHistory.printer_name_at_reset,
+            MaintenanceHistory.task_name_at_reset,
+        )
+        .select_from(MaintenanceHistory)
+        .join(PrinterMaintenance, PrinterMaintenance.id == MaintenanceHistory.printer_maintenance_id)
+        .join(Printer, Printer.id == PrinterMaintenance.printer_id)
+        .join(MaintenanceType, MaintenanceType.id == PrinterMaintenance.maintenance_type_id)
+        .where(Printer.is_active.is_(True), MaintenanceType.is_deleted.is_(False))
+        .order_by(MaintenanceHistory.performed_at.desc(), MaintenanceHistory.id.desc())
+    )
+    if (printer_ids := access.printer_ids) is not None:
+        query = query.where(Printer.id.in_(printer_ids))
+    if printer_id is not None:
+        query = query.where(Printer.id == printer_id)
+    rows = await db.stream(query.execution_options(yield_per=100))
+    try:
+        async for row in rows:
+            if not row.is_system or _should_apply_to_printer(row.maintenance_type_name, row.model):
+                yield row
+    finally:
+        await rows.close()
+
+
+@router.get("/history", response_model=list[PrinterMaintenanceHistoryResponse])
+async def list_printer_maintenance_history(
+    printer_id: int = Query(gt=0),
+    access: OwnershipAccess = Depends(require_permission_with_key(Permission.MAINTENANCE_READ)),
+    db: AsyncSession = DB_SESSION,
+):
+    """Return the latest fifty visible maintenance resets on a printer."""
+    history = []
+    async with aclosing(_visible_history_rows(db, access, printer_id)) as rows:
+        async for row in rows:
+            history.append(
+                PrinterMaintenanceHistoryResponse(
+                    id=row.id,
+                    printer_id=row.printer_id,
+                    printer_name=row.printer_name_at_reset or row.printer_name,
+                    printer_maintenance_id=row.maintenance_item_id,
+                    maintenance_type_name=row.task_name_at_reset or row.maintenance_type_name,
+                    maintenance_type_is_system=row.is_system,
+                    performed_at=row.performed_at,
+                    hours_at_maintenance=row.hours_at_maintenance,
+                    notes=row.notes,
+                    performed_by=row.performed_by,
+                )
+            )
+            if len(history) == 50:
+                break
+    return history
+
+
+@router.get("/history/export", response_class=Response)
+async def export_maintenance_history(
+    printer_id: int | None = Query(None, gt=0),
+    access: OwnershipAccess = Depends(require_permission_with_key(Permission.MAINTENANCE_READ)),
+    db: AsyncSession = DB_SESSION,
+):
+    """Export all retained resets that are visible in maintenance history."""
+    output = StringIO(newline="")
+    output.write("\ufeff")
+    writer = csv.writer(output, quoting=csv.QUOTE_ALL)
+    writer.writerow(
+        [
+            "history_id",
+            "printer_id",
+            "printer_name",
+            "maintenance_item_id",
+            "maintenance_type_id",
+            "maintenance_type_name",
+            "performed_at_utc",
+            "print_hours",
+            "notes",
+            "performed_by",
+        ]
+    )
+    async with aclosing(_visible_history_rows(db, access, printer_id)) as rows:
+        async for row in rows:
+            when = row.performed_at
+            utc = when.astimezone(timezone.utc) if when.tzinfo is not None else when.replace(tzinfo=timezone.utc)
+            writer.writerow(
+                [
+                    row.id,
+                    row.printer_id,
+                    _literal_csv_text(row.printer_name_at_reset or row.printer_name),
+                    row.maintenance_item_id,
+                    row.maintenance_type_id,
+                    _literal_csv_text(row.task_name_at_reset or row.maintenance_type_name),
+                    utc.isoformat().removesuffix("+00:00") + "Z",
+                    row.hours_at_maintenance,
+                    _literal_csv_text(row.notes),
+                    _literal_csv_text(row.performed_by),
+                ]
+            )
+    return Response(
+        output.getvalue(),
+        media_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="maintenance-history.csv"', "Cache-Control": "no-store"},
+    )
 
 
 @router.get("/summary")

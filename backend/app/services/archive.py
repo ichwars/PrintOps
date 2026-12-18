@@ -3,12 +3,15 @@ import hashlib
 import html
 import json
 import logging
+import math
 import os
 import re
 import shutil
 import zipfile
+from collections.abc import Sequence
 from datetime import date, datetime, timezone
 from pathlib import Path
+from typing import TYPE_CHECKING
 from uuid import uuid4
 
 from defusedxml import ElementTree as ET
@@ -20,12 +23,17 @@ from backend.app.core.config import settings
 from backend.app.core.tasks import spawn_background_task
 from backend.app.models.archive import PrintArchive
 from backend.app.models.print_queue import PrintQueueItem
-from backend.app.models.printer import Printer
+from backend.app.models.printer import Printer, PrinterIdentity
 from backend.app.services.archive_timelapse import ANY_RUN
 from backend.app.services.batch_sequence import unfinished_ordered_steps
+from backend.app.utils.archive_budget import MAX_3MF_PLATES
 from backend.app.utils.local_time import calendar_bounds
 from backend.app.utils.safe_path import PathTraversalError, safe_join_under
 from backend.app.utils.threemf_tools import bed_temperature_from_config
+
+if TYPE_CHECKING:
+    from backend.app.services.queue_source_metadata import VerifiedRawGcode
+
 
 logger = logging.getLogger(__name__)
 
@@ -140,6 +148,26 @@ _PLATE_SUFFIX_RE = re.compile(r"^(.*?)(\s*-\s*Plate\s+|_plate_)(\d+)$", re.IGNOR
 _GCODE_SCAN_BYTES = 64 * 1024
 
 
+def _material_total(values: Sequence[str | None]) -> float | None:
+    if not values or None in values:
+        return None
+    try:
+        amounts = [float(value) for value in values if value is not None]
+    except ValueError:
+        return None
+    total = sum(amounts)
+    return total if math.isfinite(total) and all(amount >= 0 for amount in amounts) else None
+
+
+def _header_material_total(header: str, label: str) -> float | None:
+    match = re.search(
+        rf"^[ \t]*;[ \t]*total[ \t]+filament[ \t]+{label}[ \t]*:[ \t]*([^\r\n;]+)",
+        header,
+        re.IGNORECASE | re.MULTILINE,
+    )
+    return _material_total(match[1].split(",")) if match else None
+
+
 def swap_plate_suffix(name: str | None, target_plate: int) -> str | None:
     """Return ``name`` with its trailing plate number replaced, or None.
 
@@ -171,9 +199,11 @@ class ThreeMFParser:
         """Extract metadata from 3MF file."""
         try:
             with zipfile.ZipFile(self.file_path, "r") as zf:
-                self._parse_slice_info(zf)  # Now sets self.plate_number from slice_info
+                partial_grams = self._parse_slice_info(zf)
                 self._parse_project_settings(zf)
                 self._parse_gcode_header(zf)
+                if partial_grams is not None:
+                    self.metadata.setdefault("filament_used_grams", partial_grams)
                 self._parse_3dmodel(zf)
                 self._extract_thumbnail(zf)  # Uses correct plate_number for thumbnail
 
@@ -209,8 +239,9 @@ class ThreeMFParser:
             )
         return self.metadata
 
-    def _parse_slice_info(self, zf: zipfile.ZipFile):
-        """Parse slice_info.config for print settings and printable objects."""
+    def _parse_slice_info(self, zf: zipfile.ZipFile) -> float | None:
+        """Parse the slice manifest and return a partial weight for legacy exports."""
+        partial_grams = None
         try:
             if "Metadata/slice_info.config" in zf.namelist():
                 content = zf.read("Metadata/slice_info.config").decode()
@@ -238,9 +269,8 @@ class ThreeMFParser:
                 # the dedicated `/plates` endpoint.
                 plates = root.findall(".//plate")
                 summed_time = 0
-                summed_grams = 0.0
+                plate_weights: list[float] = []
                 any_time_seen = False
-                any_grams_seen = False
 
                 for plate in plates:
                     # Plate-level fields that only make sense at the file
@@ -252,6 +282,7 @@ class ThreeMFParser:
                     # as a best-effort default for the archive metadata.
                     plate_index_value: int | None = None
                     plate_bed_type: str | None = None
+                    plate_weight: float | None = None
                     for meta in plate.findall("metadata"):
                         key = meta.get("key")
                         value = meta.get("value")
@@ -267,13 +298,16 @@ class ThreeMFParser:
                             except ValueError:
                                 pass
                         elif key == "weight" and value:
-                            try:
-                                summed_grams += float(value)
-                                any_grams_seen = True
-                            except ValueError:
-                                pass
+                            plate_weight = _material_total([value])
                         elif key == "curr_bed_type" and value:
                             plate_bed_type = value
+
+                    if plate_weight is None:
+                        plate_weight = _material_total(
+                            [filament.get("used_g") for filament in plate.findall("filament")]
+                        )
+                    if plate_weight is not None:
+                        plate_weights.append(plate_weight)
 
                     if plate_bed_type and (len(plates) == 1 or plate_index_value == self.plate_number):
                         self.metadata["bed_type"] = plate_bed_type
@@ -303,8 +337,12 @@ class ThreeMFParser:
 
                 if any_time_seen:
                     self.metadata["print_time_seconds"] = summed_time
-                if any_grams_seen:
-                    self.metadata["filament_used_grams"] = round(summed_grams, 2)
+                if plate_weights:
+                    weight_grams = round(sum(plate_weights), 2)
+                    if len(plate_weights) == len(plates):
+                        self.metadata["filament_used_grams"] = weight_grams
+                    else:
+                        partial_grams = weight_grams
 
                 # Get filament info from filaments ACTUALLY USED in the print
                 # slice_info has <filament id="1" type="PLA" color="#FFFFFF" used_g="100" />
@@ -385,6 +423,7 @@ class ThreeMFParser:
                         self.metadata["filament_slots"] = filament_slots
         except Exception:
             pass  # Skip unparseable slice_info metadata
+        return partial_grams
 
     def _parse_project_settings(self, zf: zipfile.ZipFile):
         """Parse project settings for print configuration."""
@@ -415,6 +454,34 @@ class ThreeMFParser:
 
         return min(gcode_files, key=lambda name: (plate_index(name), gcode_files.index(name)))
 
+    def _read_gcode_material_totals(
+        self, zf: zipfile.ZipFile, gcode_files: list[str], selected: str, selected_header: str
+    ) -> None:
+        labels = {
+            "filament_used_grams": r"weight[ \t]*\[g\]",
+            "filament_used_mm": r"length[ \t]*\[mm\]",
+        }
+        missing = {key: label for key, label in labels.items() if key not in self.metadata}
+        if not missing:
+            return
+
+        plate_files = [name for name in gcode_files if re.fullmatch(r"Metadata/plate_[0-9]+\.gcode", name)]
+        if len(plate_files) > MAX_3MF_PLATES:
+            return
+
+        totals: dict[str, list[float | None]] = {key: [] for key in missing}
+        for name in plate_files or [selected]:
+            if name == selected:
+                header = selected_header
+            else:
+                with zf.open(name) as stream:
+                    header = stream.read(_GCODE_SCAN_BYTES).decode("utf-8", errors="ignore")
+            for key, label in missing.items():
+                totals[key].append(_header_material_total(header, label))
+        for key, values in totals.items():
+            if values and all(value is not None for value in values):
+                self.metadata[key] = round(sum(value for value in values if value is not None), 2)
+
     def _parse_gcode_header(self, zf: zipfile.ZipFile):
         """Parse G-code file header for total layer count and printer model."""
         try:
@@ -438,19 +505,7 @@ class ThreeMFParser:
             if match:
                 self.metadata["layer_height"] = float(match.group(1))
 
-            # Total filament usage. The slicer writes the print's totals into
-            # the G-code header ("; total filament weight [g] : 126.26"). Only
-            # a fallback — slice_info.config is more authoritative when present
-            # — but it covers sliced outputs whose slice_info lacks per-filament
-            # used_g, and it's the slicer's own figure regardless.
-            if "filament_used_grams" not in self.metadata:
-                match = re.search(r";\s*total\s+filament\s+weight\s*\[g\]\s*:\s*([\d.]+)", header, re.IGNORECASE)
-                if match:
-                    self.metadata["filament_used_grams"] = float(match.group(1))
-            if "filament_used_mm" not in self.metadata:
-                match = re.search(r";\s*total\s+filament\s+length\s*\[mm\]\s*:\s*([\d.]+)", header, re.IGNORECASE)
-                if match:
-                    self.metadata["filament_used_mm"] = float(match.group(1))
+            self._read_gcode_material_totals(zf, gcode_files, gcode_path, header)
 
             # Look for printer_model in gcode header (fallback if not found in slice_info)
             # Format: "; printer_model = Bambu Lab X1 Carbon" or "; printer_model = X1C"
@@ -983,7 +1038,9 @@ async def _clear_archived_run_media(db: AsyncSession, archive_id: int) -> None:
     await db.execute(
         sa_update(PrintLogEntry)
         .where(PrintLogEntry.archive_id == archive_id)
-        .values(thumbnail_path=None, timelapse_path=None, timelapse_baseline=None, photos=None)
+        .values(
+            thumbnail_path=None, timelapse_path=None, layer_timelapse_path=None, timelapse_baseline=None, photos=None
+        )
     )
 
 
@@ -1011,34 +1068,47 @@ async def _delete_related_queue_items(db: AsyncSession, archive_id: int) -> int:
 
 
 async def _count_related_queue_items(db: AsyncSession, archive_id: int) -> tuple[int, int]:
-    """Return ``(total, printing)`` queue items linked to *archive_id*.
+    """Return ``(total, in_flight)`` queue items linked to *archive_id*.
 
     Used by the archive GET response so the frontend delete-confirm modal
     can surface how much the deletion will wipe out, and by the delete
-    route so it can 409 when a related row is currently printing (#1734).
+    route so it can 409 when a related row is still in flight (#1734).
+    "In flight" is decided by ``provider_dispatch_state.in_flight_queue_item``
+    so this pre-flight count and the delete guard below cannot drift apart -
+    it covers both a locally ``printing`` row and a beta provider job that is
+    still ``pending`` until its first live observation.
     """
     from sqlalchemy import func as sa_func, select as sa_select
+
+    from backend.app.services.provider_dispatch_state import in_flight_queue_item
 
     total = (
         await db.execute(
             sa_select(sa_func.count()).select_from(PrintQueueItem).where(PrintQueueItem.archive_id == archive_id)
         )
     ).scalar_one()
-    printing = (
+    in_flight = (
         await db.execute(
             sa_select(sa_func.count())
             .select_from(PrintQueueItem)
-            .where(
-                PrintQueueItem.archive_id == archive_id,
-                PrintQueueItem.status == "printing",
-            )
+            .where(PrintQueueItem.archive_id == archive_id, in_flight_queue_item())
         )
     ).scalar_one()
-    return int(total or 0), int(printing or 0)
+    return int(total or 0), int(in_flight or 0)
 
 
 async def lock_archive_queue_for_deletion(db: AsyncSession, archive_filter, *, owner_id: int | None = None) -> int:
-    """Serialize archive and queue deletion with the scheduler's dispatch claim."""
+    """Serialize archive and queue deletion with the scheduler's dispatch claim.
+
+    Returns the number of related queue items that are still in flight, using
+    the same ``in_flight_queue_item`` predicate as ``_count_related_queue_items``
+    and the delete-confirm dialog. Counting only ``status = 'printing'`` used to
+    miss provider jobs whose queue row stays ``pending`` until the first live
+    observation, so their archive (and queue row) could be deleted out from
+    under the running device job (#541).
+    """
+    from backend.app.services.provider_dispatch_state import in_flight_queue_item
+
     archive_ids = select(PrintArchive.id).where(archive_filter)
     if db.get_bind().dialect.name == "sqlite":
         await db.execute(text("UPDATE print_queue SET id = id WHERE 0"))
@@ -1047,10 +1117,10 @@ async def lock_archive_queue_for_deletion(db: AsyncSession, archive_filter, *, o
     linked = PrintQueueItem.archive_id.in_(archive_ids)
     if owner_id is not None:
         linked = or_(linked, PrintQueueItem.created_by_id == owner_id)
-    statuses = await db.scalars(
-        select(PrintQueueItem.status).where(linked).order_by(PrintQueueItem.id).with_for_update()
+    in_flight = await db.scalars(
+        select(in_flight_queue_item()).where(linked).order_by(PrintQueueItem.id).with_for_update(of=PrintQueueItem)
     )
-    return sum(queue_status == "printing" for queue_status in statuses)
+    return sum(bool(item_in_flight) for item_in_flight in in_flight)
 
 
 class ArchiveDeletionConflict(RuntimeError):
@@ -1446,6 +1516,10 @@ class ArchiveService:
             await self.db.refresh(recovery_archive)
             return recovery_archive
 
+        # Index automatic imports for later slicer resends.
+        from backend.app.services.slicer_resend import gcode_fingerprint
+
+        slicer_hash = await asyncio.to_thread(gcode_fingerprint, dest_file) if status == "printing" else None
         # Create archive record
         archive = PrintArchive(
             printer_id=printer_id,
@@ -1453,6 +1527,7 @@ class ArchiveService:
             file_path=str(dest_file.relative_to(settings.base_dir)),
             file_size=dest_file.stat().st_size,
             content_hash=content_hash,
+            slicer_gcode_hash=slicer_hash or ("" if status == "printing" else None),
             thumbnail_path=thumbnail_path,
             print_name=display_stem if prefer_filename_for_name else (metadata.get("print_name") or display_stem),
             print_time_seconds=metadata.get("print_time_seconds"),
@@ -1493,6 +1568,54 @@ class ArchiveService:
             raise
         await self.db.refresh(archive)
 
+        return archive
+
+    async def archive_raw_gcode(
+        self,
+        source: "VerifiedRawGcode",
+        *,
+        printer_id: int,
+        owner_id: int,
+        project_id: int | None,
+    ) -> PrintArchive:
+        """Store the checked bytes as an original artifact without recording a print outcome."""
+        from backend.app.utils.library_files import RawGcodeError
+
+        supported = await self.db.scalar(
+            select(PrinterIdentity.id)
+            .where(PrinterIdentity.id == printer_id, PrinterIdentity.provider != "bambu")
+            .with_for_update()
+        )
+        if supported is None:
+            raise RawGcodeError("Raw G-code requires a non-Bambu printer identity.")
+        directory = safe_join_under(settings.archive_dir, str(printer_id), uuid4().hex, http=False)
+        directory.mkdir(parents=True)
+        destination = safe_join_under(directory, "source.gcode", http=False)
+        archive = PrintArchive(
+            printer_id=printer_id,
+            filename=source.filename,
+            file_path=destination.relative_to(settings.base_dir.resolve()).as_posix(),
+            file_size=len(source.content),
+            content_hash=source.sha256,
+            print_name=resolve_display_stem(source.filename),
+            status="archived",
+            extra_data={"raw_gcode": source.metadata},
+            project_id=project_id,
+            created_by_id=owner_id,
+            source_library_file_id=source.library_file_id,
+        )
+        try:
+            with destination.open("xb") as payload:
+                payload.write(source.content)
+                payload.flush()
+                os.fsync(payload.fileno())
+            self.db.add(archive)
+            await self.db.commit()
+        except Exception:
+            shutil.rmtree(directory, ignore_errors=True)
+            await self.db.rollback()
+            raise
+        await self.db.refresh(archive)
         return archive
 
     async def get_archive(self, archive_id: int) -> PrintArchive | None:
@@ -1690,6 +1813,7 @@ class ArchiveService:
         plate_id: int | None = None,
         run_id: int | None = None,
         printer_id: int | None = None,
+        layer: bool = False,
     ) -> bool:
         from backend.app.services.archive_timelapse import attach
 
@@ -1706,6 +1830,7 @@ class ArchiveService:
             plate_id=plate_id,
             run_id=run_id,
             printer_id=printer_id,
+            layer=layer,
         )
 
 

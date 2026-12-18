@@ -206,15 +206,8 @@ describe('SpoolFormModal quick-add toggle', () => {
     // PA Profile tab should be visible initially
     expect(screen.getByText('Printer profiles')).toBeInTheDocument();
 
-    // Toggle quick-add on — the toggle is a button[role="switch"] sibling of the label
-    const toggleButtons = screen.getAllByRole('button');
-    const quickAddToggle = toggleButtons.find(btn =>
-      btn.getAttribute('type') === 'button' &&
-      btn.className.includes('rounded-full') &&
-      btn.closest('div')?.textContent?.includes('Quick Add')
-    );
-    expect(quickAddToggle).toBeTruthy();
-    fireEvent.click(quickAddToggle!);
+    // The full Quick Add row is the switch.
+    fireEvent.click(screen.getByRole('switch', { name: 'Quick Add (Stock)' }));
 
     // PA Profile tab should be hidden
     await waitFor(() => {
@@ -255,14 +248,7 @@ describe('SpoolFormModal quick-add toggle', () => {
     });
 
     // Toggle quick-add on
-    const toggleButtons = screen.getAllByRole('button');
-    const quickAddToggle = toggleButtons.find(btn =>
-      btn.getAttribute('type') === 'button' &&
-      btn.className.includes('rounded-full') &&
-      btn.closest('div')?.textContent?.includes('Quick Add')
-    );
-    expect(quickAddToggle).toBeTruthy();
-    fireEvent.click(quickAddToggle!);
+    fireEvent.click(screen.getByRole('switch', { name: 'Quick Add (Stock)' }));
 
     // Quantity field should now be visible
     await waitFor(() => {
@@ -304,13 +290,7 @@ describe('SpoolFormModal quick-add toggle', () => {
     });
 
     // Toggle quick-add on
-    const toggleButtons = screen.getAllByRole('button');
-    const quickAddToggle = toggleButtons.find(btn =>
-      btn.getAttribute('type') === 'button' &&
-      btn.className.includes('rounded-full') &&
-      btn.closest('div')?.textContent?.includes('Quick Add')
-    );
-    fireEvent.click(quickAddToggle!);
+    fireEvent.click(screen.getByRole('switch', { name: 'Quick Add (Stock)' }));
 
     // Brand and Subtype should be visible (without asterisk = optional)
     await waitFor(() => {

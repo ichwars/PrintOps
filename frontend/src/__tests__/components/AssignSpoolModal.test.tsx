@@ -84,6 +84,24 @@ const anotherManualSpool = {
 };
 
 describe('AssignSpoolModal', () => {
+  it.each([
+    { fine: true, optOut: false, focused: true },
+    { fine: false, optOut: false, focused: false },
+    { fine: true, optOut: true, focused: false },
+  ])('opens search with focus $focused for fine pointer $fine and kiosk opt-out $optOut', ({ fine, optOut, focused }) => {
+    const original = window.matchMedia.bind(window);
+    const match = vi.spyOn(window, 'matchMedia').mockImplementation(query => ({
+      ...original(query), matches: query === '(pointer: fine)' && fine,
+    }));
+    try {
+      render(<AssignSpoolModal {...defaultProps} autoFocusSearch={optOut ? false : undefined} />);
+      const search = screen.getByPlaceholderText(/search spools/i);
+      expect(document.activeElement === search).toBe(focused);
+    } finally {
+      match.mockRestore();
+    }
+  });
+
   it('finds an exact spool ID across tray materials without matching partial IDs', async () => {
     vi.mocked(api.getSpools).mockResolvedValue([
       { ...manualSpool, id: 7, material: 'PETG', brand: 'Sunlu' },

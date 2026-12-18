@@ -22,13 +22,10 @@ Resolver outcomes:
   ``"<brand> <material> <subtype>"`` concatenation — the caller should
   prefer it over its computed default.
 
-The resolver is async because the GFS / PFUS / PFCN branches need cloud
-authentication and the local-preset branch reads ``LocalPreset`` from the
-DB. Pass ``current_user=None`` to skip cloud auth (the on_ams_change
-replay path uses this); cloud-prefix presets then fall back to a static
-``normalize_slicer_filament`` parse, which is correct when the slot was
-already configured by an earlier authenticated assign and the printer's
-calibration table preserves the real filament_id.
+Cloud profiles are read with the caller's authorized identity. With
+application authentication disabled, cloud lookup can use the installation's
+global pairing. An unavailable cloud profile falls back to local identity
+resolution.
 """
 
 from __future__ import annotations
@@ -39,6 +36,8 @@ import logging
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.app.core.auth import is_auth_enabled
+from backend.app.core.permissions import Permission
 from backend.app.models.user import User
 from backend.app.services.orca_filament_lookup import (
     _ORCA_PROFILE_ID,
@@ -72,7 +71,7 @@ async def resolve_slicer_filament(
     slicer_filament: str | None,
     slicer_filament_name: str | None,
     material: str | None,
-    orca_lookup_allowed: bool = True,
+    cloud_lookup_allowed: bool = True,
     orca_generic_fallback: bool = True,
 ) -> tuple[str, str, str | None, str | None]:
     """Resolve a spool's slicer-preset reference to printer-side ids.
@@ -89,8 +88,8 @@ async def resolve_slicer_filament(
     ``material``: spool material string for the local-preset fallback
     branch when the LocalPreset's setting JSON doesn't carry a filament_id.
 
-    ``orca_lookup_allowed`` carries the request cloud-scope fence; False
-    selects the generic Orca fallback without reading any stored pairing.
+    ``cloud_lookup_allowed`` carries the request cloud-scope fence. False
+    resolves both Bambu and Orca profiles without reading a stored pairing.
     Background callers disable ``orca_generic_fallback`` to preserve their
     reported-tray fallback when no caller-owned lookup can resolve the profile.
 
@@ -120,7 +119,7 @@ async def resolve_slicer_filament(
     if _ORCA_PROFILE_ID.fullmatch(orca_id):
         found = (
             await lookup_orca_filament_id(db, current_user, orca_id)
-            if orca_lookup_allowed
+            if cloud_lookup_allowed
             else OrcaFilamentLookup(reason="no_permission")
         )
         tray_info_idx = found.filament_id
@@ -136,7 +135,12 @@ async def resolve_slicer_filament(
         try:
             from backend.app.api.routes.cloud import build_authenticated_cloud
 
-            cloud = await build_authenticated_cloud(db, current_user)
+            permitted = (
+                current_user.has_permission(Permission.CLOUD_AUTH.value)
+                if current_user is not None
+                else not await is_auth_enabled(db)
+            )
+            cloud = await build_authenticated_cloud(db, current_user) if cloud_lookup_allowed and permitted else None
             if cloud is not None and cloud.is_authenticated:
                 try:
                     detail = await cloud.get_setting_detail(base_sf)
@@ -234,7 +238,7 @@ async def resolve_slicer_filament(
     #      indexes by filament_id, and a PFUS isn't one). This normally gets
     #      realigned to a P-prefix local id via the caller's printer_kp
     #      lookup, but on the replay path in main.py.on_ams_change
-    #      current_user=None skips cloud auth and leaves the raw PFUS in
+    #      a missing cloud context leaves the raw PFUS in
     #      tray_info_idx — overwriting the correctly-configured slot from
     #      the original assign.
     #   3. PFCN-prefix cloud shared / partner presets (e.g. Polymaker's

@@ -113,6 +113,27 @@ export const queueProfilesNotificationsMethods = {
       body: JSON.stringify(data),
     }),
 
+  stageRawGcode: (data: {
+    printer_id: number; source_sha256: string; profile_sha256: string;
+    material: string; plate_ready: boolean; confirm_missing_metadata: boolean;
+  } & ({ library_file_id: number } | { archive_id: number })) => request<{ id: number }>('/queue/raw-gcode', { method: 'POST', body: JSON.stringify(data) }),
+
+  startRawGcode: (printerId: number, queueId: number) =>
+    request<void>(`/printers/${printerId}/beta-jobs/${queueId}/start`, {
+      method: 'POST', body: JSON.stringify({ plate_confirmed: true }),
+    }),
+
+  controlRawGcode: (printerId: number, queueId: number, action: 'pause' | 'resume' | 'cancel') =>
+    request<void>(`/printers/${printerId}/beta-jobs/${queueId}/controls/${action}`, { method: 'POST' }),
+
+  resolveRawGcode: (printerId: number, queueId: number, reason: string) =>
+    request<void>(`/printers/${printerId}/beta-jobs/${queueId}/resolve`, {
+      method: 'POST', body: JSON.stringify({ reason }),
+    }),
+
+  duplicateQueueItem: (id: number) =>
+    request<{ id: number }>(`/queue/${id}/duplicate`, { method: 'POST' }),
+
   updateQueueItem: (id: number, data: PrintQueueItemUpdate) =>
     request<PrintQueueItem>(`/queue/${id}`, {
       method: 'PATCH',
@@ -144,6 +165,8 @@ export const queueProfilesNotificationsMethods = {
     const qs = opts?.skipFilamentCheck ? '?skip_filament_check=true' : '';
     return request<PrintQueueItem>(`/queue/${id}/start${qs}`, { method: 'POST' });
   },
+
+  finishQueuePreheat: (id: number) => request<{ released: boolean }>(`/queue/${id}/start-now`, { method: 'POST' }),
 
   /**
    * Clear the `require_previous_success` gate for a printer after the user

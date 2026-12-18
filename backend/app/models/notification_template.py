@@ -136,6 +136,12 @@ DEFAULT_TEMPLATES = [
         "body_template": "{printer} {ams_label}: Humidity {humidity}% exceeds {threshold}% threshold",
     },
     {
+        "event_type": "ams_drying_complete",
+        "name": "AMS Drying Complete",
+        "title_template": "AMS Drying Complete",
+        "body_template": "{printer} {ams_label} finished drying.",
+    },
+    {
         "event_type": "ams_temperature_high",
         "name": "AMS Temperature High",
         "title_template": "AMS Temperature Alert",

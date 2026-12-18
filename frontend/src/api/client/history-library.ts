@@ -194,7 +194,8 @@ export const historyLibraryMethods = {
   uploadLibraryFile: async (
     file: File,
     folderId?: number | null,
-    generateStlThumbnails: boolean = true
+    generateStlThumbnails: boolean = true,
+    betaRawGcode = false,
   ): Promise<LibraryFileUploadResponse> => {
     const formData = new FormData();
     formData.append('file', file);
@@ -205,6 +206,7 @@ export const historyLibraryMethods = {
     if (authToken) {
       headers['Authorization'] = `Bearer ${authToken}`;
     }
+    if (betaRawGcode) params.set('beta_raw_gcode', 'true');
     const response = await fetch(`${API_BASE}/library/files?${params}`, {
       method: 'POST',
       headers,
@@ -300,8 +302,8 @@ export const historyLibraryMethods = {
   createLibrarySlicerToken: (fileId: number) =>
     request<{ token: string }>(`/library/files/${fileId}/slicer-token`, { method: 'POST' }),
 
-  getLibrarySlicerDownloadUrl: (fileId: number, token: string, filename: string) =>
-    `${API_BASE}/library/files/${fileId}/dl/${token}/${encodeURIComponent(buildSlicerUrlFilename(filename))}`,
+  getLibrarySlicerDownloadUrl: (fileId: number, token: string, filename: string, fileType?: string | null) =>
+    `${API_BASE}/library/files/${fileId}/dl/${token}/${encodeURIComponent(buildSlicerUrlFilename(filename, fileType))}`,
 
   downloadLibraryFile: async (id: number, filename?: string): Promise<void> => {
     const headers: Record<string, string> = {};

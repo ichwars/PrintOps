@@ -24,7 +24,7 @@ from backend.app.core.h3c_queue_migration import (
     H3C_QUEUE_TRAY_MIGRATION_KEY as H3C_QUEUE_TRAY_MIGRATION_KEY,
     _migrate_h3c_queue_tray_ids as _migrate_h3c_queue_tray_ids,
 )
-from backend.app.core.inventory_migrations import migrate_inventory_fields
+from backend.app.core.inventory_migrations import migrate_inventory_fields, migrate_spool_scale_tracking
 from backend.app.core.library_migrations import reclassify_sliced_3mf_library_files, repair_compound_3mf_library_types
 from backend.app.core.number_sequence_migrations import migrate_number_sequence_monthly_reset_policy
 from backend.app.core.postgres_migration_ddl import (
@@ -34,7 +34,7 @@ from backend.app.core.postgres_migration_ddl import (
     quiet_postgres_migration_ddl,
 )
 from backend.app.core.rfid_core_weight_migration import repair_rfid_core_weights
-from backend.app.core.smart_plug_migration import migrate_mqtt_smart_plug_fields
+from backend.app.core.smart_plug_migration import migrate_smart_plug_fields
 from backend.app.core.spool_k_profile_migration import migrate_spool_k_profile_contexts
 from backend.app.core.sqlite_driver import make_aiosqlite_stop_idempotent
 
@@ -302,11 +302,13 @@ def load_all_models():
         print_queue,
         printer,
         printer_ha_sensor,
+        printer_preview,
         printer_sensor_history,
         procurement,
         project,
         project_bom,
         project_production,
+        provider_dispatch,
         settings,
         shopping_list,
         slicer_pipeline,
@@ -355,6 +357,7 @@ async def init_db():
         from backend.app.core.postgres_column_types import migrate_postgres_column_types
         from backend.app.core.printer_associations import repair_deleted_printer_associations
         from backend.app.core.printer_maintenance_migration import migrate_printer_maintenance
+        from backend.app.core.printer_provider_migration import backfill_preview_printer_ids
         from backend.app.core.spool_usage_migration import migrate_spool_usage_history
         from backend.app.services.project_lifecycle import repair_project_choices
 
@@ -368,6 +371,7 @@ async def init_db():
         await repair_project_choices(conn)
         await migrate_account_templates(conn)
         await migrate_identity_sequences(conn, Base.metadata)
+        await backfill_preview_printer_ids(conn)
         await migrate_spool_usage_history(conn)
         await migrate_archive_relations(conn, Base.metadata)
         await migrate_auth_timestamps(conn)
@@ -709,6 +713,9 @@ async def _migrate_update_auto_link_constraint(conn) -> None:
 
 
 async def _migrate_spool_assignments(conn) -> None:
+    from backend.app.core.spool_assignment_cloud_migration import add_spool_assignment_cloud_references
+
+    await add_spool_assignment_cloud_references(conn, _safe_execute)
     await _migrate_widen_spoolman_slot_ams_id_range(conn)
     await release_slots_of_archived_spools(conn)
     await _migrate_h3c_queue_tray_ids(conn)
@@ -761,7 +768,10 @@ async def run_migrations(conn):
     """
     from sqlalchemy import text
 
-    # Legacy SQLite databases lack the unique index required by settings migration markers.
+    from backend.app.core.printer_provider_migration import migrate_printer_provider_columns
+
+    await migrate_printer_provider_columns(conn, _safe_execute)
+    await _safe_execute(conn, "ALTER TABLE groups ADD COLUMN filament_type_allowlist JSON")
     async with conn.begin_nested():
         await conn.execute(text("DELETE FROM settings WHERE id NOT IN (SELECT MIN(id) FROM settings GROUP BY key)"))
     await _safe_execute(conn, "CREATE UNIQUE INDEX IF NOT EXISTS ix_settings_key ON settings(key)")
@@ -1042,15 +1052,21 @@ async def run_migrations(conn):
     # Migration: Add quantity column to print_archives for tracking item count
     await _safe_execute(conn, "ALTER TABLE print_archives ADD COLUMN quantity INTEGER DEFAULT 1")
 
-    # Migration: Add manual_start column to print_queue for staged prints
+    # Migration: staged raw jobs bind to their verified provider attempt; manual_start gates them
+    await _safe_execute(conn, "ALTER TABLE print_queue ADD COLUMN raw_gcode_binding JSON")
+    await _safe_execute(conn, "ALTER TABLE print_log_entries ADD COLUMN provider_attempt_id VARCHAR(32)")
+    await _safe_execute(
+        conn,
+        "CREATE UNIQUE INDEX IF NOT EXISTS ux_print_log_provider_attempt ON print_log_entries (provider_attempt_id)",
+    )
     await _safe_execute(conn, "ALTER TABLE print_queue ADD COLUMN manual_start BOOLEAN DEFAULT 0")
 
-    # Migration: Add wiki_url column to maintenance_types for documentation links
     await _safe_execute(conn, "ALTER TABLE maintenance_types ADD COLUMN wiki_url VARCHAR(500)")
 
-    from backend.app.core.virtual_printer_migrations import migrate_vp_network_config
+    from backend.app.core.virtual_printer_migrations import migrate_personal_vp_codes, migrate_vp_network_config
 
     await migrate_vp_network_config(conn, _safe_execute, sqlite=is_sqlite())
+    await migrate_personal_vp_codes(conn, _safe_execute)
 
     # Migration: Add ams_mapping column to print_queue for storing filament slot assignments
     await _safe_execute(conn, "ALTER TABLE print_queue ADD COLUMN ams_mapping TEXT")
@@ -1366,12 +1382,9 @@ async def run_migrations(conn):
         except (OperationalError, ProgrammingError):
             pass  # Already applied
 
-    # Migration: dispatch claim column for print_queue. This is added after the
-    # legacy SQLite table-recreate above so that path cannot drop the new column.
-    if is_sqlite():
-        await _safe_execute(conn, "ALTER TABLE print_queue ADD COLUMN dispatching_at DATETIME")
-    else:
-        await _safe_execute(conn, "ALTER TABLE print_queue ADD COLUMN dispatching_at TIMESTAMP")
+    from backend.app.core.print_run_migrations import migrate_queue_dispatch_columns
+
+    await migrate_queue_dispatch_columns(conn, _safe_execute)
 
     # Migration: Add HA energy sensor entity columns to smart_plugs
     await _safe_execute(conn, "ALTER TABLE smart_plugs ADD COLUMN ha_power_entity VARCHAR(100)")
@@ -1532,7 +1545,7 @@ async def run_migrations(conn):
     # Migration: Add show_on_printer_card column to smart_plugs
     await _safe_execute(conn, "ALTER TABLE smart_plugs ADD COLUMN show_on_printer_card BOOLEAN DEFAULT 1")
 
-    await migrate_mqtt_smart_plug_fields(conn, _safe_execute)
+    await migrate_smart_plug_fields(conn, _safe_execute)
 
     # Migration: Copy existing mqtt_topic to mqtt_power_topic for backward compatibility
     try:
@@ -1758,9 +1771,7 @@ async def run_migrations(conn):
     # Migration: Add weight_locked flag to spool table (skip AMS auto-sync for manually-entered weights)
     await _safe_execute(conn, "ALTER TABLE spool ADD COLUMN weight_locked BOOLEAN DEFAULT 0")
 
-    # Migration: Add SpoolBuddy scale weight tracking columns to spool table
-    await _safe_execute(conn, "ALTER TABLE spool ADD COLUMN last_scale_weight INTEGER")
-    await _safe_execute(conn, "ALTER TABLE spool ADD COLUMN last_weighed_at DATETIME")
+    await migrate_spool_scale_tracking(conn, _safe_execute)
 
     # Migration: Add cost tracking fields to spool table
     await _safe_execute(conn, "ALTER TABLE spool ADD COLUMN cost_per_kg REAL")
@@ -1968,7 +1979,7 @@ async def run_migrations(conn):
             "SELECT vp.id AS vp_id, vp.name AS vp_name, p.name AS target_name "
             "FROM virtual_printers vp "
             "JOIN printers p ON vp.target_printer_id = p.id "
-            "WHERE vp.mode != 'proxy' "
+            "WHERE p.provider = 'bambu' AND vp.mode != 'proxy' "
             "  AND (vp.access_code IS NULL OR vp.access_code != p.access_code)"
         )
     )
@@ -1986,6 +1997,7 @@ async def run_migrations(conn):
             "    SELECT access_code FROM printers WHERE printers.id = virtual_printers.target_printer_id"
             ") "
             "WHERE virtual_printers.target_printer_id IS NOT NULL "
+            "  AND virtual_printers.target_printer_id IN (SELECT id FROM printers WHERE provider = 'bambu') "
             "  AND virtual_printers.mode != 'proxy' "
             "  AND (virtual_printers.access_code IS NULL OR virtual_printers.access_code != ("
             "      SELECT access_code FROM printers WHERE printers.id = virtual_printers.target_printer_id"
@@ -2109,8 +2121,8 @@ async def run_migrations(conn):
     # Migration: Add camera_rotation column to printers
     await _safe_execute(conn, "ALTER TABLE printers ADD COLUMN camera_rotation INTEGER DEFAULT 0")
 
-    # Migration: Add awaiting_plate_clear column to printers (#961)
     await _safe_execute(conn, "ALTER TABLE printers ADD COLUMN awaiting_plate_clear BOOLEAN DEFAULT FALSE NOT NULL")
+    await _safe_execute(conn, "ALTER TABLE printers ADD COLUMN require_plate_clear BOOLEAN")
 
     # #126: preserve the raw device model independently from the display name
     # and retain the last firmware seen over MQTT for capability audits.
@@ -2601,11 +2613,7 @@ async def run_migrations(conn):
 
     await create_slot_assignments(conn, _safe_execute, is_sqlite)
 
-    # Migration: widen ck_ams_id_range on spoolman_slot_assignments to allow
-    # AMS-HT ids (128-191) and the H3C's AMS 3H (32, nine slots). Existing
-    # installs carry a stale formula which rejects such slot links.
     await _migrate_spool_assignments(conn)
-
     await migrate_spool_k_profile_contexts(conn)
 
     # Migration: Add provider column to github_backup_config for multi-provider support
@@ -3790,31 +3798,10 @@ async def seed_spool_catalog():
 
 
 async def seed_color_catalog():
-    """Seed the color catalog with default entries if empty."""
-    import logging
+    """Add the default colours this installation has not received yet."""
+    from backend.app.core.color_catalog_seed import seed_color_catalog_entries
 
-    from sqlalchemy import func, select
-
-    from backend.app.core.catalog_defaults import DEFAULT_COLOR_CATALOG
-    from backend.app.models.color_catalog import ColorCatalogEntry
-
-    logger = logging.getLogger(__name__)
-
-    async with async_session() as session:
-        result = await session.execute(select(func.count()).select_from(ColorCatalogEntry))
-        count = result.scalar() or 0
-        if count > 0:
-            return  # Already seeded
-
-        for manufacturer, color_name, hex_color, material in DEFAULT_COLOR_CATALOG:
-            session.add(
-                ColorCatalogEntry(
-                    manufacturer=manufacturer,
-                    color_name=color_name,
-                    hex_color=hex_color,
-                    material=material,
-                    is_default=True,
-                )
-            )
-        await session.commit()
-        logger.info("Seeded %d default color catalog entries", len(DEFAULT_COLOR_CATALOG))
+    async with async_session.begin() as session:
+        added = await seed_color_catalog_entries(session)
+    if added:
+        logging.getLogger(__name__).info("Seeded %d default color catalog entries", added)

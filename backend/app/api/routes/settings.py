@@ -10,7 +10,7 @@ from typing import get_args
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
-from sqlalchemy import func, select
+from sqlalchemy import func, inspect, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
@@ -18,7 +18,9 @@ from backend.app.core.auth import (
     OwnershipAccess,
     RequireAdminIfAuthEnabled,
     RequirePermissionIfAuthEnabled,
+    allowed_printer_ids_for_user,
     caller_is_api_key,
+    is_auth_enabled,
     require_energy_cost_update,
     require_permission_with_key,
     resolve_optional_api_key,
@@ -37,6 +39,7 @@ from backend.app.models.api_key import APIKey
 from backend.app.models.settings import Settings
 from backend.app.models.user import User
 from backend.app.schemas.settings import ADMIN_ONLY_SETTING_KEYS, AppSettings, AppSettingsUpdate
+from backend.app.services.brother_ql import configured_printer
 from backend.app.services.secret_fields import (
     SECRET_PLACEHOLDER,
     SETTINGS_CREDENTIAL_FIELDS,
@@ -189,6 +192,56 @@ async def get_settings(
 
 def _serialize_setting(value: object) -> str:
     return str(value).lower() if isinstance(value, bool) else str(value)
+
+
+class PrinterBetaUpdate(BaseModel):
+    enabled: bool
+
+
+async def _set_printer_beta(
+    db: AsyncSession, admin: User | None, provider: str, data: PrinterBetaUpdate
+) -> PrinterBetaUpdate:
+    from backend.app.services.printer_providers.beta import BETA_SETTING_KEYS
+    from backend.app.services.printer_providers.monitor import printer_preview_monitor
+
+    if admin is None or not admin.is_admin:
+        raise HTTPException(403, detail={"code": "preview_disabled"})
+    async with printer_preview_monitor.activation_lock:
+        await set_setting(db, BETA_SETTING_KEYS[provider], _serialize_setting(data.enabled))
+        await db.commit()
+        if not data.enabled:
+            await printer_preview_monitor.disable(provider)
+    return data
+
+
+@router.put("/moonraker-beta", response_model=PrinterBetaUpdate)
+async def set_moonraker_beta(
+    data: PrinterBetaUpdate,
+    admin: User | None = RequireAdminIfAuthEnabled(),
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.SETTINGS_UPDATE),
+    db: AsyncSession = DB_SESSION,
+) -> PrinterBetaUpdate:
+    return await _set_printer_beta(db, admin, "moonraker", data)
+
+
+@router.put("/prusalink-beta", response_model=PrinterBetaUpdate)
+async def set_prusalink_beta(
+    data: PrinterBetaUpdate,
+    admin: User | None = RequireAdminIfAuthEnabled(),
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.SETTINGS_UPDATE),
+    db: AsyncSession = DB_SESSION,
+) -> PrinterBetaUpdate:
+    return await _set_printer_beta(db, admin, "prusalink", data)
+
+
+@router.put("/octoprint-beta", response_model=PrinterBetaUpdate)
+async def set_octoprint_beta(
+    data: PrinterBetaUpdate,
+    admin: User | None = RequireAdminIfAuthEnabled(),
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.SETTINGS_UPDATE),
+    db: AsyncSession = DB_SESSION,
+) -> PrinterBetaUpdate:
+    return await _set_printer_beta(db, admin, "octoprint", data)
 
 
 @router.put("/", response_model=AppSettings)
@@ -555,6 +608,12 @@ async def get_ui_flags(
             )
         )
         is not None
+    )
+    printer = configured_printer()
+    result["brother_ql"] = (
+        printer.ui_options()
+        if printer and user is not None and allowed_printer_ids_for_user(user) is None and await is_auth_enabled(db)
+        else None
     )
     return result
 
@@ -1101,6 +1160,7 @@ async def restore_backup(
 
 async def _restore_full_backup(file: UploadFile):
     from backend.app.api.routes.cloud import forget_all_cloud_presets
+    from backend.app.core import database
     from backend.app.core.auth_sessions import handle_restored_sessions
     from backend.app.core.database import close_all_connections, init_db, reinitialize_database
     from backend.app.core.db_dialect import is_sqlite
@@ -1113,6 +1173,8 @@ async def _restore_full_backup(file: UploadFile):
         restore_directories,
         temporary_backup_directory,
     )
+    from backend.app.services.printer_providers.beta import BETA_SETTING_KEYS
+    from backend.app.services.printer_providers.monitor import printer_preview_monitor
     from backend.app.services.virtual_printer import virtual_printer_manager
 
     base_dir = app_settings.base_dir
@@ -1138,6 +1200,8 @@ async def _restore_full_backup(file: UploadFile):
         )
 
         await restore_scope.enter_async_context(pause_api_requests())
+        async with printer_preview_monitor.activation_lock:
+            await printer_preview_monitor.close()
         document_manifest_present = (temp_path / "document-evidence" / "document-layout-manifest.json").is_file()
         document_integrity_issues = await run_in_threadpool(
             verify_restored_document_artifacts,
@@ -1174,6 +1238,9 @@ async def _restore_full_backup(file: UploadFile):
                 from backend.app.services.smart_plug_manager import smart_plug_manager
 
                 logger.info("Pausing background services for restore...")
+                from backend.app.services.provider_print_reconciliation import provider_reconciliation
+
+                await provider_reconciliation.stop()
                 print_scheduler.stop()
                 smart_plug_manager.stop_scheduler()
                 await notification_service.stop_background()
@@ -1273,6 +1340,31 @@ async def _restore_full_backup(file: UploadFile):
             # immediately, without requiring a manual restart.
             await reinitialize_database()
             await init_db()
+
+            async with database.engine.begin() as conn:
+                # The live switch is disabled after restore. A backup may
+                # come from a different network with different local addresses.
+                if await conn.run_sync(lambda sync: inspect(sync).has_table("settings")):
+                    await conn.execute(
+                        text("DELETE FROM settings WHERE key = :key"),
+                        [{"key": key} for key in BETA_SETTING_KEYS.values()],
+                    )
+                if await conn.run_sync(lambda sync: inspect(sync).has_table("printer_previews")):
+                    await conn.execute(text("UPDATE printer_previews SET approved_dispatch_profile_sha256 = NULL"))
+                if await conn.run_sync(lambda sync: inspect(sync).has_table("provider_dispatch_attempts")):
+                    # Restored addresses require a fresh profile approval, so every
+                    # attempt is flagged revoked. Revocation is what keeps the two
+                    # recovery paths open after the restore: reconciliation and
+                    # manual clarification accept an attempt when its profile is
+                    # still approved *or* it is revoked, so the attempts that
+                    # already left the start window stay observable and stay
+                    # resolvable (instead of blocking the printer forever with
+                    # dispatch_active). Attempts that never started - reserved and
+                    # uploaded - are additionally held back from opening a start
+                    # window; the unsent reaper closes them after its own budget
+                    # (15 minutes for a reserved upload, about 6 minutes once the
+                    # upload was verified), so the device stays blocked until then.
+                    await conn.execute(text("UPDATE provider_dispatch_attempts SET approval_revoked = TRUE"))
             await handle_restored_sessions()
             from backend.app.services.backup_paths import restored_path_message
 

@@ -7,6 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import backend.app.utils.threemf_tools as threemf_tools
+from backend.app.utils.archive_budget import ArchiveBudgetError, ArchiveOutputBudgetWriter
 from backend.app.utils.threemf_tools import (
     _inject_start_at_marker,
     _parse_3mf_gcode_header,
@@ -235,11 +236,11 @@ class TestInjectGcodeInto3mf:
     def test_output_writer_enforces_budget_during_write(self, tmp_path):
         output = tmp_path / "bounded.bin"
         with output.open("w+b") as raw:
-            writer = threemf_tools._OutputBudgetWriter(raw, 4)
+            writer = ArchiveOutputBudgetWriter(raw, 4)
             assert writer.write(b"1234") == 4
             try:
                 writer.write(b"5")
-            except threemf_tools.ArchiveBudgetError as exc:
+            except ArchiveBudgetError as exc:
                 assert "output budget" in str(exc)
             else:
                 raise AssertionError("output writer accepted data beyond its budget")

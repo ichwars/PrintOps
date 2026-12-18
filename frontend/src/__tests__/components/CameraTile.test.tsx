@@ -24,6 +24,28 @@ describe('CameraTile', () => {
     vi.restoreAllMocks();
   });
 
+  it('shows the active queue heat soak instead of the earlier finished print', async () => {
+    const preheat = {
+      stage: 'soak' as const,
+      bed_target: 60,
+      chamber_target: 45,
+      ends_at: new Date(Date.now() + 120_000).toISOString(),
+      timed_out: true,
+    };
+    const props = { printerId: 7, printerName: 'H2D-Lab', snapshotIntervalMs: 1000, connected: true };
+    const view = render(<CameraTile {...props} mode="paused" statusMode="compact" printerState="FINISH" preheat={preheat} />);
+    await flushMicrotasks();
+    expect(screen.getByText('Heat soak')).toBeInTheDocument();
+    expect(screen.getByText('Bed 60 °C')).toBeInTheDocument();
+    expect(screen.getByText('Chamber 45 °C')).toBeInTheDocument();
+    expect(screen.getByText('Wait limit reached')).toBeInTheDocument();
+    expect(screen.queryByText('Finished')).not.toBeInTheDocument();
+
+    view.rerender(<CameraTile {...props} mode="paused" statusMode="compact" printerState="RUNNING" preheat={preheat} />);
+    expect(screen.queryByText('Heat soak')).not.toBeInTheDocument();
+    expect(screen.getByText('Printing')).toBeInTheDocument();
+  });
+
   it('assigns the stream to an attached image and releases it on unmount', async () => {
     const setSrc = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src')!.set!;
     const writes: boolean[] = [];
@@ -87,6 +109,32 @@ describe('CameraTile', () => {
     const reopened = screen.getByAltText('X1C-Lab');
     expect(reopened).not.toBe(renewed);
     expect(reopened).toHaveAttribute('src', expect.stringContaining('token=kiosk-fixture'));
+  });
+
+  it('keeps the previous frame during a renewal and clears it on a stream error', async () => {
+    const drawImage = vi.fn();
+    const context = vi.spyOn(HTMLCanvasElement.prototype, 'getContext')
+      .mockReturnValue({ drawImage } as unknown as CanvasRenderingContext2D);
+    try {
+      const view = render(<CameraTile printerId={42} printerName="X1C-Lab" mode="live"
+        snapshotIntervalMs={5000} cameraToken="kiosk-fixture" connected />);
+      await flushMicrotasks();
+      const first = screen.getByAltText('X1C-Lab');
+      Object.defineProperties(first, { naturalWidth: { value: 160 }, naturalHeight: { value: 90 } });
+      fireEvent.load(first);
+
+      await act(async () => { vi.advanceTimersByTime(60000); });
+      const frozen = view.container.querySelector('canvas')!;
+      expect(drawImage).toHaveBeenCalledWith(first, 0, 0);
+      expect(first).not.toHaveAttribute('src');
+      expect(frozen).toBeVisible();
+
+      fireEvent.error(screen.getByAltText('X1C-Lab'));
+      expect(frozen).not.toBeVisible();
+      expect(frozen.width).toBe(0);
+    } finally {
+      context.mockRestore();
+    }
   });
 
   it('shows an offline placeholder when not connected', async () => {

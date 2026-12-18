@@ -2360,10 +2360,10 @@ class TestVirtualPrinterManager:
         db_vp = self._make_db_vp(mode="review")
         self._setup_sync_mocks(manager, [db_vp], tmp_path)
 
-        with patch.object(manager, "remove_instance", new_callable=AsyncMock) as mock_remove:
+        with patch.object(manager, "_remove_instance_locked", new_callable=AsyncMock) as mock_remove:
             # Patch VirtualPrinterInstance to prevent actual start
             with patch("backend.app.services.virtual_printer.manager.VirtualPrinterInstance") as MockInst:
-                mock_new = MagicMock()
+                mock_new = MagicMock(is_proxy=False)
                 mock_new.start_server = AsyncMock()
                 MockInst.return_value = mock_new
 
@@ -2391,9 +2391,9 @@ class TestVirtualPrinterManager:
         db_vp = self._make_db_vp(access_code="newcode99")
         self._setup_sync_mocks(manager, [db_vp], tmp_path)
 
-        with patch.object(manager, "remove_instance", new_callable=AsyncMock) as mock_remove:
+        with patch.object(manager, "_remove_instance_locked", new_callable=AsyncMock) as mock_remove:
             with patch("backend.app.services.virtual_printer.manager.VirtualPrinterInstance") as MockInst:
-                mock_new = MagicMock()
+                mock_new = MagicMock(is_proxy=False)
                 mock_new.start_server = AsyncMock()
                 MockInst.return_value = mock_new
 
@@ -2421,7 +2421,7 @@ class TestVirtualPrinterManager:
         db_vp = self._make_db_vp()
         self._setup_sync_mocks(manager, [db_vp], tmp_path)
 
-        with patch.object(manager, "remove_instance", new_callable=AsyncMock) as mock_remove:
+        with patch.object(manager, "_remove_instance_locked", new_callable=AsyncMock) as mock_remove:
             await manager.sync_from_db()
 
             mock_remove.assert_not_called()
@@ -2447,9 +2447,9 @@ class TestVirtualPrinterManager:
         db_vp = self._make_db_vp(bind_ip="192.168.1.20")
         self._setup_sync_mocks(manager, [db_vp], tmp_path)
 
-        with patch.object(manager, "remove_instance", new_callable=AsyncMock) as mock_remove:
+        with patch.object(manager, "_remove_instance_locked", new_callable=AsyncMock) as mock_remove:
             with patch("backend.app.services.virtual_printer.manager.VirtualPrinterInstance") as MockInst:
-                mock_new = MagicMock()
+                mock_new = MagicMock(is_proxy=False)
                 mock_new.start_server = AsyncMock()
                 MockInst.return_value = mock_new
 
@@ -2477,9 +2477,9 @@ class TestVirtualPrinterManager:
         db_vp = self._make_db_vp(model="C12")
         self._setup_sync_mocks(manager, [db_vp], tmp_path)
 
-        with patch.object(manager, "remove_instance", new_callable=AsyncMock) as mock_remove:
+        with patch.object(manager, "_remove_instance_locked", new_callable=AsyncMock) as mock_remove:
             with patch("backend.app.services.virtual_printer.manager.VirtualPrinterInstance") as MockInst:
-                mock_new = MagicMock()
+                mock_new = MagicMock(is_proxy=False)
                 mock_new.start_server = AsyncMock()
                 MockInst.return_value = mock_new
 
@@ -2513,7 +2513,7 @@ class TestVirtualPrinterManager:
         db_vp = self._make_db_vp(tailscale_disabled=True)
         self._setup_sync_mocks(manager, [db_vp], tmp_path)
 
-        with patch.object(manager, "remove_instance", new_callable=AsyncMock) as mock_remove:
+        with patch.object(manager, "_remove_instance_locked", new_callable=AsyncMock) as mock_remove:
             await manager.sync_from_db()
 
         mock_remove.assert_not_called()
@@ -2546,9 +2546,9 @@ class TestVirtualPrinterManager:
         db_vp = self._make_db_vp(gcode_injection=False)
         self._setup_sync_mocks(manager, [db_vp], tmp_path)
 
-        with patch.object(manager, "remove_instance", new_callable=AsyncMock) as mock_remove:
+        with patch.object(manager, "_remove_instance_locked", new_callable=AsyncMock) as mock_remove:
             with patch("backend.app.services.virtual_printer.manager.VirtualPrinterInstance") as MockInst:
-                mock_new = MagicMock()
+                mock_new = MagicMock(is_proxy=False)
                 mock_new.start_server = AsyncMock()
                 MockInst.return_value = mock_new
 
@@ -3676,16 +3676,12 @@ class TestBindServer:
             base_dir=tmp_path,
         )
 
-        # Each mocked child service exposes a real asyncio.Event for the
-        # readiness barrier added in start_server (set on instantiation so
-        # the barrier returns immediately in tests).
         ready_event = asyncio.Event()
         ready_event.set()
+        running = asyncio.Event()
 
         def with_ready(*_args, **_kwargs):
-            child = MagicMock()
-            child.ready = ready_event
-            return child
+            return MagicMock(ready=ready_event, start=AsyncMock(side_effect=running.wait), stop=AsyncMock())
 
         with (
             patch(
@@ -3711,7 +3707,8 @@ class TestBindServer:
                 return_value=(Path("/tmp/cert.pem"), Path("/tmp/key.pem")),  # nosec B108
             ),
         ):
-            await inst.start_server()
+            assert await inst.start_server() is True
+            await inst.stop_server()
 
             mock_bind_cls.assert_called_once_with(
                 serial=inst.serial,

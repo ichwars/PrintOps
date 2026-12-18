@@ -17,6 +17,16 @@ MAX_BUFFER_SIZE = 100
 WRITE_RESULT_PATH = "/nfc/write-result"
 
 
+def _state_key(path: str, data: dict) -> tuple[str, str] | None:
+    if path == "/scale/reading":
+        return "scale", data["device_id"]
+    if path in ("/nfc/tag-scanned", "/nfc/tag-removed"):
+        return "tag", data["device_id"]
+    if path.endswith("/heartbeat"):
+        return "heartbeat", path
+    return None
+
+
 class APIClient:
     def __init__(self, backend_url: str, api_key: str):
         self._base = validate_backend_url(backend_url) + "/api/v1/spoolbuddy"
@@ -25,24 +35,32 @@ class APIClient:
         self._backoff = 1.0
         self._max_backoff = 30.0
         self._buffer: deque[dict] = deque(maxlen=MAX_BUFFER_SIZE)
+        self._send_lock = asyncio.Lock()
         self._connected = False
 
     async def close(self):
         await self._client.aclose()
 
     async def _post(self, path: str, data: dict) -> dict | None:
-        try:
-            resp = await self._client.post(f"{self._base}{path}", json=data)
-            resp.raise_for_status()
-            self._backoff = 1.0
-            self._connected = True
-            return resp.json()
-        except Exception as e:
-            if self._connected:
-                logger.warning("Backend connection lost: %s", e)
-                self._connected = False
-            self._buffer.append({"path": path, "data": data})
-            return None
+        async with self._send_lock:
+            if self._buffer and (key := _state_key(path, data)) is not None:
+                # A new reading supersedes older state from the same device, even before reconnect.
+                self._buffer = deque(
+                    (item for item in self._buffer if _state_key(item["path"], item["data"]) != key),
+                    maxlen=MAX_BUFFER_SIZE,
+                )
+            try:
+                resp = await self._client.post(f"{self._base}{path}", json=data)
+                resp.raise_for_status()
+                self._backoff = 1.0
+                self._connected = True
+                return resp.json()
+            except Exception as e:
+                if self._connected:
+                    logger.warning("Backend connection lost: %s", e)
+                    self._connected = False
+                self._buffer.append({"path": path, "data": data})
+                return None
 
     async def _get(self, path: str) -> dict | None:
         try:
@@ -58,14 +76,17 @@ class APIClient:
         return any(item["path"] == path for item in self._buffer)
 
     async def _flush_buffer(self):
-        while self._buffer:
-            item = self._buffer[0]
-            try:
-                resp = await self._client.post(f"{self._base}{item['path']}", json=item["data"])
-                resp.raise_for_status()
+        while True:
+            async with self._send_lock:
+                if not self._buffer:
+                    return
+                item = self._buffer[0]
+                try:
+                    resp = await self._client.post(f"{self._base}{item['path']}", json=item["data"])
+                    resp.raise_for_status()
+                except Exception:
+                    return
                 self._buffer.popleft()
-            except Exception:
-                break
 
     async def register_device(
         self,
@@ -147,6 +168,7 @@ class APIClient:
         tray_uuid: str | None = None,
         sak: int | None = None,
         tag_type: str | None = None,
+        ndef_hex: str | None = None,
     ) -> dict | None:
         return await self._post(
             "/nfc/tag-scanned",
@@ -156,6 +178,7 @@ class APIClient:
                 "tray_uuid": tray_uuid,
                 "sak": sak,
                 "tag_type": tag_type,
+                **({"ndef_hex": ndef_hex} if ndef_hex is not None else {}),
             },
         )
 

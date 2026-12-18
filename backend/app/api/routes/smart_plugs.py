@@ -604,10 +604,14 @@ async def update_smart_plug(
         "state_on_value": plug.mqtt_state_on_value,
     }
 
+    cooldown_changed = any(
+        field in update_data and update_data[field] != getattr(plug, field)
+        for field in ("off_delay_mode", "off_temp_source", "off_temp_threshold", "off_bed_temp_threshold")
+    )
     for field, value in update_data.items():
         setattr(plug, field, value)
 
-    if printer_changed or (old_plug_type != "mqtt" and plug.plug_type == "mqtt"):
+    if printer_changed or cooldown_changed or (old_plug_type != "mqtt" and plug.plug_type == "mqtt"):
         smart_plug_manager.cancel_pending_off(plug.id)
         plug.auto_off_pending = False
         plug.auto_off_pending_since = None

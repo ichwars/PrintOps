@@ -21,6 +21,7 @@ export interface CameraWallPrinter {
 export interface CameraWallStatus {
   connected?: boolean;
   state?: string | null;
+  queue_preheat?: PrinterStatus['queue_preheat'];
   progress?: number | null;
   remaining_time?: number | null;
   layer_num?: number | null;
@@ -341,6 +342,7 @@ export function CameraWall({
                 connected={statusByPrinter.get(p.id)?.connected ?? false}
                 statusMode={statusMode}
                 printerState={statusByPrinter.get(p.id)?.state ?? null}
+                preheat={status?.queue_preheat}
                 progress={statusByPrinter.get(p.id)?.progress ?? null}
                 remainingMin={statusByPrinter.get(p.id)?.remaining_time ?? null}
                 layerNum={statusByPrinter.get(p.id)?.layer_num ?? null}

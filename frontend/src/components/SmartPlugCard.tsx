@@ -7,8 +7,9 @@ import type { SmartPlug, SmartPlugUpdate } from '../api/client';
 import { dashboardStyles } from './dashboardStyles';
 import { Button } from './Button';
 import { ConfirmModal } from './ConfirmModal';
+import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
-import { NumberField, Switch } from './ui';
+import { NumberField, Select, Switch } from './ui';
 
 interface SmartPlugCardProps {
   plug: SmartPlug;
@@ -20,6 +21,13 @@ export function SmartPlugCard({ plug, onEdit }: SmartPlugCardProps) {
   const queryClient = useQueryClient();
   const titleId = useId();
   const { showToast } = useToast();
+  const { hasPermission } = useAuth();
+  const canControl = hasPermission('smart_plugs:control');
+  const canEdit = hasPermission('smart_plugs:update');
+  const canDelete = hasPermission('smart_plugs:delete');
+  const bedCooldown = plug.off_temp_source === 'bed';
+  const cooldownMin = bedCooldown ? 20 : 30;
+  const cooldownMax = bedCooldown ? 100 : 150;
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showPowerOnConfirm, setShowPowerOnConfirm] = useState(false);
   const [showPowerOffConfirm, setShowPowerOffConfirm] = useState(false);
@@ -246,7 +254,7 @@ export function SmartPlugCard({ plug, onEdit }: SmartPlugCardProps) {
           )}
 
           {/* Quick Controls - hidden for MQTT plugs (monitor-only) */}
-          {plug.plug_type !== 'mqtt' && (
+          {canControl && plug.plug_type !== 'mqtt' && (
             <div className="flex flex-wrap gap-2">
               <Button
                 size="sm"
@@ -290,7 +298,7 @@ export function SmartPlugCard({ plug, onEdit }: SmartPlugCardProps) {
           )}
 
           {/* Toggle Settings Panel */}
-          <Button variant="unstyled"
+          {(canEdit || canDelete) && <Button variant="unstyled"
             onClick={() => setIsExpanded(expanded => !expanded)}
             aria-expanded={isExpanded}
             className="flex min-h-[34px] w-full items-center justify-between gap-2 rounded-lg border border-bambu-dark-tertiary px-2.5 py-1.5 text-left text-sm text-table-secondary transition-colors hover:bg-secondary-action-hover hover:text-white max-md:min-h-11"
@@ -300,11 +308,12 @@ export function SmartPlugCard({ plug, onEdit }: SmartPlugCardProps) {
               {plug.plug_type === 'mqtt' ? t('smartPlugs.settings') : t('smartPlugs.automationSettings')}
             </span>
             <span aria-hidden="true">{isExpanded ? '−' : '+'}</span>
-          </Button>
+          </Button>}
 
           {/* Expanded Settings */}
-          {isExpanded && (
+          {isExpanded && (canEdit || canDelete) && (
             <div className="pt-3 border-t border-bambu-dark-tertiary space-y-4">
+              <fieldset hidden={!canEdit} disabled={!canEdit} className="min-w-0 space-y-4">
               {/* Show in Switchbar Toggle */}
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
@@ -438,16 +447,30 @@ export function SmartPlugCard({ plug, onEdit }: SmartPlugCardProps) {
                       />
                     </div>
                   ) : (
-                    <div>
-                      <label className="block text-xs text-table-secondary mb-1">{t('smartPlugs.tempThreshold')}</label>
-                    <NumberField
-                        min="30"
-                        max="100"
-                        value={plug.off_temp_threshold}
-                        onChange={(e) => updateMutation.mutate({ off_temp_threshold: parseInt(e.target.value) || 70 })}
-                        className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white text-sm focus:border-bambu-green focus:outline-none"
+                    <div className="space-y-2">
+                      <Select<'nozzle' | 'bed'>
+                        label={t('smartPlugs.tempSource')}
+                        value={bedCooldown ? 'bed' : 'nozzle'}
+                        options={[
+                          { value: 'nozzle', label: t('printers.temperatures.nozzle') },
+                          { value: 'bed', label: t('printers.temperatures.bed') },
+                        ]}
+                        onValueChange={(source) => updateMutation.mutate({ off_temp_source: source })}
                       />
-                      <p className="text-xs text-table-secondary mt-1">{t('smartPlugs.tempThresholdDescription')}</p>
+                      <NumberField
+                        label={t('smartPlugs.tempThreshold')}
+                        helperText={t(bedCooldown ? 'smartPlugs.tempSourceBedDescription' : 'smartPlugs.tempThresholdDescription')}
+                        min={cooldownMin}
+                        max={cooldownMax}
+                        value={bedCooldown ? plug.off_bed_temp_threshold ?? 35 : plug.off_temp_threshold}
+                        onValueChange={(value) => {
+                          const temperature = Number(value);
+                          if (!Number.isInteger(temperature) || temperature < cooldownMin || temperature > cooldownMax) return;
+                          updateMutation.mutate(bedCooldown
+                            ? { off_bed_temp_threshold: temperature }
+                            : { off_temp_threshold: temperature });
+                        }}
+                      />
                     </div>
                   )}
                 </div>
@@ -486,9 +509,9 @@ export function SmartPlugCard({ plug, onEdit }: SmartPlugCardProps) {
                 </>
               )}
 
-              {/* Action Buttons */}
+              </fieldset>
               <div className="flex gap-2 pt-2">
-                <Button
+                {canEdit && <Button
                   size="sm"
                   variant="secondary"
                   onClick={() => onEdit(plug)}
@@ -496,15 +519,16 @@ export function SmartPlugCard({ plug, onEdit }: SmartPlugCardProps) {
                 >
                   <Edit2 className="w-4 h-4" />
                   {t('smartPlugs.edit')}
-                </Button>
-                <Button
+                </Button>}
+                {canDelete && <Button
                   size="sm"
                   variant="secondary"
+                  aria-label={t('smartPlugs.delete')}
                   onClick={() => setShowDeleteConfirm(true)}
                   className="text-red-600 dark:text-red-400 hover:text-red-700 dark:hover:text-red-300"
                 >
                   <Trash2 className="w-4 h-4" />
-                </Button>
+                </Button>}
               </div>
             </div>
           )}
@@ -512,7 +536,7 @@ export function SmartPlugCard({ plug, onEdit }: SmartPlugCardProps) {
       </article>
 
       {/* Delete Confirmation */}
-      {showDeleteConfirm && (
+      {canDelete && showDeleteConfirm && (
         <ConfirmModal
           title={t('smartPlugs.deleteSmartPlug')}
           message={t('smartPlugs.deleteConfirm', { name: plug.name })}
@@ -527,7 +551,7 @@ export function SmartPlugCard({ plug, onEdit }: SmartPlugCardProps) {
       )}
 
       {/* Power On Confirmation */}
-      {showPowerOnConfirm && (
+      {canControl && showPowerOnConfirm && (
         <ConfirmModal
           title={t('smartPlugs.turnOnSmartPlug')}
           message={t('smartPlugs.turnOnConfirm', { name: plug.name })}
@@ -542,7 +566,7 @@ export function SmartPlugCard({ plug, onEdit }: SmartPlugCardProps) {
       )}
 
       {/* Power Off Confirmation */}
-      {showPowerOffConfirm && (
+      {canControl && showPowerOffConfirm && (
         <ConfirmModal
           title={t('smartPlugs.turnOffSmartPlug')}
           message={t('smartPlugs.turnOffConfirm', { name: plug.name })}

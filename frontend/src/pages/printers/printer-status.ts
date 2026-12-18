@@ -1,6 +1,31 @@
+import type { PreviewPrinter } from '../../api/client/printer-previews';
+import type { Printer } from '../../api/client';
 import type { HMSError } from '../../api/client';
 import { type PrinterState } from '../../components/BulkPrinterToolbar';
 import { filterKnownHMSErrors } from '../../components/HMSErrorModal';
+
+export type GridPrinter = Printer | PreviewPrinter;
+
+export function isPreviewPrinter(printer: GridPrinter): printer is PreviewPrinter {
+  return !('serial_number' in printer);
+}
+
+export function previewStatusGroup({ status }: PreviewPrinter): PrinterState {
+  // 'connecting' and 'offline' carry no usable observation and can only be
+  // reported as offline. A 'stale' printer still shows its last known job on
+  // the card (progress, filename) next to the "status is stale" hint, so the
+  // summary and sorting must group it by that observation too — otherwise the
+  // header claims the printer is idle while its card reports a running job.
+  if (status.freshness === 'connecting' || status.freshness === 'offline') return 'offline';
+  switch (status.observation?.activity) {
+    case 'printing': return 'printing';
+    case 'paused': return 'paused';
+    case 'complete':
+    case 'cancelled': return 'finished';
+    case 'error': return 'error';
+    default: return 'idle';
+  }
+}
 
 export const STATUS_GROUP_ORDER: string[] = ['error', 'printing', 'paused', 'finished', 'idle', 'offline'];
 
@@ -61,21 +86,13 @@ export function getStatusDisplay(state: string | null | undefined, stg_cur_name:
   }
 }
 
-// Bambu models that ship with an enclosure chamber fan (firmware field
-// `big_fan2_speed`). Open-frame models (A1 / A1 Mini / A2L / P1P) have no
-// chamber fan — `big_fan2_speed` is meaningless / always 0 there, so the
-// widget is hidden in fanItems instead of rendered greyed-out.
+// Enclosed models that label fan 3 as the chamber fan. The exhaust models
+// use the same firmware speed field and are handled separately.
 export const MODELS_WITH_CHAMBER_FAN: ReadonlySet<string> = new Set([
   'X1C',
   'X1',
   'X1E',
-  'X2D',
   'P1S',
-  'P2S',
-  'H2D',
-  'H2D Pro',
-  'H2C',
-  'H2S',
 ]);
 
 // Map SSDP model codes to display names
@@ -89,6 +106,8 @@ export function mapModelCode(ssdpModel: string | null): string {
     'O1C': 'H2C',
     'O1C2': 'H2C',
     'O1S': 'H2S',
+    // H3 Series
+    'N10': 'H3C',
     // X1 Series
     'BL-P001': 'X1C',
     'BL-P002': 'X1',
@@ -102,6 +121,7 @@ export function mapModelCode(ssdpModel: string | null): string {
     'C12': 'P1S',
     'C13': 'X1E',
     'N7': 'P2S',
+    'N11': 'P3C',
     // A1 Series
     'N2S': 'A1',
     'N1': 'A1 Mini',
@@ -123,6 +143,8 @@ export function mapModelCode(ssdpModel: string | null): string {
     'H2D Pro': 'H2D Pro',
     'H2C': 'H2C',
     'H2S': 'H2S',
+    'H3C': 'H3C',
+    'P3C': 'P3C',
   };
   return modelMap[ssdpModel] || ssdpModel;
 }

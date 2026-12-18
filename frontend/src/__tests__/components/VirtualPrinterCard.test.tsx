@@ -463,6 +463,20 @@ describe('VirtualPrinterCard - access code inherits from target', () => {
     vi.mocked(api.getPrinters).mockResolvedValue(printers as unknown as Awaited<ReturnType<typeof api.getPrinters>>);
   });
 
+  it('sends an explicit null when clearing a fixed queue target', async () => {
+    const user = userEvent.setup();
+    const printer = createMockPrinter({ mode: 'queue', target_printer_id: 7 });
+    render(<VirtualPrinterCard printer={printer} models={models} />);
+
+    const target = await screen.findByRole('combobox', { name: 'Target Printer' });
+    await waitFor(() => expect(target).toHaveTextContent('Workshop X1C'));
+    await user.click(target);
+    await user.click(screen.getByRole('option', { name: /^Any available / }));
+    await waitFor(() => expect(multiVirtualPrinterApi.update).toHaveBeenCalledWith(
+      printer.id, { target_printer_id: null },
+    ));
+  });
+
   it('shows target printer access code read-only when target is set on a non-proxy VP', async () => {
     const printer = createMockPrinter({ mode: 'queue', target_printer_id: 7 });
     render(<VirtualPrinterCard printer={printer} models={models} />);

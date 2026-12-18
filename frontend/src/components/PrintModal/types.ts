@@ -272,6 +272,8 @@ export interface FilamentMappingProps {
    *  model-mode and printer-mode dispatch, but the checkbox was previously only
    *  surfaced in FilamentOverride (model mode). #1717. */
   forceColorMatch?: Record<number, boolean>;
+  forceRequirements?: Record<number, FilamentOverrideChoice>;
+  savedMapping?: number[] | null;
   /** Called when a slot's force-color-match checkbox is toggled. */
   onForceColorMatchChange?: (slotId: number, value: boolean) => void;
 }
@@ -285,7 +287,7 @@ export interface PrintOptionsProps {
   defaultExpanded?: boolean;
   /** Show the dual-nozzle-only options (nozzle offset calibration). Default false.
    *  Pass true when at least one selected printer is dual-nozzle. */
-  showDualNozzleOptions?: boolean;
+  showNozzleOffsetCali?: boolean;
 }
 
 /**
@@ -307,6 +309,7 @@ export interface ScheduleOptionsProps {
 }
 
 export interface FilamentOverrideChoice {
+  inventory_spool_id?: number;
   type: string;
   color: string;
   tray_info_idx?: string;

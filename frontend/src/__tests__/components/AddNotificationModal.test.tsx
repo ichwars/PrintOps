@@ -19,6 +19,7 @@ import { render } from '../utils';
 import { server } from '../mocks/server';
 import { AddNotificationModal } from '../../components/AddNotificationModal';
 import type { NotificationProvider } from '../../api/client';
+import * as authContext from '../../contexts/AuthContext';
 import { SECRET_PLACEHOLDER } from '../../utils/secrets';
 
 afterEach(() => {
@@ -90,6 +91,70 @@ it('opts in to scheduled pause warnings per provider', async () => {
   await user.click(option);
   await user.click(screen.getByRole('button', { name: /^save$/i }));
   await waitFor(() => expect(captured).toMatchObject({ on_print_pause_upcoming: true }));
+});
+
+it('opts in to AMS drying completion per provider', async () => {
+  let captured: unknown;
+  server.use(
+    http.patch('*/api/v1/notifications/1', async ({ request }) => {
+      captured = await request.json();
+      return HttpResponse.json({ id: 1 });
+    }),
+  );
+  const user = userEvent.setup();
+  render(<AddNotificationModal provider={buildProvider()} onClose={() => undefined} />);
+  const option = await screen.findByRole('switch', { name: 'AMS drying complete' });
+  expect(option).not.toBeChecked();
+  await user.click(option);
+  await user.click(screen.getByRole('button', { name: /^save$/i }));
+  await waitFor(() => expect(captured).toMatchObject({ on_ams_drying_complete: true }));
+});
+
+it('saves a custom Pushover sound with built-in choices available', async () => {
+  let captured: unknown;
+  server.use(
+    http.patch('*/api/v1/notifications/1', async ({ request }) => {
+      captured = await request.json();
+      return HttpResponse.json({ id: 1 });
+    }),
+  );
+  const user = userEvent.setup();
+  render(
+    <AddNotificationModal
+      provider={buildProvider({ provider_type: 'pushover', config: { user_key: 'fixture', app_token: 'fixture' } })}
+      onClose={() => undefined}
+    />,
+  );
+  const sound = await screen.findByRole('combobox', { name: /notification sound/i });
+  const suggestions = document.getElementById(sound.getAttribute('list') ?? '');
+  expect(suggestions?.querySelector('option[value="siren"]')).toBeInTheDocument();
+  await user.type(sound, 'workshop bell');
+  await user.click(screen.getByRole('button', { name: /^save$/i }));
+  await waitFor(() => expect(captured).toMatchObject({ config: { sound: 'workshop bell' } }));
+});
+
+it('preserves photo attachments for other events when progress images are deselected', async () => {
+  let captured: unknown;
+  server.use(
+    http.patch('*/api/v1/notifications/1', async ({ request }) => {
+      captured = await request.json();
+      return HttpResponse.json({ id: 1 });
+    }),
+  );
+  const user = userEvent.setup();
+  render(<AddNotificationModal provider={buildProvider()} onClose={() => undefined} />);
+  const photos = await screen.findByRole('group', { name: 'Attach the photo to' });
+  const progress = within(photos).getByRole('checkbox', { name: 'Progress' });
+  const complete = within(photos).getByRole('checkbox', { name: 'Print Complete' });
+  expect(progress).toBeChecked();
+  await user.click(progress);
+  expect(progress).not.toBeChecked();
+  expect(complete).toBeChecked();
+  await user.click(screen.getByRole('button', { name: /^save$/i }));
+  await waitFor(() => expect(captured).toMatchObject({
+    attach_photo: true,
+    photo_skip_events: ['print_progress'],
+  }));
 });
 
 describe('AddNotificationModal — ntfy Priority (#990)', () => {
@@ -346,7 +411,7 @@ describe('AddNotificationModal — AI Failure Detection toggle (#1794)', () => {
   it('renders the toggle in the Printer Status section', async () => {
     render(<AddNotificationModal provider={buildProvider()} onClose={() => undefined} />);
 
-    expect(await screen.findByText('AI Failure Detection')).toBeInTheDocument();
+    expect(await screen.findByRole('switch', { name: 'AI Failure Detection' })).toBeInTheDocument();
   });
 
   it('persists on_ai_failure_detection on save (and does NOT touch on_printer_error)', async () => {
@@ -362,9 +427,7 @@ describe('AddNotificationModal — AI Failure Detection toggle (#1794)', () => {
     const user = userEvent.setup();
     render(<AddNotificationModal provider={buildProvider()} onClose={onClose} />);
 
-    const label = await screen.findByText('AI Failure Detection');
-    const row = label.closest('div.flex')!;
-    const toggle = within(row).getByRole('switch');
+    const toggle = await screen.findByRole('switch', { name: 'AI Failure Detection' });
     await user.click(toggle);
 
     await user.click(screen.getByRole('button', { name: /^save$/i }));
@@ -407,4 +470,107 @@ it('includes the saved provider ID when testing a retained credential', async ()
   await user.click(screen.getByRole('button', { name: /test/i }));
   expect(await screen.findByText('Connection verified')).toBeInTheDocument();
   expect(sent).toHaveBeenCalledWith({ provider_type: 'ntfy', provider_id: 1, config });
+});
+
+describe('submitter email for JSON webhooks', () => {
+  const optionName = 'Send the print submitter’s email';
+
+  function asNotificationEditor(isAdmin: boolean) {
+    const useAuth = authContext.useAuth;
+    vi.spyOn(authContext, 'useAuth').mockImplementation(() => ({ ...useAuth(), authEnabled: true, isAdmin }));
+  }
+
+  it('lets an authenticated administrator explicitly opt in and save', async () => {
+    asNotificationEditor(true);
+    let saved: unknown;
+    server.use(http.patch('*/api/v1/notifications/1', async ({ request }) => {
+      saved = await request.json();
+      return HttpResponse.json({ id: 1 });
+    }));
+    const user = userEvent.setup();
+    render(<AddNotificationModal provider={buildProvider({
+      provider_type: 'webhook', config: { webhook_url: 'https://example.test/fixture' },
+    })} onClose={() => undefined} />);
+    const option = screen.getByRole('checkbox', { name: optionName });
+    expect(option).not.toBeChecked();
+    await user.click(option);
+    await user.click(screen.getByRole('button', { name: /^save$/i }));
+    await waitFor(() => expect(saved).toMatchObject({ webhook_include_submitter_email: true }));
+  });
+
+  it('keeps approval read-only for a delegated notification editor', () => {
+    asNotificationEditor(false);
+    render(<AddNotificationModal provider={buildProvider({
+      provider_type: 'webhook', config: { webhook_url: 'https://example.test/fixture' },
+      webhook_include_submitter_email: true,
+    })} onClose={() => undefined} />);
+    const option = screen.getByRole('checkbox', { name: optionName });
+    expect(option).toBeChecked();
+    expect(option).toBeDisabled();
+  });
+
+  it('omits the option for Slack-format payloads', () => {
+    asNotificationEditor(true);
+    render(<AddNotificationModal provider={buildProvider({
+      provider_type: 'webhook', config: { webhook_url: 'https://example.test/fixture', payload_format: 'slack' },
+    })} onClose={() => undefined} />);
+    expect(screen.queryByRole('checkbox', { name: optionName })).not.toBeInTheDocument();
+  });
+});
+
+
+describe('Home Assistant print actions', () => {
+  const optionName = 'Run a Home Assistant script';
+  const fixture = {
+    provider_type: 'homeassistant' as const,
+    config: { service: 'notify.fixture', mode: 'action', homeassistant_action_enabled: true },
+  };
+
+  function asSignedIn(isAdmin: boolean) {
+    const useAuth = authContext.useAuth;
+    vi.spyOn(authContext, 'useAuth').mockImplementation(() => ({
+      ...useAuth(), authEnabled: true, authStatusVerified: true, isAdmin,
+    }));
+  }
+
+  it('requires an explicit administrator opt-in and hides test and digest controls while editing the script', async () => {
+    asSignedIn(true);
+    let saved: unknown;
+    server.use(http.patch('*/api/v1/notifications/1', async ({ request }) => {
+      saved = await request.json();
+      return HttpResponse.json({ id: 1 });
+    }));
+    const user = userEvent.setup();
+    render(<AddNotificationModal provider={buildProvider(fixture)} onClose={() => undefined} />);
+    const option = screen.getByRole('checkbox', { name: optionName });
+    expect(option).not.toBeChecked();
+    await user.click(option);
+    const entity = screen.getByRole('textbox', { name: 'Script entity' });
+    await user.type(entity, 'script.fixture_print_signal');
+    expect(screen.getByRole('button', { name: 'Test Configuration' })).toBeDisabled();
+    expect(screen.queryByRole('switch', { name: 'Upcoming slicer pause' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Persistent notifications in Home Assistant dashboard')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^save$/i }));
+    await waitFor(() => expect(saved).toMatchObject({
+      homeassistant_action_enabled: true,
+      config: { service: 'notify.fixture', action_entity: 'script.fixture_print_signal' },
+    }));
+  });
+
+  it('hides action creation from an unauthenticated editor', () => {
+    render(<AddNotificationModal provider={buildProvider(fixture)} onClose={() => undefined} />);
+    expect(screen.queryByRole('checkbox', { name: optionName })).not.toBeInTheDocument();
+  });
+
+  it('shows an approved action read-only to a delegated notification editor', () => {
+    asSignedIn(false);
+    render(<AddNotificationModal provider={buildProvider({
+      ...fixture,
+      homeassistant_action_enabled: true,
+      config: { action_entity: 'script.fixture' },
+    })} onClose={() => undefined} />);
+    expect(screen.getByRole('checkbox', { name: optionName })).toBeDisabled();
+    expect(screen.getByRole('textbox', { name: 'Script entity' })).toHaveValue('script.fixture');
+    expect(screen.getByRole('button', { name: /^save$/i })).toBeDisabled();
+  });
 });

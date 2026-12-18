@@ -4,11 +4,12 @@ import { settingIdToFilamentId } from './filamentIds';
  * These functions handle color normalization, slot labeling, and tray ID calculations
  * for AMS, AMS-HT, and external spool configurations.
  */
+import { colorDistance } from './colorDistance';
 import { parseUTCDate } from './date';
 import {
   AmsType,
   EXTERNAL_AMS_ID,
-  RACK_SLOT_COUNT,
+  rackSlotCount,
   externalHotend,
   externalTrayId,
   globalTrayId as studioGlobalTrayId,
@@ -44,6 +45,14 @@ export function normalizeColorForCompare(color: string | undefined): string {
   return color.replace('#', '').toLowerCase().substring(0, 6);
 }
 
+export function forcedColorsMatch(a: string | undefined, b: string | undefined): boolean {
+  const left = normalizeColorForCompare(a);
+  const right = normalizeColorForCompare(b);
+  if (!left || !right) return false;
+  if (left === right) return /^[a-f0-9]{6}$/.test(left);
+  return (colorDistance(left, right) ?? Infinity) < 1;
+}
+
 const AMS3H_LABEL = 'AMS 3H';
 
 /**
@@ -57,6 +66,7 @@ export function getAmsLabel(amsId: number | string, amsType?: number | null): st
   if (safeId === 255) return 'External';
   if (safeId === 6) return 'AMS Lite';
   if (isAms3hUnit({ id: safeId, ams_type: amsType })) return AMS3H_LABEL;
+  if (isAms3pUnit({ id: safeId, ams_type: amsType })) return 'AMS 3P';
   const isHt = isAmsHtUnit(safeId);
   const normalizedId = safeId >= 128 ? safeId - 128 : safeId;
   const letter = String.fromCharCode(65 + normalizedId);
@@ -68,10 +78,15 @@ export function isAms3hUnit(unit: { id: number; ams_type?: number | null } | nul
   return !!unit && unitAmsType(unit.id, unit.ams_type) === AmsType.ZMULTI_A;
 }
 
+export function isAms3pUnit(unit: { id: number; ams_type?: number | null }): boolean {
+  return unitAmsType(unit.id, unit.ams_type) === AmsType.ZMULTI_B;
+}
+
 /** How many slots a unit's card draws: nine for a rack AMS, one for an AMS-HT, else four. */
 export function amsUnitSlotCount(unit: { id: number; ams_type?: number | null }): number {
   if (isAmsHtUnit(unit.id)) return 1;
-  return isRackAms(unitAmsType(unit.id, unit.ams_type)) ? RACK_SLOT_COUNT : 4;
+  const kind = unitAmsType(unit.id, unit.ams_type);
+  return isRackAms(kind) ? rackSlotCount(kind) : 4;
 }
 
 /**

@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.app.core.auth import OwnershipAccess, RequirePermissionIfAuthEnabled, require_permission_with_key
+from backend.app.core.auth import OwnershipAccess, RequirePrinterPermissionIfAuthEnabled, require_permission_with_key
 from backend.app.core.database import DB_SESSION
 from backend.app.core.permissions import Permission
 from backend.app.core.row_visibility import resolve_printer_visibility
@@ -29,6 +29,7 @@ from backend.app.services.orca_filament_lookup import (
     orca_cloud_caller,
     valid_filament_id,
 )
+from backend.app.services.rack_ams_unload import ams3p_hotends, bulk_unload_ready, rack_loaded_slots, unload_rack_ams
 from backend.app.services.slicer_filament_resolver import normalize_slot_preset, reusable_slot_filament_id
 from backend.app.utils.filament_finish import finish_generic_id
 from backend.app.utils.filament_ids import filament_id_to_setting_id, setting_id_to_filament_id
@@ -37,8 +38,15 @@ from backend.app.utils.filament_types import (
     printer_filament_type,
     support_slot_identity,
 )
-from backend.app.utils.printer_models import has_ams3h
-from backend.app.utils.tray_ids import TrayLayout, calibration_tray_index, is_ams_ht_id
+from backend.app.utils.printer_models import has_ams3h, has_ams3p
+from backend.app.utils.tray_ids import (
+    AmsType,
+    TrayLayout,
+    calibration_tray_index,
+    is_ams3p_tray_id,
+    is_ams_ht_id,
+    unit_label,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["printers"])
@@ -94,7 +102,7 @@ async def configure_ams_slot(
     k_value: float = Query(0.0),
     orca_profile_id: str = Query(""),
     db: AsyncSession = DB_SESSION,
-    current_user: User | None = RequirePermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
+    current_user: User | None = RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
     _drying_guard=Depends(printer_operation_guard, scope="function"),
 ):
     """Configure an AMS slot with a specific filament setting and K profile.
@@ -426,7 +434,7 @@ async def reset_ams_slot(
     ams_id: int,
     tray_id: int,
     db: AsyncSession = DB_SESSION,
-    _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
+    _=RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
     _drying_guard=Depends(printer_operation_guard, scope="function"),
 ):
     """Reset an AMS slot to empty/unconfigured state.
@@ -531,7 +539,7 @@ async def save_ams_label(
     printer_id: int,
     ams_id: int,
     body: AmsLabelBody,
-    _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_UPDATE),
+    _=RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_UPDATE),
     db: AsyncSession = DB_SESSION,
 ):
     """Create or update the friendly name for a specific AMS unit.
@@ -571,7 +579,7 @@ async def delete_ams_label(
     printer_id: int,
     ams_id: int,
     ams_serial: str = Query(default="", max_length=50),
-    _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_UPDATE),
+    _=RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_UPDATE),
     db: AsyncSession = DB_SESSION,
 ):
     """Delete the friendly name for a specific AMS unit, reverting to the auto label."""
@@ -588,7 +596,7 @@ async def refresh_ams_slot(
     printer_id: int,
     ams_id: int,
     slot_id: int,
-    _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_AMS_RFID),
+    _=RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_AMS_RFID),
     db: AsyncSession = DB_SESSION,
     _drying_guard=Depends(printer_operation_guard, scope="function"),
 ):
@@ -844,6 +852,7 @@ def _is_valid_load_tray_id(tray_id: int) -> bool:
         tray_id in range(16)
         or tray_id in range(24, 28)
         or _AMS3H_PRINTER.rack_slot(tray_id) is not None
+        or is_ams3p_tray_id(tray_id)
         or is_ams_ht_id(tray_id)
         or tray_id in (254, 255)
     )
@@ -865,7 +874,7 @@ def _refuse_foreign_ams3h_tray(tray_id: int | None, layout: TrayLayout) -> None:
 async def ams_load(
     printer_id: int,
     tray_id: int = Query(..., description="Tray ID: 0-15 for AMS slots (ams_id*4+slot_id), 254 for external spool"),
-    _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
+    _=RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
     db: AsyncSession = DB_SESSION,
     _drying_guard=Depends(printer_operation_guard, scope="function"),
 ):
@@ -894,7 +903,17 @@ async def ams_load(
     layout = _client_tray_layout(client)
     _refuse_foreign_ams3h_tray(tray_id, layout)
     rack_slot = layout.rack_slot(tray_id)
+    if is_ams3p_tray_id(tray_id):
+        if not has_ams3p(printer.model) or rack_slot is None:
+            raise HTTPException(400, "Tray is not in this printer's AMS 3P")
+        if not bulk_unload_ready(client):
+            raise HTTPException(409, "Wait for the printer and AMS to report idle")
+        state = client.state
+        if rack_slot[1] not in ams3p_hotends(state.rack_ams_reports, state.connection_generation):
+            raise HTTPException(409, "This AMS 3P tray has no reported hotend")
     if rack_slot is not None and not client.rack_tray_has_filament(tray_id):
+        if has_ams3p(printer.model):
+            raise HTTPException(409, f"AMS 3P slot {rack_slot[1] + 1} has no filament selected.")
         raise HTTPException(
             409,
             f"AMS 3H slot {rack_slot[1] + 1} has no filament. Push the filament into the slot's inlet "
@@ -906,7 +925,7 @@ async def ams_load(
         raise HTTPException(500, "Failed to send load command")
 
     if rack_slot is not None:
-        target = f"AMS 3H slot {rack_slot[1] + 1}"
+        target = f"{unit_label(rack_slot[0], layout.ams_type(rack_slot[0]))} slot {rack_slot[1] + 1}"
     elif tray_id == 254:
         target = "external spool"
     elif tray_id == 255:
@@ -923,7 +942,7 @@ async def ams_load(
 async def ams_unload(
     printer_id: int,
     tray_id: int | None = None,
-    _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
+    _=RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
     db: AsyncSession = DB_SESSION,
     _drying_guard=Depends(printer_operation_guard, scope="function"),
 ):
@@ -937,8 +956,51 @@ async def ams_unload(
     if not client:
         raise HTTPException(400, "Printer not connected")
 
+    if tray_id is not None and has_ams3p(printer.model) and not _is_valid_load_tray_id(tray_id):
+        raise HTTPException(400, _LOAD_TRAY_ID_ERROR)
+    if tray_id is None and has_ams3p(printer.model):
+        tray_id = client.state.tray_now
+        if not is_ams3p_tray_id(tray_id):
+            raise HTTPException(409, "No active AMS 3P tray")
+    if tray_id is not None and is_ams3p_tray_id(tray_id):
+        rack_slot = _client_tray_layout(client).rack_slot(tray_id)
+        if not has_ams3p(printer.model) or rack_slot is None:
+            raise HTTPException(400, "Tray is not in this printer's AMS 3P")
+        if not bulk_unload_ready(client) or rack_slot[1] not in rack_loaded_slots(client, rack_slot[0]):
+            raise HTTPException(409, "Wait for idle AMS 3P with filament in that hotend")
     success = client.ams_unload_filament() if tray_id is None else client.ams_unload_filament(tray_id)
     if not success:
         raise HTTPException(500, "Failed to send unload command")
 
     return {"success": True, "message": "Unloading filament"}
+
+
+@router.post("/{printer_id}/ams/unload-all")
+async def ams_unload_all(
+    printer_id: int,
+    ams_id: int,
+    _=RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
+    db: AsyncSession = DB_SESSION,
+    _drying_guard=Depends(printer_operation_guard, scope="function"),
+):
+    """Unload the hotends of a single rack AMS on an idle H3C or P3C."""
+    printer = await db.get(Printer, printer_id)
+    if printer is None:
+        raise HTTPException(404, "Printer not found")
+    client = printer_manager.get_client(printer_id)
+    if client is None or not client.state.connected:
+        raise HTTPException(400, "Printer not connected")
+    expected_kind = (
+        AmsType.ZMULTI_A if has_ams3h(printer.model) else AmsType.ZMULTI_B if has_ams3p(printer.model) else None
+    )
+    if expected_kind is None or (ams_id, expected_kind) not in _client_tray_layout(client).rack_units:
+        raise HTTPException(400, "Unload all needs a supported rack AMS")
+    if not bulk_unload_ready(client):
+        raise HTTPException(409, "Wait for the printer and AMS to report idle")
+    if not rack_loaded_slots(client, ams_id):
+        raise HTTPException(409, "No slot in this rack AMS is loaded")
+
+    count = unload_rack_ams(client, ams_id)
+    if not count:
+        raise HTTPException(500, "Failed to send unload command")
+    return {"success": True, "count": count}

@@ -415,7 +415,7 @@ export function PrinterCardOverlays({ model }: PrinterCardOverlaysProps) {
     )}
 
     {/* Power On Confirmation */}
-    {showPowerOnConfirm && smartPlug && (
+    {hasPermission('smart_plugs:control') && showPowerOnConfirm && smartPlug && (
       <ConfirmModal
         title={t('printers.confirm.powerOnTitle')}
         message={t('printers.confirm.powerOnMessage', { name: printer.name })}
@@ -448,7 +448,7 @@ export function PrinterCardOverlays({ model }: PrinterCardOverlaysProps) {
     )}
 
     {/* Power Off Confirmation */}
-    {showPowerOffConfirm && smartPlug && (
+    {hasPermission('smart_plugs:control') && showPowerOffConfirm && smartPlug && (
       <ConfirmModal
         title={t('printers.confirm.powerOffTitle')}
         message={
@@ -467,7 +467,7 @@ export function PrinterCardOverlays({ model }: PrinterCardOverlaysProps) {
     )}
 
     {/* HA entity toggle confirmation (Show on Printer Card switches) */}
-    {haToggleConfirm && (
+    {hasPermission('smart_plugs:control') && haToggleConfirm && (
       <ConfirmModal
         title={t('printers.confirm.haToggleTitle', { name: haToggleConfirm.name })}
         message={

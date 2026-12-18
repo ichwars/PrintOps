@@ -66,6 +66,7 @@ from backend.app.schemas.project import (
     TimelineEvent,
 )
 from backend.app.services import project_lifecycle
+from backend.app.services.project_file_status import PROJECT_FAILURE_STATUSES, load_project_file_status
 from backend.app.services.project_library_transfer import (
     add_imported_files,
     export_linked_library,
@@ -79,9 +80,6 @@ from backend.app.utils.safe_path import safe_join_under
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/projects", tags=["projects"])
-
-
-_FAILURE_STATUSES = ("failed", "aborted", "cancelled", "stopped")
 
 
 @dataclass
@@ -159,7 +157,7 @@ async def _load_totals(db: AsyncSession, project_ids: Sequence[int]) -> dict[int
                 0,
             ).label("completed_items"),
             func.coalesce(
-                func.sum(case((PrintLogEntry.status.in_(_FAILURE_STATUSES), 1), else_=0)),
+                func.sum(case((PrintLogEntry.status.in_(PROJECT_FAILURE_STATUSES), 1), else_=0)),
                 0,
             ).label("failed_runs"),
         )
@@ -415,7 +413,7 @@ async def list_projects(
                     0,
                 ).label("completed_count"),
                 func.coalesce(
-                    func.sum(case((PrintLogEntry.status.in_(_FAILURE_STATUSES), 1), else_=0)),
+                    func.sum(case((PrintLogEntry.status.in_(PROJECT_FAILURE_STATUSES), 1), else_=0)),
                     0,
                 ).label("failed_count"),
             )
@@ -692,11 +690,11 @@ async def create_project_from_template(
 async def get_project(
     project_id: int,
     db: AsyncSession = DB_SESSION,
-    _: User | None = RequirePermissionIfAuthEnabled(Permission.PROJECTS_READ),
+    user: User | None = RequirePermissionIfAuthEnabled(Permission.PROJECTS_READ),
+    api_key: APIKey | None = Depends(resolve_optional_api_key),
 ):
     """Get a project by ID with detailed stats."""
-    result = await db.execute(select(Project).where(Project.id == project_id))
-    project = result.scalar_one_or_none()
+    project = await db.scalar(select(Project).where(Project.id == project_id))
 
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
@@ -710,6 +708,7 @@ async def get_project(
     subtree = await compute_subtree_stats(db, project.id)
 
     stats = await compute_project_stats(db, project.id, project.target_count, project.target_parts_count)
+    visibility = await resolve_row_visibility(db, user, api_key)
 
     return ProjectResponse(
         id=project.id,
@@ -738,6 +737,7 @@ async def get_project(
         updated_at=project.updated_at,
         stats=stats,
         rollup_stats=subtree.rollup,
+        file_print_status=await load_project_file_status(db, project.id, visibility),
     )
 
 

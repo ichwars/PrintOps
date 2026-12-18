@@ -112,3 +112,47 @@ class TestEdgeCases:
         for _ in range(3):
             assert filter_under_test.filter(kept) is True
             assert filter_under_test.filter(dropped) is False
+
+
+class TestQueryTokenRedaction:
+    """A device URL carries its credential in the query string, so the name list
+    has to cover the spellings real integrations use."""
+
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "token",
+            "access_token",
+            "access-token",
+            "accesstoken",
+            "api_key",
+            "api-key",
+            "apikey",
+            "password",
+            "passwd",
+            "pass",
+            "pwd",
+            "auth",
+            "signature",
+            "sig",
+        ],
+    )
+    def test_every_credential_name_is_masked(self, name):
+        from backend.app.core.logging_filters import redact_query_tokens
+
+        assert redact_query_tokens(f"GET http://cam.local/snap?{name}=s3cret&width=640") == (
+            f"GET http://cam.local/snap?{name}=[REDACTED]&width=640"
+        )
+
+    def test_parameter_names_are_matched_whole(self):
+        """Exact names only: a harmless parameter must survive for debugging."""
+        from backend.app.core.logging_filters import redact_query_tokens
+
+        text = "GET /snap?authentication=basic&password_hint=1&author=barner"
+        assert redact_query_tokens(text) == text
+
+    def test_percent_encoded_and_cased_names_are_masked(self):
+        from backend.app.core.logging_filters import redact_query_tokens
+
+        assert redact_query_tokens("/snap?PassWord=s3cret") == "/snap?PassWord=[REDACTED]"
+        assert redact_query_tokens("/snap?api%5Fkey=s3cret") == "/snap?api%5Fkey=[REDACTED]"

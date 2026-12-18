@@ -8,7 +8,8 @@ from datetime import datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.app.models.print_log import PrintLogEntry
+from backend.app.models.print_log import INCLUDE_OPEN_RUNS, RUN_OPEN, PrintLogEntry
+from backend.app.services.maintenance_print_counter import register_confirmed_print
 from backend.app.utils.local_time import to_naive_utc
 
 logger = logging.getLogger(__name__)
@@ -19,6 +20,7 @@ async def write_log_entry(
     *,
     status: str,
     run_id: int | None = None,
+    provider_attempt_id: str | None = None,
     archive_id: int | None = None,
     queue_item_id: int | None = None,
     print_name: str | None = None,
@@ -72,6 +74,7 @@ async def write_log_entry(
     )
     fields = {
         "archive_id": archive_id,
+        "provider_attempt_id": provider_attempt_id,
         "project_id": item.project_id
         if item and item.project_id is not None
         else archive.project_id
@@ -108,6 +111,19 @@ async def write_log_entry(
         "created_by_id": created_by_id,
         "created_by_username": created_by_username,
     }
+    has_confirmed_start = False
+    if (
+        run_id is not None
+        and status == "completed"
+        and archive is not None
+        and completed_at is not None
+        and not (reconciled or duration_unmeasured or ended_offline)
+    ):
+        previous = await db.get(PrintLogEntry, run_id, execution_options={INCLUDE_OPEN_RUNS: True})
+        has_confirmed_start = previous is not None and previous.status == RUN_OPEN
+
     entry = await merge_run_entry(db, fields, run_id=run_id)
     await db.flush()
+    if has_confirmed_start and entry.printer_id is not None and entry.started_at is not None:
+        await register_confirmed_print(db, entry.printer_id, entry.started_at)
     return entry

@@ -76,7 +76,7 @@ class SkippedSpool(BaseModel):
     """Information about a skipped spool during sync."""
 
     location: str
-    reason: Literal["No RFID tag and no slot assignment"]
+    reason: Literal["No RFID tag and no slot assignment", "Auto-add disabled; add to inventory manually"]
     filament_type: str | None = None
     color: str | None = None
 
@@ -922,7 +922,7 @@ async def link_spool(
                 tray_info_idx, setting_id, label, material_override = await resolve_slicer_filament(
                     db=db,
                     current_user=cloud_user,
-                    orca_lookup_allowed=allowed,
+                    cloud_lookup_allowed=allowed,
                     slicer_filament=preset.slicer_filament,
                     slicer_filament_name=preset.slicer_filament_name,
                     material=material,

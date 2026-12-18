@@ -30,6 +30,9 @@ class TestParse:
             (0, 0),
             (7265, 7265),
             (7265.9, 7265),
+            (float("nan"), None),
+            (float("inf"), None),
+            (-float("inf"), None),
             (None, None),
             (-1, None),
             ("7265", None),
@@ -42,6 +45,10 @@ class TestParse:
     def test_each_nozzle_keeps_its_own_print_time(self):
         rack = _ingested(_nozzle(0, p_t=3600), _nozzle(16, p_t=90061), _nozzle(17)).state.nozzle_rack
         assert {n["id"]: n["print_time_s"] for n in rack} == {0: 3600, 16: 90061, 17: None}
+
+    def test_one_invalid_duration_preserves_the_other_nozzle(self):
+        rack = _ingested(_nozzle(0, p_t=float("nan")), _nozzle(1, p_t=90061)).state.nozzle_rack
+        assert {n["id"]: n["print_time_s"] for n in rack} == {0: None, 1: 90061}
 
     def test_firmware_without_p_t_leaves_it_unset(self):
         (nozzle,) = _ingested(_nozzle(0)).state.nozzle_rack

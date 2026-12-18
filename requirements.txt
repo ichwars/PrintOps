@@ -185,6 +185,6 @@ aiohttp>=3.14.5
 multidict>=6.9.1
 
 # Plate Detection (optional - enables build plate empty detection)
-opencv-python-headless>=4.8.0
+opencv-python-headless>=5.0.0.93
 # Keep CI on Python 3.11 installable; numpy 2.5+ requires Python >=3.12.
 numpy>=1.24.0,<2.5

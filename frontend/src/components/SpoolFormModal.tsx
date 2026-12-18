@@ -1,8 +1,8 @@
-import { useState, useEffect, useMemo, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { X, Loader2, Save, Beaker, Palette, Zap, Tag, Unlink, ShoppingCart } from 'lucide-react';
-import { api, ApiError } from '../api/client';
+import { api, ApiError, getAuthSessionId, subscribeAuthSession } from '../api/client';
 import type { InventorySpool, SlicerSetting, SpoolCatalogEntry, LocalPreset, BuiltinFilament, SpoolmanBulkCreateResult, SpoolKProfileInput, SpoolmanFilamentEntry } from '../api/client';
 import {
   procurementOffersApi,
@@ -15,11 +15,12 @@ import { Button } from './Button';
 import { parseUTCDate, toDateTimeLocalValue } from '../utils/date';
 import { formatSpoolDryingDetails } from '../utils/spoolDrying';
 import { useToast } from '../contexts/ToastContext';
-import type { SpoolFormData, PrinterWithCalibrations, ColorPreset } from './spool-form/types';
+import type { SpoolFormData, PrinterWithCalibrations, ColorPreset, PresetIdentitySources } from './spool-form/types';
 import { defaultFormData, validateForm, SPOOLMAN_LINKED_FIELDS } from './spool-form/types';
 import { buildFilamentOptions, extractBrandsFromPresets, fetchPrinterCalibrations, findPresetOption, loadRecentColors, parsePresetName, repairLegacyBambuFilamentId, saveRecentColor } from './spool-form/utils';
 import { MATERIALS } from './spool-form/constants';
 import { FilamentSection } from './spool-form/FilamentSection';
+import { NumberField } from './ui/NumberField';
 import { ColorSection } from './spool-form/ColorSection';
 import { AdditionalSection } from './spool-form/AdditionalSection';
 import { SpoolmanFilamentPicker } from './spool-form/SpoolmanFilamentPicker';
@@ -126,7 +127,11 @@ export function SpoolFormModal({
 
   // Form state
   const [lastDriedInput, setLastDriedInput] = useState<string | null>(null);
+  const [nozzleDraft, setNozzleDraft] = useState<{ min: string; max: string } | null>(null);
+  const [nozzleError, setNozzleError] = useState(false);
+  const authSession = useSyncExternalStore(subscribeAuthSession, getAuthSessionId);
   const [formData, setFormData] = useState<SpoolFormData>(defaultFormData);
+  const presetIdentitySources = useRef<PresetIdentitySources>({});
   const [errors, setErrors] = useState<Partial<Record<keyof SpoolFormData, string>>>({});
   const [activeTab, setActiveTab] = useState<TabId>('filament');
   const [weightTouched, setWeightTouched] = useState(false);
@@ -134,6 +139,7 @@ export function SpoolFormModal({
   const [locationIdTouched, setLocationIdTouched] = useState(false);
   const [quickAdd, setQuickAdd] = useState(false);
   const [quantity, setQuantity] = useState(1);
+  const showQuantity = quickAdd || isCopying;
 
   // Cloud presets
   const [cloudAuthenticated, setCloudAuthenticated] = useState(false);
@@ -419,9 +425,29 @@ export function SpoolFormModal({
     [formData.slicer_filament, filamentOptions],
   );
 
+  const storedNozzleMin = spool?.nozzle_temp_min ?? null;
+  const storedNozzleMax = spool?.nozzle_temp_max ?? null;
+  const hasStoredNozzleRange = storedNozzleMin !== null || storedNozzleMax !== null;
+  const nozzlePresetCode = selectedPresetOption?.code ?? formData.slicer_filament;
+  const nozzleSuggestion = useQuery({
+    queryKey: ['spool-nozzle-range', authSession, nozzlePresetCode],
+    queryFn: () => api.getPresetNozzleRange(nozzlePresetCode),
+    enabled: isOpen && !spoolmanMode && !hasStoredNozzleRange && !nozzleDraft && /^[a-zA-Z0-9_-]+$/.test(nozzlePresetCode),
+    gcTime: 0,
+    retry: false,
+  }).data;
+  const nozzleMin = nozzleDraft?.min ?? String((hasStoredNozzleRange ? storedNozzleMin : nozzleSuggestion?.nozzle_temp_min) ?? '');
+  const nozzleMax = nozzleDraft?.max ?? String((hasStoredNozzleRange ? storedNozzleMax : nozzleSuggestion?.nozzle_temp_max) ?? '');
+
+  useEffect(() => {
+    setNozzleDraft(null);
+    setNozzleError(false);
+  }, [isOpen, mode, spool?.id, spoolmanMode]);
+
   // Reset form when modal opens/closes or spool changes
   useEffect(() => {
     if (isOpen) {
+      presetIdentitySources.current = {};
       if (spool) {
         // Legacy rows may carry a malformed rgba (e.g. the 7-char 'FFFFFFF'
         // from #1055 before the create/update pattern was enforced). The
@@ -474,9 +500,9 @@ export function SpoolFormModal({
       } else {
         setFormData(defaultFormData);
         setSelectedProfiles(new Set());
-        setQuickAdd(false);
-        setQuantity(1);
       }
+      setQuickAdd(false);
+      setQuantity(1);
       setErrors({});
       setActiveTab('filament');
       setLastDriedInput(null);
@@ -547,11 +573,11 @@ export function SpoolFormModal({
   };
 
   // Prefill form from a Spoolman filament catalog entry
-  // subtype extraction mirrors _spoolman_helpers.py logic
   const handleFilamentSelect = (filament: SpoolmanFilamentEntry) => {
     const material = filament.material || '';
     const name = filament.name || '';
-    const subtype = material && name.startsWith(material) ? name.slice(material.length).trim() : name;
+    const legacySubtype = material && name.startsWith(material) ? name.slice(material.length).trim() : name;
+    const subtype = filament.subtype === undefined ? legacySubtype : filament.subtype ?? '';
     const rawHex = (filament.color_hex ?? '').replace('#', '').toUpperCase();
     // Guard against short/malformed hex values — must be exactly 6 hex chars
     const colorHex = /^[0-9A-F]{6}$/.test(rawHex) ? rawHex : '808080';
@@ -892,6 +918,17 @@ export function SpoolFormModal({
   if (!isOpen) return null;
 
   const handleSubmit = () => {
+    const rangeMin = nozzleMin === '' ? null : Number(nozzleMin);
+    const rangeMax = nozzleMax === '' ? null : Number(nozzleMax);
+    const invalidValue = (value: number | null) => value !== null && (!Number.isSafeInteger(value) || value <= 0);
+    if (!spoolmanMode && nozzleDraft && (
+      invalidValue(rangeMin) || invalidValue(rangeMax) ||
+      (rangeMin !== null && rangeMax !== null && rangeMin > rangeMax)
+    )) {
+      setNozzleError(true);
+      setActiveTab('filament');
+      return;
+    }
     const validation = validateForm(formData, quickAdd, spoolmanMode, presetRequired);
     if (!validation.isValid) {
       setErrors(validation.errors);
@@ -916,8 +953,9 @@ export function SpoolFormModal({
         : { core_weight: formData.core_weight, core_weight_catalog_id: formData.core_weight_catalog_id }),
       slicer_filament: formData.slicer_filament || null,
       slicer_filament_name: formData.slicer_filament_name || selectedPresetOption?.displayName || null,
-      nozzle_temp_min: null,
-      nozzle_temp_max: null,
+      ...(!spoolmanMode && (!isEditing || nozzleDraft)
+        ? { nozzle_temp_min: rangeMin, nozzle_temp_max: rangeMax }
+        : {}),
       note: formData.note || null,
       cost_per_kg: formData.cost_per_kg,
       category: formData.category.trim() || null,
@@ -942,7 +980,7 @@ export function SpoolFormModal({
         data.last_dried_at = lastDriedInput ? new Date(lastDriedInput).toISOString() : null;
       }
       updateMutation.mutate(data);
-    } else if (createdTargets.current.length ? createdInBulk.current : quantity > 1) {
+    } else if (createdTargets.current.length ? createdInBulk.current : showQuantity && quantity > 1) {
       bulkCreateMutation.mutate({ data, qty: quantity });
     } else {
       createMutation.mutate(data);
@@ -977,23 +1015,23 @@ export function SpoolFormModal({
           </button>
         </div>
 
-        {/* Quick Add toggle — only in create mode (not edit, not copy).
-            In copy mode the modal title is the singular "Copy Spool", so the
-            quantity-driven bulkCreateMutation path would silently produce N
-            copies under a misleading title — keep this toggle out of that
-            mode entirely. */}
         {mode === 'create' && !hasCreatedTargets && (
-          <div className="flex items-center justify-between px-4 py-2 border-b border-bambu-dark-tertiary flex-shrink-0">
-            <div className="flex items-center gap-2">
-              <Zap className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+          <button
+            type="button"
+            role="switch"
+            aria-checked={quickAdd}
+            className="flex min-h-11 w-full items-center justify-between px-4 py-2 border-b border-bambu-dark-tertiary flex-shrink-0 text-left hover:bg-bambu-dark-tertiary/40 focus-visible:outline-2 focus-visible:outline-bambu-green"
+            onClick={() => {
+              setQuickAdd(!quickAdd);
+              if (!quickAdd) setActiveTab('filament');
+            }}
+          >
+            <span className="flex items-center gap-2">
+              <Zap aria-hidden="true" className="w-4 h-4 text-amber-600 dark:text-amber-400" />
               <span className="text-sm text-white">{t('inventory.quickAdd')}</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                setQuickAdd(!quickAdd);
-                if (!quickAdd) setActiveTab('filament');
-              }}
+            </span>
+            <span
+              aria-hidden="true"
               className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${
                 quickAdd ? 'bg-bambu-green' : 'bg-bambu-dark-tertiary'
               }`}
@@ -1003,8 +1041,8 @@ export function SpoolFormModal({
                   quickAdd ? 'translate-x-4' : 'translate-x-0.5'
                 }`}
               />
-            </button>
-          </div>
+            </span>
+          </button>
         )}
 
         {isCopying && modelPresets.error && <div role="alert" className="p-4 text-sm text-red-400">
@@ -1085,10 +1123,37 @@ export function SpoolFormModal({
                   availableBrands={availableBrands}
                   availableMaterials={availableMaterials}
                   quickAdd={quickAdd}
+                  showQuantity={showQuantity}
+                  presetIdentitySources={mode === 'create' && !spoolmanMode ? presetIdentitySources : undefined}
                   quantity={quantity}
                   onQuantityChange={setQuantity}
                   errors={errors}
                 />
+                {!spoolmanMode && (
+                  <div className="mt-3 grid grid-cols-2 gap-3">
+                    <NumberField
+                      label={t('inventory.nozzleTempMin')}
+                      min={1}
+                      suffix="°C"
+                      value={nozzleMin}
+                      onValueChange={(min) => {
+                        setNozzleDraft({ min, max: nozzleMax });
+                        setNozzleError(false);
+                      }}
+                    />
+                    <NumberField
+                      label={t('inventory.nozzleTempMax')}
+                      min={1}
+                      suffix="°C"
+                      value={nozzleMax}
+                      error={nozzleError ? t('inventory.nozzleRangeError') : undefined}
+                      onValueChange={(max) => {
+                        setNozzleDraft({ min: nozzleMin, max });
+                        setNozzleError(false);
+                      }}
+                    />
+                  </div>
+                )}
               </div>
 
               {/* Color Section */}
@@ -1201,6 +1266,7 @@ export function SpoolFormModal({
             <ModelPresetSection key={`${spool?.id ?? 'new'}:${spoolmanMode}`}
               models={modelPresets.models} presets={modelPresets.presets}
               printers={resolvedCalibrations} filamentOptions={filamentOptions}
+              compatibilityIndex={modelPresets.compatibilityIndex}
               loading={modelPresets.loading} error={modelPresets.error}
               retry={modelPresets.retry} onChange={modelPresets.update} />
             <PAProfileSection
@@ -1263,7 +1329,11 @@ export function SpoolFormModal({
             ) : (
               <>
                 <Save className="w-4 h-4" />
-                {isEditing || hasCreatedTargets ? t('common.save') : isCopying ? t('inventory.copySpool') : t('inventory.addSpool')}
+                {isEditing || hasCreatedTargets
+                  ? t('common.save')
+                  : isCopying
+                    ? quantity > 1 ? t('inventory.copySpools', { count: quantity }) : t('inventory.copySpool')
+                    : t('inventory.addSpool')}
               </>
             )}
           </Button>

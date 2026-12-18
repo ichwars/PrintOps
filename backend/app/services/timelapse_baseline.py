@@ -12,7 +12,7 @@ from backend.app.models.print_log import INCLUDE_OPEN_RUNS, RUN_OPEN, PrintLogEn
 from backend.app.models.printer import Printer
 from backend.app.services.print_log_run import entry_of_run
 from backend.app.services.print_run_media import run_of
-from backend.app.services.timelapse_archive import baseline_state, read_baseline_state
+from backend.app.services.timelapse_archive import BaselineNames as BaselineNames, baseline_state, read_baseline_state
 from backend.app.utils.local_time import to_naive_utc
 
 logger = logging.getLogger(__name__)
@@ -23,12 +23,6 @@ REREAD_MAX_INTERVAL = 1800.0
 REREAD_FAILED_ROUNDS = 5
 REREAD_MAX_ROUNDS = 720
 ACTIVE_STATES = {"PREPARE", "SLICING", "RUNNING", "PAUSE"}
-
-
-class BaselineNames(set):
-    """Keep snapshot trust on the run's set, including after memory retirement."""
-
-    trusted: bool = False
 
 
 async def list_videos(printer):
@@ -90,11 +84,12 @@ async def capture(
     stored = read_baseline_state(source.timelapse_baseline) if source is not None else None
     if preserve_stored and stored is not None and stored[1]:
         names.update(stored[0])
+        names.sizes.update(stored[0].sizes)
         names.trusted = True
         return
     try:
         files, _ = await list_videos(printer)
-        names.update(row["name"] for row in files if row.get("name"))
+        names.record(files)
         names.trusted = True
     except Exception as error:
         logger.warning("[TIMELAPSE] Could not read print-start card for printer %s: %s", printer_id, error)
@@ -165,7 +160,7 @@ async def reread(
             return
         if state is None:
             continue
-        names.update(row["name"] for row in files if row.get("name"))
+        names.record(files)
         names.trusted = True
         if archive_id is not None:
             await persist_recovery(archive_id, printer_id, started_at, names, session_factory, run_id=run_id)

@@ -211,7 +211,7 @@ export function VirtualPrinterCard({ printer, models }: VirtualPrinterCardProps)
     updateMutation.mutate({ model });
   };
 
-  const handleTargetPrinterChange = (printerId: number) => {
+  const handleTargetPrinterChange = (printerId: number | null) => {
     // The new target's access code becomes this VP's access code on the
     // backend write. If the slicer was already bound with the old code,
     // it has to rebind; flag this so the user doesn't sit there confused.
@@ -621,15 +621,21 @@ export function VirtualPrinterCard({ printer, models }: VirtualPrinterCardProps)
               <div className="text-white text-sm font-medium mb-2">{t('virtualPrinter.targetPrinter.title')}</div>
               <div className="relative">
                 <LegacySelect
+                  aria-label={t('virtualPrinter.targetPrinter.title')}
                   value={localTargetPrinterId ?? ''}
                   onChange={(e) => {
-                    const id = parseInt(e.target.value, 10);
-                    if (!isNaN(id)) handleTargetPrinterChange(id);
+                    const value = e.currentTarget.value;
+                    if (value) handleTargetPrinterChange(Number(value));
+                    else if (localMode !== 'proxy') handleTargetPrinterChange(null);
                   }}
                   disabled={pendingAction === 'targetPrinter'}
                   className="w-full bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-md px-3 py-1.5 text-white text-sm appearance-none cursor-pointer disabled:opacity-50 pr-10"
                 >
-                  <option value="">{t('virtualPrinter.targetPrinter.placeholder')}</option>
+                  <option value="" disabled={localMode === 'proxy'}>
+                    {localMode === 'proxy' ? t('virtualPrinter.targetPrinter.placeholder')
+                      : localMode === 'queue' ? t('virtualPrinter.targetPrinter.anyOfModel', { model: models[localModel] || localModel })
+                      : t('common.none')}
+                  </option>
                   {printers?.map((p) => (
                     <option key={p.id} value={p.id}>{p.name} ({p.ip_address})</option>
                   ))}

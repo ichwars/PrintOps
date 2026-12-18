@@ -65,9 +65,13 @@ async def load_user_issuer(db: AsyncSession, row: AuthEphemeralToken) -> User | 
     return user if user is not None and await user_issuer_valid(db, row, user) else None
 
 
+def api_key_issuer_fingerprint(key: APIKey) -> str:
+    return sha256(key.key_hash.encode()).hexdigest()
+
+
 def bind_api_key_issuer(row: AuthEphemeralToken, key: APIKey) -> None:
     row.provider_id = key.id
-    row.nonce = sha256(key.key_hash.encode()).hexdigest()
+    row.nonce = api_key_issuer_fingerprint(key)
 
 
 async def load_api_key_issuer(
@@ -81,7 +85,7 @@ async def load_api_key_issuer(
     if (
         key is None
         or not key.enabled
-        or fingerprint != sha256(key.key_hash.encode()).hexdigest()
+        or fingerprint != api_key_issuer_fingerprint(key)
         or auth._api_key_expired(key, datetime.now(timezone.utc))
     ):
         return None

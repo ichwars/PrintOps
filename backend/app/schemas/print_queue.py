@@ -5,6 +5,7 @@ from pydantic import AfterValidator, BaseModel, Field, PlainSerializer, model_va
 from pydantic.json_schema import SkipJsonSchema
 
 from backend.app.schemas.not_null import IgnoresNullForRequiredColumns
+from backend.app.schemas.preheat_status import QueuePreheatStatus
 from backend.app.utils.local_time import to_naive_utc
 
 
@@ -145,6 +146,9 @@ class QueueVariantSummary(BaseModel):
     filename: str
     target_model: str
     position: int
+    plate_id: int | None = None
+    required_filament_types: list[str] | None = None
+    filament_overrides: list[dict] | None = None
 
 
 class ColorSubstitution(BaseModel):
@@ -157,6 +161,9 @@ class ColorSubstitution(BaseModel):
 
 class PrintQueueItemResponse(BaseModel):
     id: int
+    raw_gcode_staged: bool = False
+    raw_gcode_phase: str | None = None
+    raw_gcode_dispatch_available: bool = False
     printer_id: int | None  # None = unassigned
     target_model: str | None = None  # Target printer model for model-based assignment
     target_location: str | None = None  # Target location filter for model-based assignment
@@ -164,7 +171,9 @@ class PrintQueueItemResponse(BaseModel):
     filament_overrides: list[dict] | None = None  # Filament overrides for model-based assignment
     batch_position: int | None = None
     batch_predecessor_name: str | None = None
-    waiting_reason: str | None = None  # Why a model-based job hasn't started yet
+    waiting_reason: str | None = None  # Why a pending job hasn't started yet
+    wait_requires_attention: bool = False
+    queue_preheat: QueuePreheatStatus | None = None
     archive_id: int | None  # None if library_file_id is set (archive created at print start)
     library_file_id: int | None  # For queue items from library files
     position: int
@@ -195,7 +204,7 @@ class PrintQueueItemResponse(BaseModel):
     expected_parts: int | None = Field(default=None, ge=1, le=1000000, strict=True)
     preheat_override: Literal["inherit", "on", "off"] = "inherit"
     preheat_chamber_target_override: int | None = None
-    status: Literal["pending", "printing", "completed", "failed", "skipped", "cancelled"]
+    status: Literal["pending", "printing", "completed", "failed", "skipped", "cancelled", "outcome_unknown"]
     started_at: UTCDatetime
     completed_at: UTCDatetime
     error_message: str | None
@@ -359,6 +368,7 @@ class PrintBatchUpdate(IgnoresNullForRequiredColumns):
 
     Every field is optional; ``plates`` replaces the full target set when
     given, so a plate omitted from the list has its target row removed.
+    An explicit null clears the project, due date or notes. Omission preserves them.
     """
 
     __orm_table__ = "print_batches"

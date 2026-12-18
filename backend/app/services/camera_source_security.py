@@ -360,16 +360,34 @@ async def _start_rtsp_relay(parsed: _ParsedCameraUrl, connect_ips: tuple[str, ..
     return local_url, server
 
 
+def _private_camera_addresses(addresses: tuple[str, ...] | str) -> bool:
+    from backend.app.services.printer_providers.transport import _allowed_address
+
+    addresses = (addresses,) if isinstance(addresses, str) else addresses
+    return bool(addresses) and all(_allowed_address(address) for address in addresses)
+
+
+async def validate_local_http_camera(url: str) -> str | None:
+    """Accept only independently usable HTTP(S) sources on the LAN."""
+    parsed = _parse_camera_url(url, ("http", "https"))
+    if parsed is None or parsed.userinfo or "\\" in url or "#" in url:
+        return None
+    addresses = await _resolve_allowed_address(parsed.hostname, parsed.port)
+    return parsed.sanitized_url if addresses and _private_camera_addresses(addresses) else None
+
+
 async def prepare_external_camera_url(
     url: str,
     allowed_schemes: tuple[str, ...],
+    *,
+    local_only: bool = False,
 ) -> PreparedCameraSource | None:
     """Validate, resolve, and pin an external source behind a loopback relay."""
     parsed = _parse_camera_url(url, allowed_schemes)
-    if parsed is None:
+    if parsed is None or (local_only and (parsed.userinfo or "\\" in url or "#" in url)):
         return None
     connect_ips = await _resolve_allowed_address(parsed.hostname, parsed.port)
-    if connect_ips is None:
+    if not connect_ips or (local_only and not _private_camera_addresses(connect_ips)):
         return None
 
     try:

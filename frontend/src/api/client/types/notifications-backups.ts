@@ -1,7 +1,21 @@
 // Notification Provider types
 export type ProviderType = 'callmebot' | 'ntfy' | 'pushover' | 'telegram' | 'bark' | 'email' | 'discord' | 'webhook' | 'homeassistant';
 
+export type NotificationPhotoEvent =
+  | 'print_start'
+  | 'print_progress'
+  | 'first_layer_complete'
+  | 'print_complete'
+  | 'print_failed'
+  | 'print_stopped'
+  | 'print_pause_scripted'
+  | 'printer_error'
+  | 'ai_failure_detection'
+  | 'plate_not_empty'
+  | 'app_message';
+
 export interface NotificationProvider {
+  homeassistant_action_enabled?: boolean;
   id: number;
   name: string;
   provider_type: ProviderType;
@@ -11,6 +25,8 @@ export interface NotificationProvider {
   on_print_start: boolean;
   on_print_confirm_request?: boolean;
   attach_photo?: boolean;
+  webhook_include_submitter_email?: boolean;
+  photo_skip_events?: NotificationPhotoEvent[];
   on_print_complete: boolean;
   on_print_failed: boolean;
   on_print_stopped: boolean;
@@ -29,6 +45,7 @@ export interface NotificationProvider {
   // AMS environmental alarms (regular AMS)
   on_ams_humidity_high: boolean;
   on_ams_temperature_high: boolean;
+  on_ams_drying_complete?: boolean;
   // AMS-HT environmental alarms
   on_ams_ht_humidity_high: boolean;
   on_ams_ht_temperature_high: boolean;
@@ -68,6 +85,7 @@ export interface NotificationProvider {
 }
 
 export interface NotificationProviderCreate {
+  homeassistant_action_enabled?: boolean;
   name: string;
   provider_type: ProviderType;
   enabled?: boolean;
@@ -76,6 +94,8 @@ export interface NotificationProviderCreate {
   on_print_start?: boolean;
   on_print_confirm_request?: boolean;
   attach_photo?: boolean;
+  webhook_include_submitter_email?: boolean;
+  photo_skip_events?: NotificationPhotoEvent[];
   on_print_complete?: boolean;
   on_print_failed?: boolean;
   on_print_stopped?: boolean;
@@ -94,6 +114,7 @@ export interface NotificationProviderCreate {
   // AMS environmental alarms (regular AMS)
   on_ams_humidity_high?: boolean;
   on_ams_temperature_high?: boolean;
+  on_ams_drying_complete?: boolean;
   // AMS-HT environmental alarms
   on_ams_ht_humidity_high?: boolean;
   on_ams_ht_temperature_high?: boolean;
@@ -126,6 +147,7 @@ export interface NotificationProviderCreate {
 }
 
 export interface NotificationProviderUpdate {
+  homeassistant_action_enabled?: boolean;
   name?: string;
   provider_type?: ProviderType;
   enabled?: boolean;
@@ -134,6 +156,8 @@ export interface NotificationProviderUpdate {
   on_print_start?: boolean;
   on_print_confirm_request?: boolean;
   attach_photo?: boolean;
+  webhook_include_submitter_email?: boolean;
+  photo_skip_events?: NotificationPhotoEvent[];
   on_print_complete?: boolean;
   on_print_failed?: boolean;
   on_print_stopped?: boolean;
@@ -152,6 +176,7 @@ export interface NotificationProviderUpdate {
   // AMS environmental alarms (regular AMS)
   on_ams_humidity_high?: boolean;
   on_ams_temperature_high?: boolean;
+  on_ams_drying_complete?: boolean;
   // AMS-HT environmental alarms
   on_ams_ht_humidity_high?: boolean;
   on_ams_ht_temperature_high?: boolean;
@@ -405,6 +430,7 @@ export interface GitHubBackupTriggerResponse {
 }
 
 export interface NotificationTestRequest {
+  homeassistant_action_enabled?: boolean;
   provider_id?: number;
   provider_type: ProviderType;
   config: Record<string, unknown>;

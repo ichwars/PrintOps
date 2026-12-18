@@ -55,6 +55,8 @@ class MQTTSmartPlugService:
         self.client: mqtt.Client | None = None
         self.connected = False
         self._lock = threading.Lock()
+        self._lifecycle_lock = asyncio.Lock()
+        self._client_generation = 0
         # topic -> list of (plug_id, data_type) where data_type is "power", "energy", or "state"
         self.subscriptions: dict[str, list[tuple[int, str]]] = {}
         # plug_id -> {data_type: MQTTDataSourceConfig}
@@ -83,10 +85,12 @@ class MQTTSmartPlugService:
         Uses the same broker settings as the MQTT relay service.
         Returns True if connection was successful or MQTT is disabled.
         """
-        enabled = settings.get("mqtt_enabled", False)
+        async with self._lifecycle_lock:
+            return await self._configure(settings)
 
-        if not enabled:
-            await self.disconnect()
+    async def _configure(self, settings: dict) -> bool:
+        if not settings.get("mqtt_enabled", False):
+            await self._disconnect()
             self._configured = False
             logger.debug("MQTT smart plug service disabled (MQTT relay not enabled)")
             return True
@@ -118,26 +122,25 @@ class MQTTSmartPlugService:
         self._use_tls = use_tls
         self._configured = True
 
-        # Disconnect and reconnect if settings changed
-        if settings_changed and self.client:
-            await self.disconnect()
+        if not settings_changed and self.client is not None:
+            thread = self.client._thread
+            if self.connected or (thread is not None and thread.is_alive()):
+                return True
 
-        # Connect if not already connected
-        if not self.client or not self.connected:
-            return await self._connect()
-
-        return True
+        # Paho may still be reconnecting on the old thread after a settings change.
+        await self._disconnect()
+        return await self._connect()
 
     async def _connect(self) -> bool:
         """Establish MQTT connection."""
-        import asyncio
         import ssl
 
+        self._client_generation += 1
         try:
             # Create client with callback API version 2
             self.client = mqtt.Client(
                 callback_api_version=mqtt.CallbackAPIVersion.VERSION2,
-                client_id=f"printops-smartplug-{id(self)}",
+                client_id=f"printops-smartplug-{id(self)}-{self._client_generation}",
                 protocol=mqtt.MQTTv311,
             )
 
@@ -193,6 +196,8 @@ class MQTTSmartPlugService:
         properties: mqtt.Properties | None = None,
     ):
         """Callback when connected to broker."""
+        if client is not self.client:
+            return
         rc = reason_code if isinstance(reason_code, int) else reason_code.value
         if rc == 0:
             self.connected = True
@@ -212,6 +217,8 @@ class MQTTSmartPlugService:
         properties: mqtt.Properties | None = None,
     ):
         """Callback when disconnected from broker."""
+        if client is not self.client:
+            return
         self.connected = False
         rc = reason_code if reason_code is not None else flags_or_rc
         rc_val = rc if isinstance(rc, int) else getattr(rc, "value", 0)
@@ -224,6 +231,8 @@ class MQTTSmartPlugService:
 
     def _on_message(self, client: mqtt.Client, userdata: Any, msg: mqtt.MQTTMessage):
         """Handle incoming MQTT message, extract data using JSON path."""
+        if client is not self.client:
+            return
         topic = msg.topic
 
         with self._lock:
@@ -510,17 +519,25 @@ class MQTTSmartPlugService:
 
     async def disconnect(self, timeout: float = 0):
         """Disconnect from MQTT broker."""
-        if self.client:
-            try:
+        async with self._lifecycle_lock:
+            await self._disconnect(timeout)
+
+    async def _disconnect(self, timeout: float = 0):
+        client = self.client
+        if client is None:
+            return
+        try:
+            if timeout > 0:
                 self._disconnection_event = threading.Event()
-                self.client.disconnect()
+                client.disconnect()
                 await asyncio.to_thread(self._disconnection_event.wait, timeout=timeout)
-                retire_paho_client(self.client, "smart-plug")
-            except Exception as e:
-                logger.debug("MQTT smart plug disconnect error (ignored): %s", e)
-            finally:
-                self.client = None
-                self.connected = False
+        except Exception as error:
+            logger.debug("MQTT smart plug disconnect error (ignored): %s", error)
+        finally:
+            self.client = None
+            self.connected = False
+            self._disconnection_event = None
+            retire_paho_client(client, "smart-plug")
 
 
 def subscribe_plug_to_mqtt(service: "MQTTSmartPlugService", plug: Any) -> list[str]:

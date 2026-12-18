@@ -6,17 +6,21 @@ import { SensorHistoryRetentionFields } from '../components/SensorHistoryRetenti
 import { AppNotificationKeyToggle } from '../components/AppNotificationKeyToggle';
 import { HaDiscoverySettings } from '../components/HaDiscoverySettings';
 import { APIKeyScopeControl } from '../components/APIKeyScopeControl';
+import { PrinterProviderBetaSettings } from '../components/settings/PrinterProviderBetaSettings';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Loader2, Plus, Plug, AlertTriangle, RotateCcw, Bell, Download, RefreshCw, ExternalLink, Globe, Droplets, Thermometer, FileText, Edit2, Send, CheckCircle, XCircle, History, Trash2, Zap, TrendingUp, Calendar, DollarSign, Power, PowerOff, Key, Copy, Database, X, Shield, Printer, Wifi, Home, Video, Users, Lock, Unlock, Save, Mail, Flame, Layers, ListOrdered, Code, Search, Cog, QrCode, Workflow, Info, UploadCloud } from 'lucide-react';
+import { Loader2, Plus, Plug, AlertTriangle, RotateCcw, Bell, Download, RefreshCw, ExternalLink, Globe, Droplets, Thermometer, FileText, Edit2, Send, CheckCircle, XCircle, History, Trash2, Zap, TrendingUp, Calendar, DollarSign, Power, PowerOff, Key, Copy, Database, X, Shield, Printer, Wifi, Home, Video, Users, Lock, Unlock, Save, Mail, Flame, Layers, ListOrdered, Code, Search, Cog, QrCode, Workflow, Info } from 'lucide-react';
 import { Trans, useTranslation } from 'react-i18next';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { api } from '../api/client';
+import { getAuthSessionId } from '../api/client/core';
 import { useAuth } from '../contexts/AuthContext';
+import { supportsNozzleOffsetCali } from '../utils/printer';
 import { formatDateOnly } from '../utils/date';
 import { useDisplayCurrency } from '../hooks/useDisplayCurrency';
 import { checkPasswordComplexity } from '../utils/password';
 import { TemperatureFanPresets } from '../components/settings/TemperatureFanPresets';
 import { PreheatSettingsCard } from '../components/PreheatSettingsCard';
+import { QueueDispatchSettings } from '../components/QueueDispatchSettings';
 import type { APIKey, AppSettings, AppSettingsUpdate, PrinterHASensor, SmartPlug, SmartPlugStatus, NotificationProvider, NotificationTemplate, UpdateStatus, UserCreate, UserUpdate, UserResponse, StorageUsageResponse } from '../api/client';
 import { Card, CardContent, CardDensityProvider, CardHeader } from '../components/Card';
 import { SlicerBundlesPanel } from '../components/SlicerBundlesPanel';
@@ -53,6 +57,7 @@ import { ApiKeyQRCodeModal } from '../components/ApiKeyQRCodeModal';
 import { CreateUserAdvancedAuthModal } from '../components/CreateUserAdvancedAuthModal';
 import { LdapUserPicker } from '../components/LdapUserPicker';
 import { SpoolmanSettings } from '../components/SpoolmanSettings';
+import { BrotherQLSettingsCard } from '../components/BrotherQLSettingsCard';
 import { SpoolCatalogSettings } from '../components/SpoolCatalogSettings';
 import { ColorCatalogSettings } from '../components/ColorCatalogSettings';
 import { ExternalLinksSettings } from '../components/ExternalLinksSettings';
@@ -83,7 +88,7 @@ import { OIDCProviderSettings } from '../components/OIDCProviderSettings';
 import { SecurityStatusCard } from '../components/SecurityStatusCard';
 import { APIBrowser } from '../components/APIBrowser';
 import { defaultNavItems, getDefaultView, setDefaultView } from '../components/Layout';
-import { availableLanguages } from '../i18n';
+import { availableLanguages, changeInterfaceLanguage } from '../i18n';
 import { useToast } from '../contexts/ToastContext';
 import { useAutosaveDraft } from '../hooks/useAutosaveDraft';
 import { adoptConfirmedSettingsSecrets, selectPlaceholderOnFocus, settingsSecretsToReenter } from '../utils/secrets';
@@ -137,7 +142,6 @@ import {
   warehouseMaterialSubTabUrlParam,
   type SettingsHeaderMeta,
 } from './settings-page-config';
-
 export function SettingsPage() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -620,6 +624,14 @@ export function SettingsPage() {
     queryKey: ['printers'],
     queryFn: api.getPrinters,
   });
+
+  const { data: printerScopeOptions } = useQuery({
+    queryKey: ['printer-scope-options', getAuthSessionId()],
+    queryFn: api.getPrinterScopeOptions,
+    enabled: (showCreateUserModal || showEditUserModal) && hasPermission('printers:read'),
+    retry: false,
+  });
+  const grantPrinters = printerScopeOptions ?? printers ?? [];
 
   const { data: haSensors } = useQuery({
     queryKey: ['haSensors'],
@@ -1187,6 +1199,8 @@ export function SettingsPage() {
       (settings.stagger_group_size ?? 2) !== (localSettings.stagger_group_size ?? 2) ||
       (settings.stagger_interval_minutes ?? 5) !== (localSettings.stagger_interval_minutes ?? 5) ||
       (settings.require_plate_clear ?? false) !== (localSettings.require_plate_clear ?? false) ||
+      (settings.queue_loaded_filament_first ?? false) !== (localSettings.queue_loaded_filament_first ?? false) ||
+      (settings.queue_max_wait_hours ?? 48) !== (localSettings.queue_max_wait_hours ?? 48) ||
       (settings.queue_max_concurrent_uploads ?? 4) !== (localSettings.queue_max_concurrent_uploads ?? 4) ||
       (settings.queue_keep_bed_warm ?? false) !== (localSettings.queue_keep_bed_warm ?? false) ||
       (settings.queue_keep_warm_max_minutes ?? 10) !== (localSettings.queue_keep_warm_max_minutes ?? 10) ||
@@ -1273,6 +1287,8 @@ export function SettingsPage() {
         stagger_interval_minutes: localSettings!.stagger_interval_minutes,
         require_plate_clear: localSettings!.require_plate_clear,
         queue_max_concurrent_uploads: localSettings!.queue_max_concurrent_uploads,
+        queue_loaded_filament_first: localSettings!.queue_loaded_filament_first,
+        queue_max_wait_hours: localSettings!.queue_max_wait_hours,
         queue_keep_bed_warm: localSettings!.queue_keep_bed_warm,
         queue_keep_warm_max_minutes: localSettings!.queue_keep_warm_max_minutes,
         preheat_enabled: localSettings!.preheat_enabled,
@@ -3003,7 +3019,7 @@ export function SettingsPage() {
                     showToast(t('settings.toast.noPermissionUpdate'), 'error');
                     return;
                   }
-                  i18n.changeLanguage(newLang);
+                  void changeInterfaceLanguage(newLang);
                   immediateSettingsMutation.mutate({ language: newLang });
                 }}
                 options={availableLanguages.map((lang) => ({
@@ -3452,7 +3468,7 @@ export function SettingsPage() {
       {activeTab === 'integrations' && integrationSubTab === 'smart-plugs' && (
         <div id="card-plugs" className="min-w-0 space-y-6">
           <div className="flex flex-wrap items-center justify-end gap-2">
-            {smartPlugs && smartPlugs.filter(p => p.enabled).length > 1 && (
+            {hasPermission('smart_plugs:control') && smartPlugs && smartPlugs.filter(p => p.enabled).length > 1 && (
               <>
                 <Button
                   variant="secondary"
@@ -3486,7 +3502,7 @@ export function SettingsPage() {
                 </Button>
               </>
             )}
-            <Button
+            {hasPermission('smart_plugs:create') && <Button
               className="whitespace-nowrap text-black!"
               onClick={() => {
                 setEditingPlug(null);
@@ -3495,7 +3511,7 @@ export function SettingsPage() {
             >
               <Plus className="w-4 h-4" />
               {t('settings.addSmartPlug')}
-            </Button>
+            </Button>}
           </div>
 
           {/* Energy Summary Card */}
@@ -4207,6 +4223,9 @@ export function SettingsPage() {
             >
               <DryerManagementCard locale={i18n.resolvedLanguage ?? 'en'} />
             </div>
+            {authEnabled && isAdmin && hasPermission('settings:update') && (
+              <div className="order-5 space-y-4 xl:order-none"><PrinterProviderBetaSettings /><PrinterProviderBetaSettings provider="prusalink" /><PrinterProviderBetaSettings provider="octoprint" /></div>
+            )}
 
           </div>
         </div>
@@ -4269,9 +4288,9 @@ export function SettingsPage() {
                 { key: 'default_vibration_cali' as const, label: t('settings.defaultVibrationCali', 'Vibration Calibration'), desc: t('settings.defaultVibrationCaliDesc', 'Reduce ringing artifacts'), fallback: true, dualNozzleOnly: false },
                 { key: 'default_layer_inspect' as const, label: t('settings.defaultLayerInspect', 'First Layer Inspection'), desc: t('settings.defaultLayerInspectDesc', 'AI inspection of first layer'), fallback: false, dualNozzleOnly: false },
                 { key: 'default_timelapse' as const, label: t('settings.defaultTimelapse', 'Timelapse'), desc: t('settings.defaultTimelapseDesc', 'Record timelapse video'), fallback: false, dualNozzleOnly: false },
-                { key: 'default_nozzle_offset_cali' as const, label: t('settings.defaultNozzleOffsetCali', 'Nozzle Offset Calibration'), desc: t('settings.defaultNozzleOffsetCaliDesc', 'Calibrate nozzle offsets between extruders'), fallback: true, dualNozzleOnly: true },
+                { key: 'default_nozzle_offset_cali' as const, label: t('settings.defaultNozzleOffsetCali', 'Nozzle Offset Calibration'), desc: t('settings.defaultNozzleOffsetCaliDesc', 'Calibrate the offset between hotends'), fallback: true, dualNozzleOnly: true },
               ]
-              .filter(({ dualNozzleOnly }) => !dualNozzleOnly || (printers || []).some(p => p.nozzle_count === 2))
+              .filter(({ dualNozzleOnly }) => !dualNozzleOnly || (printers ?? []).some(supportsNozzleOffsetCali))
               .map(({ key, label, desc, fallback }) => (
                 <div key={key} className="flex items-center justify-between">
                   <div className="flex-1 mr-4">
@@ -4304,7 +4323,7 @@ export function SettingsPage() {
                     {t('settings.requirePlateClear', 'Require plate-clear confirmation')}
                   </p>
                   <p className="text-xs text-table-secondary mt-1">
-                    {t('settings.requirePlateClearDescription', 'When enabled, the scheduler waits for per-printer plate-clear confirmation before starting queued prints on printers with finished jobs. Disabling this also hides the plate status badge and the "Mark plate as cleared" button on printer cards.')}
+                    {t('settings.requirePlateClearDescription', 'When enabled, the scheduler waits for plate-clear confirmation before the next queued print. Individual printers can override this setting.')}
                   </p>
                 </div>
                 <label className="relative inline-flex items-center cursor-pointer">
@@ -4394,34 +4413,7 @@ export function SettingsPage() {
             </CardContent>
           </Card>
 
-          <Card id="card-concurrent-uploads">
-            <CardHeader>
-              <h3 className="text-base font-semibold text-white flex items-center gap-2">
-                <UploadCloud className="w-4 h-4 text-bambu-green" />
-                {t('settings.concurrentUploadsTitle', 'Concurrent Uploads')}
-              </h3>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              <p className="text-xs text-table-secondary">
-                {t('settings.concurrentUploadsDescription', 'How many printers the queue may send files to at the same time. Higher values help larger farms avoid waiting for one slow FTP transfer at a time; lower values reduce load on weaker hosts or networks.')}
-              </p>
-              <div className="w-full sm:w-1/2">
-                <label className="block text-xs text-table-secondary mb-1">
-                  {t('settings.concurrentUploadsLabel', 'Printers uploaded to at once')}
-                </label>
-                <NumberField
-                  min={1}
-                  max={16}
-                  value={localSettings.queue_max_concurrent_uploads ?? 4}
-                  onChange={(e) => updateSetting('queue_max_concurrent_uploads', Math.max(1, Math.min(16, parseInt(e.target.value) || 1)))}
-                  className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white text-sm focus:outline-none focus:border-bambu-green"
-                />
-                <p className="text-xs text-table-secondary mt-1">
-                  {t('settings.concurrentUploadsHelp', 'Default is 4. Set to 1 to send files serially.')}
-                </p>
-              </div>
-            </CardContent>
-          </Card>
+          <QueueDispatchSettings settings={localSettings} onChange={updateSetting} />
 
           <PreheatSettingsCard settings={localSettings} onChange={updateSetting} />
 
@@ -4738,10 +4730,9 @@ export function SettingsPage() {
       {activeTab === 'warehouse-material' && warehouseMaterialSubTab === 'filament' && localSettings && (
         <>
         <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
-          {/* Left Column - Filament and AMS settings */}
           <div className="min-w-0 space-y-4">
             <SpoolmanSettings />
-
+            {authEnabled && hasPermission('settings:update') && <BrotherQLSettingsCard />}
             <Card id="card-filamentchecks">
               <CardHeader>
                 <h2 className="text-lg font-semibold text-white">{t('settings.filamentChecks')}</h2>
@@ -4926,7 +4917,7 @@ export function SettingsPage() {
       )}
 
       {/* Smart Plug Modal */}
-      {showPlugModal && (
+      {showPlugModal && hasPermission(editingPlug ? 'smart_plugs:update' : 'smart_plugs:create') && (
         <AddSmartPlugModal
           plug={editingPlug}
           onClose={() => {
@@ -5026,7 +5017,7 @@ export function SettingsPage() {
       )}
 
       {/* Confirm Modal: Bulk Plug Action */}
-      {showBulkPlugConfirm && (
+      {showBulkPlugConfirm && hasPermission('smart_plugs:control') && (
         <ConfirmModal
           title={t(showBulkPlugConfirm === 'on' ? 'settings.turnAllPlugsOn' : 'settings.turnAllPlugsOff')}
           message={`${t(showBulkPlugConfirm === 'on' ? 'orders.runtimeInterface.bulkPlugOnMessage' : 'orders.runtimeInterface.bulkPlugOffMessage', { count: smartPlugs?.filter(p => p.enabled).length || 0 })} ${showBulkPlugConfirm === 'off' ? t('orders.runtimeInterface.anyRunningPrintersMayBeAffected') : ''}`}
@@ -5262,7 +5253,7 @@ export function SettingsPage() {
                         <Users className="w-5 h-5 text-bambu-green" />
                         {t('settings.users')}
                       </h3>
-                      {hasPermission('users:create') && (
+                      {isAdmin && hasPermission('users:create') && (
                         <Button
                           className="text-black!"
                           size="sm"
@@ -5325,12 +5316,12 @@ export function SettingsPage() {
                               </div>
                             </div>
                             <div className="flex shrink-0 items-center gap-1">
-                              {hasPermission('users:update') && (
+                              {isAdmin && hasPermission('users:update') && (
                                 <Button size="sm" variant="ghost" aria-label={`${t('common.edit')}: ${userItem.username}`} onClick={() => startEditUser(userItem)}>
                                   <Edit2 className="w-4 h-4" />
                                 </Button>
                               )}
-                              {hasPermission('users:delete') && userItem.id !== user?.id && (
+                              {isAdmin && hasPermission('users:delete') && userItem.id !== user?.id && (
                                 <Button size="sm" variant="ghost" aria-label={`${t('common.delete')}: ${userItem.username}`} onClick={() => handleDeleteUserClick(userItem.id)}>
                                   <Trash2 className="w-4 h-4" />
                                 </Button>
@@ -5353,7 +5344,7 @@ export function SettingsPage() {
                         <Shield className="w-5 h-5 text-bambu-green" />
                         {t('settings.groups')}
                       </h3>
-                      {hasPermission('groups:create') && (
+                      {isAdmin && hasPermission('groups:create') && (
                         <Button
                           className="text-black!"
                           size="sm"
@@ -5397,12 +5388,12 @@ export function SettingsPage() {
                                 )}
                               </div>
                               <div className="flex shrink-0 items-center gap-1">
-                                {hasPermission('groups:update') && (
+                                {isAdmin && hasPermission('groups:update') && (
                                   <Button size="sm" variant="ghost" aria-label={`${t('common.edit')}: ${group.name}`} onClick={() => navigate(`/groups/${group.id}/edit`)}>
                                     <Edit2 className="w-4 h-4" />
                                   </Button>
                                 )}
-                                {hasPermission('groups:delete') && !group.is_system && (
+                                {isAdmin && hasPermission('groups:delete') && !group.is_system && (
                                   <Button size="sm" variant="ghost" aria-label={`${t('common.delete')}: ${group.name}`} onClick={() => setDeleteGroupId(group.id)}>
                                     <Trash2 className="w-4 h-4" />
                                   </Button>
@@ -5664,7 +5655,7 @@ export function SettingsPage() {
                   />
                   <span className="text-sm text-white">{t('users.form.allPrinters', 'All printers')}</span>
                 </label>
-                {(printers ?? []).map(printer => (
+                {grantPrinters.map(printer => (
                   <label
                     key={printer.id}
                     className="flex items-center gap-3 px-2 py-1.5 rounded hover:bg-bambu-dark-tertiary cursor-pointer"
@@ -5690,7 +5681,7 @@ export function SettingsPage() {
           formData={userFormData}
           setFormData={setUserFormData}
           groups={groupsData}
-          printers={printers ?? []}
+          printers={grantPrinters}
           onClose={() => {
             setShowCreateUserModal(false);
             setUserFormData({ username: '', password: '', email: '', confirmPassword: '', role: 'user', group_ids: [] });
@@ -5873,7 +5864,7 @@ export function SettingsPage() {
                   />
                   <span className="text-sm text-white">{t('users.form.allPrinters', 'All printers')}</span>
                 </label>
-                {(printers ?? []).map(printer => (
+                {grantPrinters.map(printer => (
                   <label
                     key={printer.id}
                     className="flex items-center gap-3 px-2 py-1.5 rounded hover:bg-bambu-dark-tertiary cursor-pointer"

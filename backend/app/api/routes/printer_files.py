@@ -18,7 +18,7 @@ from fastapi.responses import Response
 from sqlalchemy import select
 
 from backend.app.core import database
-from backend.app.core.auth import RequirePermissionIfAuthEnabled, require_media_token_printer_permission
+from backend.app.core.auth import RequirePrinterPermissionIfAuthEnabled, require_media_token_printer_permission
 from backend.app.core.permissions import Permission
 from backend.app.core.websocket import ws_manager
 from backend.app.models.printer import Printer
@@ -114,7 +114,7 @@ async def _load_printer_or_404(printer_id: int) -> Printer:
 async def list_printer_files(
     printer_id: int,
     path: str = "/",
-    _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_FILES),
+    _=RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_FILES),
 ):
     """List files on the printer at the specified path."""
     printer = await _load_printer_or_404(printer_id)
@@ -132,7 +132,7 @@ async def download_printer_file(
     request: Request,
     path: str,
     download_id: str | None = Query(None, max_length=128),
-    current_user: User | None = RequirePermissionIfAuthEnabled(Permission.PRINTERS_FILES),
+    current_user: User | None = RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_FILES),
 ):
     """Stream printer files with bounded buffering and coordinated FTPS retries."""
     try:
@@ -203,7 +203,7 @@ async def download_printer_file(
 async def get_printer_file_gcode(
     printer_id: int,
     path: str,
-    _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_FILES),
+    _=RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_FILES),
 ):
     """Get gcode for a file stored on a printer for preview."""
     printer = await _load_printer_or_404(printer_id)
@@ -228,7 +228,7 @@ async def get_printer_file_gcode(
 async def get_printer_file_plates(
     printer_id: int,
     path: str = Query(..., description="Full path to the 3MF file on the printer"),
-    _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_FILES),
+    _=RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_FILES),
 ):
     """Get available plates from a multi-plate 3MF file stored on a printer."""
     printer = await _load_printer_or_404(printer_id)
@@ -445,7 +445,7 @@ async def get_printer_file_plate_thumbnail(
 async def download_printer_files_as_zip(
     printer_id: int,
     request: dict,
-    _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_FILES),
+    _=RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_FILES),
 ):
     """Download multiple files from the printer as a ZIP archive."""
     paths = request.get("paths", [])
@@ -483,7 +483,7 @@ async def download_printer_files_as_zip(
 async def delete_printer_file(
     printer_id: int,
     path: str,
-    _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_FILES),
+    _=RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_FILES),
 ):
     """Delete a file from the printer."""
     printer = await _load_printer_or_404(printer_id)
@@ -500,7 +500,7 @@ async def delete_printer_file(
 @router.get("/{printer_id}/storage")
 async def get_printer_storage(
     printer_id: int,
-    _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_READ),
+    _=RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_READ),
 ):
     """Get storage information from the printer."""
     printer = await _load_printer_or_404(printer_id)

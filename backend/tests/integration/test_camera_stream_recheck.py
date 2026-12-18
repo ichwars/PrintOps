@@ -6,11 +6,12 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from fastapi.responses import Response
 from sqlalchemy import select
 
 from backend.app.api.routes import camera
 from backend.app.core import auth
-from backend.app.core.auth_camera import camera_request_access
+from backend.app.core.auth_camera import camera_request_access, stream_opener_still_allowed
 from backend.app.models.api_key import APIKey
 from backend.app.models.auth_ephemeral import AuthEphemeralToken
 from backend.app.services import camera_fanout
@@ -186,3 +187,73 @@ async def test_idle_mse_view_closes_after_revocation(async_client, printer_facto
         if not task.done():
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
+
+
+@pytest.mark.parametrize("header_name", ["X-API-Key", "Authorization"])
+async def test_camera_snapshot_key_headers_respect_printer_and_status_scope(
+    async_client, printer_factory, db_session, monkeypatch, header_name
+):
+    visible = await printer_factory()
+    hidden = await printer_factory()
+    await _setup_admin(async_client)
+    secret = "bb_SnapshotHeaderFixture"
+    record = APIKey(
+        name="Snapshot fixture",
+        key_hash=auth.get_password_hash(secret),
+        key_prefix=f"{secret[:8]}...",
+        can_read_status=True,
+        printer_ids=[visible.id],
+    )
+    db_session.add(record)
+    await db_session.commit()
+    capture = AsyncMock(return_value=Response(b"fixture-frame", media_type="image/jpeg"))
+    monkeypatch.setattr(camera, "_capture_snapshot", capture)
+    headers = {header_name: f"Bearer {secret}" if header_name == "Authorization" else secret}
+    path = f"/api/v1/printers/{visible.id}/camera"
+
+    assert (await async_client.get(f"{path}/snapshot")).status_code == 401
+    allowed = await async_client.get(f"{path}/snapshot", headers=headers)
+    assert allowed.status_code == 200 and allowed.content == b"fixture-frame"
+    assert (await async_client.get(f"/api/v1/printers/{hidden.id}/camera/snapshot", headers=headers)).status_code == 403
+    assert (
+        await async_client.get(f"{path}/plate-detection/references/0/thumbnail", headers=headers)
+    ).status_code == 401
+    assert capture.await_count == 1
+
+    record.can_read_status = False
+    await db_session.commit()
+    assert (await async_client.get(f"{path}/snapshot", headers=headers)).status_code == 403
+    assert capture.await_count == 1
+
+
+async def test_direct_camera_key_rechecks_printer_scope_rotation_and_revocation(
+    async_client, printer_factory, db_session
+):
+    printer = await printer_factory()
+    await _setup_admin(async_client)
+    secret = "bb_StreamHeaderFixture"
+    record = APIKey(
+        name="Stream fixture",
+        key_hash=auth.get_password_hash(secret),
+        key_prefix=f"{secret[:8]}...",
+        can_read_status=True,
+        printer_ids=[printer.id],
+    )
+    db_session.add(record)
+    await db_session.commit()
+    status, opener = await camera_request_access(None, printer.id, api_key_value=secret)
+    assert status == 200 and opener is not None
+    assert secret not in repr(opener)
+    assert await stream_opener_still_allowed(opener, printer.id)
+
+    record.printer_ids = []
+    await db_session.commit()
+    assert not await stream_opener_still_allowed(opener, printer.id)
+    record.printer_ids = [printer.id]
+    record.enabled = False
+    await db_session.commit()
+    assert not await stream_opener_still_allowed(opener, printer.id)
+    record.enabled = True
+    record.key_hash = auth.get_password_hash("bb_RotatedHeaderFixture")
+    await db_session.commit()
+    assert not await stream_opener_still_allowed(opener, printer.id)

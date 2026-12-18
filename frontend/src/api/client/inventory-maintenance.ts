@@ -15,10 +15,12 @@ import type {
   LongLivedCameraToken,
   LongLivedTokenScope,
   MaintenanceHistory,
+  MaintenanceIntervalType,
   MaintenanceStatus,
   MaintenanceSummary,
   MaintenanceType,
   MaintenanceTypeCreate,
+  PrinterMaintenanceHistory,
   OverlayStatus,
   PlateDetectionResult,
   PlateDetectionStatus,
@@ -60,6 +62,10 @@ export const inventoryMaintenanceMethods = {
   confirmSpoolStockCheck: (ids: number[]) => request<{ stock_checked_at: string }>('/inventory/spools/stock-check', { method: 'POST', body: JSON.stringify({ ids }) }),
 
   getSpool: (id: number) => request<InventorySpool>(`/inventory/spools/${id}`),
+  getPresetNozzleRange: (id: string) =>
+    request<Pick<InventorySpool, 'nozzle_temp_min' | 'nozzle_temp_max'>>(
+      `/inventory/preset-nozzle-range?slicer_filament=${encodeURIComponent(id)}`,
+    ),
 
   createSpool: (data: Omit<InventorySpool, 'id' | 'archived_at' | 'created_at' | 'updated_at' | 'k_profiles'>) =>
     request<InventorySpool>('/inventory/spools', {
@@ -546,7 +552,7 @@ export const inventoryMaintenanceMethods = {
   getPrinterMaintenance: (printerId: number) =>
     request<PrinterMaintenanceOverview>(`/maintenance/printers/${printerId}`),
 
-  updateMaintenanceItem: (itemId: number, data: { custom_interval_hours?: number | null; custom_interval_type?: 'hours' | 'days' | null; enabled?: boolean }) =>
+  updateMaintenanceItem: (itemId: number, data: { custom_interval_hours?: number | null; custom_interval_type?: MaintenanceIntervalType | null; enabled?: boolean }) =>
     request<MaintenanceStatus>(`/maintenance/items/${itemId}`, {
       method: 'PATCH',
       body: JSON.stringify(data),
@@ -561,6 +567,20 @@ export const inventoryMaintenanceMethods = {
   getMaintenanceHistory: (itemId: number) =>
     request<MaintenanceHistory[]>(`/maintenance/items/${itemId}/history`),
 
+  getPrinterMaintenanceHistory: (printerId: number) =>
+    request<PrinterMaintenanceHistory[]>(`/maintenance/history?printer_id=${printerId}`),
+
+  getMaintenanceHistoryCsv: async (printerId?: number): Promise<Blob> => {
+    const headers: Record<string, string> = {};
+    if (authToken) headers.Authorization = `Bearer ${authToken}`;
+    const filter = printerId === undefined ? '' : `?${new URLSearchParams({ printer_id: String(printerId) })}`;
+    const response = await fetch(`${API_BASE}/maintenance/history/export${filter}`, { headers });
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({}));
+      throw new Error(typeof error.detail === 'string' ? error.detail : `HTTP ${response.status}`);
+    }
+    return response.blob();
+  },
   getMaintenanceSummary: () => request<MaintenanceSummary>('/maintenance/summary'),
 
   setPrinterHours: (printerId: number, totalHours: number) =>

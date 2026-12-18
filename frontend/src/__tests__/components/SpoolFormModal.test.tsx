@@ -23,6 +23,7 @@ vi.mock('../../api/client', () => ({
     getAuthStatus: vi.fn().mockResolvedValue({ auth_enabled: false }),
     getCloudStatus: vi.fn().mockResolvedValue({ is_authenticated: false }),
     getFilamentPresets: vi.fn().mockResolvedValue([]),
+    getPresetNozzleRange: vi.fn().mockResolvedValue({ nozzle_temp_min: null, nozzle_temp_max: null }),
     getSpoolCatalog: vi.fn().mockResolvedValue([]),
     getLocations: vi.fn().mockResolvedValue([]),
     getColorCatalog: vi.fn().mockResolvedValue([]),
@@ -531,6 +532,43 @@ describe('SpoolFormModal weightTouched', () => {
     expect(payload).toHaveProperty('cost_per_kg', null);
   });
 
+  it.each([
+    { spoolmanMode: false, code: 'GFS02', name: 'Bambu Support For PLA', material: 'PLA' },
+    { spoolmanMode: true, code: 'GFS03', name: 'Bambu Support For PA/PET', material: 'PA' },
+    { spoolmanMode: false, code: 'GFS05', name: 'Bambu Support For PLA/PETG', material: 'PETG' },
+  ])('saves the Bambu support variant for $name', async ({ spoolmanMode, code, name, material }) => {
+    vi.mocked(api.getBuiltinFilaments).mockResolvedValueOnce([{ filament_id: code, name }]);
+    render(
+      <SpoolFormModal
+        isOpen
+        onClose={vi.fn()}
+        spool={existingSpool}
+        mode="edit"
+        spoolmanMode={spoolmanMode}
+        currencySymbol="$"
+      />
+    );
+
+    const input = await screen.findByPlaceholderText('Search filament presets...');
+    fireEvent.focus(input);
+    fireEvent.click(await screen.findByRole('button', { name, exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save', exact: true }));
+
+    const saveSpool = spoolmanMode ? api.updateSpoolmanInventorySpool : api.updateSpool;
+    await waitFor(() => {
+      expect(saveSpool).toHaveBeenCalledWith(
+        existingSpool.id,
+        expect.objectContaining({
+          brand: 'Bambu',
+          material,
+          subtype: 'Support',
+          slicer_filament: code,
+          slicer_filament_name: name,
+        }),
+      );
+    });
+  });
+
   it('preserves the material when saving a legacy PLA-CF spool', async () => {
     vi.mocked(api.getBuiltinFilaments).mockResolvedValueOnce([
       { filament_id: 'GFS00', name: 'Bambu Support W' },
@@ -653,10 +691,8 @@ describe('SpoolFormModal weightTouched', () => {
     });
 
     // Enable Quick Add mode so the quantity field appears
-    const quickAddRow = screen.getByText('Quick Add (Stock)').closest('div[class*="justify-between"]');
-    const toggleButton = quickAddRow?.querySelector('button[type="button"]');
-    expect(toggleButton).toBeTruthy();
-    fireEvent.click(toggleButton!);
+    fireEvent.click(screen.getByText('Quick Add (Stock)'));
+    expect(screen.getByRole('switch', { name: 'Quick Add (Stock)' })).toBeChecked();
 
     // Set quantity to 3 (triggers bulkCreateMutation instead of createMutation)
     const quantityContainer = screen.getByText('Quantity').closest('div');
@@ -707,10 +743,8 @@ describe('SpoolFormModal weightTouched', () => {
     });
 
     // Enable Quick Add mode so the quantity field appears
-    const quickAddRow = screen.getByText('Quick Add (Stock)').closest('div[class*="justify-between"]');
-    const toggleButton = quickAddRow?.querySelector('button[type="button"]');
-    expect(toggleButton).toBeTruthy();
-    fireEvent.click(toggleButton!);
+    fireEvent.click(screen.getByText('Quick Add (Stock)'));
+    expect(screen.getByRole('switch', { name: 'Quick Add (Stock)' })).toBeChecked();
 
     // Set quantity to 3
     const quantityContainer = screen.getByText('Quantity').closest('div');
@@ -886,6 +920,15 @@ vi.mock('../../components/spool-form/SpoolmanFilamentPicker', () => ({
         })}>
           Select Filament
         </button>
+        <button data-testid="picker-product-name" onClick={() => onSelect({
+          id: 8,
+          name: 'Matte Scarlet Red',
+          material: 'PLA',
+          subtype: 'Matte',
+          color_hex: 'AA1100',
+          color_name: 'Scarlet Red',
+          weight: 1000,
+        })}>Select product-style filament</button>
       </div>
     );
   },
@@ -945,6 +988,17 @@ describe('SpoolFormModal — SpoolmanFilamentPicker integration (T2)', () => {
     // After selection, the picker should reflect the selected ID
     await waitFor(() => {
       expect(screen.getByTestId('picker-selected-id').textContent).toBe('7');
+    });
+  });
+
+  it('uses the catalog subtype and colour when importing a product-style name', async () => {
+    render(<SpoolFormModal isOpen onClose={vi.fn()} currencySymbol="$" spoolmanMode />);
+    fireEvent.click(await screen.findByTestId('picker-product-name'));
+    fireEvent.click(screen.getByRole('button', { name: /save|add spool/i }));
+    await waitFor(() => {
+      expect(api.createSpoolmanInventorySpool).toHaveBeenCalledWith(expect.objectContaining({
+        spoolman_filament_id: 8, subtype: 'Matte', color_name: 'Scarlet Red',
+      }));
     });
   });
 
@@ -1230,6 +1284,77 @@ describe('SpoolFormModal locationIdTouched', () => {
   });
 });
 
+it('shows a selected preset product line with its subtype once on a new spool', async () => {
+  vi.mocked(api.getBuiltinFilaments).mockResolvedValueOnce([{ filament_id: 'GFA01', name: 'Bambu PLA Matte' }]);
+  render(<SpoolFormModal isOpen onClose={vi.fn()} mode="create" currencySymbol="$" />);
+  const preset = screen.getByPlaceholderText('Search filament presets...');
+  fireEvent.focus(preset);
+  fireEvent.click(await screen.findByRole('button', { name: 'Bambu PLA Matte' }));
+
+  const material = screen.getByPlaceholderText('Select material...');
+  fireEvent.focus(material);
+  fireEvent.change(material, { target: { value: 'PLA Matte' } });
+  fireEvent.click(screen.getByRole('button', { name: /^(Use custom material: )?PLA Matte$/ }));
+  expect(material).toHaveValue('PLA');
+  expect(screen.getByPlaceholderText('Basic, Matte, Silk...')).toHaveValue('Matte');
+});
+
+it('splits the matching product line when the preset is selected after manual identity fields', async () => {
+  vi.mocked(api.getBuiltinFilaments).mockResolvedValueOnce([{ filament_id: 'GFA01', name: 'Bambu PLA Matte' }]);
+  render(<SpoolFormModal isOpen onClose={vi.fn()} mode="create" currencySymbol="$" />);
+
+  const material = screen.getByPlaceholderText('Select material...');
+  fireEvent.focus(material);
+  fireEvent.change(material, { target: { value: 'PLA Matte' } });
+  fireEvent.click(screen.getByRole('button', { name: /^(Use custom material: )?PLA Matte$/ }));
+  const brand = screen.getByPlaceholderText('Search brand...');
+  fireEvent.focus(brand);
+  fireEvent.change(brand, { target: { value: 'My supplier' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Use "My supplier"' }));
+
+  fireEvent.focus(screen.getByPlaceholderText('Search filament presets...'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Bambu PLA Matte' }));
+
+  expect(material).toHaveValue('PLA');
+  expect(brand).toHaveValue('My supplier');
+  expect(screen.getByPlaceholderText('Basic, Matte, Silk...')).toHaveValue('Matte');
+});
+
+it('only replaces preset-filled identity fields when switching presets after another tab', async () => {
+  vi.mocked(api.getBuiltinFilaments).mockResolvedValueOnce([
+    { filament_id: 'GFA01', name: 'Bambu PLA Matte' },
+    { filament_id: 'GFB01', name: 'Bambu PETG Basic' },
+  ]);
+  render(<SpoolFormModal isOpen onClose={vi.fn()} mode="create" currencySymbol="$" />);
+
+  fireEvent.focus(screen.getByPlaceholderText('Search filament presets...'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Bambu PLA Matte' }));
+  const subtype = screen.getByPlaceholderText('Basic, Matte, Silk...');
+  fireEvent.focus(subtype);
+  fireEvent.click(screen.getByRole('button', { name: 'Silk', exact: true }));
+  fireEvent.click(screen.getByRole('button', { name: 'Printer profiles' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Filament Info', exact: true }));
+
+  fireEvent.focus(screen.getByPlaceholderText('Search filament presets...'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Bambu PETG Basic' }));
+
+  expect(screen.getByPlaceholderText('Select material...')).toHaveValue('PETG');
+  expect(screen.getByPlaceholderText('Basic, Matte, Silk...')).toHaveValue('Silk');
+});
+
+it('creates one spool if Quick Add quantity was hidden again', async () => {
+  vi.clearAllMocks();
+  render(<SpoolFormModal isOpen onClose={vi.fn()} mode="create" currencySymbol="$" />);
+  const quickAdd = screen.getByRole('switch', { name: 'Quick Add (Stock)' });
+  fireEvent.click(quickAdd);
+  fireEvent.change(screen.getByRole('spinbutton', { name: 'Quantity' }), { target: { value: '4' } });
+  fireEvent.click(quickAdd);
+  expect(screen.queryByRole('spinbutton', { name: 'Quantity' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Add Spool' }));
+  await waitFor(() => expect(api.createSpool).toHaveBeenCalledTimes(1));
+  expect(api.bulkCreateSpools).not.toHaveBeenCalled();
+});
+
 describe('SpoolFormModal copy mode', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -1275,6 +1400,44 @@ describe('SpoolFormModal copy mode', () => {
     await waitFor(() => {
       expect(api.createSpool).toHaveBeenCalledTimes(1);
     });
+    expect(api.updateSpool).not.toHaveBeenCalled();
+  });
+
+  it('resets the copy amount each time the modal opens', () => {
+    const form = (isOpen: boolean) => (
+      <SpoolFormModal isOpen={isOpen} onClose={vi.fn()} mode="copy" spool={existingSpool} currencySymbol="$" />
+    );
+    const { rerender } = render(form(true));
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Quantity' }), { target: { value: '3' } });
+    expect(screen.getByRole('button', { name: 'Copy 3 spools' })).toBeInTheDocument();
+
+    rerender(form(false));
+    rerender(form(true));
+
+    expect(screen.getByRole('spinbutton', { name: 'Quantity' })).toHaveValue(1);
+    expect(screen.getByRole('button', { name: 'Copy Spool' })).toBeInTheDocument();
+  });
+
+  it('creates the selected number of fresh copies and copies every saved model preset', async () => {
+    const map = [{ printer_model: 'P2S', slicer_filament: 'GFA00', slicer_filament_name: 'Bambu PLA Basic' }];
+    const copies = [99, 100].map(id => ({ ...existingSpool, id }));
+    vi.mocked(api.getSpoolFilamentPresets).mockResolvedValueOnce(map);
+    vi.mocked(api.bulkCreateSpools).mockResolvedValueOnce(copies);
+    const onSpoolsCreated = vi.fn();
+    render(<SpoolFormModal isOpen onClose={vi.fn()} mode="copy" spool={existingSpool}
+      currencySymbol="$" onSpoolsCreated={onSpoolsCreated} />);
+    const quantity = screen.getByRole('spinbutton', { name: 'Quantity' });
+    expect(quantity).toHaveValue(1);
+    fireEvent.change(quantity, { target: { value: '2' } });
+    const copy = screen.getByRole('button', { name: 'Copy 2 spools' });
+    await waitFor(() => expect(copy).toBeEnabled());
+    fireEvent.click(copy);
+
+    await waitFor(() => expect(onSpoolsCreated).toHaveBeenCalledWith(copies));
+    expect(api.bulkCreateSpools).toHaveBeenCalledWith(expect.objectContaining({ weight_used: 0 }), 2);
+    expect(api.saveSpoolFilamentPresets).toHaveBeenCalledWith(99, map);
+    expect(api.saveSpoolFilamentPresets).toHaveBeenCalledWith(100, map);
+    expect(api.createSpool).not.toHaveBeenCalled();
     expect(api.updateSpool).not.toHaveBeenCalled();
   });
 
@@ -1473,9 +1636,7 @@ it('saves a model override on every spool created in bulk', async () => {
   fireEvent.click(screen.getByRole('option', { name: 'P2S' }));
   fireEvent.click(screen.getByRole('combobox', { name: 'P2S' }));
   fireEvent.click(screen.getByRole('option', { name: 'Generic material preset' }));
-  const toggle = screen.getAllByRole('button').find(btn => btn.getAttribute('type') === 'button' &&
-    btn.className.includes('rounded-full') && btn.closest('div')?.textContent?.includes('Quick Add'))!;
-  fireEvent.click(toggle);
+  fireEvent.click(screen.getByRole('switch', { name: 'Quick Add (Stock)' }));
   fireEvent.change(screen.getByRole('spinbutton', { name: 'Quantity' }), { target: { value: '2' } });
   fireEvent.click(screen.getByRole('button', { name: 'Add Spool' }));
   await waitFor(() => expect(api.bulkCreateSpools).toHaveBeenCalled());
@@ -1546,9 +1707,7 @@ describe('SpoolFormModal retains saved targets after a model preset failure', ()
     vi.mocked(api.saveSpoolFilamentPresets).mockRejectedValueOnce(new Error('Offline'));
     render(<SpoolFormModal isOpen onClose={onClose} onSpoolsCreated={onSpoolsCreated} mode="create" currencySymbol="$" />);
     await chooseGeneric();
-    const toggle = screen.getAllByRole('button').find(btn => btn.getAttribute('type') === 'button' &&
-      btn.className.includes('rounded-full') && btn.closest('div')?.textContent?.includes('Quick Add'))!;
-    fireEvent.click(toggle);
+    fireEvent.click(screen.getByRole('switch', { name: 'Quick Add (Stock)' }));
     fireEvent.change(screen.getByRole('spinbutton', { name: 'Quantity' }), { target: { value: '2' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add Spool' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Retry saving');
@@ -1582,5 +1741,56 @@ describe('SpoolFormModal retains saved targets after a model preset failure', ()
     expect(api.saveSpoolmanFilamentPresets).toHaveBeenLastCalledWith(88, [
       { printer_model: 'P2S', slicer_filament: null, slicer_filament_name: null },
     ]);
+  });
+});
+
+
+describe('SpoolFormModal nozzle temperature range', () => {
+  const withRange = { ...existingSpool, nozzle_temp_min: 195, nozzle_temp_max: 230 };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(api.getPresetNozzleRange).mockResolvedValue({ nozzle_temp_min: 200, nozzle_temp_max: 240 });
+    vi.mocked(api.getSpoolFilamentPresets).mockResolvedValue([]);
+  });
+
+  it('omits the range on an unrelated edit', async () => {
+    render(<SpoolFormModal isOpen onClose={vi.fn()} mode="edit" spool={withRange} currencySymbol="$" />);
+    expect(screen.getByRole('spinbutton', { name: 'Minimum nozzle temperature' })).toHaveValue(195);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.updateSpool).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(api.updateSpool).mock.calls[0][1]).not.toHaveProperty('nozzle_temp_min');
+    expect(vi.mocked(api.updateSpool).mock.calls[0][1]).not.toHaveProperty('nozzle_temp_max');
+    expect(api.getPresetNozzleRange).not.toHaveBeenCalled();
+  });
+
+  it('copies a partial stored range without pulling another value from the preset', async () => {
+    const source = { ...withRange, nozzle_temp_max: null };
+    render(<SpoolFormModal isOpen onClose={vi.fn()} mode="copy" spool={source} currencySymbol="$" />);
+    const save = screen.getByRole('button', { name: 'Copy Spool' });
+    await waitFor(() => expect(save).toBeEnabled());
+    fireEvent.click(save);
+    await waitFor(() => expect(api.createSpool).toHaveBeenCalledWith(
+      expect.objectContaining({ nozzle_temp_min: 195, nozzle_temp_max: null }),
+    ));
+  });
+
+  it('shows the preset suggestion and saves the values chosen manually', async () => {
+    render(<SpoolFormModal isOpen onClose={vi.fn()} mode="edit" spool={existingSpool} currencySymbol="$" />);
+    const min = screen.getByRole('spinbutton', { name: 'Minimum nozzle temperature' });
+    const max = screen.getByRole('spinbutton', { name: 'Maximum nozzle temperature' });
+    await waitFor(() => expect(min).toHaveValue(200));
+    expect(max).toHaveValue(240);
+    const save = screen.getByRole('button', { name: 'Save' });
+    fireEvent.change(min, { target: { value: '250' } });
+    fireEvent.click(save);
+    expect(screen.getByText('Enter positive whole numbers. The minimum must not exceed the maximum.')).toBeVisible();
+    expect(api.updateSpool).not.toHaveBeenCalled();
+    fireEvent.change(min, { target: { value: '' } });
+    fireEvent.change(max, { target: { value: '245' } });
+    fireEvent.click(save);
+    await waitFor(() => expect(api.updateSpool).toHaveBeenCalledWith(
+      existingSpool.id, expect.objectContaining({ nozzle_temp_min: null, nozzle_temp_max: 245 }),
+    ));
   });
 });

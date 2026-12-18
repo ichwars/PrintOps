@@ -128,6 +128,16 @@ class ProjectChildPreview(BaseModel):
     total_cost: float = 0.0  # Filament + energy + BOM, matching the parent's cost card
 
 
+class ProjectFilePrintStatus(BaseModel):
+    """Visible run counts for a linked library file."""
+
+    queued: int = 0
+    printing: int = 0
+    completed: int = 0
+    failed: int = 0
+    rejected: int = 0
+
+
 class ProjectResponse(BaseModel):
     """Schema for project response."""
 
@@ -157,6 +167,7 @@ class ProjectResponse(BaseModel):
     # This project's numbers combined with every sub-project's. Null when there
     # are none, since it would only repeat ``stats`` (#1264).
     rollup_stats: ProjectStats | None = None
+    file_print_status: dict[int, ProjectFilePrintStatus] = Field(default_factory=dict)
     url: str | None = None
     cover_image_filename: str | None = None
 

@@ -14,13 +14,15 @@ import {
   ApiError,
   type Equipment,
   type EquipmentInput,
-  type Printer,
-  type PrinterCreate,
 } from '../../api/client';
 import { Button, DatePicker, IconButton, NumberField, TextField } from '../ui';
 import { resolveSupportedLanguage } from '../../i18n';
 import { dashboardStyles } from '../dashboardStyles';
-import { PrinterModelFields } from '../PrinterModelFields';
+import { printerCostsKey, type PrinterCostEntry } from '../../api/client/printers-files';
+import { previewProviderNames, previewProviders, printerOverviewKey, rawGcodeTargetsKey } from '../../api/client/printer-previews';
+import { useAuth } from '../../contexts/AuthContext';
+import { useToast } from '../../contexts/ToastContext';
+import { AddPrinterModal } from '../../pages/printers/AddPrinterModal';
 
 function useDeviceTranslation(locale: string) {
   const language = resolveSupportedLanguage(locale);
@@ -28,8 +30,6 @@ function useDeviceTranslation(locale: string) {
   return (key: string) => t(`orders.runtimeDevice.${key}`, { lng: language });
 }
 
-const inputClass =
-  'mt-1 h-10 w-full rounded-lg border border-bambu-dark-tertiary bg-bambu-dark px-3 text-sm text-white outline-none transition-colors focus:border-bambu-green';
 const numberInputClass =
   'h-10 w-full rounded-lg border border-bambu-dark-tertiary bg-bambu-dark px-3 text-sm text-white outline-none transition-colors focus:border-bambu-green';
 
@@ -43,15 +43,6 @@ const initialDryer = (): EquipmentInput => ({
   annual_hours: '500',
   maintenance_rate: '0.10',
   nominal_power_watts: '250',
-});
-
-const initialPrinter = (): PrinterCreate => ({
-  name: '',
-  serial_number: '',
-  ip_address: '',
-  access_code: '',
-  auto_archive: true,
-  is_active: true,
 });
 
 function DeviceSectionHeader({
@@ -108,22 +99,39 @@ export function PrinterManagementCard({ locale }: { locale: string }) {
   const language = resolveSupportedLanguage(locale);
   const { t } = useTranslation(undefined, { lng: language });
   const queryClient = useQueryClient();
-  const { data: printers = [] } = useQuery({
+  const { hasPermission, isAdmin } = useAuth();
+  const { showToast } = useToast();
+  const canRead = hasPermission('printers:read');
+  const canAddBambu = hasPermission('printers:create');
+  const canUpdate = hasPermission('printers:update');
+  const [showAdd, setShowAdd] = useState(false);
+  const { data: inventory, isError } = useQuery({
+    queryKey: printerCostsKey,
+    queryFn: api.getPrinterCosts,
+    enabled: canRead,
+  });
+  const printers = inventory?.printers ?? [];
+  const betaProviders = isAdmin ? previewProviders.filter((provider) => inventory?.beta_providers.includes(provider)) : [];
+  const canAdd = canAddBambu || betaProviders.length > 0;
+  const { data: bambuPrinters } = useQuery({
     queryKey: ['printers'],
     queryFn: api.getPrinters,
+    enabled: showAdd && canAddBambu && canRead,
   });
-  const [printerDraft, setPrinterDraft] = useState<PrinterCreate | null>(null);
   const createPrinter = useMutation({
     mutationFn: api.createPrinter,
     onSuccess: () => {
-      setPrinterDraft(null);
+      setShowAdd(false);
       void queryClient.invalidateQueries({ queryKey: ['printers'] });
+      void queryClient.invalidateQueries({ queryKey: ['maintenanceOverview'] });
     },
+    onError: (error) => showToast(
+      error instanceof ApiError && error.code === 'printer_connection_failed'
+        ? t('printers.toast.connectionFailedNotAdded')
+        : error.message || t('printers.toast.failedToAdd'),
+      'error',
+    ),
   });
-  const { error } = createPrinter;
-  const createError = error instanceof ApiError && error.code === 'printer_connection_failed'
-    ? t('printers.toast.connectionFailedNotAdded')
-    : error?.message || t('printers.toast.failedToAdd');
 
   return (
     <section
@@ -139,106 +147,43 @@ export function PrinterManagementCard({ locale }: { locale: string }) {
         }
         title={tr('printersTitle')}
         description={tr('printersDescription')}
-        action={
-          <Button
-            className="text-black!"
-            size="sm"
-            disabled={createPrinter.isPending}
-            onClick={() => {
-              createPrinter.reset();
-              setPrinterDraft(initialPrinter());
-            }}
-          >
+        action={canAdd && (
+          <Button className="text-black!" size="sm" onClick={() => setShowAdd(true)}>
             <Plus className="h-4 w-4" />
             {tr('addPrinter')}
           </Button>
-        }
+        )}
       />
 
       <div className={`${dashboardStyles.cardBody} space-y-4`}>
-        {printerDraft && (
-          <div className="grid gap-3 rounded-lg border border-bambu-green/20 bg-bambu-dark p-4 sm:grid-cols-2">
-            {(
-              [
-                ['name', tr('name')],
-                ['serial_number', tr('serialNumber')],
-                ['ip_address', tr('host')],
-                ['access_code', tr('accessCode')],
-              ] as Array<[keyof PrinterCreate, string]>
-            ).map(([key, label]) => (
-              <TextField
-                  key={key}
-                  label={label}
-                  type={key === 'access_code' ? 'password' : 'text'}
-                  value={String(printerDraft[key] ?? '')}
-                  onValueChange={(value) =>
-                    setPrinterDraft({
-                      ...printerDraft,
-                      [key]: value,
-                    })
-                  }
-                  className={inputClass}
-                />
-            ))}
-            <PrinterModelFields
-              label={t('printers.modal.modelOptional')}
-              model={printerDraft.model}
-              modelCode={printerDraft.model_code}
-              disabled={createPrinter.isPending}
-              controlClassName={inputClass}
-              language={language}
-              onChange={({ model, model_code }) => setPrinterDraft({
-                ...printerDraft,
-                model: model || undefined,
-                model_code: model_code || undefined,
-              })}
-            />
-            {error && (
-              <p role="alert" className="rounded-lg border border-red-500/40 bg-red-500/10 p-3 text-sm break-words text-red-700 sm:col-span-2 dark:text-red-300">
-                {createError}
-              </p>
-            )}
-            <div className="flex flex-wrap items-end justify-end gap-2 sm:col-span-2">
-              <Button
-                className="text-black!"
-                size="sm"
-                onClick={() => createPrinter.mutate(printerDraft)}
-                disabled={
-                  !printerDraft.name ||
-                  !printerDraft.serial_number ||
-                  !printerDraft.ip_address ||
-                  !printerDraft.access_code ||
-                  (printerDraft.model === 'H2C' && !printerDraft.model_code) ||
-                  createPrinter.isPending
-                }
-              >
-                {tr('savePrinter')}
-              </Button>
-              <Button
-                size="sm"
-                variant="secondary"
-                disabled={createPrinter.isPending}
-                onClick={() => {
-                  createPrinter.reset();
-                  setPrinterDraft(null);
-                }}
-              >
-                {tr('cancel')}
-              </Button>
-            </div>
-          </div>
+        {showAdd && canAdd && (
+          <AddPrinterModal
+            onClose={() => setShowAdd(false)}
+            onAdd={(data) => createPrinter.mutate(data)}
+            isSaving={createPrinter.isPending}
+            existingSerials={bambuPrinters?.map((printer) => printer.serial_number) ?? []}
+            allowBambu={canAddBambu}
+            betaProviders={betaProviders}
+            onPreviewAdded={() => {
+              void queryClient.invalidateQueries({ queryKey: printerOverviewKey });
+              void queryClient.invalidateQueries({ queryKey: ['printer-scope-options'] });
+              void queryClient.invalidateQueries({ queryKey: rawGcodeTargetsKey });
+            }}
+          />
         )}
 
+        {isError && <p role="alert" className="text-sm text-status-error">{t('common.error')}</p>}
         {printers.map((printer) => (
           <PrinterCostEditor
             key={printer.id}
             printer={printer}
             locale={locale}
+            canUpdate={canUpdate}
             onSaved={() => void queryClient.invalidateQueries({ queryKey: ['printers'] })}
           />
         ))}
 
-        {printers.length === 0 && (
+        {inventory && printers.length === 0 && (
           <p className="rounded-lg border border-dashed border-bambu-dark-tertiary px-4 py-6 text-center text-sm text-table-secondary">
             {tr('printersEmpty')}
           </p>
@@ -252,9 +197,11 @@ function PrinterCostEditor({
   printer,
   locale,
   onSaved,
+  canUpdate,
 }: {
-  printer: Printer;
+  printer: PrinterCostEntry;
   locale: string;
+  canUpdate: boolean;
   onSaved: () => void;
 }) {
   const tr = useDeviceTranslation(locale);
@@ -280,7 +227,7 @@ function PrinterCostEditor({
 
   const save = useMutation({
     mutationFn: () =>
-      api.updatePrinter(
+      api.updatePrinterCosts(
         printer.id,
         Object.fromEntries(
           Object.entries(draft).map(([key, value]) => [key, value || null]),
@@ -289,6 +236,7 @@ function PrinterCostEditor({
     onSuccess: onSaved,
   });
 
+  const { t } = useTranslation(undefined, { lng: resolveSupportedLanguage(locale) });
   const money = (value: string | null) =>
     value == null
       ? '–'
@@ -313,6 +261,7 @@ function PrinterCostEditor({
           <h3 className="truncate font-semibold text-white">{printer.name}</h3>
           <p className="mt-0.5 text-xs text-table-secondary">
             {printer.model || tr('modelNotDetected')}
+            {printer.provider !== 'bambu' && ` · ${previewProviderNames[printer.provider]}`}
           </p>
         </div>
         <dl className="grid grid-cols-2 gap-2 sm:min-w-64">
@@ -337,6 +286,7 @@ function PrinterCostEditor({
               label={label}
               locale={locale}
               value={draft[key]}
+              disabled={!canUpdate || save.isPending}
               onValueChange={(value) => setDraft({ ...draft, [key]: value })}
             />
           ) : (
@@ -346,6 +296,7 @@ function PrinterCostEditor({
               min="0"
               step="0.01"
               value={draft[key]}
+              disabled={!canUpdate || save.isPending}
               onValueChange={(value) => setDraft({ ...draft, [key]: value })}
               containerClassName="mt-1"
               className={numberInputClass}
@@ -354,11 +305,14 @@ function PrinterCostEditor({
         )}
       </div>
 
-      <div className="mt-4 flex justify-end">
-        <Button className="text-black!" size="sm" onClick={() => save.mutate()} disabled={save.isPending}>
-          {tr('saveCostValues')}
-        </Button>
-      </div>
+      {save.isError && <p role="alert" className="mt-4 text-sm text-status-error">{t('common.error')}</p>}
+      {canUpdate && (
+        <div className="mt-4 flex justify-end">
+          <Button className="text-black!" size="sm" onClick={() => save.mutate()} disabled={save.isPending}>
+            {tr('saveCostValues')}
+          </Button>
+        </div>
+      )}
     </article>
   );
 }

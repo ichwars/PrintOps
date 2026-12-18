@@ -26,6 +26,7 @@ export function buildQueuedFilamentOverrides(
       color_name: getColorName(choice.color, material, choice.tray_info_idx),
       tray_info_idx: override?.tray_info_idx,
       force_color_match: forced,
+      ...(choice.inventory_spool_id === undefined ? {} : { inventory_spool_id: choice.inventory_spool_id }),
     });
   }
   return entries.length ? entries : undefined;
@@ -51,6 +52,7 @@ export function fixedPrinterFilamentOverrides({
 }): QueueOverride[] | undefined {
   const loaded = status?.connected ? buildLoadedFilaments(status) : [];
   const result = entries?.flatMap((entry) => {
+    if (entry.inventory_spool_id !== undefined) return [];
     const explicitlyChanged = Boolean(changes[entry.slot_id]);
     const forced = Boolean(entry.force_color_match) && forceVisible;
     if (!forced) return explicitlyChanged ? [{ ...entry, force_color_match: false }] : [];

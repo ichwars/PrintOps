@@ -267,7 +267,9 @@ async def check_auto_drying(
             params = self._get_conservative_drying_params(trays, module_type, presets)
             if not params:
                 logger.debug(
-                    "Auto-drying: printer %d AMS %d skipped — no drying-eligible filaments in trays", pid, ams_id
+                    "Auto-drying: printer %d AMS %d skipped because the loaded material presets give no valid plan",
+                    pid,
+                    ams_id,
                 )
                 continue
 
@@ -278,7 +280,10 @@ async def check_auto_drying(
             # for Print While Drying). Floor at 40 degC — below that the dryer is
             # ineffective and firmware will reject anyway.
             if mid_print:
-                temp = max(40, temp - 5)
+                mid_print_temp = max(40, temp - 5)
+                if mid_print_temp > temp:
+                    continue
+                temp = mid_print_temp
 
             # Start drying
             logger.info(

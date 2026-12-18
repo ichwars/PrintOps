@@ -204,6 +204,7 @@ def _legacy_run(row, printers):
         thumbnail_path=row.thumbnail_path,
         photos=row.photos,
         timelapse_path=row.timelapse_path,
+        layer_timelapse_path=row.layer_timelapse_path,
     )
 
 
@@ -229,6 +230,42 @@ def _merge_description(rows, survivor) -> None:
         survivor.extra_data = {**(survivor.extra_data or {}), "slicer_ams_mapping": ams[0]}
 
 
+_RECORDING_FIELDS = ("timelapse_path", "layer_timelapse_path")
+
+
+def _move_recording(staged, rows, runs, field):
+    orphan_videos = {}
+    run_videos = set()
+    for row in rows:
+        own_runs = runs[row.id]
+        archive_video = getattr(row, field)
+        if archive_video and not any(getattr(run, field) == archive_video for run in own_runs):
+            if field == "timelapse_path":
+                compatible = [
+                    run for run in own_runs if not run.timelapse_path and run.plate_id == row.timelapse_plate_id
+                ]
+            else:
+                compatible = [
+                    run
+                    for run in own_runs
+                    if not run.layer_timelapse_path
+                    and run.printer_id == row.printer_id
+                    and run.started_at == row.started_at
+                ]
+            if len(compatible) == 1:
+                setattr(compatible[0], field, archive_video)
+            else:
+                orphan_videos[staged.copy_asset(archive_video)] = row.id
+        for run in own_runs:
+            path = staged.copy_asset(getattr(run, field))
+            setattr(run, field, path)
+            if path:
+                run_videos.add(path)
+    if orphan_videos and len(orphan_videos.keys() | run_videos) > 1:
+        raise ArchiveMergeConflict("conflicting_files")
+    return next(iter(orphan_videos.items()), (None, None))
+
+
 def _move_media(staged, rows, runs, survivor):
     survivor.file_path = staged.primary(rows)
     for name in ("source_3mf_path", "f3d_path"):
@@ -236,30 +273,18 @@ def _move_media(staged, rows, runs, survivor):
     survivor.thumbnail_path = next((staged.copy_asset(row.thumbnail_path) for row in rows if row.thumbnail_path), None)
 
     photos = []
-    orphan_videos = set()
-    run_videos = set()
     for row in rows:
-        own_runs = runs[row.id]
         photos.extend(staged.copy_photos(row, row.photos))
-        archive_video = row.timelapse_path
-        if archive_video and not any(run.timelapse_path == archive_video for run in own_runs):
-            compatible = [run for run in own_runs if not run.timelapse_path and run.plate_id == row.timelapse_plate_id]
-            if len(compatible) == 1:
-                compatible[0].timelapse_path = archive_video
-            else:
-                orphan_videos.add(staged.copy_asset(archive_video))
-        for run in own_runs:
+        for run in runs[row.id]:
             run.photos = staged.copy_photos(row, run.photos) or None
             photos.extend(run.photos or ())
             run.thumbnail_path = staged.copy_asset(run.thumbnail_path)
-            run.timelapse_path = staged.copy_asset(run.timelapse_path)
-            if run.timelapse_path:
-                run_videos.add(run.timelapse_path)
             run.archive_id = survivor.id
-    if len(orphan_videos | run_videos) > 1 and orphan_videos:
+    orphan_videos = {field: _move_recording(staged, rows, runs, field) for field in _RECORDING_FIELDS}
+    if len({row_id for _, row_id in orphan_videos.values() if row_id is not None}) > 1:
         raise ArchiveMergeConflict("conflicting_files")
     survivor.photos = list(dict.fromkeys(photos)) or None
-    return next(iter(orphan_videos), None)
+    return {field: path for field, (path, _) in orphan_videos.items() if path is not None}
 
 
 async def _copy_in_worker(staged) -> None:
@@ -302,6 +327,7 @@ async def _obsolete_folders(db, rows, survivor, archive_service):
                     PrintArchive.file_path,
                     PrintArchive.thumbnail_path,
                     PrintArchive.timelapse_path,
+                    PrintArchive.layer_timelapse_path,
                     PrintArchive.source_3mf_path,
                     PrintArchive.f3d_path,
                 ),
@@ -310,7 +336,11 @@ async def _obsolete_folders(db, rows, survivor, archive_service):
         )
         remaining_runs = await db.scalar(
             select(PrintLogEntry.id)
-            .where(uses_folder(PrintLogEntry.thumbnail_path, PrintLogEntry.timelapse_path))
+            .where(
+                uses_folder(
+                    PrintLogEntry.thumbnail_path, PrintLogEntry.timelapse_path, PrintLogEntry.layer_timelapse_path
+                )
+            )
             .limit(1)
         )
         library = await db.scalar(select(LibraryFile.id).where(uses_folder(LibraryFile.file_path)).limit(1))
@@ -359,7 +389,7 @@ async def _merge_group(db, survivor_id: int, merged_ids: list[int], access):
                 db.add(legacy)
                 runs[row.id].append(legacy)
         _merge_description(rows, survivor)
-        orphan = _move_media(staged, rows, runs, survivor)
+        orphan_videos = _move_media(staged, rows, runs, survivor)
         await _copy_in_worker(staged)
         await db.flush()
 
@@ -376,12 +406,16 @@ async def _merge_group(db, survivor_id: int, merged_ids: list[int], access):
                 )
             )
         await project_latest_finished_run(db, survivor)
-        videos = [run for own in runs.values() for run in own if run.timelapse_path]
+        videos = [run for own in runs.values() for run in own if run.timelapse_path or run.layer_timelapse_path]
         newest = max(
             videos, key=lambda run: (to_naive_utc(run.started_at) or to_naive_utc(run.created_at), run.id), default=None
         )
-        survivor.timelapse_path = orphan or (newest.timelapse_path if newest else None)
-        survivor.timelapse_plate_id = newest.plate_id if newest and not orphan else None
+        for field in _RECORDING_FIELDS:
+            path = orphan_videos.get(field) if orphan_videos else getattr(newest, field, None)
+            setattr(survivor, field, path)
+        survivor.timelapse_plate_id = (
+            newest.plate_id if newest and not orphan_videos and newest.timelapse_path else None
+        )
         obsolete = [folder async for folder in _obsolete_folders(db, rows, survivor, ArchiveService(db))]
         for row in rows[1:]:
             await db.delete(row)

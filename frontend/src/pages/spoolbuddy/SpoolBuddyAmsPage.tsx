@@ -909,6 +909,7 @@ export function SpoolBuddyAmsPage() {
           trayId={assignSpoolModal.trayId}
           trayInfo={assignSpoolModal.trayInfo}
           spoolmanEnabled={spoolmanMode}
+          autoFocusSearch={false}
         />
       )}
 

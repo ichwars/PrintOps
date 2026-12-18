@@ -137,7 +137,16 @@ export interface LongLivedCameraToken {
 
 export type LongLivedTokenScope = 'camera_stream' | 'camwall' | 'overlay';
 
+export interface QueuePreheatStatus {
+  stage: 'preheat' | 'soak';
+  bed_target: number;
+  chamber_target: number;
+  ends_at: string;
+  timed_out: boolean;
+}
+
 export interface CamWallPrinter {
+  queue_preheat?: QueuePreheatStatus | null;
   id: number;
   name: string;
   camera_rotation: number;
@@ -209,6 +218,7 @@ export interface WLEDConnectionInfo {
 
 export interface Printer {
   wled_config?: WLEDConfig | null;
+  require_plate_clear?: boolean | null;
   id: number;
   name: string;
   serial_number: string;
@@ -284,6 +294,8 @@ export interface AMSTray {
   drying_temp: number | null;      // RFID-recommended drying temp
   drying_time: number | null;      // RFID-recommended drying time (hours)
   state: number | null;            // AMS tray state: 9=empty, 10=spool present not loaded, 11=loaded
+  hotend_installed?: boolean | null;
+  in_hotend?: boolean | null;
   exists?: boolean | null;         // Physical spool presence from tray_exist_bits, if available
 }
 
@@ -359,6 +371,7 @@ export interface FilaSwitchState {
 }
 
 export interface PrinterStatus {
+  queue_preheat?: QueuePreheatStatus | null;
   id: number;
   name: string;
   connected: boolean;
@@ -466,6 +479,7 @@ export interface PrinterStatus {
   // Queue: printer is awaiting user ack that the build plate was cleared after a
   // finished/failed print. Persisted across restarts (#961).
   awaiting_plate_clear: boolean;
+  plate_detection_paused?: boolean;
   // AMS drying support
   supports_drying: boolean;
   drying_screen_only?: boolean;
@@ -475,6 +489,7 @@ export interface PrinterStatus {
 
 export interface PrinterCreate {
   wled_config?: WLEDConfig | null;
+  require_plate_clear?: boolean | null;
   name: string;
   serial_number: string;
   ip_address: string;

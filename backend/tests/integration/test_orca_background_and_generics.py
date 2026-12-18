@@ -14,6 +14,7 @@ from backend.app.models.spool import Spool
 from backend.app.models.spool_assignment import SpoolAssignment
 from backend.app.models.spool_k_profile import SpoolKProfile
 from backend.app.models.spoolman_k_profile import SpoolmanKProfile
+from backend.app.services.bambu_mqtt import PrinterState
 from backend.app.services.orca_filament_lookup import OrcaFilamentLookup, _orca_generic_filament_id
 from backend.app.utils.filament_ids import filament_id_to_setting_id, normalize_slicer_filament
 
@@ -24,9 +25,7 @@ GENERIC_ROWS = [
 
 
 def state_for(tray):
-    from backend.app.services.bambu_mqtt import PrinterState
-
-    state = PrinterState()
+    state = PrinterState(connected=True)
     state.nozzles = [SimpleNamespace(nozzle_diameter="0.4", nozzle_type="")]
     state.ams_extruder_map = {"0": 0}
     state.raw_data = {"ams": {"ams": [{"id": 0, "tray": [tray]}]}}
@@ -172,7 +171,7 @@ async def test_supported_orca_generic_http_configuration_uses_catalog_identity(
         ),
     ):
         for pm in (configure_pm, inventory_pm):
-            pm.get_status.return_value = None
+            pm.get_status.return_value = PrinterState(connected=True)
             pm.get_client.return_value = client
         if flow == "configure":
             response = await async_client.post(

@@ -3,7 +3,8 @@ import { useMutation, useQueryClient, useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Save, Loader2, Send, CheckCircle, XCircle } from 'lucide-react';
 import { api } from '../api/client';
-import type { NotificationProvider, NotificationProviderCreate, NotificationProviderUpdate, ProviderType } from '../api/client';
+import { useAuth } from '../contexts/AuthContext';
+import type { NotificationPhotoEvent, NotificationProvider, NotificationProviderCreate, NotificationProviderUpdate, ProviderType } from '../api/client';
 import { Button } from './Button';
 import { Checkbox, LegacySelect, Modal, NumberField, TextField, TimeField } from './ui';
 import { Toggle } from './Toggle';
@@ -14,10 +15,34 @@ interface AddNotificationModalProps {
   onClose: () => void;
 }
 
+const HA_SCRIPT_ENTITY = /^script\.[a-z0-9_]{1,120}$/;
+
 const PROVIDER_VALUES: ProviderType[] = ['email', 'telegram', 'bark', 'discord', 'ntfy', 'pushover', 'callmebot', 'webhook', 'homeassistant'];
+
+// https://pushover.net/api#sounds
+const PUSHOVER_SOUNDS = [
+  'pushover', 'bike', 'bugle', 'cashregister', 'classical', 'cosmic', 'falling', 'gamelan',
+  'incoming', 'intermission', 'magic', 'mechanical', 'pianobar', 'siren', 'spacealarm',
+  'tugboat', 'alien', 'climb', 'persistent', 'echo', 'updown', 'vibrate', 'none',
+];
+
+const PHOTO_EVENT_LABELS = {
+  print_start: 'notifications.eventTypes.print_start',
+  print_progress: 'notifications.eventTypes.print_progress',
+  first_layer_complete: 'notifications.firstLayerCompleteLabel',
+  print_complete: 'notifications.eventTypes.print_complete',
+  print_failed: 'notifications.eventTypes.print_failed',
+  print_stopped: 'notifications.eventTypes.print_stopped',
+  print_pause_scripted: 'notifications.eventTypes.print_pause_scripted',
+  printer_error: 'notifications.eventTypes.printer_error',
+  ai_failure_detection: 'notifications.aiFailureDetection',
+  plate_not_empty: 'notifications.plateNotEmpty',
+  app_message: 'appNotifications.label',
+} satisfies Record<NotificationPhotoEvent, string>;
 
 export function AddNotificationModal({ provider, onClose }: AddNotificationModalProps) {
   const { t } = useTranslation();
+  const { authEnabled, authStatusVerified, isAdmin } = useAuth();
   const queryClient = useQueryClient();
   const isEditing = !!provider;
   const formId = useId();
@@ -34,6 +59,10 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
   const [dailyDigestTime, setDailyDigestTime] = useState(provider?.daily_digest_time || '08:00');
 
   const [attachPhoto, setAttachPhoto] = useState(provider?.attach_photo ?? true);
+  const [photoSkipEvents, setPhotoSkipEvents] = useState(provider?.photo_skip_events ?? []);
+  const [includeSubmitterEmail, setIncludeSubmitterEmail] = useState(provider?.webhook_include_submitter_email ?? false);
+  const [runHaScript, setRunHaScript] = useState(provider?.homeassistant_action_enabled ?? false);
+  const [haActionChanged, setHaActionChanged] = useState(false);
 
   // Event toggles
   const [onPrintStart, setOnPrintStart] = useState(provider?.on_print_start ?? false);
@@ -54,6 +83,7 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
   const [onStorageSensorAlert, setOnStorageSensorAlert] = useState(provider?.on_storage_sensor_alert ?? false);
   const [onAppMessage, setOnAppMessage] = useState(provider?.on_app_message ?? false);
   const [onHaSensorAlert, setOnHaSensorAlert] = useState(provider?.on_ha_sensor_alert ?? false);
+  const [onAmsDryingComplete, setOnAmsDryingComplete] = useState(provider?.on_ams_drying_complete ?? false);
   const [onFirstLayerComplete, setOnFirstLayerComplete] = useState(provider?.on_first_layer_complete ?? false);
 
   // Provider-specific config (scalar fields only — event_priorities is split out
@@ -67,6 +97,13 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
         )
       : {},
   );
+
+  const isGenericWebhook = providerType === 'webhook' && (config.payload_format ?? 'generic') === 'generic';
+  const mayApproveSubmitterEmail = authEnabled && isAdmin;
+  const mayApproveHaScript = authEnabled && authStatusVerified && isAdmin;
+  const approvedHaScript = provider?.homeassistant_action_enabled === true;
+  const usesHaScript = providerType === 'homeassistant' && runHaScript;
+  const readOnlyHaScript = approvedHaScript && !mayApproveHaScript;
 
   // Per-event ntfy priority (#990). Map of event key → 1-5. Persisted into
   // config.event_priorities on save; only sent when the provider is ntfy.
@@ -93,7 +130,10 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
 
   // Test configuration mutation
   const testMutation = useMutation({
-    mutationFn: () => api.testNotificationConfig({ provider_type: providerType, config, provider_id: provider?.id }),
+    mutationFn: () => api.testNotificationConfig({
+      provider_type: providerType, config, provider_id: provider?.id,
+      ...(usesHaScript ? { homeassistant_action_enabled: true } : {}),
+    }),
     onSuccess: (result) => {
       setTestResult(result);
       setError(null);
@@ -129,10 +169,17 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (readOnlyHaScript) return;
     setError(null);
 
     if (!name.trim()) {
       setError(t('notifications.nameRequired'));
+      return;
+    }
+
+    if (usesHaScript && (!HA_SCRIPT_ENTITY.test(config.action_entity ?? '') ||
+      (!haActionChanged && config.action_entity !== provider?.config.action_entity))) {
+      setError(t('notifications.homeassistantActionEntityInvalid'));
       return;
     }
 
@@ -163,6 +210,11 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
       config: finalConfig,
       printer_id: printerId,
       attach_photo: attachPhoto,
+      photo_skip_events: photoSkipEvents,
+      ...(mayApproveHaScript && haActionChanged ? { homeassistant_action_enabled: usesHaScript } : {}),
+      ...(mayApproveSubmitterEmail && (isGenericWebhook || provider?.webhook_include_submitter_email)
+        ? { webhook_include_submitter_email: isGenericWebhook && includeSubmitterEmail }
+        : {}),
       quiet_hours_enabled: quietHoursEnabled,
       quiet_hours_start: quietHoursEnabled ? quietHoursStart : null,
       quiet_hours_end: quietHoursEnabled ? quietHoursEnd : null,
@@ -188,6 +240,7 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
       on_ha_sensor_alert: onHaSensorAlert,
       on_app_message: onAppMessage,
       on_storage_sensor_alert: onStorageSensorAlert,
+      on_ams_drying_complete: onAmsDryingComplete,
       on_first_layer_complete: onFirstLayerComplete,
     };
 
@@ -296,6 +349,7 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
           { key: 'field_message', label: 'Message Field Name', placeholder: 'message', type: 'text', required: false, showIf: (cfg: Record<string, string>) => cfg.payload_format !== 'slack' },
         ];
       case 'homeassistant':
+        if (usesHaScript) return [];
         return [
           { key: 'service', label: 'Home Assistant Service', placeholder: 'notify.mobile_app_myphone', type: 'text', required: false },
         ];
@@ -321,7 +375,7 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
           <Button type="button" variant="secondary" onClick={onClose}>
             {t('notifications.cancel')}
           </Button>
-          <Button type="submit" form={formId} className="text-black!" disabled={isPending}>
+          <Button type="submit" form={formId} className="text-black!" disabled={isPending || readOnlyHaScript}>
             {isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
             {isEditing ? t('notifications.save') : t('notifications.add')}
           </Button>
@@ -355,6 +409,8 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
               onChange={(e) => {
                 setProviderType(e.target.value as ProviderType);
                 setConfig({}); // Reset config when changing type
+                setRunHaScript(false);
+                setHaActionChanged(false);
                 setTestResult(null);
               }}
               disabled={isEditing}
@@ -366,14 +422,38 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
                 </option>
               ))}
             </LegacySelect>
-            <p className="text-xs text-table-secondary mt-1">
+            {!usesHaScript && <p className="text-xs text-table-secondary mt-1">
               {t(`notifications.providerDescriptions.${providerType}`, '')}
-            </p>
+            </p>}
           </div>
 
           {/* Provider-specific configuration */}
           <div className="space-y-3">
             <p className="text-sm text-table-secondary">{t('notifications.configuration')}</p>
+            {providerType === 'homeassistant' && (mayApproveHaScript || approvedHaScript) && (
+              <Checkbox
+                label={t('notifications.homeassistantAction')}
+                helperText={t('notifications.homeassistantActionHelp')}
+                checked={usesHaScript}
+                disabled={!mayApproveHaScript}
+                onCheckedChange={(checked) => {
+                  setRunHaScript(checked);
+                  setHaActionChanged(true);
+                  setTestResult(null);
+                }}
+              />
+            )}
+            {usesHaScript && (
+              <TextField
+                label={t('notifications.homeassistantActionEntity')}
+                placeholder="script.print_signal"
+                value={config.action_entity ?? ''}
+                maxLength={127}
+                required
+                disabled={readOnlyHaScript}
+                onValueChange={(action_entity) => setConfig({ ...config, action_entity })}
+              />
+            )}
             {configFields
               .filter((field) => !('showIf' in field) || (field as { showIf?: (cfg: Record<string, string>) => boolean }).showIf?.(config) !== false)
               .map((field) => (
@@ -424,6 +504,33 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
                 )}
               </div>
             ))}
+            {isGenericWebhook && (mayApproveSubmitterEmail || provider?.webhook_include_submitter_email) && (
+              <Checkbox
+                label={t('notifications.webhookSubmitterEmail')}
+                helperText={t('notifications.webhookSubmitterEmailHelp')}
+                checked={includeSubmitterEmail}
+                disabled={!mayApproveSubmitterEmail}
+                onCheckedChange={setIncludeSubmitterEmail}
+              />
+            )}
+            {providerType === 'pushover' && (
+              <>
+                <TextField
+                  label={t('notifications.pushoverSound')}
+                  helperText={t('notifications.pushoverSoundHelp')}
+                  placeholder={t('notifications.pushoverSoundPlaceholder')}
+                  list={`${formId}-pushover-sounds`}
+                  value={config.sound ?? ''}
+                  onValueChange={(sound) => {
+                    setConfig({ ...config, sound });
+                    setTestResult(null);
+                  }}
+                />
+                <datalist id={`${formId}-pushover-sounds`}>
+                  {PUSHOVER_SOUNDS.map((sound) => <option key={sound} value={sound} />)}
+                </datalist>
+              </>
+            )}
           </div>
 
           {/* Test Button */}
@@ -435,7 +542,7 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
                 setTestResult(null);
                 testMutation.mutate();
               }}
-              disabled={testMutation.isPending || (getRequiredFields(providerType).length > 0 && !config[getRequiredFields(providerType)[0]?.key])}
+              disabled={testMutation.isPending || usesHaScript || approvedHaScript || (getRequiredFields(providerType).length > 0 && !config[getRequiredFields(providerType)[0]?.key])}
               className="flex-1"
             >
               {testMutation.isPending ? (
@@ -519,9 +626,9 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
             )}
           </div>
 
-          <Checkbox label={t('productionQuality.title')} checked={onPrintConfirmRequest} onCheckedChange={setOnPrintConfirmRequest} />
+          {!usesHaScript && <Checkbox label={t('productionQuality.title')} checked={onPrintConfirmRequest} onCheckedChange={setOnPrintConfirmRequest} />}
 
-          {providerType !== 'callmebot' && (
+          {!usesHaScript && providerType !== 'callmebot' && (
             <div className="flex items-center justify-between gap-3">
               <div>
                 <p className="text-sm text-white">{t('notifications.attachPhoto')}</p>
@@ -531,8 +638,26 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
             </div>
           )}
 
+          {!usesHaScript && providerType !== 'callmebot' && attachPhoto && (
+            <fieldset className="space-y-2 border-t border-bambu-dark-tertiary pt-2">
+              <legend className="text-sm text-white">{t('notifications.attachPhotoEvents')}</legend>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {(Object.keys(PHOTO_EVENT_LABELS) as NotificationPhotoEvent[]).map((event) => (
+                  <Checkbox
+                    key={event}
+                    label={t(PHOTO_EVENT_LABELS[event])}
+                    checked={!photoSkipEvents.includes(event)}
+                    onCheckedChange={(checked) => setPhotoSkipEvents((events) =>
+                      checked ? events.filter((value) => value !== event) : [...events, event]
+                    )}
+                  />
+                ))}
+              </div>
+            </fieldset>
+          )}
+
           {/* Daily Digest */}
-          <div className="space-y-2">
+          {!usesHaScript && <div className="space-y-2">
             <div className="flex items-center justify-between">
               <div>
                 <label className="text-sm text-white">{t('notifications.dailyDigestLabel')}</label>
@@ -556,7 +681,7 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
                 </p>
               </div>
             )}
-          </div>
+          </div>}
 
           {/* Event Toggles */}
           <div className="space-y-3">
@@ -568,20 +693,21 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
               <div className="grid grid-cols-2 gap-2">
                 <div className="flex items-center justify-between">
                   <span className="text-sm text-white">{t('notifications.start')}</span>
-                  <Toggle checked={onPrintStart} onChange={setOnPrintStart} />
+                  <Toggle ariaLabel={t('notifications.start')} checked={onPrintStart} onChange={setOnPrintStart} />
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-sm text-white">{t('notifications.complete')}</span>
-                  <Toggle checked={onPrintComplete} onChange={setOnPrintComplete} />
+                  <Toggle ariaLabel={t('notifications.complete')} checked={onPrintComplete} onChange={setOnPrintComplete} />
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-sm text-white">{t('notifications.failed')}</span>
-                  <Toggle checked={onPrintFailed} onChange={setOnPrintFailed} />
+                  <Toggle ariaLabel={t('notifications.failed')} checked={onPrintFailed} onChange={setOnPrintFailed} />
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-sm text-white">{t('notifications.stopped')}</span>
-                  <Toggle checked={onPrintStopped} onChange={setOnPrintStopped} />
+                  <Toggle ariaLabel={t('notifications.stopped')} checked={onPrintStopped} onChange={setOnPrintStopped} />
                 </div>
+                {!usesHaScript && <>
                 <div className="flex items-center justify-between col-span-2">
                   <div>
                     <span className="text-sm text-white">{t('notifications.progress')}</span>
@@ -607,9 +733,11 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
                   </div>
                   <Toggle checked={onFirstLayerComplete} onChange={setOnFirstLayerComplete} />
                 </div>
+                </>}
               </div>
             </div>
 
+            {!usesHaScript && <>
             {/* Printer Status Events */}
             <div className="space-y-2 p-3 bg-bambu-dark rounded-lg">
               <p className="text-xs text-table-secondary uppercase tracking-wide mb-2">{t('notifications.printerStatus')}</p>
@@ -631,7 +759,7 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-sm text-white">{t('notifications.aiFailureDetection')}</span>
-                  <Toggle checked={onAiFailureDetection} onChange={setOnAiFailureDetection} />
+                  <Toggle ariaLabel={t('notifications.aiFailureDetection')} checked={onAiFailureDetection} onChange={setOnAiFailureDetection} />
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-sm text-white">{t('notifications.lowFilament')}</span>
@@ -640,6 +768,17 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
                 <div className="flex items-center justify-between">
                   <span className="text-sm text-white">{t('notifications.maintenance')}</span>
                   <Toggle checked={onMaintenanceDue} onChange={setOnMaintenanceDue} />
+                </div>
+                <div className="flex items-center justify-between col-span-2 gap-3">
+                  <div>
+                    <span className="text-sm text-white">{t('notifications.amsDryingComplete')}</span>
+                    <p className="text-xs text-table-secondary">{t('notifications.amsDryingCompleteDescription')}</p>
+                  </div>
+                  <Toggle
+                    ariaLabel={t('notifications.amsDryingComplete')}
+                    checked={onAmsDryingComplete}
+                    onChange={setOnAmsDryingComplete}
+                  />
                 </div>
               </div>
             </div>
@@ -674,6 +813,8 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
               <Toggle ariaLabel={t('appNotifications.label')} checked={onAppMessage} onChange={setOnAppMessage} />
             </div>
 
+            </>}
+
             {/* Per-event ntfy priority (#990) */}
             {providerType === 'ntfy' && (() => {
               const enabledEvents: Array<{ key: string; label: string }> = [];
@@ -690,6 +831,7 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
               if (onPrinterError) enabledEvents.push({ key: 'on_printer_error', label: t('notifications.error') });
               if (onStorageSensorAlert) enabledEvents.push({ key: 'on_storage_sensor_alert', label: t('storageSensors.notifications') });
               if (onAppMessage) enabledEvents.push({ key: 'on_app_message', label: t('appNotifications.label') });
+              if (onAmsDryingComplete) enabledEvents.push({ key: 'on_ams_drying_complete', label: t('notifications.amsDryingComplete') });
               if (onHaSensorAlert) enabledEvents.push({ key: 'on_ha_sensor_alert', label: t('notifications.haSensorAlert') });
               if (onAiFailureDetection) enabledEvents.push({ key: 'on_ai_failure_detection', label: t('notifications.aiFailureDetection') });
               if (onFilamentLow) enabledEvents.push({ key: 'on_filament_low', label: t('notifications.lowFilament') });

@@ -494,3 +494,35 @@ async def test_joining_socket_rejects_a_username_reassigned_during_handshake(
         closed = await socket.receive()
         assert closed["type"] == "websocket.close" and closed["code"] == 4401
         assert not ws_manager.active_connections
+
+
+async def test_ntag_preview_follows_current_inventory_permission(async_client, live_events):
+    admin_token = await _setup_admin(async_client)
+    admin = {"Authorization": f"Bearer {admin_token}"}
+    group = await async_client.post(
+        "/api/v1/groups", headers=admin, json={"name": "Tag listeners", "permissions": ["websocket:connect"]}
+    )
+    assert group.status_code == 201
+    group_id = group.json()["id"]
+    user_id = await _create_user(async_client, admin_token, "taglistener")
+    configured = await async_client.patch(f"/api/v1/users/{user_id}", headers=admin, json={"group_ids": [group_id]})
+    assert configured.status_code == 200
+    viewer = {"Authorization": f"Bearer {await _login(async_client, 'taglistener')}"}
+    token = await token_for(async_client, viewer)
+    legacy = {"type": "spoolbuddy_unknown_tag", "device_id": "fixture", "tag_uid": "04A1B2C3D4E5F6"}
+    full = {**legacy, "tag_format": "openspool", "tag_data": {"material": "PETG", "brand": "Fixture"}}
+    async with open_socket(token) as socket:
+        assert (await socket.receive())["type"] == "websocket.accept"
+        await assert_status(socket, 1)
+        await assert_status(socket, 2)
+        await ws_manager.broadcast(full)
+        assert json.loads((await socket.receive())["text"]) == legacy
+
+        for can_read in (True, False):
+            permissions = ["websocket:connect"] + (["inventory:read"] if can_read else [])
+            updated = await async_client.patch(
+                f"/api/v1/groups/{group_id}", headers=admin, json={"permissions": permissions}
+            )
+            assert updated.status_code == 200
+            await ws_manager.broadcast(full)
+            assert json.loads((await socket.receive())["text"]) == (full if can_read else legacy)

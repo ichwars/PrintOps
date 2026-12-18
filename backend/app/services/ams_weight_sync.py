@@ -12,13 +12,17 @@ from backend.app.services.ams_slot_presence import _find_tray_in_ams_data
 logger = logging.getLogger(__name__)
 
 
+def _used_weight_bounds(label_weight: float, remaining_percent: int) -> tuple[float, float]:
+    """Return the lower (exclusive) and upper (inclusive) used grams for a truncated remaining percentage."""
+    return label_weight * (99 - remaining_percent) / 100, label_weight * (100 - remaining_percent) / 100
+
+
 async def sync_builtin_weights(db):
     """Force-sync spool weight_used from live AMS remain% data.
 
-    Overwrites the database weight_used for every assigned spool using the
-    current AMS remain% from connected printers.  This is a manual recovery
-    tool, it bypasses the normal increase-only guard and releases weight locks.
-    Active prints and pending consumption bookings are left alone.
+    Replaces weights that disagree with the live AMS remaining percentage.
+    This manual recovery tool bypasses the normal increase-only guard and
+    releases weight locks. Active prints and pending bookings are left alone.
     """
     from backend.app.services.print_usage_lifecycle import printer_is_charging
     from backend.app.services.printer_manager import PrinterManager, printer_manager
@@ -88,12 +92,15 @@ async def sync_builtin_weights(db):
             skipped += 1
             continue
 
-        lw = spool.label_weight or 1000
-        new_used = round(lw * (100 - remain_val) / 100.0, 1)
+        label_weight = spool.label_weight or 1000
+        lower, upper = _used_weight_bounds(label_weight, remain_val)
+        new_used = round(upper, 1)
         old_used = spool.weight_used or 0
-        changed = changed or bool(spool.weight_locked) or round(old_used, 1) != new_used
+        matches_percentage = old_used >= 0 and lower < old_used <= upper
+        update_weight = not matches_percentage and round(old_used, 1) != new_used
+        changed = changed or bool(spool.weight_locked) or update_weight
 
-        if round(old_used, 1) != new_used:
+        if update_weight:
             logger.info(
                 "AMS weight sync: spool %d weight_used %s -> %s (remain=%d%%)",
                 spool.id,
@@ -129,13 +136,18 @@ async def sync_automatic_weight(db, assignment, tray) -> bool:
         return False
     if not 1 <= remain <= 100:
         return False
-    new_used = round((spool.label_weight or 1000) * (100 - remain) / 100.0, 1)
-    if new_used <= (spool.weight_used or 0) + 1:
+    lower, upper = _used_weight_bounds(spool.label_weight or 1000, remain)
+    new_used = round(upper, 1)
+    old_used = spool.weight_used or 0
+    if old_used > lower or new_used <= old_used + 1:
         return False
     result = await db.execute(
         update(Spool)
         .where(
-            Spool.id == spool.id, Spool.weight_locked.is_not(True), func.coalesce(Spool.weight_used, 0) < new_used - 1
+            Spool.id == spool.id,
+            Spool.weight_locked.is_not(True),
+            func.coalesce(Spool.weight_used, 0) <= lower,
+            func.coalesce(Spool.weight_used, 0) < new_used - 1,
         )
         .values(weight_used=new_used)
     )
@@ -238,7 +250,19 @@ async def sync_spoolman_weights(db, client, printer_manager, translate_errors):
             skipped += 1
             continue
 
-        remaining = round(label_weight * remain_val / 100.0, 1)
+        remaining = label_weight * remain_val / 100
+        upper = label_weight * (remain_val + 1) / 100
+        stored_remaining = spool_dict.get("remaining_weight")
+        if (
+            isinstance(stored_remaining, int | float)
+            and not isinstance(stored_remaining, bool)
+            and remaining <= stored_remaining < upper
+            and stored_remaining <= label_weight
+        ):
+            skipped += 1
+            continue
+
+        remaining = round(remaining, 1)
         try:
             async with translate_errors():
                 await client.update_spool_full(assignment.spoolman_spool_id, remaining_weight=remaining)

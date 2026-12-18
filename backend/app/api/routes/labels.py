@@ -17,11 +17,12 @@ import io
 import logging
 import zipfile
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
+from unicodedata import normalize
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Path as ApiPath, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -29,13 +30,20 @@ from sqlalchemy.orm import selectinload
 from backend.app.api.routes import label_templates, spool_label_scan
 from backend.app.api.routes._spoolman_helpers import _map_spoolman_spool
 from backend.app.api.routes.settings import get_setting
-from backend.app.core.auth import RequirePermissionIfAuthEnabled
+from backend.app.core.auth import (
+    RequirePermission,
+    RequirePermissionIfAuthEnabled,
+    allowed_printer_ids_for_user,
+    is_auth_enabled,
+)
 from backend.app.core.database import DB_SESSION
 from backend.app.core.permissions import Permission
+from backend.app.models.project import Project
 from backend.app.models.small_part import SmallPart
 from backend.app.models.spool import Spool
 from backend.app.models.user import User
 from backend.app.schemas.label_template import SheetLayoutSpec
+from backend.app.services import brother_ql
 from backend.app.services.filament_sku_identity import resolve_material_numbers
 from backend.app.services.label_renderer import (
     DEFAULT_LABEL_FIELDS,
@@ -49,6 +57,7 @@ from backend.app.services.label_renderer import (
     render_labels,
     validate_start_position,
 )
+from backend.app.services.project_label_font import PROJECT_LABEL_FONT, supports_project_label_name
 from backend.app.services.spoolman import get_spoolman_client
 from backend.app.utils.http import build_content_disposition
 
@@ -65,15 +74,9 @@ MAX_LABELS_PER_REQUEST = 500
 MAX_PNG_SHEET_PAGES_X_DPI = 15_000
 
 
-class LabelRenderOptions(BaseModel):
+class LabelGeometryOptions(BaseModel):
     template: TemplateName | Literal["custom"]
     layout: SheetLayoutSpec | None = None
-    # Black-and-white thermal printers: drop the colour swatch (prints as a
-    # muddy grey block) and widen the text column instead (#1870).
-    monochrome: bool = False
-    fields: list[LabelField] | None = Field(default=None, max_length=12)
-    format: Literal["pdf", "png"] = "pdf"
-    dpi: Literal[203, 300, 600] = 300
     start_position: int = Field(default=1, ge=1, strict=True)
 
     @model_validator(mode="after")
@@ -84,9 +87,20 @@ class LabelRenderOptions(BaseModel):
         return self
 
     def resolved_layout(self) -> LabelLayout:
-        if self.layout is not None:
+        if self.template == "custom":
+            if self.layout is None:
+                raise ValueError("A custom sheet needs a layout")
             return self.layout.to_layout()
         return self.template
+
+
+class LabelRenderOptions(LabelGeometryOptions):
+    # Black-and-white thermal printers: drop the colour swatch (prints as a
+    # muddy grey block) and widen the text column instead (#1870).
+    monochrome: bool = False
+    fields: list[LabelField] | None = Field(default=None, max_length=12)
+    format: Literal["pdf", "png"] = "pdf"
+    dpi: Literal[203, 300, 600] = 300
 
 
 class LabelRequest(LabelRenderOptions):
@@ -95,6 +109,60 @@ class LabelRequest(LabelRenderOptions):
 
 class SmallPartLabelRequest(LabelRenderOptions):
     small_part_ids: list[int] = Field(..., min_length=1, max_length=MAX_LABELS_PER_REQUEST)
+
+
+class ProjectLabelRequest(LabelGeometryOptions):
+    copies: int = Field(default=1, ge=1, le=MAX_LABELS_PER_REQUEST, strict=True)
+
+
+class DirectLabelOptions(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    length_mm: int | None = Field(
+        default=None,
+        ge=brother_ql.MIN_CONTINUOUS_LENGTH_MM,
+        le=brother_ql.MAX_CONTINUOUS_LENGTH_MM,
+        strict=True,
+    )
+
+
+class DirectSpoolLabelRequest(DirectLabelOptions):
+    spool_ids: list[int] = Field(min_length=1, max_length=brother_ql.MAX_DIRECT_LABELS)
+    fields: list[LabelField] | None = Field(default=None, max_length=12)
+
+
+class DirectProjectLabelRequest(DirectLabelOptions):
+    copies: int = Field(default=1, ge=1, le=brother_ql.MAX_DIRECT_LABELS, strict=True)
+
+
+class DirectLabelResult(BaseModel):
+    submitted: int
+    confirmed: int
+
+
+async def _require_brother_printer(db: AsyncSession, user: User | None) -> brother_ql.Printer:
+    if user is None or allowed_printer_ids_for_user(user) is not None:
+        raise HTTPException(403, "printer_scope")
+    printer = brother_ql.configured_printer()
+    if printer is None or not await is_auth_enabled(db):
+        raise HTTPException(409, "disabled")
+    return printer
+
+
+async def _print_direct_labels(
+    printer: brother_ql.Printer,
+    body: DirectLabelOptions,
+    labels: list[LabelData],
+    fields: frozenset[LabelField],
+) -> DirectLabelResult:
+    if printer.media.length_mm and body.length_mm is not None:
+        raise HTTPException(422, "fixed_length")
+    length = body.length_mm or printer.media.length_mm or brother_ql.DEFAULT_LENGTH_MM
+    try:
+        confirmed = await brother_ql.print_labels(printer, length, labels, fields)
+    except brother_ql.PrinterError as exc:
+        status = 409 if exc.code in ("busy", "wrong_media", "wrong_model") else 502
+        raise HTTPException(status, exc.code) from exc
+    return DirectLabelResult(submitted=len(labels), confirmed=confirmed)
 
 
 def _split_extra_colors(raw: str | None) -> list[str] | None:
@@ -266,22 +334,24 @@ async def render_local_inventory_labels(
 ) -> StreamingResponse:
     """Render labels for spools in the local inventory."""
     _validate_png_sheet_size(body, len(set(body.spool_ids)), request)
-    result = await db.execute(select(Spool).where(Spool.id.in_(body.spool_ids)))
+    data_list = await _local_spool_label_data(body.spool_ids, request, db)
+    return await _label_response(body, data_list, request, "printops-labels")
+
+
+async def _local_spool_label_data(spool_ids: list[int], request: Request, db: AsyncSession) -> list[LabelData]:
+    result = await db.execute(select(Spool).where(Spool.id.in_(spool_ids)))
     spools = list(result.scalars().all())
 
     found_ids = {s.id for s in spools}
-    missing = [sid for sid in body.spool_ids if sid not in found_ids]
+    missing = [sid for sid in spool_ids if sid not in found_ids]
     if missing:
         raise HTTPException(404, f"Spool(s) not found: {missing}")
 
-    # Preserve caller's order so an Avery sheet print matches the on-screen list.
-    ordered = sorted(spools, key=lambda s: body.spool_ids.index(s.id))
-
+    # Preserve caller's order so a sheet or printer job matches the on-screen list.
+    ordered = sorted(spools, key=lambda s: spool_ids.index(s.id))
     deeplink_base = await _resolve_deeplink_base(request, db)
     material_numbers = await resolve_material_numbers(db, ordered)
-    data_list = [_spool_to_label_data(s, deeplink_base, material_number=material_numbers[s.id]) for s in ordered]
-
-    return await _label_response(body, data_list, request, "printops-labels")
+    return [_spool_to_label_data(s, deeplink_base, material_number=material_numbers[s.id]) for s in ordered]
 
 
 @router.post("/small-parts/labels/preview")
@@ -314,6 +384,41 @@ async def render_small_part_labels(
     return await _label_response(body, data_list, request, "printops-material-labels")
 
 
+@router.post("/projects/{project_id}/label")
+async def render_project_label(
+    project_id: Annotated[int, ApiPath(gt=0, le=2**31 - 1)],
+    body: ProjectLabelRequest,
+    request: Request,
+    db: AsyncSession = DB_SESSION,
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.PROJECTS_READ),
+) -> StreamingResponse:
+    """Render the project's name and QR link in an existing label size."""
+    data = await _project_label_data(project_id, request, db)
+    options = LabelRenderOptions(
+        template=body.template,
+        layout=body.layout,
+        start_position=body.start_position,
+        monochrome=True,
+        fields=sorted(_PROJECT_LABEL_FIELDS),
+    )
+    return await _label_response(options, [data] * body.copies, request, "printops-project-label")
+
+
+_PROJECT_LABEL_FIELDS: frozenset[LabelField] = frozenset({"name", "qr"})
+
+
+async def _project_label_data(project_id: int, request: Request, db: AsyncSession) -> LabelData:
+    name = await db.scalar(select(Project.name).where(Project.id == project_id))
+    if name is None:
+        raise HTTPException(404, "Project not found")
+    name = normalize("NFC", name)
+    if not supports_project_label_name(name):
+        raise HTTPException(422, "The project label font does not support all characters in this project name")
+
+    base = await _resolve_deeplink_base(request, db)
+    return LabelData(project_id, name, "", deeplink_url=f"{base}/projects/{project_id}", name_font=PROJECT_LABEL_FONT)
+
+
 @router.post("/spoolman/labels/preview")
 @router.post("/spoolman/labels")
 async def render_spoolman_labels(
@@ -328,6 +433,11 @@ async def render_spoolman_labels(
     This avoids one remote request per label and supports archived selections.
     """
     _validate_png_sheet_size(body, len(body.spool_ids), request)
+    data_list = await _spoolman_label_data(body.spool_ids, request, db)
+    return await _label_response(body, data_list, request, "printops-labels-spoolman")
+
+
+async def _spoolman_label_data(spool_ids: list[int], request: Request, db: AsyncSession) -> list[LabelData]:
     spoolman_on = (await get_setting(db, "spoolman_enabled") or "").lower() == "true"
     if not spoolman_on:
         raise HTTPException(400, "Spoolman integration is not enabled")
@@ -343,15 +453,63 @@ async def render_spoolman_labels(
         raise HTTPException(502, "Failed to fetch spools from Spoolman") from exc
 
     by_id = {int(s.get("id", 0)): s for s in all_spools if s.get("id") is not None}
-    missing = [sid for sid in body.spool_ids if sid not in by_id]
+    missing = [sid for sid in spool_ids if sid not in by_id]
     if missing:
         raise HTTPException(404, f"Spool(s) not found in Spoolman: {missing}")
 
     deeplink_base = await _resolve_deeplink_base(request, db)
-    material_numbers = await resolve_material_numbers(db, [_map_spoolman_spool(by_id[sid]) for sid in body.spool_ids])
-    data_list = [
+    material_numbers = await resolve_material_numbers(db, [_map_spoolman_spool(by_id[sid]) for sid in spool_ids])
+    return [
         _spoolman_dict_to_label_data(by_id[sid], deeplink_base, material_number=material_numbers[sid])
-        for sid in body.spool_ids
+        for sid in spool_ids
     ]
 
-    return await _label_response(body, data_list, request, "printops-labels-spoolman")
+
+@router.post("/inventory/labels/brother-ql")
+async def print_local_spool_labels(
+    body: DirectSpoolLabelRequest,
+    request: Request,
+    db: AsyncSession = DB_SESSION,
+    user: User | None = RequirePermission(Permission.INVENTORY_READ, Permission.INVENTORY_UPDATE),
+) -> DirectLabelResult:
+    printer = await _require_brother_printer(db, user)
+    labels = await _local_spool_label_data(body.spool_ids, request, db)
+    fields = DEFAULT_LABEL_FIELDS if body.fields is None else frozenset(body.fields)
+    return await _print_direct_labels(printer, body, labels, fields)
+
+
+@router.post("/spoolman/labels/brother-ql")
+async def print_spoolman_labels(
+    body: DirectSpoolLabelRequest,
+    request: Request,
+    db: AsyncSession = DB_SESSION,
+    user: User | None = RequirePermission(Permission.INVENTORY_READ, Permission.INVENTORY_UPDATE),
+) -> DirectLabelResult:
+    printer = await _require_brother_printer(db, user)
+    labels = await _spoolman_label_data(body.spool_ids, request, db)
+    fields = DEFAULT_LABEL_FIELDS if body.fields is None else frozenset(body.fields)
+    return await _print_direct_labels(printer, body, labels, fields)
+
+
+@router.post("/projects/{project_id}/label/brother-ql")
+async def print_project_label(
+    project_id: Annotated[int, ApiPath(gt=0, le=2**31 - 1)],
+    body: DirectProjectLabelRequest,
+    request: Request,
+    db: AsyncSession = DB_SESSION,
+    user: User | None = RequirePermission(Permission.PROJECTS_READ, Permission.PROJECTS_UPDATE),
+) -> DirectLabelResult:
+    printer = await _require_brother_printer(db, user)
+    data = await _project_label_data(project_id, request, db)
+    return await _print_direct_labels(printer, body, [data] * body.copies, _PROJECT_LABEL_FIELDS)
+
+
+@router.post("/settings/label-printer/test")
+async def test_brother_label_printer(
+    body: DirectLabelOptions,
+    db: AsyncSession = DB_SESSION,
+    user: User | None = RequirePermission(Permission.SETTINGS_UPDATE),
+) -> DirectLabelResult:
+    printer = await _require_brother_printer(db, user)
+    test_label = LabelData(spool_id=0, name="PrintOps", material=printer.media.model, brand=printer.media_name)
+    return await _print_direct_labels(printer, body, [test_label], frozenset({"name", "material", "brand"}))

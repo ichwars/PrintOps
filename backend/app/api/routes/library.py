@@ -98,19 +98,26 @@ from backend.app.services.library_queue_references import (
     release_queue_references,
 )
 from backend.app.services.plate_thumbnail import inject_plate_thumbnails_if_missing
+from backend.app.services.printer_providers.beta import enabled_beta_providers
 from backend.app.services.queue_announcements import announce_queue_jobs_added
+from backend.app.services.raw_gcode_upload import store_beta_gcode
 from backend.app.services.slice_formats import (
     is_server_sliceable_filename,
     unsliceable_detail,
 )
-from backend.app.services.slice_output_check import slicer_output_error
+from backend.app.services.slice_output_check import imported_high_flow_profile, slicer_output_error
 from backend.app.services.slicer_3mf_convert import (
     PROJECT_SETTINGS_INHERIT_KEYS,
     sanitize_project_settings_sentinels as _sanitize_project_settings_sentinels,
 )
 from backend.app.services.slicer_profile_patch import (
-    patch_filament_colours as _patch_filament_colours,
     patch_process_support_settings as _patch_process_support_settings,
+    patch_requested_filament_profiles,
+)
+from backend.app.services.slicer_support_interface import (
+    SupportInterfaceSliceError,
+    output_uses_support_interface,
+    prepare_support_interface_slice,
 )
 from backend.app.services.spoolman_costs import without_spoolman_actual_cost
 from backend.app.services.stl_thumbnail import MIN_USABLE_STL_BYTES, generate_stl_thumbnail
@@ -125,13 +132,20 @@ from backend.app.utils.archive_budget import (
     validate_zip_archive,
 )
 from backend.app.utils.filename import InvalidFilenameError, validate_print_filename
-from backend.app.utils.library_files import classify_file_type, is_sliced_file
+from backend.app.utils.library_files import (
+    classify_file_type,
+    is_sliced_file,
+)
 from backend.app.utils.library_paths import library_photos_dir, remove_library_photos_dir
 from backend.app.utils.safe_path import safe_join_under
 from backend.app.utils.threemf_tools import (
     extract_embedded_presets_from_3mf,
     extract_nozzle_mapping_from_3mf,
     extract_project_filaments_from_3mf,
+    extract_source_filament_slots,
+    extract_support_filament_slots_from_3mf,
+    preview_metadata_from_3mf,
+    slice_filament_is_used,
 )
 
 logger = logging.getLogger(__name__)
@@ -1681,6 +1695,7 @@ async def upload_file(
     file: UploadFile = File(...),
     folder_id: int | None = None,
     generate_stl_thumbnails: bool = Query(default=True),
+    beta_raw_gcode: bool = Query(default=False),
     db: AsyncSession = DB_SESSION,
     access: OwnershipAccess = Depends(require_permission_with_key(Permission.LIBRARY_UPLOAD)),
 ):
@@ -1703,6 +1718,15 @@ async def upload_file(
         # The compound-aware `file_type` is decided after the bytes are on
         # disk, because a plain-named `.3mf` may still carry G-code (#132).
 
+        owner = visibility.user
+        if beta_raw_gcode:
+            if owner is None or not visibility.has_permission(Permission.LIBRARY_UPLOAD):
+                raise HTTPException(403, "Raw G-code upload requires an authenticated library user.")
+            if not await enabled_beta_providers(db):
+                raise HTTPException(403, "Raw G-code upload requires the active printer beta.")
+            if ext != ".gcode":
+                raise HTTPException(400, "Use a .gcode file for the raw G-code beta upload.")
+
         # Verify folder exists if specified
         target_folder = None
         if folder_id is not None:
@@ -1718,6 +1742,14 @@ async def upload_file(
         # (403 read-only, 400 missing path, 409 collision) still surface
         # before any "bad file format" 400 — preserves existing error
         # ordering / tests.
+        if beta_raw_gcode and owner is not None:
+            if target_folder is not None and target_folder.is_external:
+                raise HTTPException(400, "Use a managed library folder for raw G-code.")
+            file_path, _ = _resolve_upload_destination(target_folder, filename)
+            return await store_beta_gcode(
+                db, file, filename, file_path, folder_id, owner.id, _stored_file_path(file_path, False)
+            )
+
         file_path, is_external_upload = _resolve_upload_destination(target_folder, filename)
 
         # Read upload now so the validation can sniff magic bytes; the file
@@ -2412,7 +2444,6 @@ async def get_library_file_plates(
     and filament requirements. For single-plate exports, returns a single plate.
     """
     user, can_read_all = auth_result
-    # Get the library file
     result = await db.execute(LibraryFile.active().where(LibraryFile.id == file_id))
     lib_file = _ensure_library_file_visible(result.scalar_one_or_none(), user, can_read_all)
 
@@ -2423,20 +2454,18 @@ async def get_library_file_plates(
     if not file_path.exists():
         raise HTTPException(status_code=404, detail="File not found on disk")
 
-    # Only 3MF files have plates
+    summary = {"file_id": file_id, "filename": lib_file.filename, "plates": [], "is_multi_plate": False}
     if not lib_file.filename.lower().endswith(".3mf"):
-        return {"file_id": file_id, "filename": lib_file.filename, "plates": [], "is_multi_plate": False}
+        return summary
 
     plates = []
-    # Printer / process preset names the 3MF was prepared with — used by the
-    # SliceModal to default its dropdowns (#1325). Initialised here so the
-    # final return never raises NameError when the file isn't a valid zip.
     embedded_presets: dict[str, str | None] = {"printer": None, "process": None}
-
+    preview_metadata = {}
     try:
         with zipfile.ZipFile(file_path, "r") as zf:
             namelist = zf.namelist()
             embedded_presets = extract_embedded_presets_from_3mf(zf)
+            preview_metadata = preview_metadata_from_3mf(zf)
 
             # Find all plate gcode files to determine available plates
             gcode_files = [n for n in namelist if n.startswith("Metadata/plate_") and n.endswith(".gcode")]
@@ -2477,8 +2506,7 @@ async def get_library_file_plates(
                         plate_indices.append(index)
 
             if not plate_indices:
-                # No plate metadata found
-                return {"file_id": file_id, "filename": lib_file.filename, "plates": [], "is_multi_plate": False}
+                return {**summary, **preview_metadata}
 
             plate_indices.sort()
 
@@ -2567,7 +2595,7 @@ async def get_library_file_plates(
                         except (ValueError, TypeError):
                             used_grams = 0
 
-                        if used_grams > 0 and filament_id:
+                        if slice_filament_is_used(filament_elem, used_grams) and filament_id:
                             plate_info["filaments"].append(
                                 {
                                     "slot_id": int(filament_id),
@@ -2657,12 +2685,12 @@ async def get_library_file_plates(
         logger.warning("Failed to parse plates from library file %s: %s", file_id, e)
 
     return {
-        "file_id": file_id,
-        "filename": lib_file.filename,
+        **summary,
         "plates": plates,
         "is_multi_plate": len(plates) > 1,
         "embedded_printer": embedded_presets["printer"],
         "embedded_process": embedded_presets["process"],
+        **preview_metadata,
     }
 
 
@@ -2823,7 +2851,7 @@ async def get_library_file_filament_requirements(
                                 except (ValueError, TypeError):
                                     used_grams = 0
 
-                                if used_grams > 0 and filament_id:
+                                if slice_filament_is_used(filament_elem, used_grams) and filament_id:
                                     filaments.append(
                                         {
                                             "slot_id": int(filament_id),
@@ -2832,16 +2860,13 @@ async def get_library_file_filament_requirements(
                                             "used_grams": round(used_grams, 1),
                                             "used_meters": float(used_m) if used_m else 0,
                                             "tray_info_idx": tray_info_idx,
-                                            # Sliced output already pre-filtered by used_g>0,
-                                            # so every entry that survives is in fact used by
-                                            # this plate. Print-dispatch consumers ignore the
-                                            # flag; SliceModal uses it to enable/disable rows.
+                                            # The slicer confirms this slot is used on the plate.
                                             "used_in_plate": True,
                                         }
                                     )
                             break
                 else:
-                    # Extract all filaments with used_g > 0 (for single-plate or overview)
+                    # Extract all slicer-confirmed filaments (for single-plate or overview)
                     for filament_elem in root.findall(".//filament"):
                         filament_id = filament_elem.get("id")
                         filament_type = filament_elem.get("type", "")
@@ -2856,7 +2881,7 @@ async def get_library_file_filament_requirements(
                         except (ValueError, TypeError):
                             used_grams = 0
 
-                        if used_grams > 0 and filament_id:
+                        if slice_filament_is_used(filament_elem, used_grams) and filament_id:
                             filaments.append(
                                 {
                                     "slot_id": int(filament_id),
@@ -2875,29 +2900,26 @@ async def get_library_file_filament_requirements(
             # (otherwise it silently fills the gap from embedded
             # defaults — surfaces as "I picked white but the print has
             # grey" because the source's grey support filament leaks
-            # into the output). Use the preview slice to mark which
-            # slots the picked plate actually consumes; the SliceModal
-            # disables the unused rows so the user only interacts with
-            # the dropdowns that matter, while the backend still has
-            # the complete list to pass to the CLI.
+            # into the output). Use the source and only preview when
+            # the file does not describe the selected plate's slots.
             if not filaments:
                 project_filaments = extract_project_filaments_from_3mf(zf)
                 used_slot_ids: set[int] = set()
                 if project_filaments and plate_id is not None:
-                    preview = await _try_preview_slice_filaments(
-                        db,
-                        kind="library_file",
-                        source_id=file_id,
-                        plate_id=plate_id,
-                        file_path=file_path,
-                        request_id=request_id,
-                    )
-                    if preview is not None:
-                        used_slot_ids = {f["slot_id"] for f in preview}
-                # Default to "every slot is used" when preview-slice
-                # didn't produce data: better to over-enable dropdowns
-                # than under-enable and have the user unable to pick a
-                # filament the plate actually uses.
+                    used_slot_ids = extract_source_filament_slots(zf, plate_id)
+                    if not used_slot_ids:
+                        preview = await _try_preview_slice_filaments(
+                            db,
+                            kind="library_file",
+                            source_id=file_id,
+                            plate_id=plate_id,
+                            file_path=file_path,
+                            request_id=request_id,
+                        )
+                        if preview:
+                            used_slot_ids = {f["slot_id"] for f in preview} | extract_support_filament_slots_from_3mf(
+                                zf
+                            )
                 fallback_all_used = not used_slot_ids
                 for f in project_filaments:
                     f["used_in_plate"] = fallback_all_used or f["slot_id"] in used_slot_ids
@@ -3079,15 +3101,19 @@ async def _run_slicer_with_fallback(
     from backend.app.api.routes.settings import get_setting
     from backend.app.api.routes.slicer_presets import require_slicer_api_url, stock_process_changes
     from backend.app.services.preset_resolver import resolve_preset_ref
+    from backend.app.services.slice_dispatch import progress_for_slice_plate, slicer_job_progress
     from backend.app.services.slicer_api import (
         SlicerApiServerError,
         SlicerApiService,
         SlicerApiUnavailableError,
         SlicerInputError,
+        slice_preserving_layout,
     )
-    from backend.app.utils.printer_models import PRINTER_MODEL_MAP
+    from backend.app.utils.printer_models import PRINTER_MODEL_MAP, is_dual_nozzle_model
 
     is_3mf = model_filename.lower().endswith(".3mf")
+    if request.add_support_interface_filament and not is_3mf:
+        raise HTTPException(400, "Adding a support interface filament requires a 3MF project.")
     if request.use_embedded_settings and not is_3mf:
         raise HTTPException(status_code=400, detail="Embedded settings can only be used with 3MF files")
     embedded_mode = bool(request.use_embedded_settings and is_3mf)
@@ -3101,11 +3127,9 @@ async def _run_slicer_with_fallback(
         user = await db.get(User, current_user_id)
 
     if not embedded_mode:
-        # Resolve each slot via the source-aware resolver. The schema
-        # validator has already normalised legacy `*_preset_id: int`
-        # fields into `PresetRef(source='local', id=str(int))`, so all
-        # three are guaranteed non-None here unless embedded settings were
-        # requested, which bypasses profile loading entirely.
+        # The schema normalizes legacy IDs to source-aware refs. Let the
+        # resolver load bundled, local or cloud profiles with its existing
+        # permissions. Embedded mode bypasses profile resolution entirely.
         refs = {
             "printer": request.printer_preset,
             "process": request.process_preset,
@@ -3119,15 +3143,15 @@ async def _run_slicer_with_fallback(
         for ref in request.filament_presets:
             assert ref is not None, "schema validator guarantees filament list is non-None"
             filament_jsons.append(await resolve_preset_ref(db, user, ref, "filament"))
-        filament_jsons = _patch_filament_colours(filament_jsons, request.filament_colours, model_bytes)
+        filament_jsons = patch_requested_filament_profiles(filament_jsons, model_bytes, request)
 
-    # The process JSON before PrintOps layers its own settings on the picked
-    # preset, to tell which keys the output 3MF has to list as changed (#3497).
+    # Keep the picked baseline to record process changes on export (#3497).
     process_as_picked = presets.get("process", "")
     # Patch the selected bed onto the resolved process profile (#1337).
     if request.bed_type and not embedded_mode:
         presets["process"] = _patch_process_bed_type(presets["process"], request.bed_type)
 
+    high_flow = preferred == "orcaslicer" and imported_high_flow_profile(request.printer_preset, presets.get("printer"))
     api_url = await require_slicer_api_url(db, preferred)
 
     # Keep plate definitions and embedded defaults in the source 3MF. Stripping
@@ -3154,15 +3178,6 @@ async def _run_slicer_with_fallback(
         if not embedded_mode:
             presets["process"] = _patch_process_support_settings(presets["process"], primary_bytes)
 
-    process_changes = []
-    if request.export_3mf and not embedded_mode:
-        process_changes = await stock_process_changes(
-            db, user, request.process_preset, process_as_picked, presets["process"]
-        )
-
-    used_embedded_settings = False
-    service = SlicerApiService(api_url)
-
     # #1493: cross-nozzle-class re-slice (single <-> dual). Without
     # intervention the slicer rejects with either "G-code in unprintable
     # area of multi-extruder printers" (the source's X1C-coordinate layout
@@ -3183,7 +3198,6 @@ async def _run_slicer_with_fallback(
         from backend.app.services.slicer_3mf_convert import (
             extract_source_printer_model,
         )
-        from backend.app.utils.printer_models import is_dual_nozzle_model
 
         source_model = extract_source_printer_model(primary_bytes)
         target_model = _printer_model_from_preset(presets["printer"])
@@ -3196,29 +3210,36 @@ async def _run_slicer_with_fallback(
             )
             cross_class_arrange = True
 
+    if request.add_support_interface_filament:
+        if (
+            source_model != target_model
+            or source_model not in PRINTER_MODEL_MAP.values()
+            or is_dual_nozzle_model(source_model)
+        ):
+            raise HTTPException(400, "Choose the source 3MF's printer model to add a support interface filament.")
+        try:
+            primary_bytes, presets["process"], filament_jsons[1] = await asyncio.to_thread(
+                prepare_support_interface_slice, primary_bytes, presets["process"], filament_jsons[1], preferred
+            )
+        except SupportInterfaceSliceError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    process_changes = []
+    if request.export_3mf and not embedded_mode:
+        process_changes = await stock_process_changes(
+            db, user, request.process_preset, process_as_picked, presets["process"]
+        )
+
+    used_embedded_settings = False
+    service = SlicerApiService(api_url)
+
     # #2548: the user can also ask for either layout pass per-slice. Arrange
     # is a union with the cross-class decision above — a user opt-out must
     # not be able to switch off the flag that keeps a class-crossing slice
     # from crashing — while orient is user-driven only.
     arrange_flag = cross_class_arrange or request.auto_arrange
     orient_flag = request.auto_orient
-    # When this slice is dispatcher-tracked, generate a request_id so
-    # the sidecar publishes progress under it, and wire a callback that
-    # forwards each frame onto SliceDispatchService.set_progress for the
-    # status-poll endpoint to surface to the UI.
-    progress_request_id: str | None = None
-    progress_callback = None
-    if job_id is not None:
-        from uuid import uuid4
-
-        from backend.app.services.slice_dispatch import slice_dispatch as _dispatch
-
-        progress_request_id = str(uuid4())
-
-        def _on_progress(snapshot: dict) -> None:
-            _dispatch.set_progress(job_id, snapshot)
-
-        progress_callback = _on_progress
+    progress_request_id, progress_callback = slicer_job_progress(job_id)
     # SliceModal lets the user pick a filament profile per slot, but each
     # plate uses only a subset of the slots. The unused-slot dropdowns get
     # whatever default the modal serves up — and a heterogeneous default
@@ -3240,22 +3261,12 @@ async def _run_slicer_with_fallback(
             process_profile_json=presets.get("process"),
         )
 
-    # Arrange slice-all loop (#1493): when the user asks for ``plate=0``
-    # (all plates) AND arrange is on, ``--slice 0 --arrange 1``
-    # consolidates every plate's objects onto a single target bed (BS's
-    # ``--arrange`` is project-wide) — either packing them all together or
-    # rejecting with "Some objects are located over the boundary of the
-    # heated bed" when nothing fits. Slice each plate independently with
-    # ``--arrange 1`` and merge the per-plate outputs into one multi-plate
-    # 3MF instead. Slice-all without arrange goes through the regular path
-    # below — the sidecar's native ``--slice 0`` produces the right shape
-    # directly.
-    #
-    # Keyed on ``arrange_flag``, not just the cross-class decision: the
-    # project-wide collapse is a property of ``--arrange`` itself, so a
-    # user-requested arrange over all plates (#2548) hits it identically.
-    # Orient doesn't — it rotates objects where they stand and never moves
-    # one between plates — so it isn't part of this condition.
+    async def run_slice(slice_call, **kwargs):
+        return await slice_preserving_layout(
+            slice_call, allow_arrange_retry=cross_class_arrange and not request.auto_arrange, **kwargs
+        )
+
+    # Per-plate calls keep project-wide rearrangement from collapsing every plate.
     use_arrange_slice_all = arrange_flag and request.plate == 0 and request.export_3mf
 
     try:
@@ -3286,35 +3297,15 @@ async def _run_slicer_with_fallback(
 
                 per_plate_results: list[tuple[int, SliceResult]] = []
 
-                # Forward the same progress request_id + callback to each
-                # per-plate sub-call so the toast keeps showing the
-                # sidecar's stage messages ("Generating G-code 45%…").
-                # The sub-calls run sequentially, so the poller for plate
-                # N is cancelled before plate N+1's poller starts — no
-                # cross-talk between plate streams. Wrap the callback to
-                # surface "(plate N/M)" alongside the slicer's stage
-                # message so the user sees progress through the whole
-                # multi-plate loop, not just one plate at a time.
-                def _wrap_progress_for_plate(plate_num: int, total: int):
-                    if progress_callback is None:
-                        return None
-
-                    def _cb(snapshot: dict) -> None:
-                        snapshot = dict(snapshot)
-                        snapshot["multi_plate_index"] = plate_num
-                        snapshot["multi_plate_count"] = total
-                        progress_callback(snapshot)
-
-                    return _cb
-
                 for plate_num in range(1, plate_count + 1):
-                    plate_cb = _wrap_progress_for_plate(plate_num, plate_count)
+                    plate_cb = progress_for_slice_plate(progress_callback, plate_num, plate_count)
                     # "Slice as designed" has to take the loop too, not skip
                     # it: the project-wide collapse is caused by --arrange,
                     # and which config drives the slice has no bearing on
                     # that. Same call, minus --load-settings.
                     if embedded_mode:
-                        per_plate = await service.slice_without_profiles(
+                        per_plate = await run_slice(
+                            service.slice_without_profiles,
                             model_bytes=primary_bytes,
                             model_filename=model_filename,
                             plate=plate_num,
@@ -3325,7 +3316,8 @@ async def _run_slicer_with_fallback(
                             on_progress=plate_cb,
                         )
                     else:
-                        per_plate = await service.slice_with_profiles(
+                        per_plate = await run_slice(
+                            service.slice_with_profiles,
                             model_bytes=primary_bytes,
                             model_filename=model_filename,
                             printer_profile_json=presets["printer"],
@@ -3369,7 +3361,8 @@ async def _run_slicer_with_fallback(
                 # crash-fallback uses. The resolved presets go unused here.
                 # Arrange / orient still apply: they are CLI actions on the
                 # geometry, not settings the embedded config could carry.
-                result = await service.slice_without_profiles(
+                result = await run_slice(
+                    service.slice_without_profiles,
                     model_bytes=primary_bytes,
                     model_filename=model_filename,
                     plate=request.plate,
@@ -3381,7 +3374,8 @@ async def _run_slicer_with_fallback(
                 )
                 used_embedded_settings = True
             else:
-                result = await service.slice_with_profiles(
+                result = await run_slice(
+                    service.slice_with_profiles,
                     model_bytes=primary_bytes,
                     model_filename=model_filename,
                     printer_profile_json=presets["printer"],
@@ -3404,10 +3398,10 @@ async def _run_slicer_with_fallback(
                 # (e.g. re-slicing an H2D model for an X1C: the object is off
                 # the smaller bed). Surface the slicer's reason instead.
                 raise HTTPException(status_code=400, detail=rejection) from exc
-            if not is_3mf or embedded_mode:
+            if not is_3mf or embedded_mode or request.has_filament_overrides:
                 raise
-            # Slice-all arrange needs the per-plate loop. Embedded settings
-            # also require a known source that matches the requested printer.
+            if high_flow:
+                raise
             if use_arrange_slice_all or source_model != target_model or source_model not in PRINTER_MODEL_MAP.values():
                 raise
             logger.warning(
@@ -3447,7 +3441,15 @@ async def _run_slicer_with_fallback(
     finally:
         await service.close()
 
-    _raise_for_unsafe_slicer_output(result.content, request, used_embedded_settings)
+    _raise_for_unsafe_slicer_output(result.content, request, used_embedded_settings, require_high_flow=high_flow)
+    if (
+        request.add_support_interface_filament
+        and request.export_3mf
+        and not output_uses_support_interface(result.content)
+    ):
+        raise HTTPException(
+            422, "The slice did not confirm slot 2 at the support interface. Check support settings and overhangs."
+        )
 
     if process_changes and not used_embedded_settings:
         result = result._replace(
@@ -3456,22 +3458,22 @@ async def _run_slicer_with_fallback(
     return result, used_embedded_settings
 
 
-def _raise_for_unsafe_slicer_output(content: bytes, request: SliceRequest, used_embedded_settings: bool) -> None:
+def _raise_for_unsafe_slicer_output(
+    content: bytes, request: SliceRequest, embedded: bool, *, require_high_flow: bool = False
+) -> None:
+    """Validate the result before the library or archive sink saves it.
+
+    Bundled preset checks apply only while the selected profiles are in use.
+    """
+    printer = None if embedded else request.printer_preset
     output_error = slicer_output_error(
         content,
         export_3mf=bool(request.export_3mf),
-        printer_preset_name=(
-            request.printer_preset.id
-            if not used_embedded_settings
-            and request.printer_preset is not None
-            and request.printer_preset.source == "standard"
-            else None
-        ),
-        filament_preset_names=(
-            []
-            if used_embedded_settings
-            else [ref.id if ref.source == "standard" else None for ref in request.filament_presets]
-        ),
+        printer_preset_name=printer.id if printer is not None and printer.source == "standard" else None,
+        filament_preset_names=[]
+        if embedded
+        else [ref.id if ref.source == "standard" else None for ref in request.filament_presets],
+        require_high_flow=require_high_flow,
     )
     if output_error:
         logger.error("Refusing unsafe slicer output: %s", output_error)
@@ -3595,12 +3597,10 @@ async def slice_and_persist(
     # row's display falls back to its ".gcode.3mf" filename instead of the
     # source file's project title, which would make the two indistinguishable.
     metadata: dict = dict(_without_print_name(parsed_metadata) or {})
-    # Some slicer-sidecar builds leave the X-Filament-Used-* response headers
-    # unset, so result.filament_used_g/_mm arrive as 0 even for a real
-    # multi-hour print. Fall back to the totals ThreeMFParser read from the
-    # produced 3MF's own G-code header.
-    filament_g = result.filament_used_g or parsed_metadata.get("filament_used_grams") or 0.0
-    filament_mm = result.filament_used_mm or parsed_metadata.get("filament_used_mm") or 0.0
+    # Older sidecars report the first filament in their response headers.
+    # Prefer the totals from the exported project.
+    filament_g = parsed_metadata.get("filament_used_grams") or result.filament_used_g or 0.0
+    filament_mm = parsed_metadata.get("filament_used_mm") or result.filament_used_mm or 0.0
     metadata.update(
         {
             "print_time_seconds": result.print_time_seconds,
@@ -3746,11 +3746,9 @@ async def slice_and_persist_as_archive(
 
     metadata = without_spoolman_actual_cost(source_archive.extra_data)
     metadata.update(parsed_metadata)
-    # Fall back to the produced 3MF's G-code-header totals when the sidecar
-    # leaves the X-Filament-Used-* headers unset (result.filament_used_g == 0
-    # even for a real multi-hour print).
-    filament_g = result.filament_used_g or parsed_metadata.get("filament_used_grams") or 0.0
-    filament_mm = result.filament_used_mm or parsed_metadata.get("filament_used_mm") or 0.0
+    # Prefer the exported project's totals for all filaments.
+    filament_g = parsed_metadata.get("filament_used_grams") or result.filament_used_g or 0.0
+    filament_mm = parsed_metadata.get("filament_used_mm") or result.filament_used_mm or 0.0
     metadata.update(
         {
             "sliced_from_archive_id": source_archive.id,

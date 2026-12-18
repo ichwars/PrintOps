@@ -1,4 +1,5 @@
-import { isAms3hUnit, isAmsHtUnit, rackExternalLabel } from '../../utils/amsHelpers';
+import { printerCardSizes } from './printer-card-constants';
+import { isAms3hUnit, isAms3pUnit, isAmsHtUnit, rackExternalLabel } from '../../utils/amsHelpers';
 import { isExternalTray, layoutAmsType, locateTray, trayLayoutOf } from '../../utils/trayIds';
 import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from 'react';
 import { formatPrintName } from '../../utils/printName';
@@ -137,7 +138,6 @@ const [isDraggingFile, setIsDraggingFile] = useState(false);
 
 const [isDropUploading, setIsDropUploading] = useState(false);
 
-const printerActionsMenuRef = useRef<HTMLDivElement>(null);
 
 const dragCounterRef = useRef(0);
 
@@ -187,9 +187,9 @@ const [isSavingRoi, setIsSavingRoi] = useState(false);
 
 const [plateCheckLightWasOff, setPlateCheckLightWasOff] = useState(false);
 
-const { data: status } = useQuery({
+const { data: status, isError: statusFailed } = useQuery({
     queryKey: ['printerStatus', printer.id],
-    queryFn: () => api.getPrinterStatus(printer.id),
+    queryFn: () => (props.readStatus ?? api.getPrinterStatus)(printer.id),
     refetchInterval: 30000, // Fallback polling, WebSocket handles real-time
   });
 
@@ -464,8 +464,8 @@ const { data: queueItems } = usePrinterPendingQueue(printer.id, printer.model);
   // An empty Set means no filaments are loaded — jobs requiring specific types are incompatible.
 const queueCount = useMemo(() => {
     if (!queueItems?.length) return 0;
-    return filterCompatibleQueueItems(queueItems, loadedFilamentTypes, loadedFilaments, loadedVariants).length;
-  }, [queueItems, loadedFilamentTypes, loadedFilaments, loadedVariants]);
+    return filterCompatibleQueueItems(queueItems, loadedFilamentTypes, loadedFilaments, loadedVariants, printer.model).length;
+  }, [queueItems, loadedFilamentTypes, loadedFilaments, loadedVariants, printer.model]);
 
 // Fetch currently printing queue item to show who started it (Issue #206)
 const { data: printingQueueItems } = useQuery({
@@ -1056,7 +1056,13 @@ const refreshAmsSlotMutation = useMutation({
 // AMS load/unload mutations (#891)
 const loadAmsTrayMutation = useMutation({
     mutationFn: ({ trayId }: { trayId: number }) => api.loadAmsTray(printer.id, trayId),
-    onSuccess: (data) => {
+    onSuccess: (data, { trayId }) => {
+      const slot = locateTray(trayLayout, trayId);
+      const unit = slot && status?.ams?.find(ams => ams.id === slot[0]);
+      if (unit && isAms3pUnit(unit)) {
+        showToast(t('printers.toast.loadAms3p'), 'warning');
+        return;
+      }
       showToast(data.message || t('printers.toast.loadInitiated'));
     },
     onError: (error: Error) => {
@@ -1072,6 +1078,11 @@ const unloadAmsMutation = useMutation({
       const ams3hSlot = trayId !== undefined ? locateTray(trayLayout, trayId) : null;
       if (ams3hSlot && isAms3hUnit(status?.ams?.find((unit) => unit.id === ams3hSlot[0]))) {
         showToast(t('printers.toast.unloadAms3h', { n: ams3hSlot[1] + 1 }), 'warning');
+        return;
+      }
+      const unit = ams3hSlot && status?.ams?.find(ams => ams.id === ams3hSlot[0]);
+      if (unit && isAms3pUnit(unit)) {
+        showToast(t('printers.toast.unloadAms3p'), 'warning');
         return;
       }
       showToast(data.message || t('printers.toast.unloadInitiated'));
@@ -1267,54 +1278,11 @@ useEffect(() => {
     };
   }, [status?.ams_status_main, refreshingSlot]);
 
-useEffect(() => {
-    if (!showMenu) return;
-
-    const handleClickOutside = (event: MouseEvent) => {
-      const target = event.target as Node;
-      if (!printerActionsMenuRef.current?.contains(target)) {
-        setShowMenu(false);
-      }
-    };
-
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [showMenu]);
-
 if (shouldHide) {
     return null;
   }
 
-// Size-based styling helpers
-const getImageSize = () => {
-    switch (cardSize) {
-      case 1: return 'w-10 h-10';
-      case 2: return 'w-14 h-14';
-      case 3: return 'w-16 h-16';
-      case 4: return 'w-20 h-20';
-      default: return 'w-14 h-14';
-    }
-  };
-
-const getTitleSize = () => {
-    switch (cardSize) {
-      case 1: return 'text-base truncate';
-      case 2: return 'text-lg';
-      case 3: return 'text-xl';
-      case 4: return 'text-2xl';
-      default: return 'text-lg';
-    }
-  };
-
-const getSpacing = () => {
-    switch (cardSize) {
-      case 1: return 'mb-2';
-      case 2: return 'mb-4';
-      case 3: return 'mb-5';
-      case 4: return 'mb-6';
-      default: return 'mb-4';
-    }
-  };
+const sizes = printerCardSizes(cardSize);
 
 const canDrop = isConnected && status?.state !== 'RUNNING' && status?.state !== 'PAUSE' && hasPermission('printers:control');
 
@@ -1414,14 +1382,14 @@ const footerIconButtonClass = '!h-8 !min-h-8 !w-8 !px-0 !py-0';
     dryingFilament, setDryingFilament, dryingTemp, setDryingTemp,
     dryingDuration, setDryingDuration, dryingRotateTray, setDryingRotateTray,
     dryingPopoverPos, setDryingPopoverPos, isDraggingFile, isDropUploading,
-    printerActionsMenuRef, amsHistoryModal, setAmsHistoryModal, heaterHistoryModal,
+    amsHistoryModal, setAmsHistoryModal, heaterHistoryModal,
     setHeaterHistoryModal, assignSpoolModal,
     setAssignSpoolModal, configureSlotModal, setConfigureSlotModal, showFirmwareModal,
     setShowFirmwareModal, plateCheckResult, isCheckingPlate, isCalibrating,
     editingRoi, setEditingRoi, isSavingRoi, status,
     firmwareInfo, loadedFilamentTypes, loadedFilaments, loadedVariants,
     filamentInfo, slotPresets, amsLabels, refetchAmsLabels,
-    wifiSignal, isConnected, amsExtruderMap, amsData,
+    wifiSignal, isConnected, statusFailed, amsExtruderMap, amsData,
     effectiveTrayNow, expectedTray, previousTray, runoutGuidance,
     smartPlug, scriptPlugs, plugStatus, queueCount,
     currentPrintUser, lastPrint, needsPlateClear, showClearPlateButton,
@@ -1440,7 +1408,7 @@ const footerIconButtonClass = '!h-8 !min-h-8 !w-8 !px-0 !py-0';
     refreshAmsSlotMutation, loadAmsTrayMutation, unloadAmsMutation, plateReferences, trayLayout,
     editingRefLabel, setEditingRefLabel, handleTogglePlateDetection, handleOpenPlateManagement,
     closePlateCheckModal, handleCalibratePlate, handleUpdateRefLabel, handleDeleteRef,
-    handleSaveRoi, getImageSize, getTitleSize, getSpacing,
+    handleSaveRoi, sizes,
     canDrop, handleCardDragEnter, handleCardDragOver, handleCardDragLeave,
     handleCardDrop, handleCardClick, footerActionButtonClass, footerIconButtonClass,
   };

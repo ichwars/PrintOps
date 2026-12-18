@@ -395,6 +395,18 @@ body {
   );
 }
 
+@media (any-pointer: coarse) {
+  :is(button, [role='button']) {
+    -webkit-touch-callout: none;
+    user-select: none;
+  }
+
+  [role='button'] :is(input, textarea, [contenteditable]) {
+    -webkit-touch-callout: default;
+    user-select: text;
+  }
+}
+
 /* Touch manipulation to prevent zoom on double-tap */
 .touch-manipulation {
   touch-action: manipulation;

@@ -37,6 +37,7 @@ class PrintLogEntrySchema(BaseModel):
     thumbnail_path: str | None = None
     photos: list[str] | None = None
     has_timelapse: bool = False
+    has_layer_timelapse: bool = False
     created_by_id: int | None = None
     created_by_username: str | None = None
     created_at: datetime

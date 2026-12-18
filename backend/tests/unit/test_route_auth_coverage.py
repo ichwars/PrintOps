@@ -274,3 +274,27 @@ def test_public_routes_allowlist_matches_real_routes() -> None:
         "Remove these stale entries (the route was renamed, removed, or its method changed).\n\n"
         + "\n".join(f"  {m:7} {p}" for m, p in stale)
     )
+
+
+def test_printer_bound_routes_do_not_use_unscoped_role_checks() -> None:
+    printer_modules = {
+        "camera",
+        "printer_files",
+        "printers",
+        "printers_ams",
+        "printers_controls",
+        "printers_operations",
+        "printers_status",
+    }
+    unscoped = [
+        route.endpoint.__name__
+        for route in app.routes
+        if isinstance(route, APIRoute)
+        and "{printer_id}" in route.path
+        and route.endpoint.__module__.rsplit(".", 1)[-1] in printer_modules
+        and any(
+            dependency.call.__qualname__ == "require_permission_if_auth_enabled.<locals>.permission_checker"
+            for dependency in route.dependant.dependencies
+        )
+    ]
+    assert not unscoped, "Printer-bound routes need a permission check that also validates printer scope"

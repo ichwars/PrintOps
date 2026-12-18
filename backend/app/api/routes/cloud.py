@@ -50,9 +50,11 @@ from backend.app.services.bambu_cloud import (
     _SLICER_API_VERSION,
     BambuCloudAuthError,
     BambuCloudError,
+    BambuCloudPresetUpdateError,
     BambuCloudService,
     invalidate_validation_cache,
 )
+from backend.app.services.cloud_preset_refs import follow_cloud_preset
 from backend.app.utils.filament_ids import filament_id_to_setting_id
 from backend.app.utils.generic_filament_catalog import GENERIC_FILAMENT_CATALOG
 
@@ -1046,6 +1048,14 @@ async def get_firmware_updates(
         await cloud.close()
 
 
+def _invalidate_edited_cloud_presets(user: User | None) -> None:
+    from backend.app.api.routes.slicer_presets import invalidate_cloud_presets_for_user
+
+    identity = user.id if user is not None else None
+    forget_cloud_presets_for_account(identity)
+    invalidate_cloud_presets_for_user(identity or 0)
+
+
 @router.post("/settings")
 async def create_setting(
     request: SlicerSettingCreate,
@@ -1072,6 +1082,7 @@ async def create_setting(
             setting=request.setting,
             version=request.version,
         )
+        _invalidate_edited_cloud_presets(current_user)
         return data
     except BambuCloudAuthError:
         await clear_token(db, current_user)
@@ -1088,6 +1099,7 @@ async def update_setting(
     request: SlicerSettingUpdate,
     db: AsyncSession = DB_SESSION,
     current_user: User | None = cloud_caller(Permission.CLOUD_AUTH),
+    api_key: APIKey | None = Depends(resolve_optional_api_key),
 ):
     """
     Update an existing slicer preset/setting.
@@ -1104,7 +1116,15 @@ async def update_setting(
             name=request.name,
             setting=request.setting,
         )
+        _invalidate_edited_cloud_presets(current_user)
+        await follow_cloud_preset(
+            db, current_user, api_key, setting_id, data.get("setting_id"), data.get("type"), data.get("name")
+        )
         return data
+    except BambuCloudPresetUpdateError as error:
+        _invalidate_edited_cloud_presets(current_user)
+        await follow_cloud_preset(db, current_user, api_key, setting_id, error.restored_id, error.preset_type)
+        raise HTTPException(status_code=502, detail=str(error)) from error
     except BambuCloudAuthError:
         await clear_token(db, current_user)
         raise HTTPException(status_code=401, detail="Authentication expired")
@@ -1131,6 +1151,7 @@ async def delete_setting(
 
     try:
         result = await cloud.delete_setting(setting_id)
+        _invalidate_edited_cloud_presets(current_user)
         return SlicerSettingDeleteResponse(
             success=result.get("success", True),
             message=result.get("message", "Setting deleted"),

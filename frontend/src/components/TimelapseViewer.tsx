@@ -13,6 +13,7 @@ interface TimelapseViewerProps {
   archiveId?: number;
   onClose: () => void;
   onEdit?: () => void;
+  alternate?: { label: string; onClick: () => void };
 }
 
 const SPEED_OPTIONS = [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4];
@@ -24,6 +25,7 @@ export function TimelapseViewer({
   archiveId,
   onClose,
   onEdit,
+  alternate,
 }: TimelapseViewerProps) {
   const { t: translateInterface } = useTranslation();
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -117,7 +119,12 @@ export function TimelapseViewer({
             <Film className="w-5 h-5 shrink-0 text-bambu-green" />
             <span className="break-all">{title}</span>
           </h3>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {alternate && (
+              <Button variant="secondary" size="sm" onClick={alternate.onClick}>
+                {alternate.label}
+              </Button>
+            )}
             {archiveId && (
               <Button variant="secondary" size="sm" onClick={() => setShowEditor(true)}>
                 <Pencil className="w-4 h-4" />

@@ -7,6 +7,7 @@ human in the loop.
 """
 
 import zipfile
+from datetime import datetime, timezone
 
 import pytest
 from httpx import AsyncClient
@@ -94,6 +95,45 @@ class TestQueueWithVariants:
         variants = await _variants_of(db_session, item_id)
         assert [v.target_model for v in variants] == ["H2S", "H2C"]
         assert [v.position for v in variants] == [0, 1]
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_printer_reads_include_available_alternatives_and_plate_material(
+        self, async_client, db_session, sliced_file_factory, printer_factory
+    ):
+        main = await printer_factory(model="H2S")
+        other = await printer_factory(model="H2C")
+        source = await sliced_file_factory("H2S")
+        alternative = await sliced_file_factory("H2C")
+        created = await _queue_variants(async_client, source.id, alternative.id)
+        assert created.status_code == 200
+        item_id = created.json()["id"]
+        variants = await _variants_of(db_session, item_id)
+        variants[0].plate_id = 2
+        variants[0].required_filament_types = '["PLA", "PETG"]'
+        variants[1].plate_id = 3
+        variants[1].required_filament_types = '["ABS"]'
+        await db_session.commit()
+
+        direct = await async_client.get("/api/v1/queue/", params={"printer_id": other.id, "status": "pending"})
+        assert direct.status_code == 200
+        assert [item["id"] for item in direct.json()] == [item_id]
+        assert [variant["plate_id"] for variant in direct.json()[0]["variants"]] == [2, 3]
+        assert direct.json()[0]["variants"][0]["required_filament_types"] == ["PLA", "PETG"]
+        bulk_url = "/api/v1/bulk/printer-queues"
+        params = {"ids": f"{main.id},{other.id}", "status": "pending"}
+        bulk = await async_client.get(bulk_url, params=params)
+        assert bulk.status_code == 200
+        assert bulk.json()[str(main.id)] == bulk.json()[str(other.id)] == direct.json()
+
+        alternative.deleted_at = datetime.now(timezone.utc)
+        await db_session.commit()
+        direct = await async_client.get("/api/v1/queue/", params={"printer_id": other.id, "status": "pending"})
+        assert direct.status_code == 200
+        assert direct.json() == []
+        bulk = await async_client.get(bulk_url, params=params)
+        assert bulk.json()[str(other.id)] == []
+        assert [item["id"] for item in bulk.json()[str(main.id)]] == [item_id]
 
     @pytest.mark.asyncio
     @pytest.mark.integration

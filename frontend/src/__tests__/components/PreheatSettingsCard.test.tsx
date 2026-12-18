@@ -22,12 +22,14 @@ describe('PreheatSettingsCard keep-warm controls', () => {
     expect(screen.getByLabelText('Maximum warm hold (minutes)')).toBeDisabled();
   });
 
-  it.each([
-    { preheat_enabled: false },
-    { require_plate_clear: false },
-  ])('prevents opting in while a required gate is off (%j)', (extra) => {
-    render(<PreheatSettingsCard settings={defaults(extra)} onChange={vi.fn()} />);
+  it('prevents opting in while preheat is off', () => {
+    render(<PreheatSettingsCard settings={defaults({ preheat_enabled: false })} onChange={vi.fn()} />);
     expect(screen.getByRole('switch', { name: 'Keep the bed warm between compatible jobs' })).toBeDisabled();
+  });
+
+  it('allows the option while the plate-clear requirement is set on individual printers', () => {
+    render(<PreheatSettingsCard settings={defaults({ require_plate_clear: false })} onChange={vi.fn()} />);
+    expect(screen.getByRole('switch', { name: 'Keep the bed warm between compatible jobs' })).toBeEnabled();
   });
 
   it('allows an explicit opt-in and clamps the hold duration', () => {

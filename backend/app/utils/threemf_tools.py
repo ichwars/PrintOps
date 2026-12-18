@@ -24,6 +24,7 @@ from backend.app.utils.archive_budget import (
     MAX_FILAMENT_SLOTS,
     MAX_UPLOAD_BYTES,
     ArchiveBudgetError,
+    ArchiveOutputBudgetWriter,
     read_json_member,
     read_text_member,
     read_xml_member,
@@ -67,22 +68,6 @@ _BED_TEMPERATURE_KEYS: dict[str, tuple[str, str]] = {
 _GENERIC_BED_TEMPERATURE_KEYS = ("bed_temperature_initial_layer", "bed_temperature")
 
 
-class _OutputBudgetWriter:
-    """File adapter that prevents a ZIP rewrite from exceeding its output cap."""
-
-    def __init__(self, raw, max_bytes: int):
-        self.raw = raw
-        self.max_bytes = max_bytes
-
-    def write(self, data: bytes) -> int:
-        if self.raw.tell() + len(data) > self.max_bytes:
-            raise ArchiveBudgetError("modified 3MF exceeds the output budget")
-        return self.raw.write(data)
-
-    def __getattr__(self, name):
-        return getattr(self.raw, name)
-
-
 def parse_gcode_layer_filament_usage(gcode_content: str) -> dict[int, dict[int, float]]:
     """Parse G-code to extract per-layer, per-filament cumulative extrusion in mm.
 
@@ -108,11 +93,15 @@ def parse_gcode_layer_filament_usage(gcode_content: str) -> dict[int, dict[int, 
     G-code commands parsed:
         - M73 L<layer>: Layer change marker
         - M620 S<filament>: Filament/tool change (S255 = unload)
-        - G0/G1/G2/G3 E<amount>: Extrusion moves
+        - M82/M83: Select absolute or relative extrusion (default: relative)
+        - G92 E<position>: Reset the extrusion coordinate without extruding
+        - G0/G1/G2/G3 E<amount>: Net extrusion moves
     """
     layer_filaments: dict[int, dict[int, float]] = {}
     current_layer = 0
     active_filament: int | None = None
+    relative_extrusion = True
+    extrusion_position = 0.0
     cumulative_extrusion: dict[int, float] = {}  # filament_id -> total mm
     line_count = 0
     layer_count = 0
@@ -201,28 +190,34 @@ def parse_gcode_layer_filament_usage(gcode_content: str) -> dict[int, dict[int, 
                         except (ValueError, AttributeError):
                             pass  # Skip unparseable filament switch commands
 
-        # Extrusion moves: G0/G1/G2/G3 with E parameter
-        # Only G1 typically has extrusion, but check all for safety
-        elif cmd in ("G0", "G1", "G2", "G3"):
-            if active_filament is None:
-                continue
+        elif cmd in ("M82", "M83"):
+            relative_extrusion = cmd == "M83"
+
+        elif cmd in ("G0", "G1", "G2", "G3", "G92"):
             for part in parts[1:]:
-                part_upper = part.upper()
-                if part_upper.startswith("E"):
-                    try:
-                        extrusion = float(part[1:])
-                        # Retraction and un-retraction cancel in relative E.
-                        if not math.isfinite(extrusion):
-                            continue
-                        current = cumulative_extrusion.get(active_filament, 0)
-                        updated = current + extrusion
-                        if not math.isfinite(updated):
-                            raise ArchiveBudgetError("embedded G-code extrusion total is not finite")
-                        cumulative_extrusion[active_filament] = updated
-                    except ArchiveBudgetError:
-                        raise
-                    except ValueError:
-                        pass  # Skip G-code lines with unparseable extrusion values
+                if not part.upper().startswith("E"):
+                    continue
+                try:
+                    value = float(part[1:])
+                except ValueError:
+                    continue
+                if not math.isfinite(value):
+                    continue
+                if cmd == "G92":
+                    extrusion_position = value
+                    continue
+
+                # Track the coordinate during unloaded moves too, without charging a spool.
+                delta = value if relative_extrusion else value - extrusion_position
+                extrusion_position = extrusion_position + value if relative_extrusion else value
+                if not math.isfinite(extrusion_position) or not math.isfinite(delta):
+                    raise ArchiveBudgetError("embedded G-code extrusion coordinate is not finite")
+                if active_filament is None:
+                    continue
+                updated = cumulative_extrusion.get(active_filament, 0) + delta
+                if not math.isfinite(updated):
+                    raise ArchiveBudgetError("embedded G-code extrusion total is not finite")
+                cumulative_extrusion[active_filament] = updated
 
     # Save final layer state
     if cumulative_extrusion:
@@ -493,6 +488,58 @@ def _first_settings_id(value: object) -> str | None:
     return None
 
 
+def preview_build_volume(config: object) -> dict[str, int] | None:
+    """Get usable dimensions from slicer coordinates and printable height."""
+    if not isinstance(config, dict):
+        return None
+
+    points: list[tuple[float, float]] = []
+    area = config.get("printable_area")
+    if isinstance(area, list):
+        for coord in area:
+            if not isinstance(coord, str) or "x" not in coord:
+                continue
+            try:
+                x, y = map(float, coord.split("x"))
+            except ValueError:
+                continue
+            if math.isfinite(x) and math.isfinite(y):
+                points.append((x, y))
+
+    width = depth = 0.0
+    if len(points) >= 3:
+        xs, ys = zip(*points, strict=True)
+        width, depth = max(xs) - min(xs), max(ys) - min(ys)
+    dimensions_known = width > 0 and depth > 0 and math.isfinite(width) and math.isfinite(depth)
+    try:
+        height = float(config.get("printable_height", 0))
+    except (TypeError, ValueError, OverflowError):
+        height = 0.0
+    height_known = height > 0 and math.isfinite(height)
+    if not dimensions_known and not height_known:
+        return None
+    return {
+        "x": math.ceil(width) if dimensions_known else 256,
+        "y": math.ceil(depth) if dimensions_known else 256,
+        "z": math.ceil(height) if height_known else 256,
+    }
+
+
+def preview_metadata_from_3mf(zf: zipfile.ZipFile) -> dict[str, dict[str, int] | list[str] | None]:
+    try:
+        config = read_json_member(zf, "Metadata/project_settings.config")
+    except (KeyError, ValueError, OSError, zipfile.BadZipFile, RecursionError):
+        return {}
+
+    colors = config.get("filament_colour") if isinstance(config, dict) else None
+    return {
+        "build_volume": preview_build_volume(config),
+        "filament_colors": [color if isinstance(color, str) else "" for color in colors]
+        if isinstance(colors, list)
+        else [],
+    }
+
+
 def extract_embedded_presets_from_3mf(zf: zipfile.ZipFile) -> dict[str, str | None]:
     """Read the printer / process preset names a 3MF project was prepared with.
 
@@ -596,13 +643,12 @@ def extract_nozzle_mapping_from_3mf(zf: zipfile.ZipFile, plate_id: int | None = 
                     except (ValueError, TypeError):
                         pass
 
-        # Single-active shortcut: only safe when the slice actually uses one
-        # group. extruder_nozzle_stats can under-report a second installed
-        # nozzle when its volume-type differs from the profile's enumerated
-        # types (HT-AMS / High-Flow asymmetry on H2D, #1825); without this
-        # guard the shortcut collapses a real multi-extruder slice onto one
-        # nozzle and the group_id mapping below is skipped.
-        if sum(active_extruders) == 1 and len(distinct_group_ids) <= 1:
+        # A single-active shortcut needs stats for every physical extruder.
+        # Inherited profiles can carry a shorter list. Stats can also
+        # under-report a second High-Flow nozzle (#1825), so a slice
+        # showing two groups keeps its own assignments.
+        single_active = len(active_extruders) == len(physical_extruder_map) and sum(active_extruders) == 1
+        if single_active and len(distinct_group_ids) <= 1:
             nozzle_mapping: dict[int, int] = {}
             active_idx = active_extruders.index(1)
             target_extruder = int(physical_extruder_map[active_idx])
@@ -657,6 +703,26 @@ def extract_nozzle_mapping_from_3mf(zf: zipfile.ZipFile, plate_id: int | None = 
         return None
 
 
+def slice_filament_is_used(filament: XmlElement, amount: float) -> bool:
+    if amount > 0:
+        return True
+    return amount == 0 and any(
+        (filament.get(flag) or "").strip().lower() == "true"
+        for flag in ("directly_used", "used_for_object", "used_for_support")
+    )
+
+
+def fed_filament_slot_ids(usage: list[dict]) -> set[int]:
+    """Include marked zero-gram support beside a usable slicer weight."""
+    if not any((row.get("used_g") or 0) > 0 for row in usage):
+        return set()
+    return {
+        row["slot_id"]
+        for row in usage
+        if row.get("slot_id") and ((row.get("used_g") or 0) > 0 or row.get("slicer_used"))
+    }
+
+
 def extract_filament_usage_from_3mf(file_path: Path, plate_id: int | None = None) -> list[dict]:
     """Extract per-filament total usage from 3MF slice_info.config.
 
@@ -680,55 +746,33 @@ def extract_filament_usage_from_3mf(file_path: Path, plate_id: int | None = None
 
             root = read_xml_member(zf, "Metadata/slice_info.config")
 
+            filament_elements = root.findall(".//filament") if plate_id is None else []
             if plate_id is not None:
-                # Find the plate element with matching index
                 for plate_elem in root.findall(".//plate"):
-                    plate_index = None
-                    for meta in plate_elem.findall("metadata"):
-                        if meta.get("key") == "index":
-                            try:
-                                plate_index = int(meta.get("value", "0"))
-                            except ValueError:
-                                pass
-                            break
-
-                    if plate_index == plate_id:
-                        for f in plate_elem.findall("filament"):
-                            filament_id = f.get("id")
-                            used_g = f.get("used_g", "0")
-                            try:
-                                used_amount = float(used_g)
-                                if filament_id:
-                                    filament_usage.append(
-                                        {
-                                            "slot_id": int(filament_id),
-                                            "used_g": used_amount,
-                                            "type": f.get("type", ""),
-                                            "color": f.get("color", ""),
-                                        }
-                                    )
-                            except (ValueError, TypeError):
-                                pass
-                        break
-            else:
-                # No plate_id specified - extract all filaments
-                for f in root.findall(".//filament"):
-                    filament_id = f.get("id")
-                    used_g = f.get("used_g", "0")
+                    meta = plate_elem.find("metadata[@key='index']")
                     try:
-                        used_amount = float(used_g)
-                        if filament_id:
-                            filament_usage.append(
-                                {
-                                    "slot_id": int(filament_id),
-                                    "used_g": used_amount,
-                                    "type": f.get("type", ""),
-                                    "color": f.get("color", ""),
-                                }
-                            )
-                    except (ValueError, TypeError):
-                        pass  # Skip filament entries with unparseable usage values
+                        plate_index = int(meta.get("value", "0")) if meta is not None else None
+                    except ValueError:
+                        continue
+                    if plate_index == plate_id:
+                        filament_elements = plate_elem.findall("filament")
+                        break
 
+            for filament in filament_elements:
+                try:
+                    slot_id = int(filament.get("id", ""))
+                    used_amount = float(filament.get("used_g", "0"))
+                except (ValueError, TypeError):
+                    continue
+                row = {
+                    "slot_id": slot_id,
+                    "used_g": used_amount,
+                    "type": filament.get("type", ""),
+                    "color": filament.get("color", ""),
+                }
+                if used_amount == 0 and slice_filament_is_used(filament, used_amount):
+                    row["slicer_used"] = True
+                filament_usage.append(row)
     except Exception:
         pass  # Return whatever usage data was collected before the error
 
@@ -1248,7 +1292,7 @@ def inject_gcode_into_3mf(
                 tmp_path = Path(tmp.name)
 
             with tmp_path.open("w+b") as raw_output:
-                output_budget = _OutputBudgetWriter(raw_output, MAX_UPLOAD_BYTES)
+                output_budget = ArchiveOutputBudgetWriter(raw_output, MAX_UPLOAD_BYTES)
                 with zipfile.ZipFile(output_budget, "w", zipfile.ZIP_DEFLATED) as zf_write:
                     for item in zf.namelist():
                         info = zf.getinfo(item)
@@ -1453,6 +1497,12 @@ def _plate_model_sources(zf: zipfile.ZipFile, object_ids: set[str]) -> tuple[set
                 parents[-1].remove(element)
             element.clear()
     return paths, painted_slots
+
+
+def extract_source_filament_slots(zf: zipfile.ZipFile, plate_id: int) -> set[int]:
+    """Find the slots a slice keeps, including the source's support material."""
+    geometry = extract_plate_extruder_set_from_3mf(zf, plate_id)
+    return geometry | extract_support_filament_slots_from_3mf(zf) if geometry else set()
 
 
 def extract_plate_extruder_set_from_3mf(zf: zipfile.ZipFile, plate_id: int) -> set[int]:

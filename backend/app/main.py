@@ -62,6 +62,7 @@ from backend.app.api.routes import (
     print_log,
     print_queue,
     printer_files,
+    printer_previews,
     printer_sensor_history,
     printers,
     projects,
@@ -122,8 +123,9 @@ from backend.app.services.bambu_ftp import (
     get_ftp_retry_settings,
     with_ftp_retry,
 )
-from backend.app.services.bambu_mqtt import PrinterState
+from backend.app.services.bambu_mqtt import BambuMQTTClient, PrinterState
 from backend.app.services.camera_light import automatic_camera_light
+from backend.app.services.drying_cycle import DryingCycleEnd
 from backend.app.services.github_backup import github_backup_service
 from backend.app.services.ha_sensor_manager import ha_sensor_manager
 from backend.app.services.homeassistant import homeassistant_service
@@ -158,6 +160,7 @@ from backend.app.services.printer_manager import (
     resolve_plate_id,
 )
 from backend.app.services.printer_status_fingerprint import machine_status_key
+from backend.app.services.queue_upload_refusal import end_upload_hold_on_reconnect
 from backend.app.services.sensor_history_settings import history_cutoff
 from backend.app.services.smart_plug_manager import smart_plug_manager
 from backend.app.services.smart_plug_selection import read_printer_energy
@@ -717,6 +720,11 @@ def _bind_active_print(printer_id, archive_id, archive_filename, filename, subta
         _active_prints[(printer_id, name)] = archive_id
 
 
+def unbind_active_print(printer_id, archive_id):
+    for key in [key for key, value in _active_prints.items() if key[0] == printer_id and value == archive_id]:
+        _active_prints.pop(key, None)
+
+
 async def _bind_and_record_print_run(db, printer, archive, filename, subtask_name, logger) -> bool:
     from backend.app.core.printer_lifecycle import lock_existing_printer
     from backend.app.services.print_log_run import record_print_run_start
@@ -730,10 +738,7 @@ async def _bind_and_record_print_run(db, printer, archive, filename, subtask_nam
             )
         await db.commit()
         for run in discarded:
-            for key in [
-                key for key, value in _active_prints.items() if key[0] == printer.id and value == run.archive_id
-            ]:
-                _active_prints.pop(key)
+            unbind_active_print(printer.id, run.archive_id)
             if run.archive_id != archive.id:
                 _print_ams_mappings.pop((printer.id, run.archive_id), None)
                 _print_plate_ids.pop((printer.id, run.archive_id), None)
@@ -1200,33 +1205,11 @@ async def on_printer_status_change(printer_id: int, state: PrinterState):
         state,
         awaiting_plate_clear=printer_manager.is_awaiting_plate_clear(printer_id),
     )
-    # Connected-edge reconciliation (#1542 follow-up). When the printer
-    # transitions disconnected → connected — which covers both PrintOps
-    # startup (no prior connection) and a mid-session MQTT reconnect — fire
-    # `reconcile_stale_active_prints` exactly once for this connection so
-    # any archive still in `status="printing"` that can't actually be
-    # running anymore (printer IDLE / different subtask / empty subtask)
-    # gets a synthesised PRINT COMPLETE. Without this, a print that
-    # finished during a disconnect window + a smart-plug power cycle
-    # leaves the .3mf on the SD card and the firmware ghost-replays it on
-    # next boot. Reconciliation runs concurrently — it must not block the
-    # WebSocket dedup / broadcast logic below, and the connected edge is
-    # marked True BEFORE the await so concurrent status updates inside
-    # the same connection don't re-trigger reconciliation.
-    #
-    # Wait for a real push_status before reconciling (#1679): MQTT
-    # `_on_connect` broadcasts `state` IMMEDIATELY after the broker accepts
-    # the connection, BEFORE `_request_push_all` round-trips. At that
-    # instant the `PrinterState` is still on construction defaults — most
-    # importantly `state.state == "unknown"` and `state.subtask_name == ""`.
-    # If reconcile spawns here, every in-flight archive falls through to
-    # the empty-subtask_name trigger and gets synthesised `aborted`, which
-    # creates a duplicate archive on the real PRINT COMPLETE and
-    # double-counts filament. Gating on `state.state ∉ ("", "unknown")`
-    # keeps the #1542 mechanism intact: once the first real push_status
-    # updates `state.state` (RUNNING / IDLE / FINISH / …), this handler
-    # fires again with the flag still False — reconcile then runs against
-    # actual evidence.
+    # Reconcile stale active prints once after each connection. Mark the edge
+    # before scheduling background work to avoid duplicate reconciliation.
+    # An initial MQTT connection notification contains construction defaults.
+    # Wait for the first real push_status before deciding a print ended (#1542,
+    # #1679), or the empty subtask can abort the run and charge filament twice.
     state_known = bool(state.state) and state.state.upper() not in ("", "UNKNOWN")
     if state.connected and state_known and not _printer_reconciled_since_connect.get(printer_id, False):
         _printer_reconciled_since_connect[printer_id] = True
@@ -1261,6 +1244,9 @@ async def on_printer_status_change(printer_id: int, state: PrinterState):
                 printer_id,
             )
             pending.cancel()
+        if prev_connected is False:
+            client = printer_manager.get_client(printer_id)
+            end_upload_hold_on_reconnect(print_scheduler, printer_id, client.ip_address if client else None)
         await _relay_printer_reconnect(printer_id)
 
     pause_eta.observe(printer_id, state, printer_manager)
@@ -1479,12 +1465,7 @@ def _is_bambu_uuid(tray_uuid: str) -> bool:
 
 
 def _slot_feeds_print(printer_id: int, ams_id: int, tray_id: int) -> bool:
-    """Is this slot the one feeding the printer right now?
-
-    ``tray_now`` names one slot for the whole printer, so on a dual-nozzle
-    machine each extruder's own fed slot is asked as well. Only meaningful
-    while a print runs; the caller checks that.
-    """
+    """Check the reported feed slot and either extruder's slot during a print."""
     status = printer_manager.get_status(printer_id)
     if status is None:
         return False
@@ -1499,12 +1480,10 @@ def _slot_feeds_print(printer_id: int, ams_id: int, tray_id: int) -> bool:
 
 
 async def _unlink_stale_assignments(printer_id: int, ams_data: list, _print_active: bool) -> None:
-    """Run inventory cleanup independently of MQTT updates for delayed removal checks."""
     logger = logging.getLogger(__name__)
 
     from backend.app.utils.color_utils import colors_similar as _colors_similar
 
-    # Auto-unlink spool assignments with stale fingerprints
     try:
         async with get_ams_assignment_lock(printer_id), async_session() as db:
             from sqlalchemy.orm import selectinload
@@ -1612,14 +1591,17 @@ async def _unlink_stale_assignments(printer_id: int, ams_data: list, _print_acti
                     ):
                         continue
                     if not fp_type.strip() and loaded and assignment.spool:
+                        client = printer_manager.get_client(printer_id)
+                        if isinstance(client, BambuMQTTClient) and (reconnect := client.local_ams_reconnect):
+                            if assignment.ams_id in range(4) and not reconnect.allows(client.state, hold_key[1:3]):
+                                continue
                         try:
-                            from backend.app.api.routes.inventory import (
-                                apply_spool_to_slot_via_mqtt,
-                            )
+                            from backend.app.api.routes.inventory import apply_spool_to_slot_via_mqtt
+                            from backend.app.services.spool_assignment_cloud import assignment_preset_user
 
                             configured = await apply_spool_to_slot_via_mqtt(
                                 db=db,
-                                current_user=None,
+                                current_user=await assignment_preset_user(db, assignment),
                                 orca_generic_fallback=False,
                                 spool=assignment.spool,
                                 printer_id=printer_id,
@@ -1653,13 +1635,14 @@ async def _unlink_stale_assignments(printer_id: int, ams_data: list, _print_acti
                             and cur_type.strip()
                             and cur_color.strip()
                         ):
-                            # Keep a usable report when a command may have been partially applied.
                             assignment.fingerprint_color, assignment.fingerprint_type = cur_color, cur_type
                         continue
 
+                    if present is True and not cur_type.strip():
+                        continue
                     if not _colors_similar(cur_color, fp_color) or cur_type.upper() != fp_type.upper():
                         if not cur_color.strip() and not cur_type.strip():
-                            if _print_active or present is True:
+                            if _print_active:
                                 continue
                             if not slot_unlink_grace.removal_confirmed(printer_id, hold_key):
                                 held.add(hold_key)
@@ -1698,7 +1681,6 @@ async def _unlink_stale_assignments(printer_id: int, ams_data: list, _print_acti
                 await db.delete(a)
             if stale:
                 logger.info("Auto-unlinked %d stale spool assignments for printer %d", len(stale), printer_id)
-            # Commit any changes (stale deletions and/or fingerprint updates)
             await db.commit()
             for ams_id, tray_id in unlinked_slots:
                 await ws_manager.broadcast(
@@ -3087,52 +3069,46 @@ async def on_print_start(printer_id: int, data: dict):
                 return
 
         try:
-            # Archive the file with status "printing"
-            service = ArchiveService(db)
-            archive = await service.archive_print(
-                printer_id=printer_id,
-                source_file=temp_path,
-                print_data={
-                    **data,
-                    "status": "printing",
-                    **({"_3mf_from_archive": reused_3mf_from} if reused_3mf_from is not None else {}),
-                },
-                subtask_id=subtask_id,
-                started_at=detected_at,
-                original_filename=downloaded_filename,
-            )
+            from backend.app.services.slicer_resend import announce_archive_start, prepare_slicer_resend
 
+            archive = None
+            if not has_expected and printer_manager.get_current_print_user(printer_id) is None:
+                archive = await prepare_slicer_resend(
+                    db,
+                    printer_id,
+                    temp_path,
+                    base_dir=app_settings.base_dir,
+                    started_at=detected_at,
+                    subtask_id=subtask_id,
+                    gcode_file=(data.get("raw_data") or {}).get("gcode_file") or filename,
+                )
+            joined = archive is not None
+            if not joined:
+                service = ArchiveService(db)
+                archive = await service.archive_print(
+                    printer_id=printer_id,
+                    source_file=temp_path,
+                    print_data={
+                        **data,
+                        "status": "printing",
+                        **({"_3mf_from_archive": reused_3mf_from} if reused_3mf_from is not None else {}),
+                    },
+                    subtask_id=subtask_id,
+                    started_at=detected_at,
+                    original_filename=downloaded_filename,
+                )
             if archive:
                 if not await _bind_and_record_print_run(db, printer, archive, filename, subtask_name, logger):
                     return
 
-                logger.info("Created archive %s for %s", archive.id, downloaded_filename)
+                logger.info("%s archive %s for %s", "Reused" if joined else "Created", archive.id, downloaded_filename)
 
                 _maybe_start_layer_timelapse(printer, printer_id, archive.id)
 
                 # Record starting energy from smart plug if available (#941: persisted column)
                 await _record_energy_start(archive, printer_id, db, context="auto-archive")
 
-                await ws_manager.send_archive_created(
-                    {
-                        "id": archive.id,
-                        "printer_id": archive.printer_id,
-                        "filename": archive.filename,
-                        "print_name": archive.print_name,
-                        "status": archive.status,
-                    }
-                )
-
-                # MQTT relay - publish archive created
-                try:
-                    await mqtt_relay.on_archive_created(
-                        archive_id=archive.id,
-                        print_name=archive.print_name,
-                        printer_name=printer.name,
-                        status=archive.status,
-                    )
-                except Exception:
-                    pass  # Don't fail if MQTT fails
+                await announce_archive_start(archive, printer.name, joined, ws_manager, mqtt_relay)
 
                 # Send notification with archive data (new archive created)
                 if not notification_sent:
@@ -3742,57 +3718,28 @@ async def on_print_complete(printer_id: int, data: dict):
         logger.info("[TIMING] %s: %.3fs elapsed", section, elapsed)
 
     logger.info("[CALLBACK] on_print_complete started for printer %s", printer_id)
+    from backend.app.services.print_completion_archive import (
+        completion_lookup_keys,
+        is_recorded_slicer_completion,
+        take_completion_run,
+    )
+
+    internal_job = await _ignore_internal_printer_job(printer_id, data, "completion")
+    if not internal_job:
+        async with async_session() as db:
+            if await is_recorded_slicer_completion(db, printer_id, data):
+                return
     completion_session, internal_job = await prepare_print_completion(
-        printer_id,
-        data,
-        logger,
-        _timelapse_baselines,
-        internal_job=await _ignore_internal_printer_job(printer_id, data, "completion"),
+        printer_id, data, logger, _timelapse_baselines, internal_job=internal_job
     )
     if internal_job:
         return
     filename = data.get("filename", "")
     subtask_name = data.get("subtask_name", "")
 
-    # Build list of possible keys to try (matching how they were registered in on_print_start)
-    possible_keys = []
-
-    # Try subtask_name variations first (most reliable for matching)
-    if subtask_name:
-        possible_keys.append((printer_id, f"{subtask_name}.3mf"))
-        possible_keys.append((printer_id, f"{subtask_name}.gcode.3mf"))
-        possible_keys.append((printer_id, subtask_name))
-
-    # Try filename variations
-    if filename:
-        # Extract just the filename if it's a path
-        fname = filename.split("/")[-1] if "/" in filename else filename
-
-        if fname.endswith(".3mf"):
-            possible_keys.append((printer_id, fname))
-        elif fname.endswith(".gcode"):
-            base_name = fname.rsplit(".", 1)[0]
-            possible_keys.append((printer_id, f"{base_name}.gcode.3mf"))
-            possible_keys.append((printer_id, f"{base_name}.3mf"))
-            possible_keys.append((printer_id, fname))
-        else:
-            possible_keys.append((printer_id, f"{fname}.gcode.3mf"))
-            possible_keys.append((printer_id, f"{fname}.3mf"))
-            possible_keys.append((printer_id, fname))
-
-        # Also try full path versions
-        if filename.endswith(".3mf"):
-            possible_keys.append((printer_id, filename))
-        elif filename.endswith(".gcode"):
-            base_name = filename.rsplit(".", 1)[0]
-            possible_keys.append((printer_id, f"{base_name}.3mf"))
-            possible_keys.append((printer_id, filename))
-        else:
-            possible_keys.append((printer_id, f"{filename}.3mf"))
-            possible_keys.append((printer_id, filename))
+    possible_keys = completion_lookup_keys(printer_id, filename, subtask_name)
 
     from backend.app.core.database import run_with_retry
-    from backend.app.services.print_completion_archive import take_completion_run
 
     async with async_session() as db:
         archive_id, active_run, previous_run = await take_completion_run(
@@ -4172,6 +4119,8 @@ async def on_print_complete(printer_id: int, data: dict):
         from backend.app.services.print_log import write_log_entry
         from backend.app.services.print_log_run import entry_of_run, project_latest_finished_run
 
+        # Printer deletion takes the printer lock before touching its archives.
+        event_printer = await db.get(Printer, printer_id, with_for_update={"read": True, "key_share": True})
         archive = await db.get(PrintArchive, archive_id, with_for_update=True)
         if archive:
             # Back-fill created_by_id on reprint (#730): reprint reuses the
@@ -4179,8 +4128,7 @@ async def on_print_complete(printer_id: int, data: dict):
             # archive that was auto-created from a printer-initiated
             # print (created_by_id=NULL) would otherwise stay unattributed
             # forever. When we have a print-session user AND the archive
-            # has no attribution yet, credit the current user. Never
-            # overwrite the original uploader.
+            # has no attribution yet, credit the current user and retain any existing uploader.
             _print_user_id = await existing_print_owner_id(db, (_print_user_info or {}).get("user_id"))
             if archive.created_by_id is None and _print_user_id is not None:
                 archive.created_by_id = _print_user_id
@@ -4246,9 +4194,8 @@ async def on_print_complete(printer_id: int, data: dict):
                 duration_unmeasured=bool(data.get("_reconciled")),
             )
             archive_status = await project_latest_finished_run(db, archive)
-            event_printer = await db.get(Printer, printer_id) if announce_run else None
             await db.commit()
-            return run, archive_status, event_printer
+            return run, archive_status, event_printer if announce_run else None
         return None, None, None
 
     completed_run_id = None
@@ -5493,9 +5440,8 @@ async def on_drying_complete(printer_id: int, ams_id: int):
     the ones with ``auto_off_after_drying`` enabled, after their
     per-plug delay. Multiple AMS units finishing close together (e.g. a
     dual-AMS dry that ends within the same MQTT push) call this once
-    per unit — the manager's ``_cancel_pending_off`` collapses
-    repeated scheduling on the same plug to one timer, so duplicate
-    fires are safe.
+    per unit. The manager's ``_cancel_pending_off`` collapses repeated
+    scheduling on the same plug to one timer.
     """
     try:
         async with async_session() as db:
@@ -5509,14 +5455,14 @@ async def on_drying_complete(printer_id: int, ams_id: int):
         )
 
 
-async def on_drying_cycle_end(printer_id: int, record):
-    from backend.app.services.spool_drying import record_drying_cycle
+async def on_drying_cycle_end(printer_id: int, record: DryingCycleEnd) -> None:
+    from backend.app.services.spool_drying import record_and_report_drying_cycle
 
-    async with async_session() as db:
-        await record_drying_cycle(db, printer_id, record)
+    printer = printer_manager.get_printer(printer_id) if record.ran_to_term else None
+    printer_name = printer.name if printer else None
+    await record_and_report_drying_cycle(async_session, notification_service, printer_id, printer_name, record)
 
 
-# Layer change callback for external camera timelapse
 async def on_layer_change(printer_id: int, layer_num: int):
     """Capture timelapse frame on layer change + first layer notification."""
     from backend.app.services.layer_timelapse import on_layer_change as tl_layer_change
@@ -5588,11 +5534,9 @@ async def lifespan(app: FastAPI):
     await init_db()
     await _load_notified_hms_faults()
     await check_pool_fits_server()
-    from backend.app.services.archive_plate_estimates import fill_archive_plate_estimates
+    from backend.app.services.slicer_resend import start_archive_indexing
 
-    spawn_background_task(
-        fill_archive_plate_estimates(async_session, app_settings.base_dir), name="archive-plate-estimates"
-    )
+    start_archive_indexing(spawn_background_task, async_session, app_settings.base_dir)
     try:
         async with async_session() as db:
             from backend.app.core.oidc_env import apply_env_oidc_provider
@@ -5781,6 +5725,9 @@ async def lifespan(app: FastAPI):
 
     # Start the print scheduler
     spawn_background_task(print_scheduler.run(), name="print-scheduler")
+    from backend.app.services.provider_print_reconciliation import provider_reconciliation
+
+    provider_reconciliation.start()
 
     # Start the smart plug scheduler for time-based on/off
     smart_plug_manager.start_scheduler()
@@ -5838,11 +5785,11 @@ async def lifespan(app: FastAPI):
 
     start_loop_watchdog()
 
-    # Initialize virtual printer manager and sync from DB
     from backend.app.services.virtual_printer import virtual_printer_manager
 
     virtual_printer_manager.set_session_factory(async_session)
     virtual_printer_manager.set_printer_manager(printer_manager)
+    virtual_printer_manager.start_recovery()
     try:
         await virtual_printer_manager.sync_from_db()
         logging.info("Virtual printer manager synced from database")
@@ -5852,6 +5799,8 @@ async def lifespan(app: FastAPI):
     yield
 
     # Shutdown
+    await provider_reconciliation.stop()
+    await printer_previews.printer_preview_monitor.close()
     slot_unlink_grace.reset()
     from backend.app.services import kprofile_drift, timelapse_jobs
 
@@ -6341,6 +6290,7 @@ app.include_router(commerce_router, prefix=app_settings.api_prefix)
 app.include_router(users.router, prefix=app_settings.api_prefix)
 app.include_router(groups.router, prefix=app_settings.api_prefix)
 app.include_router(printers.router, prefix=app_settings.api_prefix)
+app.include_router(printer_previews.router, prefix=app_settings.api_prefix)
 app.include_router(printer_files.router, prefix=app_settings.api_prefix)
 app.include_router(archives_latest.router, prefix=app_settings.api_prefix)
 app.include_router(archives.router, prefix=app_settings.api_prefix)

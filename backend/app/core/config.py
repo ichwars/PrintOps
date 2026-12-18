@@ -2,6 +2,7 @@ import logging
 import os
 import re as _re
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field
 from pydantic_settings import BaseSettings
@@ -10,7 +11,7 @@ from backend.app.core.paths import resolve_data_dir
 
 # App directory - where the application is installed (for static files)
 _app_dir = Path(__file__).resolve().parent.parent.parent.parent
-_DEFAULT_APP_VERSION = "1.2.8.5"
+_DEFAULT_APP_VERSION = "1.2.8.7"
 
 
 def _load_app_version() -> str:
@@ -163,6 +164,10 @@ class Settings(BaseSettings):
 
     # API
     api_prefix: str = "/api/v1"
+
+    # One server-configured endpoint. An empty address disables direct printing.
+    printops_brother_ql_address: str = ""
+    printops_brother_ql_media: Literal["", "DK-11209", "DK-11201", "DK-22223"] = ""
 
     # Slicer API sidecars. Defaults match the docker-compose.yml ports in the
     # orca-slicer-api fork (https://github.com/maziggy/orca-slicer-api):

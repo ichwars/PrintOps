@@ -3,9 +3,10 @@
 import json
 import logging
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from sqlalchemy import or_, select, update
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from backend.app.api.routes._spoolman_helpers import (
     BAMBU_LAST_DRIED_AT_KEY,
@@ -20,6 +21,7 @@ from backend.app.models.spoolman_slot_assignment import SpoolmanSlotAssignment
 from backend.app.services.ams_assignment_lock import get_ams_assignment_lock
 from backend.app.services.drying_cycle import DryingCycleEnd
 from backend.app.services.inventory_mode import spoolman_owns_assignments
+from backend.app.services.notification_drying import notify_drying_completion
 from backend.app.services.spoolman import (
     SpoolmanClient,
     SpoolmanClientError,
@@ -27,6 +29,9 @@ from backend.app.services.spoolman import (
     SpoolmanUnavailableError,
     get_spoolman_client,
 )
+
+if TYPE_CHECKING:
+    from backend.app.services.notification_service import NotificationService
 
 logger = logging.getLogger(__name__)
 
@@ -48,12 +53,15 @@ async def ensure_spoolman_drying_fields(client: SpoolmanClient) -> None:
 
 
 def _assignment_filter(model, timestamp, printer_id: int, cycle: DryingCycleEnd) -> tuple:
-    return (
+    conditions = (
         model.printer_id == printer_id,
         model.ams_id == cycle.ams_id,
         timestamp <= cycle.first_observed_at,
         model.tray_id.not_in(cycle.excluded_slots),
     )
+    if cycle.included_slots is not None:
+        return (*conditions, model.tray_id.in_(cycle.included_slots))
+    return conditions
 
 
 async def _stamp_native(db: AsyncSession, printer_id: int, cycle: DryingCycleEnd) -> int:
@@ -100,6 +108,8 @@ async def _stamp_spoolman(spool_ids: set[int], cycle: DryingCycleEnd) -> int:
 
 
 async def record_drying_cycle(db: AsyncSession, printer_id: int, cycle: DryingCycleEnd) -> int:
+    if cycle.included_slots == frozenset():
+        return 0
     async with get_ams_assignment_lock(printer_id):
         spoolman = await spoolman_owns_assignments(db)
         if spoolman:
@@ -119,3 +129,21 @@ async def record_drying_cycle(db: AsyncSession, printer_id: int, cycle: DryingCy
     if stamped:
         await ws_manager.broadcast({"type": "inventory_changed"})
     return stamped
+
+
+async def record_and_report_drying_cycle(
+    session_factory: async_sessionmaker[AsyncSession],
+    notifications: "NotificationService",
+    printer_id: int,
+    printer_name: str | None,
+    record: DryingCycleEnd,
+) -> None:
+    try:
+        async with session_factory() as db:
+            await record_drying_cycle(db, printer_id, record)
+    except Exception:
+        logger.exception("Failed to record drying for printer %d (AMS %d)", printer_id, record.ams_id)
+
+    if printer_name is not None:
+        async with session_factory() as db:
+            await notify_drying_completion(notifications, printer_id, printer_name, record, db)

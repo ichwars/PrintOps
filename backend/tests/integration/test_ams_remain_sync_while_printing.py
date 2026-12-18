@@ -114,6 +114,28 @@ async def test_syncs_when_idle(test_engine, db_session, printer_factory):
 
 @pytest.mark.asyncio
 @pytest.mark.integration
+@pytest.mark.parametrize(
+    ("weight_used", "loaded_as_unlocked", "expected"),
+    [(490.0, False, 500.0), (490.5, False, 490.5), (495.0, True, 495.0)],
+)
+async def test_ams_rounding_preserves_the_weight_at_update_time(
+    test_engine, db_session, printer_factory, weight_used, loaded_as_unlocked, expected
+):
+    assert (
+        await _weight_after_ams_push(
+            test_engine,
+            db_session,
+            printer_factory,
+            "IDLE",
+            weight_used=weight_used,
+            loaded_as_unlocked=loaded_as_unlocked,
+        )
+        == expected
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
 async def test_a_synced_weight_is_announced(test_engine, db_session, printer_factory):
     """WU-9: other open tabs refresh weights only on inventory_changed."""
     sent: list[str] = []

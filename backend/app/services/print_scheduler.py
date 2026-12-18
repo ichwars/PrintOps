@@ -4,8 +4,7 @@ import asyncio
 import json
 import logging
 import time
-import zipfile
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -26,9 +25,11 @@ from backend.app.models.settings import Settings
 from backend.app.models.smart_plug import SmartPlug
 from backend.app.models.spool_assignment import SpoolAssignment
 from backend.app.models.spoolman_slot_assignment import SpoolmanSlotAssignment
+from backend.app.services import plate_clear
 from backend.app.services.archive_plate_estimates import archive_run_estimate
 from backend.app.services.archive_plate_metadata import refresh_archive_plate_metadata
 from backend.app.services.automatic_drying_dispatch import check_auto_drying
+from backend.app.services.automatic_drying_presets import plan_automatic_drying, reject_duplicate_preset_keys
 from backend.app.services.automatic_drying_state import init_drying_state, start_drying, stop_drying, sync_drying_state
 from backend.app.services.bambu_ftp import (
     FtpFailureKind,
@@ -47,7 +48,7 @@ from backend.app.services.drying_ownership import claim_queue_item, reserved_pri
 from backend.app.services.filament_deficit import compute_deficit_for_queue_item, describe_filament_shortage
 from backend.app.services.filament_low_monitor import FilamentLowMonitor
 from backend.app.services.ha_sensor_manager import ha_sensor_manager
-from backend.app.services.library_dispatch_archive import archive_library_dispatch
+from backend.app.services.library_dispatch_archive import archive_library_dispatch, cleanup_consumed_library_files
 from backend.app.services.library_queue_references import (
     consume_transient_library_source,
     fail_missing_library_source,
@@ -67,9 +68,12 @@ from backend.app.services.queue_color_substitutions import find_color_substituti
 from backend.app.services.queue_dispatch_state import (
     MODEL_GATE_WAIT_REASON,
     defer_dispatch,
+    discard_aborted_upload,
     edited_since_loaded,
     fail_dispatch,
     find_ungated_printer,
+    inactive_pinned_printer_ids,
+    mark_printing_for_dispatch,
     previous_print_succeeded,
     skip_after_previous_failure,
 )
@@ -79,18 +83,44 @@ from backend.app.services.queue_filament_mapping import (
     QueueFilamentMapping,
     creator_printer_ids,
     filament_constraints,
+    fresh_forced_ams_color_hold,
 )
 from backend.app.services.queue_item_printer import drop_printer_resolved
 from backend.app.services.queue_keep_warm import QueueKeepWarm
+from backend.app.services.queue_loaded_filament import order_loaded_filament
+from backend.app.services.queue_material_policy import (
+    MATERIAL_HOLDS,
+    final_material_hold,
+    preflight_print_material,
+    set_material_hold,
+)
+from backend.app.services.queue_mixed_filament import pad_p3c_mixed_ams_mapping
 from backend.app.services.queue_model_candidates import (
     LibraryRowClaims as LibraryRowClaims,
     _candidates_for as _candidates_for,
     _ModelCandidate as _ModelCandidate,
     _sliced_for_model as _sliced_for_model,
+    dispatch_mapping,
+    h3c_mapping_nozzle_error,
+    h3c_preflight_nozzle_error,
     known_nozzle_mismatch,
+    scoped_model_printer_query,
 )
 from backend.app.services.queue_print_attribution import QueuePrintAttribution
-from backend.app.services.queue_upload_refusal import asks_nothing_new, hold_reason, requeue_refused_upload
+from backend.app.services.queue_printer_power import power_on_and_wait
+from backend.app.services.queue_source_metadata import effective_dispatch_plate_id
+from backend.app.services.queue_spool_selection import (
+    PINNED_SPOOL_UNAVAILABLE,
+    has_selected_spools,
+    identify_queue_spools,
+    queue_spool_ids,
+)
+from backend.app.services.queue_upload_refusal import (
+    active_upload_holds,
+    asks_nothing_new,
+    hold_reason,
+    requeue_refused_upload,
+)
 from backend.app.services.scheduled_drying import scheduled_drying
 from backend.app.services.smart_plug_manager import smart_plug_manager
 from backend.app.services.smart_plug_selection import (
@@ -100,9 +130,9 @@ from backend.app.services.smart_plug_selection import (
 )
 from backend.app.services.spoolman_sku_reconciliation import SpoolmanSkuReconciler
 from backend.app.services.stock_alert_monitor import StockAlertMonitor
+from backend.app.utils.color_utils import forced_colors_match, perceptual_color_distance
 from backend.app.utils.filename import InvalidFilenameError, derive_remote_filename, validate_print_filename
 from backend.app.utils.printer_models import is_gcode_compatible, normalize_printer_model, normalize_printer_model_id
-from backend.app.utils.threemf_tools import default_plate_number
 
 logger = logging.getLogger(__name__)
 
@@ -134,26 +164,6 @@ UPLOAD_FAILURE_BACKOFF_MAX_SECONDS = 3600
 def _upload_backoff_seconds(refusals: int) -> int:
     # Clamp the exponent before computing it, even during very long outages.
     return min(UPLOAD_FAILURE_BACKOFF_SECONDS * 2 ** min(max(refusals - 1, 0), 4), UPLOAD_FAILURE_BACKOFF_MAX_SECONDS)
-
-
-def _effective_plate_id(explicit_plate_id: int | None, file_path: Path) -> int:
-    """Resolve one plate for injection, usage registration and dispatch.
-
-    A positive explicit selection wins even if absent from the archive;
-    redirecting it would print an unrequested model. Unset/non-positive IDs
-    use the archive's default G-code number because a lone exported plate can
-    retain e.g. ``plate_2.gcode``. Unreadable or unnumbered files retain the
-    existing plate-1 fallback.
-    """
-    if explicit_plate_id is not None and explicit_plate_id > 0:
-        return explicit_plate_id
-    try:
-        with zipfile.ZipFile(file_path) as zf:
-            resolved = default_plate_number(zf.namelist())
-    except (OSError, zipfile.BadZipFile) as exc:
-        logger.warning("Dispatch plate: cannot read %s (%s); falling back to plate 1", file_path, exc)
-        return 1
-    return resolved if resolved is not None else 1
 
 
 def _wear_order(printer: Printer) -> tuple[float, int]:
@@ -488,6 +498,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
             )
             .where(
                 PrintQueueItem.status == "pending",
+                PrintQueueItem.raw_gcode_binding.is_(None),
                 PrintQueueItem.dispatching_at.is_(None),
                 ~PrintQueueItem.batch.has(PrintBatch.status == "cancelled"),
             )
@@ -549,6 +560,15 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
 
         return busy_printers
 
+    async def _home_assistant_interlocks(self, db: AsyncSession) -> dict[int, str]:
+        # Hold only printers whose configured Home Assistant sensors reported
+        # an alert. If Home Assistant is down, allow dispatch (#1148).
+        try:
+            return await ha_sensor_manager.blocked_printers(db)
+        except Exception as exc:
+            logger.warning("Home Assistant interlock check failed: %s", exc)
+            return {}
+
     async def check_queue(self) -> bool:
         """Check for prints ready to start.
 
@@ -560,13 +580,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
             items, sjf_enabled = await self._pending_queue_items(db)
             self._reset_filament_pass(items)
 
-            # Read plate-clear setting once per queue check. Default MUST be
-            # False to match the schema (SettingsSchema.require_plate_clear
-            # defaults False) and the frontend (toggle + card badge both treat a
-            # missing value as off). When no settings row exists, a True default
-            # here re-enabled the plate-clear gate the UI showed as disabled,
-            # blocking dispatch to FINISH-state printers forever with no UI path
-            # to clear it (#1865).
+            # Match the schema and UI when no global plate-clear setting is stored (#1865).
             require_plate_clear = await self._get_bool_setting(db, "require_plate_clear", default=False)
 
             if not items:
@@ -586,48 +600,29 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
 
             busy_printers = await self._busy_printers_for_pass(db)
 
-            now_mono = time.monotonic()
-            upload_held: dict[int, str] = {}
-            for printer_id, retry_at in list(self._upload_backoff.items()):
-                if now_mono >= retry_at:
-                    del self._upload_backoff[printer_id]
-                else:
-                    printer = await self._get_printer(db, printer_id)
-                    label = printer.name if printer else f"Printer {printer_id}"
-                    upload_held[printer_id] = hold_reason(label, self._upload_refusal_kind.get(printer_id))
+            upload_held = await active_upload_holds(self, db)
 
-            # Printers held by a Home Assistant sensor interlock (#1148) — an
-            # enclosure door left open, say. The fixed-printer branch turns
-            # this into a waiting_reason the user can act on; the model-based
-            # branch hides these printers from the matcher so an "Any <model>"
-            # job runs on a sibling instead of queueing behind the held one.
-            #
-            # Deliberately NOT merged into busy_printers, even though that set
-            # already means "unavailable this pass". _check_auto_drying reads
-            # it as "is currently printing" and would put an idle-but-held
-            # printer down the mid-print drying path, which caps the drying
-            # temperature and skips the queue-only gating. A held printer is
-            # idle; it should dry exactly as it did before.
-            #
-            # Only sensors we actually read and found alerting appear here; see
-            # ha_sensor_manager.blocked_printers. A Home Assistant that is down
-            # holds nothing.
-            interlocked: dict[int, str] = {}
-            try:
-                interlocked = await ha_sensor_manager.blocked_printers(db)
-            except Exception as e:
-                # Never let the interlock stop the queue running. A broken
-                # lookup means no holds, not no dispatches.
-                logger.warning("Home Assistant interlock check failed: %s", e)
-                interlocked = {}
-
+            # Keep sensor holds separate from busy printers because auto-drying
+            # uses busy_printers to determine whether a printer is printing.
+            interlocked = await self._home_assistant_interlocks(db)
             drying_held = await drying_holds(self, db, printer_manager)
             skip_reasons: dict[str, int] = {}
             dispatch_ids: list[int] = []
             library_rows = LibraryRowClaims()
 
+            inactive_pinned = await inactive_pinned_printer_ids(db, items)
+            unavailable = busy_printers | interlocked.keys() | upload_held.keys() | drying_held | inactive_pinned
+            items = await order_loaded_filament(
+                self, db, printer_manager, items, unavailable, require_plate_clear, shortest_first=sjf_enabled
+            )
+
             model_wake_attempted = False
             for item in await batch_dispatch_candidates(db, items):
+                if item.printer_id in inactive_pinned:
+                    skip_reasons["maintenance"] = skip_reasons.get("maintenance", 0) + 1
+                    continue
+
+                # Check scheduled time first (scheduled_time is stored in UTC from ISO string)
                 if item.scheduled_time:
                     sched = item.scheduled_time
                     if sched.tzinfo is None:
@@ -654,21 +649,13 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
                             await db.commit()
                         skip_reasons["upload_backoff"] = skip_reasons.get("upload_backoff", 0) + 1
                         continue
-                    # Held by a sensor interlock (#1148). Checked before the
-                    # busy_printers test that would otherwise swallow it
-                    # silently — "waiting for a printer" and "waiting for you
-                    # to shut the enclosure" need to read differently, and only
-                    # one of them is something the user can fix.
-                    #
-                    # The interlock is the only thing that writes a
-                    # waiting_reason on this branch — the model-based branch
-                    # nulls it at the moment it assigns a printer — so any
-                    # reason still standing once the hold lifts is stale and is
-                    # cleared here. Doing it at dispatch instead would leave a
-                    # shut door reading "Waiting on Enclosure Door" for as long
-                    # as the printer stayed busy with something else.
+                    # Expose sensor holds before the busy check and clear them when lifted.
                     interlock_reason = interlocked.get(item.printer_id)
-                    reason = f"Waiting on {interlock_reason}" if interlock_reason else None
+                    reason = (
+                        f"Waiting on {interlock_reason}"
+                        if interlock_reason
+                        else (item.waiting_reason if item.waiting_reason in MATERIAL_HOLDS else None)
+                    )
                     if item.waiting_reason != reason:
                         item.waiting_reason = reason
                         await db.commit()
@@ -894,7 +881,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
                             job_name = await self._get_job_name(db, item)
                             await notification_service.on_queue_job_waiting(
                                 job_name=job_name,
-                                target_model=_candidate_model_label(candidates) or item.target_model,
+                                target_model=_candidate_model_label(candidates) or item.target_model or "",
                                 waiting_reason=waiting_reason,
                                 db=db,
                             )
@@ -909,7 +896,8 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
 
                         # Assign printer and start - clear waiting reason
                         item.printer_id = printer_id
-                        item.waiting_reason = None
+                        if item.waiting_reason not in MATERIAL_HOLDS:
+                            item.waiting_reason = None
                         logger.info("Model-based assignment: queue item %s assigned to printer %s", item.id, printer_id)
 
                         # Send assignment notification
@@ -919,7 +907,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
                             job_name=job_name,
                             printer_id=printer_id,
                             printer_name=printer.name if printer else "Unknown",
-                            target_model=item.target_model,
+                            target_model=item.target_model or (printer.model if printer else "") or "",
                             db=db,
                         )
 
@@ -1059,7 +1047,9 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
             if required is not None:
                 printers.sort(key=lambda p: known_nozzle_mismatch(required, printer_manager.get_status(p.id), model))
             for printer in printers:
-                if printer_manager.is_connected(printer.id) or (require_plate_clear and printer.awaiting_plate_clear):
+                if printer_manager.is_connected(printer.id) or (
+                    plate_clear.applies(printer.id, require_plate_clear) and printer.awaiting_plate_clear
+                ):
                     continue
                 # Only the next, connected match can verify the loaded filament, colour and quantity.
                 if item.require_previous_success and not await self._check_previous_success(
@@ -1101,19 +1091,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
         """
         # Normalize model name and use case-insensitive matching
         normalized_model = normalize_printer_model(model) or model
-        query = (
-            select(Printer)
-            .where(func.lower(Printer.model) == normalized_model.lower())
-            .where(Printer.is_active == True)  # noqa: E712
-        )
-
-        # Add location filter if specified
-        if target_location:
-            query = query.where(Printer.location == target_location)
-
-        if allowed_printer_ids is not None:
-            query = query.where(Printer.id.in_(allowed_printer_ids))
-
+        query = scoped_model_printer_query(normalized_model, target_location, allowed_printer_ids)
         result = await db.execute(query)
         printers = sorted(result.scalars().all(), key=_wear_order)
 
@@ -1298,7 +1276,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
 
         Each entry in ``force_overrides`` must have ``type`` and ``color`` fields and is expected
         to carry ``force_color_match: True``.  The printer must have **every** such slot loaded
-        with an exact type+color match.
+        with the requested type and a perceptually equivalent color.
 
         When both the override and a candidate tray carry a ``tray_info_idx``, they must also
         match on it: Bambu reports every PLA variant as ``tray_type == "PLA"``, so the
@@ -1348,7 +1326,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
                 for i, (t_type, t_color, t_idx) in enumerate(loaded)
                 if i not in taken
                 and t_type == o_type
-                and t_color == o_color
+                and forced_colors_match(t_color, o_color)
                 and (not o_idx or not t_idx or o_idx == t_idx)
             ]
             pick = next((i for i in fits if o_idx and loaded[i][2] == o_idx), fits[0] if fits else None)
@@ -1494,18 +1472,12 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
         Returns:
             AMS mapping array or None if no mapping needed/possible
         """
-        # Get printer status
         status = printer_manager.get_status(printer_id)
         if not status:
             logger.warning("Cannot compute AMS mapping: printer %s status unavailable", printer_id)
             return None
 
-        # Filament Track Switch (FTS): when installed it routes any AMS slot to
-        # either extruder, so the per-nozzle hard filter below must NOT apply.
-        # Otherwise a print on one nozzle can't use a spool physically loaded in
-        # an AMS on the *other* nozzle, and the matcher falls through to a
-        # same-type wrong-colour spool on the target nozzle — the H2C + FTS
-        # wrong-filament bug (#2186). Mirrors the frontend skip added for #1162.
+        # FTS can route a slot to either extruder, including the other side (#2186).
         fts_installed = bool(getattr(getattr(status, "fila_switch", None), "installed", False))
 
         # Get filament requirements from source file
@@ -1536,7 +1508,6 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
             if not filament_reqs:
                 return None
 
-        # Build loaded filaments from printer status
         loaded_filaments = self._build_loaded_filaments(status)
         if reserved_trays:
             loaded_filaments = [f for f in loaded_filaments if f["global_tray_id"] not in reserved_trays]
@@ -1544,28 +1515,23 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
             logger.debug("No filaments loaded on printer %s", printer_id)
             return None
 
-        # Check if user prefers lowest remaining filament when multiple spools match
+        if selected := queue_spool_ids(item.filament_overrides):
+            by_tray = await identify_queue_spools(db, status, loaded_filaments, selected)
+            loaded_filaments = [
+                {**tray, "inventory_spool_id": by_tray.get(tray["global_tray_id"])} for tray in loaded_filaments
+            ]
         prefer_lowest = await self._get_bool_setting(db, "prefer_lowest_filament")
 
-        # Gate prefer_lowest on the printer's AMS Filament Backup state (#1766).
-        # Without backup, the printer will not switch to a second spool when the
-        # picked one runs out — so sorting toward the lowest leaves the print
-        # at risk of running dry mid-job. None (unknown / A1 family) preserves
-        # today's behaviour intentionally.
+        # Prefer low stock only if backup is available or its state is unknown (#1766).
         if prefer_lowest and status.ams_filament_backup is False:
             logger.info("[prefer-lowest] skipped (AMS Backup OFF on printer %s)", printer_id)
             prefer_lowest = False
 
-        # When the preference is on, surface PrintOps's inventory-side
-        # remaining for each slot that's bound to a tracked spool, so the
-        # sort beats the MQTT-only blind spot (#1508). Skip the lookup
-        # entirely when the preference is off — no behaviour change for
-        # users who haven't opted in.
+        # Use inventory weights when lower-stock preference is active (#1508).
         inventory_remain_overrides: dict[int, float] | None = None
         if prefer_lowest:
             inventory_remain_overrides = await self._build_inventory_remain_overrides(db, printer_id, loaded_filaments)
 
-        # Compute mapping: match required filaments to available slots
         return self._match_filaments_to_slots(
             filament_reqs, loaded_filaments, prefer_lowest, inventory_remain_overrides, fts_installed
         )
@@ -1786,204 +1752,77 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
         inventory_remain_overrides: dict[int, float] | None = None,
         fts_installed: bool = False,
     ) -> list[int] | None:
-        """Match required filaments to loaded filaments and build AMS mapping.
-
-        Priority: unique tray_info_idx match > exact color match > similar color match > type-only match
-
-        The tray_info_idx is a filament type identifier stored in the 3MF file when the user
-        slices (e.g., "GFA00" for generic PLA, "P4d64437" for custom presets). If the same
-        tray_info_idx appears in only ONE available tray, we use that tray. If multiple trays
-        have the same tray_info_idx (e.g., two spools of generic PLA), we fall back to color
-        matching among those trays.
-
-        Args:
-            required: List of required filaments with slot_id, type, color, tray_info_idx
-            loaded: List of loaded filaments with type, color, tray_info_idx, global_tray_id
-
-        Returns:
-            AMS mapping array (position = slot_id - 1, value = global_tray_id or -1)
-        """
+        """Assign compatible color matches before borrowing trays for fallback colors."""
         if not required:
             return None
 
-        # Track used trays to avoid duplicate assignment
         used_tray_ids: set[int] = set()
         comparisons = []
-
-        for req in sorted(
-            required,
-            key=lambda r: (
-                not r.get("force_color_match"),
-                bool(r.get("force_color_match")) and not r.get("tray_info_idx"),
-            ),
-        ):
-            req_type = (req.get("type") or "").upper()
-            req_color = req.get("color", "")
-            req_tray_info_idx = req.get("tray_info_idx", "")
-
-            # Find best match: unique tray_info_idx > exact color > similar color > type-only
-            idx_match = None
-            exact_match = None
-            similar_match = None
-            type_only_match = None
-
-            # Get available trays (not already used)
-            available = [f for f in loaded if f["global_tray_id"] not in used_tray_ids]
-
-            # Nozzle-aware filtering: restrict to trays on the correct nozzle.
-            # Hard filter — cross-nozzle assignment causes print failures
-            # ("position of left hotend is abnormal"), so never fall back.
-            # Skipped when an FTS is installed: it routes any AMS slot to either
-            # extruder, so restricting to one nozzle would wrongly exclude the
-            # correct spool sitting in the other nozzle's AMS (#2186).
-            req_nozzle_id = req.get("nozzle_id")
-            if req_nozzle_id is not None and not fts_installed:
-                available = [f for f in available if f.get("extruder_id") == req_nozzle_id]
-
-            # Sort by remaining filament (ascending) so lowest-remain spool wins .find().
-            # Inventory-tracked spools sort before MQTT-only ones (#1508); see
-            # _prefer_lowest_sort_key for the full rationale.
+        pending = [
+            (requirement, False)
+            for requirement in sorted(
+                required,
+                key=lambda r: (
+                    not r.get("inventory_spool_id"),
+                    not r.get("force_color_match"),
+                    bool(r.get("force_color_match")) and not r.get("tray_info_idx"),
+                ),
+            )
+        ]
+        for requirement, fallback_pass in pending:
+            required_type = _canonical_filament_type(requirement.get("type") or "")
+            color = requirement.get("color")
+            preset = requirement.get("tray_info_idx")
+            nozzle = requirement.get("nozzle_id")
+            forced = bool(requirement.get("force_color_match"))
+            available = [
+                tray
+                for tray in loaded
+                if tray["global_tray_id"] not in used_tray_ids
+                and _canonical_filament_type(tray.get("type") or "") == required_type
+                and (nozzle is None or fts_installed or tray.get("extruder_id") == nozzle)
+                and (
+                    not requirement.get("inventory_spool_id")
+                    or requirement["inventory_spool_id"] == tray.get("inventory_spool_id")
+                )
+            ]
             if prefer_lowest:
-                available.sort(key=lambda f: self._prefer_lowest_sort_key(f, inventory_remain_overrides))
-                # INFO-level decision trace for "Prefer Lowest Filament" #1766.
-                # One line per filament req so a bug report can be diagnosed
-                # without enabling debug logging: shows what the matcher saw
-                # (req shape + sorted candidate trays with their remain values
-                # and any inventory override that was applied). Mirrored by
-                # the picked-match log at the bottom of the loop.
-                logger.info(
-                    "[prefer-lowest] req slot=%s type=%r color=%r tii=%r nozzle=%s; available (sorted lowest-first): %s",
-                    req.get("slot_id"),
-                    req_type,
-                    req_color,
-                    req_tray_info_idx,
-                    req_nozzle_id,
-                    [
-                        {
-                            "gtid": f.get("global_tray_id"),
-                            "type": f.get("type"),
-                            "color": f.get("color"),
-                            "tii": f.get("tray_info_idx"),
-                            "remain": f.get("remain"),
-                            "inv_g": (
-                                inventory_remain_overrides.get(f.get("global_tray_id"))
-                                if inventory_remain_overrides
-                                else None
-                            ),
-                        }
-                        for f in available
-                    ],
-                )
+                available.sort(key=lambda tray: self._prefer_lowest_sort_key(tray, inventory_remain_overrides))
 
-            # A forced slot takes only what `_get_missing_force_color_slots`
-            # accepts: same type, exact colour, and the same variant when both
-            # sides name one -- preferring the tray that does. Nothing looser:
-            # the model-based path holds a job the printer cannot satisfy this
-            # way, and a printer-pinned job fell through to type_only and
-            # printed in whatever colour came first (#3280).
-            forced = bool(req.get("force_color_match"))
-            if forced:
-                want_type = _canonical_filament_type(req_type)
-                want_color = self._normalize_color_for_compare(req_color)
-                candidates = [
-                    f
-                    for f in available
-                    if _canonical_filament_type((f.get("type") or "").upper()) == want_type
-                    and self._normalize_color_for_compare(f.get("color", "")) == want_color
-                    and (
-                        not req_tray_info_idx
-                        or not f.get("tray_info_idx")
-                        or f.get("tray_info_idx") == req_tray_info_idx
-                    )
-                ]
-                exact_match = next(
-                    (f for f in candidates if req_tray_info_idx and f.get("tray_info_idx") == req_tray_info_idx),
-                    candidates[0] if candidates else None,
-                )
-
-            # Check if tray_info_idx is unique among available trays
-            if req_tray_info_idx and not forced:
-                idx_matches = [f for f in available if f.get("tray_info_idx") == req_tray_info_idx]
-                if len(idx_matches) == 1:
-                    # Unique tray_info_idx - use it as definitive match
-                    idx_match = idx_matches[0]
-                    logger.debug(
-                        f"Matched filament slot {req.get('slot_id')} by unique tray_info_idx={req_tray_info_idx} "
-                        f"-> tray {idx_match['global_tray_id']}"
-                    )
-                elif len(idx_matches) > 1:
-                    # Multiple trays with same tray_info_idx - use color matching among them
-                    logger.debug(
-                        f"Non-unique tray_info_idx={req_tray_info_idx} found in {len(idx_matches)} trays, "
-                        f"using color matching among trays: {[f['global_tray_id'] for f in idx_matches]}"
-                    )
-                    if prefer_lowest:
-                        idx_matches.sort(key=lambda f: self._prefer_lowest_sort_key(f, inventory_remain_overrides))
-                    # Use color matching within this subset
-                    for f in idx_matches:
-                        f_color = f.get("color", "")
-                        if self._normalize_color_for_compare(f_color) == self._normalize_color_for_compare(req_color):
-                            if not exact_match:
-                                exact_match = f
-                        elif self._colors_are_similar(f_color, req_color):
-                            if not similar_match:
-                                similar_match = f
-                        elif not type_only_match:
-                            type_only_match = f
-
-            # If no idx_match yet, do standard type/color matching on all available trays
-            if not forced and not idx_match and not exact_match and not similar_match and not type_only_match:
-                for f in available:
-                    f_type = (f.get("type") or "").upper()
-                    if _canonical_filament_type(f_type) != _canonical_filament_type(req_type):
+            ranked: list[tuple[int, float, dict]] = []
+            for tray in available:
+                tray_color = tray.get("color")
+                tray_preset = tray.get("tray_info_idx")
+                preset_matches = bool(preset and preset == tray_preset)
+                exact = self._normalize_color_for_compare(color) == self._normalize_color_for_compare(tray_color)
+                if forced:
+                    if (preset and tray_preset and not preset_matches) or not forced_colors_match(color, tray_color):
                         continue
-
-                    # Type matches - check color
-                    f_color = f.get("color", "")
-                    if self._normalize_color_for_compare(f_color) == self._normalize_color_for_compare(req_color):
-                        if not exact_match:
-                            exact_match = f
-                    elif self._colors_are_similar(f_color, req_color):
-                        if not similar_match:
-                            similar_match = f
-                    elif not type_only_match:
-                        type_only_match = f
-
-            match = idx_match or exact_match or similar_match or type_only_match
-            if match:
-                used_tray_ids.add(match["global_tray_id"])
-                comparisons.append({"slot_id": req.get("slot_id", 0), "global_tray_id": match["global_tray_id"]})
-            else:
-                comparisons.append({"slot_id": req.get("slot_id", 0), "global_tray_id": -1})
-            if prefer_lowest:
-                # Pair with the "available (sorted)" log above so the reporter
-                # bundle shows BOTH what the matcher saw AND which match bucket
-                # won — fast triage when "Prefer Lowest Filament" picks the
-                # wrong slot (#1766).
-                if match:
-                    bucket = (
-                        "idx"
-                        if idx_match is not None
-                        else "exact_color"
-                        if exact_match is not None
-                        else "similar_color"
-                        if similar_match is not None
-                        else "type_only"
-                    )
-                    logger.info(
-                        "[prefer-lowest] picked gtid=%s via %s for req slot=%s",
-                        match["global_tray_id"],
-                        bucket,
-                        req.get("slot_id"),
-                    )
+                    priority = 0 if preset_matches else 1
+                elif preset_matches and (not color or exact or self._colors_are_similar(color, tray_color)):
+                    priority = 0
+                elif exact:
+                    priority = 1
+                elif self._colors_are_similar(color, tray_color):
+                    priority = 2
                 else:
-                    logger.info(
-                        "[prefer-lowest] NO MATCH for req slot=%s (type=%r color=%r tii=%r)",
-                        req.get("slot_id"),
-                        req_type,
-                        req_color,
-                        req_tray_info_idx,
-                    )
+                    priority = 3 if preset_matches else 4
+                distance = (perceptual_color_distance(color, tray_color) or 0.0) if forced else 0.0
+                ranked.append((priority, distance, tray))
+
+            choice = min(ranked, key=lambda entry: (entry[0], entry[1]), default=None)
+            if choice is not None and choice[0] >= 3 and not fallback_pass:
+                pending.append((requirement, True))
+                continue
+
+            slot_id = requirement.get("slot_id", 0)
+            tray_id = -1
+            if choice is not None:
+                tray_id = choice[2]["global_tray_id"]
+                used_tray_ids.add(tray_id)
+            comparisons.append({"slot_id": slot_id, "global_tray_id": tray_id})
+            if prefer_lowest:
+                logger.info("[prefer-lowest] slot=%s candidates=%s picked=%s", slot_id, available, tray_id)
 
         # Build mapping array
         if not comparisons:
@@ -2081,7 +1920,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
         # job — even if the printer currently reports IDLE. After Auto Off cycles the
         # printer, it boots back into IDLE with no memory of the previous finish; without
         # the persisted awaiting flag we'd bypass the confirmation prompt (#961).
-        if require_plate_clear and printer_manager.is_awaiting_plate_clear(printer_id):
+        if plate_clear.applies(printer_id, require_plate_clear) and printer_manager.is_awaiting_plate_clear(printer_id):
             logger.debug(
                 "Printer %d: not idle — awaiting plate-clear acknowledgment (state=%s)",
                 printer_id,
@@ -2122,13 +1961,13 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
                 pass
         return default
 
-    async def _get_drying_presets(self, db: AsyncSession) -> dict[str, dict[str, int]]:
+    async def _get_drying_presets(self, db: AsyncSession) -> Mapping[str, object]:
         """Get drying presets (user-configured or built-in defaults)."""
         result = await db.execute(select(Settings).where(Settings.key == "drying_presets"))
         setting = result.scalar_one_or_none()
         if setting and setting.value:
             try:
-                presets = json.loads(setting.value)
+                presets = json.loads(setting.value, object_pairs_hook=reject_duplicate_preset_keys)
                 if isinstance(presets, dict) and presets:
                     return presets
             except json.JSONDecodeError:
@@ -2187,43 +2026,9 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
         return min(candidates)
 
     def _get_conservative_drying_params(
-        self, trays: list[dict], module_type: str, presets: dict[str, dict[str, int]]
+        self, trays: list[dict], module_type: str, presets: Mapping[str, object]
     ) -> tuple[int, int, str] | None:
-        """Get the most conservative drying params for mixed filament types in an AMS unit.
-
-        Returns (temp, duration_hours, filament_type) or None if no drying-eligible filaments.
-        """
-        temp_key = module_type if module_type in ("n3f", "n3s") else "n3f"
-        hours_key = f"{temp_key}_hours"
-
-        min_temp = None
-        max_hours = None
-        filament_type = ""
-
-        for tray in trays:
-            tray_type = tray.get("tray_type", "")
-            if not tray_type:
-                continue
-            # Normalize filament type for preset lookup (e.g., "PLA Basic" -> "PLA")
-            base_type = tray_type.split()[0].upper()
-            preset = presets.get(base_type)
-            if not preset:
-                continue
-
-            temp = preset.get(temp_key, 55)
-            hours = preset.get(hours_key, 12)
-
-            # Conservative: lowest temp, longest duration
-            if min_temp is None or temp < min_temp:
-                min_temp = temp
-            if max_hours is None or hours > max_hours:
-                max_hours = hours
-            if not filament_type:
-                filament_type = base_type
-
-        if min_temp is None:
-            return None
-        return (min_temp, max_hours or 12, filament_type)
+        return plan_automatic_drying(trays, module_type, presets, self.DEFAULT_DRYING_PRESETS)
 
     async def _check_auto_drying(
         self,
@@ -2278,63 +2083,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
         await preheat_and_soak(self, db, item, printer, archive, printer_manager, get_ftp_retry_settings)
 
     async def _power_on_and_wait(self, plug: SmartPlug, printer_id: int, db: AsyncSession) -> bool:
-        """Turn on smart plug and wait for printer to connect.
-
-        Returns True if printer connected successfully within timeout.
-        """
-        # Get the appropriate service for the plug type (Tasmota or Home Assistant)
-        service = await smart_plug_manager.get_service_for_plug(plug, db)
-
-        # Check current plug state
-        status = await service.get_status(plug)
-        if not status.get("reachable"):
-            logger.warning("Smart plug '%s' is not reachable", plug.name)
-            return False
-
-        switched = status.get("state") != "ON"
-        if switched:
-            if not await smart_plug_manager.turn_on_plug(plug, db, service=service):
-                logger.warning("Failed to turn on smart plug '%s'", plug.name)
-                return False
-            logger.info("Powered on smart plug '%s' for printer %s", plug.name, printer_id)
-
-        # Get printer from database for connection
-        result = await db.execute(select(Printer).where(Printer.id == printer_id))
-        printer = result.scalar_one_or_none()
-        if not printer:
-            logger.error("Printer %s not found in database", printer_id)
-            return False
-
-        # Release the connection and read snapshot before the long boot wait.
-        await db.commit()
-        if switched:
-            await smart_plug_manager.on_plug_switched(plug, True, db, automatic=True)
-
-        # Wait for printer to boot (give it some time before trying to connect)
-        logger.info("Waiting 30s for printer %s to boot...", printer_id)
-        await asyncio.sleep(30)
-
-        # Try to connect to the printer periodically
-        elapsed = 30  # Already waited 30s
-        while elapsed < self._power_on_wait_time:
-            # Try to connect
-            logger.info("Attempting to connect to printer %s...", printer_id)
-            try:
-                connected = await printer_manager.connect_printer(printer)
-                if connected:
-                    logger.info("Printer %s connected after %ss", printer_id, elapsed)
-                    # Give it a moment to stabilize and get status
-                    await asyncio.sleep(5)
-                    return True
-            except Exception as e:
-                logger.debug("Connection attempt failed: %s", e)
-
-            await asyncio.sleep(self._power_on_check_interval)
-            elapsed += self._power_on_check_interval
-            logger.debug("Waiting for printer %s to connect... (%ss)", printer_id, elapsed)
-
-        logger.warning("Printer %s did not connect within %ss after power on", printer_id, self._power_on_wait_time)
-        return False
+        return await power_on_and_wait(db, plug, printer_id, self._power_on_wait_time, self._power_on_check_interval)
 
     async def _skip_after_previous_failure(self, db, item, printer_id) -> bool:
         return await skip_after_previous_failure(self, db, item, printer_id)
@@ -2496,6 +2245,10 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
             await self._power_off_if_needed(db, item)
             return
 
+        if not printer.is_active:
+            logger.info("Queue item %s: Printer %s is inactive, deferring dispatch", item.id, item.printer_id)
+            return
+
         # Check printer is connected
         if not printer_manager.is_connected(item.printer_id):
             if not await self._fail_dispatch(db, item, "Printer not connected"):
@@ -2544,6 +2297,9 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
 
             file_path = settings.base_dir / archive.file_path
             filename = archive.filename
+            if filename.lower().endswith(".gcode") or file_path.suffix.lower() == ".gcode":
+                await self._fail_dispatch(db, item, "Raw G-code cannot use Bambu dispatch.")
+                return
 
         elif item.library_file_id:
             # Print from library file (file manager)
@@ -2557,6 +2313,9 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
             lib_path = Path(library_file.file_path)
             file_path = lib_path if lib_path.is_absolute() else settings.base_dir / library_file.file_path
             filename = library_file.filename
+            if filename.lower().endswith(".gcode") or file_path.suffix.lower() == ".gcode":
+                await self._fail_dispatch(db, item, "Raw G-code cannot use Bambu dispatch.")
+                return
 
             # Create archive from library file so usage tracking has access to the 3MF
             queue_item_id = item.id
@@ -2813,6 +2572,12 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
         if preheat_ownership.blocks_power_off(item.printer_id) and not preheat_ownership.can_adopt(item):
             logger.info("Queue item %s deferred: printer has unresolved preheat ownership", item.id)
             return
+        if nozzle_error := await h3c_preflight_nozzle_error(db, item, printer_manager):
+            if not await edited_since_loaded(db, item):
+                await self._fail_dispatch(db, item, nozzle_error)
+            return
+        if await preflight_print_material(db, item, printer_manager):
+            return
         await stop_drying_before_print(self, db, printer_manager, item.printer_id)
         try:
             async with preheat_ownership.dispatch(item, printer_manager, db):
@@ -2820,18 +2585,6 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
         finally:
             self._rollback_unconfirmed_expected_print(queue_item_id)
             self._rollback_unconfirmed_print_user(queue_item_id)
-
-    @staticmethod
-    def _parse_dispatch_mapping(item):
-        # Parse AMS mapping if stored
-        ams_mapping = None
-        if item.ams_mapping:
-            try:
-                ams_mapping = json.loads(item.ams_mapping)
-            except json.JSONDecodeError:
-                logger.warning("Queue item %s: Invalid AMS mapping JSON, ignoring", item.id)
-
-        return ams_mapping
 
     def _dispatch_color_substitutions(self, item, source_path, plate_id, mapping, status) -> str | None:
         if item.use_ams is False or not isinstance(mapping, list) or not mapping or status is None:
@@ -2849,20 +2602,6 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
             logger.debug("Could not describe colour substitutions for queue item %s", item.id, exc_info=True)
             return None
         return json.dumps(changes) if changes else None
-
-    async def _mark_printing_for_dispatch(
-        self, db: AsyncSession, item: PrintQueueItem, color_substitutions: str | None
-    ) -> datetime | None:
-        """Persist before MQTT and let a concurrent cancellation win."""
-        started_at = datetime.now(timezone.utc)
-        result = await db.execute(
-            update(PrintQueueItem)
-            .where(PrintQueueItem.id == item.id)
-            .where(PrintQueueItem.status == "pending", PrintQueueItem.manual_start == item.manual_start)
-            .values(status="printing", started_at=started_at, color_substitutions=color_substitutions)
-        )
-        await db.commit()
-        return started_at if result.rowcount else None
 
     async def _start_print_owned(self, db: AsyncSession, item: PrintQueueItem):
         """Upload file and start print for a queue item.
@@ -2886,15 +2625,14 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
 
         # Resolve against the original file before injection/upload replaces or
         # removes the temporary path. All dispatch consumers share this ID.
-        effective_plate_id = _effective_plate_id(item.plate_id, file_path)
+        effective_plate_id = effective_dispatch_plate_id(item.plate_id, file_path)
         source_path = file_path
         file_path, injected_path = await self._inject_dispatch_gcode(db, item, printer, file_path, effective_plate_id)
         uploaded = await self._upload_print_file(db, item, printer, file_path, filename, injected_path)
         if uploaded is None:
             return
         remote_filename, remote_path, ftp_timeout, toast_uid = uploaded
-
-        ams_mapping = self._parse_dispatch_mapping(item)
+        ams_mapping = dispatch_mapping(item)
 
         if archive:
             from backend.app.main import register_expected_print
@@ -2934,93 +2672,92 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
             item, source_path, effective_plate_id, ams_mapping, pre_status
         )
 
-        now_utc = await self._mark_printing_for_dispatch(db, item, color_substitutions)
-        if now_utc is None:
-            logger.info(
-                "Queue item %s no longer pending at print-command time "
-                "(cancelled, held, or removed mid-dispatch) — aborting before MQTT send (#1853)",
-                item.id,
+        nozzle_error = await h3c_mapping_nozzle_error(
+            printer.model,
+            pre_status,
+            getattr(archive, "nozzle_diameter", None),
+            ams_mapping,
+            source_path,
+            effective_plate_id,
+        )
+        feed_options = external_feed_options(
+            printer.model, pre_status, ams_mapping, file_path, effective_plate_id, item.use_ams
+        )
+        material_hold = (
+            None
+            if nozzle_error
+            else await final_material_hold(
+                db, item, source_path, effective_plate_id, printer.model, pre_status, ams_mapping, feed_options
             )
-            try:
-                await delete_file_async(
-                    printer.ip_address,
-                    printer.access_code,
-                    remote_path,
-                    socket_timeout=ftp_timeout,
-                    printer_model=printer.model,
-                )
-            except Exception as cleanup_err:
-                logger.debug(
-                    "Queue item %s: best-effort cleanup of uploaded file failed: %s",
-                    item.id,
-                    cleanup_err,
-                )
-            try:
-                await ws_manager.send_queue_item_failed(
-                    user_id=toast_uid,
-                    queue_item_id=item.id,
-                    printer_id=item.printer_id,
-                    reason="cancelled_mid_dispatch",
-                )
-            except Exception:
-                pass
+        )
+        now_utc = (
+            None if nozzle_error or material_hold else await mark_printing_for_dispatch(db, item, color_substitutions)
+        )
+        if now_utc is not None and not await has_selected_spools(
+            db, item, printer_manager.get_status(printer.id), ams_mapping
+        ):
+            await defer_dispatch(db, item)
+            material_hold, now_utc = PINNED_SPOOL_UNAVAILABLE, None
+        wire_ams_mapping = (
+            pad_p3c_mixed_ams_mapping(
+                ams_mapping, source_path, effective_plate_id, printer.model, item.use_ams, pre_status
+            )
+            if now_utc is not None
+            else None
+        )
+        color_hold = (
+            fresh_forced_ams_color_hold(item, printer_manager.get_status(printer.id), wire_ams_mapping)
+            if item.filament_overrides and wire_ams_mapping
+            else None
+        )
+        if now_utc is None or color_hold:
+            reason = nozzle_error or material_hold or color_hold or "cancelled_mid_dispatch"
+            if color_hold:
+                await defer_dispatch(db, item, filament_hold=color_hold)
+            if material_hold:
+                await set_material_hold(db, item, material_hold)
+            logger.info("Queue item %s aborted before MQTT: %s", item.id, reason)
+            if nozzle_error:
+                await self._fail_dispatch(db, item, nozzle_error)
+            if nozzle_error or material_hold or color_hold:
+                cleanup_consumed_library_files(item.id, cleanup_disk_paths)
+            await discard_aborted_upload(
+                printer,
+                item,
+                remote_path,
+                ftp_timeout,
+                toast_uid,
+                reason,
+                delete_file_async,
+                ws_manager.send_queue_item_failed,
+            )
             return
-        # Sync the in-memory item so subsequent code that reads item.status /
-        # item.started_at sees the values we just persisted.
+        # Keep the caller's row in sync with the dispatch claim.
         item.status = "printing"
         item.started_at = now_utc
         item.color_substitutions = color_substitutions
-
-        for cleanup_path in cleanup_disk_paths:
-            try:
-                if cleanup_path.exists():
-                    cleanup_path.unlink()
-            except OSError as cleanup_err:
-                logger.warning(
-                    "TRANSIENT_LIBRARY_FILE_ORPHAN %s",
-                    json.dumps(
-                        {
-                            "queue_item_id": item.id,
-                            "path": str(cleanup_path),
-                            "error": str(cleanup_err),
-                        },
-                        sort_keys=True,
-                    ),
-                )
+        cleanup_consumed_library_files(item.id, cleanup_disk_paths)
 
         logger.info("Queue item %s: Status set to 'printing', sending print command...", item.id)
 
-        # Capture state before dispatch so the watchdog can detect whether the
-        # printer actually transitioned (#967). Also capture subtask_id so the
-        # watchdog can recognise "command landed but state hasn't flipped yet"
-        # on slow H2D transitions (#1078).
+        # Give the watchdog both state and subtask evidence for slow transitions (#967, #1078).
         pre_state = getattr(pre_status, "state", None) if pre_status else None
         pre_subtask_id = getattr(pre_status, "subtask_id", None) if pre_status else None
         pre_gcode_file = getattr(pre_status, "gcode_file", None) if pre_status else None
 
-        # #1721: respect the user's explicit timelapse choice. The #1397
-        # force-on at dispatch was removed because it caused per-layer nozzle
-        # parking on slicer profiles with Timelapse Type = Smooth. Finish-photo
-        # capture is now driven by the stg_cur=22 transition in bambu_mqtt.py
-        # ("Filament unloading", toolhead parked, bed not yet dropped) with a
-        # FINISH-state fallback — no need to force a video.
-        # Start with the stored AMS/nozzle mapping and plate options.
-        # nozzle_mapping comes from slicer project_file VP intake (#1780);
-        # the MQTT builder applies it only to dual-nozzle models.
+        # Honor the explicit timelapse choice; finish photos use their own trigger (#1721).
         preheat_ownership.guard_plate_clear(item.printer_id, require_plate_clear, printer_manager)
         started = printer_manager.start_print(
             item.printer_id,
             remote_filename,
             plate_id=effective_plate_id,
-            ams_mapping=ams_mapping,
+            ams_mapping=wire_ams_mapping,
             bed_levelling=item.bed_levelling,
             flow_cali=item.flow_cali,
             vibration_cali=item.vibration_cali,
             layer_inspect=item.layer_inspect,
             timelapse=bool(item.timelapse),
-            **external_feed_options(
-                printer.model, pre_status, ams_mapping, file_path, effective_plate_id, item.use_ams
-            ),
+            **feed_options,
             nozzle_offset_cali=item.nozzle_offset_cali,
             nozzle_mapping=item.nozzle_mapping,
         )
@@ -3322,9 +3059,14 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
             if not item or item.status != "printing":
                 return "already_moved_on"
             item.color_substitutions = None
-            if command_rejected:
+            if command_rejected or start_refusal is not None:
                 item.status = "failed"
-                item.error_message = "Printer refused control commands. Enable Developer Mode on the printer and retry."
+                if command_rejected:
+                    item.error_message = (
+                        "Printer refused control commands. Enable Developer Mode on the printer and retry."
+                    )
+                elif start_refusal is not None:
+                    item.error_message = start_refusal[1] or "Printer rejected the print start."
                 item.completed_at = datetime.now(timezone.utc)
                 await db.commit()
                 return "command_rejected"
@@ -3407,14 +3149,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
                     "Queue item %s: failed to schedule auto-off after watchdog give-up: %s", queue_item_id, e
                 )
         elif revert_outcome == "reverted":
-            if start_refusal is not None:
-                logger.warning(
-                    "Queue item %s: printer %s refused start %s; retained for retry",
-                    queue_item_id,
-                    printer_id,
-                    start_refusal,
-                )
-            elif landed_on_subtask:
+            if landed_on_subtask:
                 logger.warning(
                     "Queue item %s: printer %d accepted project_file (subtask_id "
                     "advanced) but never transitioned to an active state within "

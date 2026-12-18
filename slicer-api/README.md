@@ -4,6 +4,10 @@ Self-contained Docker Compose stack that runs HTTP wrappers around the
 OrcaSlicer and/or Bambu Studio CLI. PrintOps's **Slice** action calls
 these to slice models server-side, no desktop slicer required.
 
+After a successful slice, **Add to queue** opens the normal print dialog
+for the result file. The dialog lets you choose the printer or model and
+review print settings before you confirm. Closing it retains the file.
+
 This folder is **optional**. PrintOps works without it — Slice falls back
 to opening the model in the user's local desktop slicer via URI scheme.
 Enable the API path by:
@@ -128,6 +132,12 @@ container: configure a reachable sidecar host/address in Settings → Slicer.
 
 Override via `ORCA_API_PORT` / `BAMBU_API_PORT` in `.env`.
 
+Set `SIDECAR_BIND` in the same `.env` to publish both ports on one host address.
+Use `127.0.0.1` for PrintOps running on the same host with host networking, or the
+host address that the PrintOps container or proxy uses to reach the sidecar.
+Use brackets for IPv6, for example `SIDECAR_BIND=[::1]`. Leaving the value empty
+preserves Docker's default host bindings.
+
 ## PrintOps wiring
 
 In the PrintOps UI: **Settings → Slicer**:
@@ -141,6 +151,41 @@ In the PrintOps UI: **Settings → Slicer**:
 
 Leaving the URL field blank uses the `SLICER_API_URL` /
 `BAMBU_STUDIO_API_URL` environment defaults from PrintOps's config.
+
+## H2S High Flow als lokales Profil / H2S High Flow as a local profile
+
+Der native OrcaSlicer-2.4.2-Sidecar kann High Flow für das mitgelieferte
+H2S-Maschinenprofil mit 0,4-mm-Düse aus einem lokalen Profil übernehmen.
+Importiere diese JSON-Datei unter **Profile → Lokal** und wähle anschließend
+**H2S 0.4 High Flow** als Druckerprofil im Slice-Dialog.
+
+The native OrcaSlicer 2.4.2 sidecar can select High Flow for the bundled H2S
+0.4 mm machine through a local profile. Import this JSON in **Profiles → Local**
+and choose **H2S 0.4 High Flow** as the printer profile in the Slice dialog.
+
+```json
+{
+  "type": "machine",
+  "name": "H2S 0.4 High Flow",
+  "from": "User",
+  "inherits": "Bambu Lab H2S 0.4 nozzle",
+  "printer_model": "Bambu Lab H2S",
+  "nozzle_volume_type": ["High Flow"]
+}
+```
+
+Für Standard wähle das mitgelieferte **Bambu Lab H2S 0.4 nozzle**. Bei einem
+lokalen Orca-Profil mit explizitem High Flow muss das Ergebnis-3MF die
+Variante bestätigen. Bei fehlender Bestätigung oder einem Slicerfehler zeigt
+PrintOps einen Fehler an. Geprüft wurde die native H2S-0,4-mm-Ausgabe mit
+einem synthetischen Modell. Bambu Studio, weitere Modelle, eingebaute Düsen
+und die Druckfreigabe erfordern eine eigene Abnahme.
+
+For Standard, choose the bundled **Bambu Lab H2S 0.4 nozzle**. With an explicit
+High Flow selection in a local Orca profile, the output 3MF must confirm the
+variant. PrintOps reports an error if confirmation is missing or slicing fails.
+The native H2S 0.4 mm export was verified with a synthetic model. Bambu Studio,
+other models, installed nozzles, and print dispatch need separate verification.
 
 ## Sources and integrity
 
@@ -162,8 +207,8 @@ the pinned application source and engine unchanged:
 
 | File | SHA256 |
 |---|---|
-| `package.json` | `fb1050e0cafc19981b1c5e8a729b119a9def1c409f9c6cd7891de4951f92bc0d` |
-| `package-lock.json` | `e29019fb43965be47bec1a70b34d3209bcc2d6337855e21e16c10132a10f8bce` |
+| `package.json` | `c78bb48694b1109b57e204260809a65d35bbbcb2cbcdd86551f7eaf5b1f23672` |
+| `package-lock.json` | `e48cca24887f408fc6e5cd0dbf192d4682d7ef18ce194dc9ffa222f300d4db58` |
 
 The development overlay uses exact `fix-esm-import-path` 1.10.3 in place of
 `tsc-esm-fix` and its unpatched glob/parser dependency chain. Vitest 4.1.12
@@ -171,7 +216,8 @@ fixes the manual mock registration and Windows redirect traversal advisories;
 the explicit Vite 7 dependency retains the existing test toolchain. The build
 compiles the upstream TypeScript and fixes its relative ESM imports. ESLint
 resolves cross-spawn 7.1.2 in both the frontend and native wrapper.
-Production dependencies use glob 14.0.6 for profile ZIP creation, as well as
+Production dependencies use unzipper 0.12.5 for opening profile bundles and
+3MF archives, and glob 14.0.6 for profile ZIP creation, as well as
 Multer 2.5.0, body-parser 2.4.0 and qs 6.17.1,
 including their required decoder updates. They retain the previous fixes in
 brace-expansion 2.1.7, lodash 4.18.1, path-to-regexp 8.4.2 and proxy-addr 2.0.8.

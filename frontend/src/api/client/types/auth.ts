@@ -59,6 +59,7 @@ export interface Group {
   name: string;
   description: string | null;
   permissions: Permission[];
+  filament_type_allowlist?: string[] | null;
   is_system: boolean;
   user_count: number;
   created_at: string;
@@ -73,12 +74,14 @@ export interface GroupCreate {
   name: string;
   description?: string;
   permissions: Permission[];
+  filament_type_allowlist?: string[] | null;
 }
 
 export interface GroupUpdate {
   name?: string;
   description?: string;
   permissions?: Permission[];
+  filament_type_allowlist?: string[] | null;
 }
 
 export interface PermissionInfo {

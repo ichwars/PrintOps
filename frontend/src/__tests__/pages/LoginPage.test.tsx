@@ -3,10 +3,11 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render } from '../utils';
 import { LoginPage } from '../../pages/LoginPage';
+import i18n from '../../i18n';
 import lightWordmark from '../../assets/printops-logo.svg';
 import darkWordmark from '../../assets/printops-logo-dark.svg';
 import { http, HttpResponse } from 'msw';
@@ -22,6 +23,19 @@ describe('LoginPage', () => {
   });
 
   describe('rendering', () => {
+    it('can choose a language before signing in', async () => {
+      render(<LoginPage />);
+      const select = await screen.findByRole('combobox', { name: 'Language' });
+      try {
+        fireEvent.change(select, { target: { value: 'de' } });
+        await waitFor(() => expect(i18n.resolvedLanguage).toBe('de'));
+        expect(document.documentElement.lang).toBe('de');
+        expect(select).toHaveValue('de');
+      } finally {
+        await act(() => i18n.changeLanguage('en'));
+      }
+    });
+
     it.each([
       { mode: 'dark', systemDark: false, asset: darkWordmark },
       { mode: 'light', systemDark: true, asset: lightWordmark },
@@ -564,6 +578,31 @@ describe('LoginPage', () => {
       await waitFor(() => {
         expect(vi.mocked(localStorage.setItem)).toHaveBeenCalledWith('auth_token', 'oidc-session-token');
       });
+    });
+
+    it.each(['callback-error', 'exchange-error'])('allows manual SSO after %s with delayed status', async (failure) => {
+      let releaseStatus!: () => void;
+      const statusReady = new Promise<void>((resolve) => { releaseStatus = resolve; });
+      const authorize = vi.fn(() => HttpResponse.error());
+      server.use(
+        http.get('/api/v1/auth/advanced-auth/status', async () => {
+          await statusReady;
+          return HttpResponse.json({ advanced_auth_enabled: true, local_login_enabled: false, autologin_provider_id: 1 });
+        }),
+        http.get('/api/v1/auth/oidc/providers', () => HttpResponse.json([{ id: 1, name: 'Fixture SSO' }])),
+        http.get('/api/v1/auth/oidc/authorize/1', authorize),
+        http.post('/api/v1/auth/oidc/exchange', () => HttpResponse.json({ detail: 'Fixture error' }, { status: 400 })),
+      );
+      const suffix = failure === 'callback-error' ? '?oidc_error=oidc_provider_error' : '#oidc_token=fixture';
+      window.history.replaceState(null, '', '/login' + suffix);
+      render(<LoginPage />);
+      await waitFor(() => expect(window.location.search + window.location.hash).toBe(''));
+      releaseStatus();
+
+      await screen.findByText(/local.*(disabled|not available)/i);
+      expect(authorize).not.toHaveBeenCalled();
+      await userEvent.click(await screen.findByRole('button', { name: /Fixture SSO/i }));
+      await waitFor(() => expect(authorize).toHaveBeenCalledOnce());
     });
 
     it('shows error toast when OIDC exchange returns unexpected response shape', async () => {

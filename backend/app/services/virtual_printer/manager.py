@@ -27,6 +27,11 @@ from backend.app.services.virtual_printer.certificate import CertificateService
 from backend.app.services.virtual_printer.ftp_server import VirtualPrinterFTPServer, compute_passive_port_slice
 from backend.app.services.virtual_printer.mqtt_bridge import MQTTBridge
 from backend.app.services.virtual_printer.mqtt_server import SimpleMQTTServer
+from backend.app.services.virtual_printer.personal_codes import (
+    PersonalVPIdentity,
+    authenticate_personal_vp_code,
+    verify_personal_vp_identity,
+)
 from backend.app.services.virtual_printer.queue_options import mapping_reaches_plate, queue_options
 from backend.app.services.virtual_printer.ssdp_server import SSDPProxy, VirtualPrinterSSDPServer
 from backend.app.services.virtual_printer.tcp_proxy import SlicerProxyManager, TCPProxy
@@ -68,6 +73,8 @@ VIRTUAL_PRINTER_MODELS = {
     "O1C": "H2C",  # H2C
     "O1C2": "H2C",  # H2C (dual nozzle variant)
     "O1S": "H2S",  # H2S
+    # H3 Series
+    "N10": "H3C",
 }
 
 # Serial number prefixes for each model (based on Bambu Lab serial number format)
@@ -102,6 +109,8 @@ MODEL_SERIAL_PREFIXES = {
     "O1C": "09400A",  # H2C
     "O1C2": "09400A",  # H2C (dual nozzle variant)
     "O1S": "09400A",  # H2S
+    # H3 Series
+    "N10": "32X99B",  # H3C
 }
 
 # Reverse mapping: display name → SSDP model code (for auto-inheriting from printer model)
@@ -213,7 +222,9 @@ class VirtualPrinterInstance:
         )
 
         # Pending files for MQTT correlation
-        self._pending_files: dict[str, Path] = {}
+        self._pending_files: dict[str | tuple[int, str], Path] = {}
+        self._personal_auth_failures: dict[str, tuple[int, float]] = {}
+        self._personal_finish_tasks: dict[PersonalVPIdentity, asyncio.Task] = {}
 
         # Slicer-side print options captured from the MQTT `project_file`
         # command, keyed by filename. Used by `_add_to_print_queue` so the
@@ -224,8 +235,8 @@ class VirtualPrinterInstance:
         # arrives, so the queue-add path waits briefly on the event below
         # before reading the dict. Events are popped along with the options
         # so the dict stays bounded.
-        self._slicer_print_options: dict[str, dict] = {}
-        self._slicer_print_options_events: dict[str, asyncio.Event] = {}
+        self._slicer_print_options: dict[str | tuple[int, str], dict] = {}
+        self._slicer_print_options_events: dict[str | tuple[int, str], asyncio.Event] = {}
 
         # Queue items recently committed by `_add_to_print_queue`, keyed by
         # FTP filename. Used by `on_print_command` to retroactively stamp the
@@ -235,8 +246,8 @@ class VirtualPrinterInstance:
         # (queue_item_ids, monotonic_committed_at); entries older than
         # `_RECENT_QUEUE_ITEM_TTL` are evicted opportunistically on each
         # queue-add.
-        self._recent_queue_items: dict[str, tuple[list[int], float]] = {}
-        self._recent_queue_slots: dict[str, dict[int, tuple[int, tuple[int, ...]]]] = {}
+        self._recent_queue_items: dict[str | tuple[int, str], tuple[list[int], float]] = {}
+        self._recent_queue_slots: dict[str | tuple[int, str], dict[int, tuple[int, tuple[int, ...]]]] = {}
 
         # Per-instance services
         self._proxy: SlicerProxyManager | None = None
@@ -289,23 +300,70 @@ class VirtualPrinterInstance:
 
     # -- File handling callbacks --
 
-    async def on_file_received(self, file_path: Path, source_ip: str) -> None:
+    async def _authenticate_personal(self, code: str, remote_ip: str) -> PersonalVPIdentity | None:
+        if self._session_factory is None:
+            return None
+        now = time.monotonic()
+        count, started = self._personal_auth_failures.get(remote_ip, (0, now))
+        if now - started >= 60:
+            count, started = 0, now
+        if count >= 5:
+            return None
+        try:
+            async with self._session_factory() as db:
+                identity = await authenticate_personal_vp_code(db, self.id, code)
+        except Exception as error:
+            logger.warning("Personal VP authentication unavailable for VP %s (%s)", self.id, type(error).__name__)
+            return None
+        self._personal_auth_failures.pop(remote_ip, None)
+        if identity is None:
+            if len(self._personal_auth_failures) >= 1024:
+                self._personal_auth_failures.pop(next(iter(self._personal_auth_failures)))
+            self._personal_auth_failures[remote_ip] = count + 1, started
+        return identity
+
+    async def _personal_upload_owner(self, db, identity: PersonalVPIdentity):
+        from backend.app.models.virtual_printer import VirtualPrinter
+
+        user = await verify_personal_vp_identity(db, self.id, identity)
+        vp = await db.get(VirtualPrinter, self.id)
+        if not user or vp is None or vp.target_printer_id != self.target_printer_id:
+            return None
+        return user if normalize_vp_mode(vp.mode) == normalize_vp_mode(self.mode) else None
+
+    @staticmethod
+    def _transfer_key(filename: str, identity: PersonalVPIdentity | None) -> str | tuple[int, str]:
+        return filename if identity is None else (identity.user_id, filename)
+
+    @staticmethod
+    def _remove_upload(file_path: Path, *, personal: bool) -> None:
+        try:
+            file_path.unlink(missing_ok=True)
+            if personal:
+                file_path.parent.rmdir()
+        except OSError:
+            pass
+
+    async def on_file_received(
+        self, file_path: Path, source_ip: str, identity: PersonalVPIdentity | None = None
+    ) -> None:
         """Handle file upload completion from FTP."""
         logger.info("[VP %s] Received file: %s from %s", self.name, file_path.name, source_ip)
 
-        self._pending_files[file_path.name] = file_path
+        self._pending_files[self._transfer_key(file_path.name, identity)] = file_path
 
         # Accept both canonical (`archive`/`queue`) and legacy
         # (`immediate`/`print_queue`) wire values so a stale row that hasn't
         # been migrated yet still dispatches correctly. Migration in
         # `core/database.py` rewrites existing rows once at boot.
         mode = normalize_vp_mode(self.mode)
-        if mode == VP_MODE_ARCHIVE:
-            await self._archive_file(file_path, source_ip)
-        elif mode == VP_MODE_QUEUE:
-            await self._add_to_print_queue(file_path, source_ip)
+        processor = {VP_MODE_ARCHIVE: self._archive_file, VP_MODE_QUEUE: self._add_to_print_queue}.get(
+            mode or "", self._queue_file
+        )
+        if identity is None:
+            stored = await processor(file_path, source_ip)
         else:
-            await self._queue_file(file_path, source_ip)
+            stored = await processor(file_path, source_ip, identity)
 
         # Signal job completion to the slicer. Send-flow slicers don't watch the
         # post-upload state and would be happy with anything; the Print flow
@@ -318,7 +376,15 @@ class VirtualPrinterInstance:
         # unfreezes the slicer's "Downloading X%" progress bar which it ticks
         # against the same field during the upload window.
         if self._mqtt and file_path.suffix.lower() == ".3mf":
-            self._mqtt.set_gcode_state("FINISH", filename=file_path.name, prepare_percent="100")
+            if identity is None:
+                self._mqtt.set_gcode_state("FINISH", filename=file_path.name, prepare_percent="100")
+            else:
+                self._mqtt.set_gcode_state(
+                    "FINISH" if stored else "FAILED",
+                    filename=file_path.name,
+                    prepare_percent="100" if stored else "0",
+                    identity=identity,
+                )
             # FINISH is the terminal state for the upload cycle per #1280
             # (commit 0d6171dc). The Print-flow slicer's in-flight-job lock
             # releases on FINISH; resetting to IDLE 2 s later would re-confuse
@@ -339,7 +405,7 @@ class VirtualPrinterInstance:
             return printer_tray_layout(self.target_printer_id, self._printer_manager)
         return TrayLayout.ams3h() if has_ams3h(self.model) else TrayLayout()
 
-    async def on_print_command(self, filename: str, data: dict) -> None:
+    async def on_print_command(self, filename: str, data: dict, identity: PersonalVPIdentity | None = None) -> None:
         """Handle print command from MQTT.
 
         Captures the slicer's project_file options (`timelapse`, `bed_leveling`,
@@ -367,10 +433,24 @@ class VirtualPrinterInstance:
         Stash/lookup mismatch was the #1780 root cause — every captured field
         silently fell back to settings defaults on every Bambu Studio "Send".
         """
+        if identity is not None:
+            if self._session_factory is None:
+                return
+            async with self._session_factory() as db:
+                if not await self._personal_upload_owner(db, identity):
+                    return
         logger.info("[VP %s] Print command for: %s", self.name, filename)
         mode = normalize_vp_mode(self.mode)
         if mode != VP_MODE_PROXY and filename and self._mqtt is not None:
-            self._schedule_finish_release(filename)
+            if identity is None:
+                self._schedule_finish_release(filename)
+            else:
+                pending = self._personal_finish_tasks.pop(identity, None)
+                if pending is not None:
+                    pending.cancel()
+                timer = asyncio.create_task(self._delayed_finish_release(filename, 1.5, identity))
+                self._personal_finish_tasks[identity] = timer
+                timer.add_done_callback(lambda task: self._clear_personal_finish_task(identity, task))
         if mode != VP_MODE_QUEUE:
             return
         # Stash key must match `_add_to_print_queue`'s lookup, which uses
@@ -378,7 +458,7 @@ class VirtualPrinterInstance:
         # `subtask_name` (== this method's `filename` arg) is the bare model
         # name, no extension — using it as the stash key was the #1780 root
         # cause.
-        stash_key = data.get("file") or filename
+        stash_key = self._transfer_key(data.get("file") or filename, identity)
         # Drop the oldest stash if the cache is growing — happens when the
         # slicer sends project_file for a filename whose FTP upload was
         # rejected / cancelled / non-3MF, so _add_to_print_queue's pop
@@ -428,7 +508,7 @@ class VirtualPrinterInstance:
             else None,
         )
 
-    async def _restamp_recent_queue_item(self, stash_key: str, data: dict) -> None:
+    async def _restamp_recent_queue_item(self, stash_key: str | tuple[int, str], data: dict) -> None:
         """Apply late slicer options only before the queue row has been claimed."""
         import json
 
@@ -521,7 +601,13 @@ class VirtualPrinterInstance:
             name=f"vp-{self.id}-finish-release",
         )
 
-    async def _delayed_finish_release(self, filename: str, delay: float) -> None:
+    def _clear_personal_finish_task(self, identity: PersonalVPIdentity, task: asyncio.Task) -> None:
+        if self._personal_finish_tasks.get(identity) is task:
+            self._personal_finish_tasks.pop(identity, None)
+
+    async def _delayed_finish_release(
+        self, filename: str, delay: float, identity: PersonalVPIdentity | None = None
+    ) -> None:
         """Sleep, then set gcode_state=FINISH. Used by ``_schedule_finish_release``."""
         try:
             await asyncio.sleep(delay)
@@ -529,23 +615,27 @@ class VirtualPrinterInstance:
             return
         if self._mqtt is None:
             return
-        self._mqtt.set_gcode_state("FINISH", filename=filename, prepare_percent="100")
+        if identity is None:
+            self._mqtt.set_gcode_state("FINISH", filename=filename, prepare_percent="100")
+        else:
+            self._mqtt.set_gcode_state("FINISH", filename=filename, prepare_percent="100", identity=identity)
         logger.debug("[VP %s] Re-set gcode_state=FINISH after project_file ack (%s)", self.name, filename)
 
-    async def _archive_file(self, file_path: Path, source_ip: str) -> None:
+    async def _archive_file(self, file_path: Path, source_ip: str, identity: PersonalVPIdentity | None = None) -> bool:
         """Archive file immediately."""
+        key = self._transfer_key(file_path.name, identity)
         if not self._session_factory:
             logger.error("Cannot archive: no database session factory configured")
-            return
+            return False
 
         if file_path.suffix.lower() != ".3mf":
             logger.debug("Skipping non-3MF file: %s", file_path.name)
-            self._pending_files.pop(file_path.name, None)
+            self._pending_files.pop(key, None)
             try:
                 file_path.unlink()
             except OSError:
                 pass
-            return
+            return False
 
         archived = False
         try:
@@ -553,6 +643,10 @@ class VirtualPrinterInstance:
             from backend.app.services.archive import ArchiveService
 
             async with self._session_factory() as db:
+                owner = await self._personal_upload_owner(db, identity) if identity is not None else None
+                if identity is not None and owner is None:
+                    self._remove_upload(file_path, personal=True)
+                    return False
                 name_source = await get_setting(db, "virtual_printer_archive_name_source")
                 prefer_filename = name_source == "filename"
                 service = ArchiveService(db)
@@ -565,11 +659,12 @@ class VirtualPrinterInstance:
                         "source_ip": source_ip,
                     },
                     prefer_filename_for_name=prefer_filename,
+                    created_by_id=owner.id if owner else None,
                 )
                 if archive:
+                    archived = True
                     logger.info("[VP %s] Archived: %s - %s", self.name, archive.id, archive.print_name)
                     await self._broadcast_archive_created(archive)
-                    archived = True
                 else:
                     logger.error("Failed to archive file: %s", file_path.name)
         except Exception as e:
@@ -580,32 +675,24 @@ class VirtualPrinterInstance:
             # the same name was silently rejected with "already uploading",
             # the upload_dir filled up indefinitely, and the slicer received
             # a clean 226 even though no archive existed (#audit-R2-1).
-            self._pending_files.pop(file_path.name, None)
-            if archived:
-                try:
-                    file_path.unlink()
-                except OSError:
-                    pass
-            else:
-                # Drop the failed temp file so it doesn't accumulate.
-                try:
-                    file_path.unlink(missing_ok=True)
-                except OSError:
-                    pass
+            self._pending_files.pop(key, None)
+            self._remove_upload(file_path, personal=identity is not None)
+        return archived
 
-    async def _queue_file(self, file_path: Path, source_ip: str) -> None:
+    async def _queue_file(self, file_path: Path, source_ip: str, identity: PersonalVPIdentity | None = None) -> bool:
         """Queue file for user review."""
+        key = self._transfer_key(file_path.name, identity)
         if not self._session_factory:
             logger.error("Cannot queue: no database session factory configured")
-            return
+            return False
 
         if file_path.suffix.lower() != ".3mf":
-            self._pending_files.pop(file_path.name, None)
+            self._pending_files.pop(key, None)
             try:
                 file_path.unlink()
             except OSError:
                 pass
-            return
+            return False
 
         # Peek at the 3MF for the embedded title BEFORE we hand it off to the
         # DB. Storing it now means the /pending-uploads/ list doesn't have to
@@ -638,7 +725,11 @@ class VirtualPrinterInstance:
                     is None
                 ):
                     file_path.unlink(missing_ok=True)
-                    return
+                    return False
+                owner = await self._personal_upload_owner(db, identity) if identity is not None else None
+                if identity is not None and owner is None:
+                    self._remove_upload(file_path, personal=True)
+                    return False
                 pending = PendingUpload(
                     filename=file_path.name,
                     file_path=str(file_path),
@@ -647,37 +738,40 @@ class VirtualPrinterInstance:
                     status="pending",
                     uploaded_at=datetime.now(timezone.utc),
                     metadata_print_name=metadata_print_name,
+                    created_by_id=owner.id if owner else None,
                 )
                 db.add(pending)
                 await db.commit()
                 logger.info("[VP %s] Queued: %s - %s", self.name, pending.id, file_path.name)
+                return True
         except Exception as e:
             logger.error("Error queueing file: %s", e)
             # Queue insert failed — drop the temp file so it doesn't
             # accumulate. The file is unreachable without the DB row.
-            try:
-                file_path.unlink(missing_ok=True)
-            except OSError:
-                pass
+            self._remove_upload(file_path, personal=identity is not None)
         finally:
             # Always release the in-flight marker so concurrent uploads
             # with the same filename aren't spuriously rejected after
             # a queue failure.
-            self._pending_files.pop(file_path.name, None)
+            self._pending_files.pop(key, None)
+        return False
 
-    async def _add_to_print_queue(self, file_path: Path, source_ip: str) -> None:
+    async def _add_to_print_queue(
+        self, file_path: Path, source_ip: str, identity: PersonalVPIdentity | None = None
+    ) -> bool:
         """Archive file and add to print queue, assigned to target printer or model."""
+        key = self._transfer_key(file_path.name, identity)
         if not self._session_factory:
             logger.error("Cannot add to print queue: no database session factory configured")
-            return
+            return False
 
         if file_path.suffix.lower() != ".3mf":
-            self._pending_files.pop(file_path.name, None)
+            self._pending_files.pop(key, None)
             try:
                 file_path.unlink()
             except OSError:
                 pass
-            return
+            return False
 
         # Wait briefly for the slicer's MQTT `project_file` command so the
         # queue item can inherit the slicer-side print options the user
@@ -692,17 +786,17 @@ class VirtualPrinterInstance:
         # The wait is skipped when there's no MQTT server attached — covers
         # unit tests that invoke `_add_to_print_queue` directly without
         # going through `on_print_command`, so they don't pay the wait tax.
-        slicer_opts = self._slicer_print_options.pop(file_path.name, None)
+        slicer_opts = self._slicer_print_options.pop(key, None)
         if slicer_opts is None and self._mqtt is not None:
             event = asyncio.Event()
-            self._slicer_print_options_events[file_path.name] = event
+            self._slicer_print_options_events[key] = event
             try:
                 await asyncio.wait_for(event.wait(), timeout=_SLICER_OPTIONS_WAIT_TIMEOUT)
-                slicer_opts = self._slicer_print_options.pop(file_path.name, None)
+                slicer_opts = self._slicer_print_options.pop(key, None)
             except asyncio.TimeoutError:
                 slicer_opts = None
             finally:
-                self._slicer_print_options_events.pop(file_path.name, None)
+                self._slicer_print_options_events.pop(key, None)
         # If the cache still misses, queued workflow flags / nozzle pick will
         # silently fall back to settings defaults. Surface the missed key so a
         # future stash/lookup mismatch (the #1780 root cause) is obvious in
@@ -713,9 +807,10 @@ class VirtualPrinterInstance:
                 "workflow flags + nozzle pick will fall back to settings defaults.",
                 self.name,
                 file_path.name,
-                sorted(self._slicer_print_options.keys()),
+                list(self._slicer_print_options),
             )
 
+        queued = False
         try:
             import json
 
@@ -725,6 +820,10 @@ class VirtualPrinterInstance:
             from backend.app.services.filament_requirements import extract_filament_requirements
 
             async with self._session_factory() as db:
+                owner = await self._personal_upload_owner(db, identity) if identity is not None else None
+                if identity is not None and owner is None:
+                    self._remove_upload(file_path, personal=True)
+                    return False
                 name_source = await get_setting(db, "virtual_printer_archive_name_source")
                 prefer_filename = name_source == "filename"
 
@@ -743,6 +842,7 @@ class VirtualPrinterInstance:
                         "source_ip": source_ip,
                     },
                     prefer_filename_for_name=prefer_filename,
+                    created_by_id=owner.id if owner else None,
                 )
                 if archive:
                     logger.info("[VP %s] Archived: %s - %s", self.name, archive.id, archive.print_name)
@@ -821,6 +921,7 @@ class VirtualPrinterInstance:
                             filament_overrides=filament_overrides_json,
                             ams_mapping=ams_mapping_json if fits else None,
                             gcode_injection=self.gcode_injection,
+                            created_by_id=owner.id if owner else None,
                             **options,
                         )
                         db.add(queue_item)
@@ -832,6 +933,7 @@ class VirtualPrinterInstance:
                     if ams_mapping is not None:
                         store_slicer_ams_mapping(archive, self.target_printer_id, ams_mapping, mapped_plates)
                     await db.commit()
+                    queued = True
                     # Track the freshly-committed queue items so
                     # `on_print_command` can retroactively stamp slicer-side
                     # fields if the MQTT `project_file` lands AFTER the
@@ -845,8 +947,8 @@ class VirtualPrinterInstance:
                     self._recent_queue_slots = {
                         key: value for key, value in self._recent_queue_slots.items() if key in self._recent_queue_items
                     }
-                    self._recent_queue_items[file_path.name] = (queue_item_ids, now)
-                    self._recent_queue_slots[file_path.name] = queue_item_slots
+                    self._recent_queue_items[key] = (queue_item_ids, now)
+                    self._recent_queue_slots[key] = queue_item_slots
                     # Last-chance check: MQTT for this filename could have
                     # arrived during ANY await between the initial pop and
                     # now — wait_for itself, archive_print, db.flush,
@@ -855,7 +957,7 @@ class VirtualPrinterInstance:
                     # the retroactive `_recent_queue_items` path was in
                     # place to consume it. Pop any late stash and apply
                     # inline so the late MQTT never leaks past the queue-add.
-                    late_opts = self._slicer_print_options.pop(file_path.name, None)
+                    late_opts = self._slicer_print_options.pop(key, None)
                     if late_opts is not None:
                         logger.info(
                             "[VP %s] Late slicer MQTT detected for %s during queue-add — "
@@ -863,7 +965,7 @@ class VirtualPrinterInstance:
                             self.name,
                             file_path.name,
                         )
-                        await self._restamp_recent_queue_item(file_path.name, late_opts)
+                        await self._restamp_recent_queue_item(key, late_opts)
                     await announce_queue_jobs_added(queue_item_ids, session_factory=self._session_factory)
                     if len(queue_item_ids) == 1:
                         logger.info("[VP %s] Added to queue: %s", self.name, queue_item_ids[0])
@@ -885,11 +987,9 @@ class VirtualPrinterInstance:
             # the same-name STOR guard would block the next upload and the
             # upload_dir would accumulate failed temp files forever
             # (#audit-R2-1).
-            self._pending_files.pop(file_path.name, None)
-            try:
-                file_path.unlink(missing_ok=True)
-            except OSError:
-                pass
+            self._pending_files.pop(key, None)
+            self._remove_upload(file_path, personal=identity is not None)
+        return queued
 
     async def _broadcast_archive_created(self, archive) -> None:
         """Notify connected clients that a new archive exists.
@@ -972,7 +1072,7 @@ class VirtualPrinterInstance:
         advertise = self.advertised_ip or self.remote_interface_ip or self.bind_ip or ""
         return cert_path, key_path, advertise
 
-    async def start_server(self) -> None:
+    async def start_server(self) -> bool:
         """Start server-mode services (FTP, MQTT, SSDP, Bind) on this VP's bind_ip."""
         logger.info("[VP %s] Starting server-mode services on %s", self.name, self.bind_ip)
 
@@ -999,6 +1099,7 @@ class VirtualPrinterInstance:
             cert_path=cert_path,
             key_path=key_path,
             on_file_received=self.on_file_received,
+            authenticate_personal=self._authenticate_personal,
             bind_address=bind_addr,
             vp_name=self.name,
             passive_port_min=passive_port_min,
@@ -1019,6 +1120,7 @@ class VirtualPrinterInstance:
             cert_path=cert_path,
             key_path=key_path,
             on_print_command=self.on_print_command,
+            authenticate_personal=self._authenticate_personal,
             model=self.model or DEFAULT_VIRTUAL_PRINTER_MODEL,
             bind_address=bind_addr,
             vp_name=self.name,
@@ -1111,39 +1213,36 @@ class VirtualPrinterInstance:
             )
         )
 
-        # Wait briefly for every child service to actually finish binding its
-        # socket so ``is_running`` doesn't lie. Without this barrier a caller
-        # racing the start (e.g. the diagnostic route) would see is_running=True
-        # while ports were still in the gap between task creation and the
-        # ``asyncio.start_server`` returning. Bounded timeout — if a child
-        # hangs we log it and move on; the existing task tracking still
-        # catches the failure on the next iteration.
         ready_targets = [
             ("FTP", self._ftp.ready),
             ("MQTT", self._mqtt.ready),
             ("Bind", self._bind.ready),
             ("SSDP", self._ssdp.ready),
         ]
+        ready = asyncio.gather(*(event.wait() for _, event in ready_targets))
         try:
-            await asyncio.wait_for(
-                asyncio.gather(*(e.wait() for _, e in ready_targets)),
-                timeout=5.0,
-            )
-        except TimeoutError:
-            not_ready = [name for name, e in ready_targets if not e.is_set()]
-            logger.warning(
-                "[VP %s] Sub-service(s) didn't bind within 5s: %s — continuing anyway",
-                self.name,
-                ", ".join(not_ready) or "(none)",
-            )
+            completed, _ = await asyncio.wait([ready, *self._tasks], timeout=5.0, return_when=asyncio.FIRST_COMPLETED)
+            started = ready in completed and not ready.cancelled() and ready.exception() is None and self.is_running
+        finally:
+            ready.cancel()
+            await asyncio.gather(ready, return_exceptions=True)
 
+        if not started:
+            pending = ", ".join(name for name, event in ready_targets if not event.is_set()) or "(task stopped)"
+            logger.warning("[VP %s] Startup failed on %s. Unready services: %s", self.name, bind_addr, pending)
+            await self.stop_server()
+            return False
         logger.info("[VP %s] Server-mode services started on %s", self.name, bind_addr)
+        return True
 
     async def stop_server(self) -> None:
         """Stop server-mode services."""
         if self._finish_release_task is not None and not self._finish_release_task.done():
             self._finish_release_task.cancel()
             self._finish_release_task = None
+        for task in self._personal_finish_tasks.values():
+            task.cancel()
+        self._personal_finish_tasks.clear()
         if self._mqtt_bridge:
             try:
                 await self._mqtt_bridge.stop()
@@ -1294,13 +1393,10 @@ class VirtualPrinterManager:
         self._session_factory: Callable | None = None
         self._printer_manager: PrinterManager | None = None
         self._instances: dict[int, VirtualPrinterInstance] = {}
-        # Serialize sync_from_db so concurrent PUT /vp/{id} calls can't
-        # race the start/stop sequence and leave duplicate sub-services
-        # bound to the same port. The lock is fine-grained enough that
-        # a single VP update completes in well under a second; if the
-        # user holds the lock with a long-running start they intended
-        # to anyway.
+        # Serialize database reconciliation, removal and service recovery.
         self._sync_lock = asyncio.Lock()
+        self._recovery_task: asyncio.Task | None = None
+        self._recovery_delays: dict[int, tuple[int, float]] = {}
 
         # Directories
         self._base_dir = app_settings.base_dir / "virtual_printer"
@@ -1345,6 +1441,58 @@ class VirtualPrinterManager:
         """Check if any virtual printer is running."""
         return len(self._instances) > 0
 
+    def start_recovery(self) -> None:
+        if self._recovery_task is None or self._recovery_task.done():
+            self._recovery_task = asyncio.create_task(self._supervise(), name="virtual-printer-recovery")
+
+    async def _supervise(self) -> None:
+        loop = asyncio.get_running_loop()
+        while True:
+            await asyncio.sleep(10)
+            try:
+                await self._recover_unhealthy(now=loop.time())
+            except Exception:
+                logger.exception("Virtual printer recovery check failed")
+
+    async def _recover_unhealthy(self, *, now: float) -> None:
+        async with self._sync_lock:
+            for vp_id, instance in self._instances.items():
+                if instance.is_running:
+                    self._recovery_delays.pop(vp_id, None)
+                    continue
+                failures, next_retry = self._recovery_delays.get(vp_id, (0, now))
+                if now < next_retry:
+                    continue
+                retry_delay = min(300, 10 * 2 ** min(failures, 5))
+                self._recovery_delays[vp_id] = (failures + 1, now + retry_delay)
+                try:
+                    await self._stop_instance(instance)
+                    await self._start_instance(instance)
+                except Exception:
+                    logger.exception("[VP %s] Recovery cleanup failed", instance.name)
+                if instance.is_running:
+                    self._recovery_delays.pop(vp_id, None)
+
+    async def _start_instance(self, instance: VirtualPrinterInstance) -> None:
+        try:
+            if instance.is_proxy:
+                await instance.start_proxy()
+            else:
+                await instance.start_server()
+        except Exception:
+            logger.exception("[VP %s] Startup failed; the recovery loop will retry", instance.name)
+            try:
+                await self._stop_instance(instance)
+            except Exception:
+                logger.exception("[VP %s] Startup cleanup failed", instance.name)
+
+    @staticmethod
+    async def _stop_instance(instance: VirtualPrinterInstance) -> None:
+        if instance.is_proxy:
+            await instance.stop_proxy()
+        else:
+            await instance.stop_server()
+
     async def sync_from_db(self) -> None:
         """Load all VPs from DB, reconcile running state.
 
@@ -1377,7 +1525,7 @@ class VirtualPrinterManager:
         enabled_ids = {vp.id for vp in enabled_vps}
         for vp_id in list(self._instances.keys()):
             if vp_id not in enabled_ids:
-                await self.remove_instance(vp_id)
+                await self._remove_instance_locked(vp_id)
 
         # Look up printer IPs for proxy VPs
         proxy_vps = [vp for vp in enabled_vps if vp.mode == "proxy"]
@@ -1444,7 +1592,7 @@ class VirtualPrinterManager:
                     instance.mode,
                     vp.mode,
                 )
-                await self.remove_instance(vp.id)
+                await self._remove_instance_locked(vp.id)
 
         # Start instances for all enabled VPs (skip already running)
         for vp in enabled_vps:
@@ -1478,8 +1626,7 @@ class VirtualPrinterManager:
                     session_factory=self._session_factory,
                 )
                 self._instances[vp.id] = instance
-                await instance.start_proxy()
-                logger.info("Started proxy VP: %s → %s (bind=%s)", instance.name, target_ip, instance.bind_ip)
+                await self._start_instance(instance)
             else:
                 instance = VirtualPrinterInstance(
                     vp_id=vp.id,
@@ -1501,28 +1648,32 @@ class VirtualPrinterManager:
                     printer_manager=self._printer_manager,
                 )
                 self._instances[vp.id] = instance
-                await instance.start_server()
-                logger.info("Started server-mode VP: %s on %s", instance.name, vp.bind_ip)
+                await self._start_instance(instance)
 
     async def remove_instance(self, vp_id: int) -> None:
         """Stop and remove a single VP instance."""
+        async with self._sync_lock:
+            await self._remove_instance_locked(vp_id)
+
+    async def _remove_instance_locked(self, vp_id: int) -> None:
         instance = self._instances.get(vp_id)
-        if instance:
-            if instance.is_proxy:
-                await instance.stop_proxy()
-            else:
-                await instance.stop_server()
-            if self._instances.get(vp_id) is instance:
-                del self._instances[vp_id]
+        if instance is not None:
+            await self._stop_instance(instance)
+            del self._instances[vp_id]
             logger.info("Removed VP instance: %s", instance.name)
+        self._recovery_delays.pop(vp_id, None)
 
     async def stop_all(self) -> None:
         """Shutdown all virtual printer services."""
         logger.info("Stopping all virtual printer services...")
+        if self._recovery_task is not None:
+            self._recovery_task.cancel()
+            await asyncio.gather(self._recovery_task, return_exceptions=True)
+            self._recovery_task = None
 
         async with self._sync_lock:
             for vp_id in list(self._instances):
-                await self.remove_instance(vp_id)
+                await self._remove_instance_locked(vp_id)
 
         logger.info("All virtual printer services stopped")
 

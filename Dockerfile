@@ -1,6 +1,5 @@
 # Build frontend. The Vite output is static and architecture-independent, so
-# keep this stage on the native build platform during multi-arch container
-# releases instead of rebuilding it under QEMU for every target platform.
+# keep this stage on the native build platform for cross-platform builds.
 FROM --platform=$BUILDPLATFORM node:22-bookworm-slim AS frontend-builder
 
 WORKDIR /app/frontend
@@ -17,6 +16,44 @@ COPY backend/app/resources/filaments/generic_ids.json /app/backend/app/resources
 # Releases validate both referenced TypeScript projects before bundling.
 RUN npm run typecheck && npm run build
 
+# Build FFmpeg for the target platform. Only the CLI and its corresponding
+# source are carried into the runtime image.
+FROM python:3.13-slim-trixie AS ffmpeg-builder
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+    ca-certificates curl dpkg-dev gcc gnupg libc6-dev libgnutls28-dev libx264-dev make nasm pkg-config xz-utils zlib1g-dev \
+ && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /ffmpeg-build
+
+# The official release key fingerprint is published at ffmpeg.org/download.html.
+ARG FFMPEG_VERSION=9.1
+RUN set -eu; \
+    archive="ffmpeg-${FFMPEG_VERSION}.tar.xz"; \
+    url="https://ffmpeg.org/releases/${archive}"; \
+    curl -fsSL --retry 3 "$url" -o "$archive"; \
+    curl -fsSL --retry 3 "${url}.asc" -o "${archive}.asc"; \
+    curl -fsSL --retry 3 https://ffmpeg.org/ffmpeg-devel.asc -o release-key.asc; \
+    echo '1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433  '"$archive" | sha256sum -c -; \
+    export GNUPGHOME=/ffmpeg-build/gnupg; \
+    install -d -m 700 "$GNUPGHOME"; \
+    gpg --batch --import release-key.asc; \
+    gpg --batch --status-fd 1 --verify "${archive}.asc" "$archive" > verification.status; \
+    grep -F '[GNUPG:] VALIDSIG FCF986EA15E6E293A5644F10B4322F04D67658D8 ' verification.status; \
+    tar -xf "$archive"; \
+    cd "ffmpeg-${FFMPEG_VERSION}"; \
+    export DEB_BUILD_MAINT_OPTIONS=hardening=+all; \
+    ./configure --disable-autodetect --disable-debug --disable-doc --disable-ffplay \
+        --extra-cflags="$(dpkg-buildflags --get CFLAGS) $(dpkg-buildflags --get CPPFLAGS)" \
+        --extra-ldflags="$(dpkg-buildflags --get LDFLAGS)" \
+        --enable-gpl --enable-gnutls --enable-libx264 --enable-zlib; \
+    make -s -j "$(nproc)" ffmpeg ffprobe; \
+    install -Dm755 ffmpeg /ffmpeg-runtime/bin/ffmpeg; \
+    install -Dm755 ffprobe /ffmpeg-runtime/bin/ffprobe; \
+    install -d /ffmpeg-runtime/share/doc/ffmpeg; \
+    install -m644 COPYING.* LICENSE.md "../$archive" "../${archive}.asc" /ffmpeg-runtime/share/doc/ffmpeg/
+
 # Production image
 FROM python:3.13-slim-trixie
 
@@ -31,7 +68,9 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends \
     curl \
     default-jre-headless \
-    ffmpeg \
+    libgnutls30t64 \
+    libx264-164 \
+    zlib1g \
     gnupg \
     iproute2 \
     libcap2-bin \
@@ -42,10 +81,11 @@ RUN apt-get update \
     libpango-1.0-0 \
     libpangoft2-1.0-0 \
     libstdc++6 \
-    openssh-client \
     ca-certificates \
     tzdata \
     && rm -rf /var/lib/apt/lists/*
+
+COPY --from=ffmpeg-builder /ffmpeg-runtime/ /usr/local/
 
 # go2rtc: embedded camera restreaming sidecar (see
 # backend/app/services/go2rtc_client.py and deploy/docker-entrypoint.sh for
@@ -141,7 +181,7 @@ RUN chmod -R a+rX /app/backend /app/gcode_viewer /app/static /app/.git \
 COPY --chmod=0755 deploy/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 
 # Environment variables
-ARG APP_VERSION=1.2.8.5
+ARG APP_VERSION=1.2.8.7
 ENV PYTHONUNBUFFERED=1
 ENV APP_VERSION=${APP_VERSION}
 ENV DATA_DIR=/app/data

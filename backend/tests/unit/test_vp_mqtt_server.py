@@ -147,6 +147,22 @@ class TestPublishHandlerAdaptiveSerial:
         assert b'"command": "get_version"' in all_bytes
         assert b'"sn": "01P00AABCDEFGHI"' in all_bytes
 
+    def test_h3c_version_reports_the_product_name(self):
+        server = _make_server(serial="32X99B00000001")
+        server.model = "N10"
+        server._client_serials["slicer"] = server.serial
+        writer = MagicMock()
+        writer.drain = AsyncMock()
+        payload = _build_publish_payload(
+            f"device/{server.serial}/request", {"info": {"command": "get_version", "sequence_id": "42"}}
+        )
+
+        asyncio.run(server._handle_publish(0x30, payload, writer, "slicer"))
+
+        packets = b"".join(call.args[0] for call in writer.write.call_args_list)
+        assert f"device/{server.serial}/report".encode() in packets
+        assert b'"product_name": "H3C"' in packets
+
     def test_handle_publish_ignores_non_request_topics(self):
         server = _make_server()
         server._client_serials["c1"] = server.serial
@@ -746,3 +762,35 @@ class TestHandleClientTCPKeepaliveTuning:
                 "a macOS sleep leaves the pre-sleep socket in _clients "
                 "for ~2 h until the default SO_KEEPALIVE probes fire."
             )
+
+
+@pytest.mark.asyncio
+async def test_personal_mqtt_never_forwards_printer_commands_or_another_accounts_status():
+    from backend.app.services.virtual_printer.personal_codes import PersonalVPIdentity
+
+    server = _make_server()
+    writer = MagicMock()
+    writer.drain = AsyncMock()
+    writer.get_extra_info.return_value = ("192.0.2.10", 1234)
+    identity = PersonalVPIdentity(5, "fixture-owner")
+    server.authenticate_personal = AsyncMock(return_value=identity)
+    server._publish_to_report = AsyncMock()
+    bridge = MagicMock()
+    bridge.is_active = True
+    bridge.get_latest_print_state.return_value = {"subtask_name": "other-job"}
+    server.set_bridge(bridge)
+    server.set_gcode_state("RUNNING", filename="shared-job")
+
+    assert await server._handle_connect(_build_connect_payload(60, access_code="ABCD2345"), writer) == (True, 60)
+    initial = server._publish_to_report.await_args.args[1]["print"]
+    assert initial["gcode_file"] == ""
+    assert server._personal_sessions[writer] == identity
+    bridge.get_latest_print_state.assert_not_called()
+
+    server.set_gcode_state("FINISH", filename="my-job", prepare_percent="100", identity=identity)
+    await server._send_status_report(writer)
+    assert server._publish_to_report.await_args.args[1]["print"]["gcode_file"] == "my-job"
+    topic = b"device/test/request"
+    payload = len(topic).to_bytes(2, "big") + topic + json.dumps({"print": {"command": "stop"}}).encode()
+    await server._handle_publish(0x30, payload, writer, "fixture")
+    bridge.forward_to_printer.assert_not_called()

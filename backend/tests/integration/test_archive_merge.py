@@ -75,6 +75,9 @@ async def test_merge_keeps_two_printers_media_quality_and_original_references(
     async_client, db_session, duplicates, tmp_path, monkeypatch
 ):
     first, second, survivor, source, _ = duplicates
+    for row, directory in ((survivor, "old"), (source, "duplicate")):
+        row.layer_timelapse_path = f"archives/{directory}/layer.mp4"
+        (tmp_path / row.layer_timelapse_path).write_bytes(f"External {directory}".encode())
     runs = [
         PrintLogEntry(
             archive_id=row.id,
@@ -85,6 +88,7 @@ async def test_merge_keeps_two_printers_media_quality_and_original_references(
             completed_at=row.completed_at,
             photos=row.photos,
             timelapse_path=row.timelapse_path,
+            layer_timelapse_path=row.layer_timelapse_path,
             quantity=2,
             good_quantity=1,
             reject_quantity=1,
@@ -130,6 +134,12 @@ async def test_merge_keeps_two_printers_media_quality_and_original_references(
     new_photo = await async_client.get(f"{BASE}/{survivor.id}/photos/{runs[1].photos[0]}?run_id={runs[1].id}")
     assert new_photo.content == b"new media"
     assert (tmp_path / runs[1].timelapse_path).read_bytes() == b"new media"
+    assert survivor.layer_timelapse_path == runs[1].layer_timelapse_path
+    for run, directory in zip(runs, ("old", "duplicate"), strict=True):
+        recording = await async_client.get(
+            f"{BASE}/{survivor.id}/timelapse", params={"run_id": run.id, "source": "layer"}
+        )
+        assert recording.content == f"External {directory}".encode()
     alias = await db_session.get(ArchiveAlias, source_id)
     assert alias.archive_id == survivor.id
     assert await db_session.scalar(select(PrintArchive.id).where(PrintArchive.id == source_id)) is None

@@ -1,15 +1,17 @@
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { X, History } from 'lucide-react';
+import { CloseUnknownPrint } from './CloseUnknownPrint';
 import { PrintLogTable } from './PrintLogTable';
 
 interface PrintLogModalProps {
   archiveId: number;
   archiveName: string | null;
+  canEdit?: boolean;
   onClose: () => void;
 }
 
-export function PrintLogModal({ archiveId, archiveName, onClose }: PrintLogModalProps) {
+export function PrintLogModal({ archiveId, archiveName, canEdit, onClose }: PrintLogModalProps) {
   const { t } = useTranslation();
 
   useEffect(() => {
@@ -45,6 +47,7 @@ export function PrintLogModal({ archiveId, archiveName, onClose }: PrintLogModal
           </button>
         </div>
         <div className="p-6 overflow-y-auto flex-1">
+          {canEdit && <CloseUnknownPrint archiveId={archiveId} />}
           <PrintLogTable archiveId={archiveId} />
         </div>
       </div>

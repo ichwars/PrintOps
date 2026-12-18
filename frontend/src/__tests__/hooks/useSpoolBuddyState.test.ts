@@ -159,6 +159,20 @@ describe('useSpoolBuddyState', () => {
     expect(result.current.unknownTrayUuid).toBe('DEADBEEFDEADBEEFDEADBEEFDEADBEEF');
   });
 
+  it('keeps decoded data with its device and clears it on a blank scan or removal', () => {
+    const { result } = renderHook(() => useSpoolBuddyState('dev-1'));
+    const data = { material: 'PETG', brand: 'Sunlu' };
+    act(() => dispatchCustomEvent('spoolbuddy-unknown-tag', { device_id: 'dev-1', tag_uid: '11223344', tag_data: data }));
+    expect(result.current.unknownTagData).toEqual(data);
+    act(() => dispatchCustomEvent('spoolbuddy-unknown-tag', { device_id: 'dev-2', tag_uid: 'AABBCCDD', tag_data: { material: 'PLA' } }));
+    expect(result.current.unknownTagData).toEqual(data);
+    act(() => dispatchCustomEvent('spoolbuddy-unknown-tag', { device_id: 'dev-1', tag_uid: '22334455' }));
+    expect(result.current.unknownTagData).toBeNull();
+    act(() => dispatchCustomEvent('spoolbuddy-unknown-tag', { device_id: 'dev-1', tag_uid: '11223344', tag_data: data }));
+    act(() => dispatchCustomEvent('spoolbuddy-tag-removed', { device_id: 'dev-1', tag_uid: '11223344' }));
+    expect(result.current.unknownTagData).toBeNull();
+  });
+
   it('UNKNOWN_TAG without tray_uuid leaves unknownTrayUuid null', () => {
     const { result } = renderHook(() => useSpoolBuddyState());
 

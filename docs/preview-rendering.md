@@ -14,6 +14,13 @@ plates return 404; nonpositive API indices return 400. Plain G-code has only
 plate 1. Without an explicit choice, the lowest numbered plate is selected,
 independent of the order in which the slicer stored ZIP members.
 
+The model preview reads the build volume and configured filament colors from
+library and archive 3MF files. Mirrored part transforms keep triangle faces
+oriented outward. The G-code viewer can also read bed dimensions from slicer
+comments in a standalone G-code file and retains the current view during a
+bed update. It handles independent position and extrusion modes, coordinate
+resets, trailing comments and a final line without a newline.
+
 The existing PrettyGCode renderer accounts for device pixel ratio when comparing
 canvas and viewport dimensions. A stationary high-DPI viewport no longer
 reallocates its drawing buffer on every animation frame. Zero-sized containers

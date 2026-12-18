@@ -13,8 +13,11 @@ import { server } from '../mocks/server';
 
 // Mock ModelViewer and GcodeViewer to avoid WebGL/Three.js issues in tests
 vi.mock('../../components/ModelViewer', () => ({
-  ModelViewer: ({ className }: { className?: string }) => (
-    <div data-testid="model-viewer" className={className}>
+  ModelViewer: ({ className, buildVolume, filamentColors }: {
+    className?: string; buildVolume?: { x: number; y: number; z: number }; filamentColors?: string[];
+  }) => (
+    <div data-testid="model-viewer" className={className} data-volume={JSON.stringify(buildVolume)}
+      data-colors={JSON.stringify(filamentColors)}>
       Model Viewer Mock
     </div>
   ),
@@ -42,6 +45,18 @@ it.each(['stl', 'step', 'stp'])('offers OrcaSlicer for a desktop %s handoff', as
   })));
   render(<ModelViewerModal libraryFileId={7} title={`part.${fileType}`} fileType={fileType} onClose={() => {}} />);
   await waitFor(() => expect(screen.getByRole('button', { name: /Open in Slicer/ })).toBeEnabled());
+});
+
+it('uses the sliced library file dimensions and filament colors for the model preview', async () => {
+  const size = { x: 350, y: 320, z: 325 };
+  const filamentColors = ['#0011AA', '#FF4411'];
+  server.use(http.get('/api/v1/library/files/7/plates', () => HttpResponse.json({
+    file_id: 7, filename: 'wide.gcode.3mf', plates: [], is_multi_plate: false, build_volume: size,
+    filament_colors: filamentColors,
+  })));
+  render(<ModelViewerModal libraryFileId={7} title="wide.gcode.3mf" fileType="gcode.3mf" onClose={() => {}} />);
+  await waitFor(() => expect(screen.getByTestId('model-viewer')).toHaveAttribute('data-volume', JSON.stringify(size)));
+  expect(screen.getByTestId('model-viewer')).toHaveAttribute('data-colors', JSON.stringify(filamentColors));
 });
 
 const mockPlatesResponse = {

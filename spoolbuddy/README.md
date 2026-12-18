@@ -5,6 +5,12 @@ the new configuration. The **Restart Daemon** action becomes available when
 the device acknowledges the configuration command. Use it to load the new
 settings into the running daemon.
 
+## Materialdaten aus NFC-Tags / Filament details from NFC tags
+
+Bei einer unbekannten Spule kann ein SpoolBuddy-Client die NTAG-Nutzdaten ab Seite 4 als `ndef_hex` an den bestehenden Scan-Endpunkt `/api/v1/spoolbuddy/nfc/tag-scanned` senden. **Zum Inventar hinzufügen** zeigt bei OpenSpool, FilaMan System und OpenTag3D die gelesenen Materialangaben. Erst die Bestätigung legt die Spule im ausgewählten Inventar an. Bereits verknüpfte Spulen werden anhand der bisherigen Kennungen gefunden. Leere und unbekannte Tags behalten den Standardablauf. Der Raspberry-Pi-Daemon liest die NTAG-Nutzdaten anhand der gemeldeten Kapazität bis maximal 888 Byte und prüft beim Lesen die Tag-Kennung. Mit aktivierter Anmeldung benötigen Empfänger der Vorschau die Berechtigung **Inventar lesen**. Spoolman speichert Material, Marke, Farbe und Gewicht. Das native Inventar kann zusätzlich Temperaturbereich, weitere Farben und Farbeffekte übernehmen.
+
+For an unknown spool, a SpoolBuddy client can send NTAG user data from page 4 as `ndef_hex` to the existing scan endpoint `/api/v1/spoolbuddy/nfc/tag-scanned`. **Add to Inventory** previews the filament details read from OpenSpool, FilaMan System, and OpenTag3D. Confirm the preview to create the spool in the selected inventory. The existing identifiers find already linked spools. Blank and unknown tags use the standard workflow. The Raspberry Pi daemon reads up to 888 bytes of NTAG user data based on the reported capacity and checks the tag identity during the read. When authentication is enabled, preview recipients need **Inventory Read** permission. Spoolman saves material, brand, color, and weight. The native inventory can also save the temperature range, additional colors, and color effects.
+
 ## PN5180 NFC Reader (SPI)
 
 ### Wiring
@@ -174,3 +180,8 @@ sudo python3 spoolbuddy/scale_diag.py
 
 The diagnostic reads 10 samples at 10 SPS and shows raw ADC values, average,
 and spread. Typical idle readings are around ~500k with a spread under 20k.
+
+The kiosk reports when the scale settles, including after a change of less
+than two grams. After reconnecting, it sends the latest buffered scale and
+tag state for each device. Inventory records gross scale weight in whole
+grams and uses the original reading to calculate filament remaining.

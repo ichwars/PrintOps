@@ -9,6 +9,7 @@ import { resolveSpoolColorName, getSwatchStyle, spoolColorString } from '../../u
 import { formatAssignmentSlotLabel } from '../../utils/amsHelpers';
 import { filterSpoolsByQuery } from '../../utils/inventorySearch';
 import { InventorySpoolInfoCard } from '../../components/spoolbuddy/InventorySpoolInfoCard';
+import { WeighedSpoolLoadControl } from '../../components/spoolbuddy/WeighedSpoolLoadControl';
 import { AssignToAmsModal } from '../../components/spoolbuddy/AssignToAmsModal';
 import { QrAssignTargetModal } from '../../components/QrAssignTargetModal';
 import { Button } from '../../components/Button';
@@ -84,6 +85,10 @@ export function SpoolBuddyInventoryPage() {
   });
 
   const spoolmanMode = spoolmanSettings?.spoolman_enabled === 'true';
+  const { data: printers = [] } = useQuery({ queryKey: ['printers'], queryFn: () => api.getPrinters() });
+  const selectedModel = printers.find(printer => printer.id === selectedPrinterId)?.model?.trim();
+  const canReserveLoad = canScan && spoolmanSettings !== undefined && !spoolmanMode
+    && /^(?:Bambu Lab )?(?:H2C|O1C2)$/i.test(selectedModel ?? '');
 
   const { data: spools = [], isLoading, refetch: refetchSpools } = useQuery({
     queryKey: spoolmanMode ? ['spoolman-inventory-spools'] : ['inventory-spools'],
@@ -259,6 +264,7 @@ export function SpoolBuddyInventoryPage() {
               spool={liveSpool}
               assignment={assignmentMap[liveSpool.id]}
               sbState={sbState}
+              loadPrinterId={canReserveLoad ? selectedPrinterId : null}
               onSyncWeight={() => {
                 void refetchSpools();
               }}
@@ -366,10 +372,11 @@ function CatalogCard({ spool, assignment, onClick }: {
 }
 
 /* Detail bottom sheet */
-function SpoolDetailModal({ spool, assignment, sbState, onSyncWeight, onAssignToAms, onUnassignFromAms, onClose }: {
+function SpoolDetailModal({ spool, assignment, sbState, loadPrinterId, onSyncWeight, onAssignToAms, onUnassignFromAms, onClose }: {
   spool: InventorySpool;
   assignment?: SlotInfo;
   sbState: SpoolBuddyOutletContext['sbState'];
+  loadPrinterId: number | null;
   onSyncWeight: () => void;
   onAssignToAms: () => void;
   onUnassignFromAms?: () => void;
@@ -412,6 +419,15 @@ function SpoolDetailModal({ spool, assignment, sbState, onSyncWeight, onAssignTo
               className="max-w-md"
             />
           </div>
+          {loadPrinterId && sbState.deviceId && sbState.deviceOnline && spool.last_weighed_at && (
+            <WeighedSpoolLoadControl
+              key={`${sbState.deviceId}/${loadPrinterId}/${spool.id}`}
+              deviceId={sbState.deviceId}
+              printerId={loadPrinterId}
+              spoolId={spool.id}
+              alreadyAssigned={!!assignment}
+            />
+          )}
         </div>
       </div>
     </div>

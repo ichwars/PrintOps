@@ -9,7 +9,16 @@ from sqlalchemy import text
 
 logger = logging.getLogger(__name__)
 
-IDENTITY_TABLES = ("users", "api_keys", "printers", "print_archives", "long_lived_tokens", "spool", "projects")
+IDENTITY_TABLES = (
+    "users",
+    "api_keys",
+    "printers",
+    "printer_previews",
+    "print_archives",
+    "long_lived_tokens",
+    "spool",
+    "projects",
+)
 
 # These references intentionally outlive the referenced row or are kept
 # outside a foreign key. The camera token uses provider_id for API keys only.

@@ -256,6 +256,7 @@ export function useWebSocket() {
         break;
 
       case 'print_start':
+        debouncedInvalidate('project');
         // Refetch printer status immediately when print starts to get printable_objects_count
         if (message.printer_id !== undefined) {
           queryClient.invalidateQueries({ queryKey: ['printerStatus', message.printer_id] });
@@ -304,6 +305,7 @@ export function useWebSocket() {
         // The printer_status websocket messages will naturally update the status
         debouncedInvalidate('archives');
         debouncedInvalidate('archiveStats');
+        debouncedInvalidate('project');
         break;
 
       case 'archive_created':
@@ -313,6 +315,7 @@ export function useWebSocket() {
 
       case 'archive_updated':
         debouncedInvalidate('archives');
+        debouncedInvalidate('project');
         break;
 
       case 'pong':
@@ -474,6 +477,7 @@ export function useWebSocket() {
       case 'queue_item_upload_progress':
       case 'queue_item_acked':
       case 'queue_item_failed':
+        if (message.type === 'queue_item_failed') debouncedInvalidate('project');
         window.dispatchEvent(new CustomEvent('printops:dispatch-toast', { detail: message }));
         break;
       // File-manager single-file download progress (percent/speed/ETA for

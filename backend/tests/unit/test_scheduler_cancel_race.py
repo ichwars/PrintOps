@@ -112,7 +112,7 @@ async def queue_factory(tmp_path):
         await engine.dispose()
 
 
-async def _dispatch(ctx, *, upload_side_effect=None):
+async def _dispatch(ctx, *, upload_side_effect=None, printer_status=None):
     scheduler = PrintScheduler()
 
     if upload_side_effect is not None:
@@ -121,7 +121,9 @@ async def _dispatch(ctx, *, upload_side_effect=None):
     patches = [
         patch.object(scheduler_module.settings, "base_dir", ctx.base_dir),
         patch("backend.app.services.print_scheduler.printer_manager.is_connected", MagicMock(return_value=True)),
-        patch("backend.app.services.print_scheduler.printer_manager.get_status", MagicMock(return_value=None)),
+        patch(
+            "backend.app.services.print_scheduler.printer_manager.get_status", MagicMock(return_value=printer_status)
+        ),
         patch("backend.app.services.print_scheduler.printer_manager.start_print", ctx.start_print),
         patch("backend.app.services.print_scheduler.printer_manager.set_awaiting_plate_clear", MagicMock()),
         patch(
@@ -131,7 +133,10 @@ async def _dispatch(ctx, *, upload_side_effect=None):
         patch("backend.app.services.print_scheduler.delete_file_async", ctx.delete_file),
         patch("backend.app.services.print_scheduler.upload_file_async", ctx.upload),
         patch("backend.app.services.print_scheduler.cache_3mf_download", MagicMock()),
-        patch("backend.app.services.print_scheduler.spawn_background_task", MagicMock()),
+        patch(
+            "backend.app.services.print_scheduler.spawn_background_task",
+            MagicMock(side_effect=lambda coroutine, **_kwargs: coroutine.close()),
+        ),
         patch(
             "backend.app.services.notification_service.notification_service.on_queue_job_started",
             AsyncMock(),

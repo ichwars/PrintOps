@@ -15,15 +15,12 @@ import {
 import { api, type PrinterStatus } from '../../api/client';
 import { getColorName } from '../../utils/colors';
 import {
-  normalizeColorForCompare,
-  colorsAreSimilar,
-  autoMatchFilament,
   filterFilamentsByNozzle,
   effectivePreferLowest,
 } from '../../utils/amsHelpers';
 import type { PrinterSelectorProps, AssignmentMode } from './types';
 import type { PrinterMappingResult, PerPrinterConfig } from '../../hooks/useMultiPrinterFilamentMapping';
-import type { FilamentRequirement, LoadedFilament } from '../../hooks/useFilamentMapping';
+import { compareFilamentMappings, type FilamentRequirement } from '../../hooks/useFilamentMapping';
 import { Checkbox, LegacySelect } from '../ui';
 
 interface PrinterSelectorWithMappingProps extends PrinterSelectorProps {
@@ -74,16 +71,19 @@ function InlineMappingEditor({
     if (slotId <= 0) return;
 
     const newMappings = { ...printerResult.config.manualMappings };
+    const pickedSlots = (printerResult.config.pickedSlots ?? []).filter((id) => id !== slotId);
     if (value === '') {
       delete newMappings[slotId];
     } else {
       newMappings[slotId] = parseInt(value, 10);
+      pickedSlots.push(slotId);
     }
 
     onUpdateConfig({
       useDefault: false,
       manualMappings: newMappings,
       autoConfigured: false,
+      pickedSlots,
     });
   };
 
@@ -98,46 +98,15 @@ function InlineMappingEditor({
     }
   };
 
-  // Compute current slot assignments
-  const slotAssignments = filamentReqs.map((req) => {
-    const slotId = req.slot_id || 0;
-    const currentMapping = printerResult.config.manualMappings[slotId];
-
-    let loaded: LoadedFilament | undefined;
-    let isManual = false;
-
-    if (currentMapping !== undefined) {
-      loaded = printerResult.loadedFilaments.find((f) => f.globalTrayId === currentMapping);
-      isManual = true;
-    } else {
-      const usedTrayIds = new Set<number>(Object.values(printerResult.config.manualMappings));
-      const cachedSettings = queryClient.getQueryData<{ prefer_lowest_filament?: boolean }>(['settings']);
-      loaded = autoMatchFilament(
-        req,
-        printerResult.loadedFilaments,
-        usedTrayIds,
-        effectivePreferLowest(cachedSettings?.prefer_lowest_filament, printerResult.status?.ams_filament_backup),
-        printerResult.inventoryByTrayId,
-      ) as LoadedFilament | undefined;
-    }
-
-    // Determine status
-    let status: 'match' | 'type_only' | 'mismatch' = 'mismatch';
-    if (loaded) {
-      const typeMatch = loaded.type?.toUpperCase() === req.type?.toUpperCase();
-      const colorMatch =
-        normalizeColorForCompare(loaded.color) === normalizeColorForCompare(req.color) ||
-        colorsAreSimilar(loaded.color, req.color);
-
-      if (typeMatch && colorMatch) {
-        status = 'match';
-      } else if (typeMatch) {
-        status = 'type_only';
-      }
-    }
-
-    return { req, loaded, status, isManual };
-  });
+  const cachedSettings = queryClient.getQueryData<{ prefer_lowest_filament?: boolean }>(['settings', 'ui-flags']);
+  const slotAssignments = compareFilamentMappings(
+    filamentReqs,
+    printerResult.loadedFilaments,
+    printerResult.config.manualMappings,
+    printerResult.status?.fila_switch?.installed === true,
+    effectivePreferLowest(cachedSettings?.prefer_lowest_filament, printerResult.status?.ams_filament_backup),
+    printerResult.inventoryByTrayId,
+  );
 
   return (
     <div className="mt-2 bg-bambu-dark rounded-lg p-3 space-y-2">
@@ -154,7 +123,7 @@ function InlineMappingEditor({
         </button>
       </div>
 
-      {slotAssignments.map(({ req, loaded, status, isManual }, idx) => (
+      {slotAssignments.map(({ loaded, status, isManual, ...req }, idx) => (
         <div
           key={idx}
           className="grid grid-cols-[16px_minmax(0,1fr)_16px] items-center gap-2 text-xs sm:grid-cols-[16px_minmax(70px,1fr)_auto_2fr_16px]"
@@ -377,6 +346,7 @@ export function PrinterSelector({
         useDefault: true,
         manualMappings: {},
         autoConfigured: false,
+        pickedSlots: [],
       });
     }
   };

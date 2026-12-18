@@ -698,7 +698,8 @@ class TestTrackFrom3mf:
         assert results[0]["weight_used"] == 25.0
 
     @pytest.mark.asyncio
-    async def test_multi_filament_uses_queue_mapping(self):
+    @pytest.mark.parametrize("support_weight", [5.0, 0.0])
+    async def test_multi_filament_uses_queue_mapping(self, support_weight):
         """Multi-filament queue prints use ams_mapping for each slot."""
         spool_a = _make_spool(spool_id=1, label_weight=1000)
         spool_b = _make_spool(spool_id=2, label_weight=1000)
@@ -716,11 +717,13 @@ class TestTrackFrom3mf:
             progress=100,
             layer_num=50,
             tray_now=6,
+            tray_change_log=[(0, 0), (6, 25)],
+            total_layers=50,
         )
 
         filament_usage = [
             {"slot_id": 1, "used_g": 10.0, "type": "PLA", "color": ""},
-            {"slot_id": 2, "used_g": 5.0, "type": "PETG", "color": ""},
+            {"slot_id": 2, "used_g": support_weight, "type": "PETG", "color": "", "slicer_used": True},
         ]
         handled_trays: set[tuple[int, int]] = set()
 
@@ -746,15 +749,17 @@ class TestTrackFrom3mf:
                 db=db,
             )
 
-        assert len(results) == 2
+        assert handled_trays == {(0, 0), (1, 2)}
+        assert len(results) == (2 if support_weight else 1)
         assert results[0]["spool_id"] == 1
         assert results[0]["ams_id"] == 0
         assert results[0]["tray_id"] == 0
         assert results[0]["weight_used"] == 10.0
-        assert results[1]["spool_id"] == 2
-        assert results[1]["ams_id"] == 1
-        assert results[1]["tray_id"] == 2
-        assert results[1]["weight_used"] == 5.0
+        if support_weight:
+            assert results[1]["spool_id"] == 2
+            assert results[1]["ams_id"] == 1
+            assert results[1]["tray_id"] == 2
+            assert results[1]["weight_used"] == support_weight
 
     @pytest.mark.asyncio
     async def test_no_tray_now_override_for_multi_filament(self):

@@ -43,6 +43,11 @@ from reportlab.pdfgen import canvas as rl_canvas
 
 from backend.app.services.label_sheet_layout import SheetLayout
 from backend.app.services.pdf_render import pdf_to_pngs as pdf_to_pngs
+from backend.app.services.project_label_font import (
+    PROJECT_LABEL_FONT,
+    draw_project_label_name,
+    wrap_project_label_name,
+)
 
 TemplateName = Literal[
     "ams_holder_74x33",
@@ -94,11 +99,7 @@ DEFAULT_LABEL_FIELDS: frozenset[LabelField] = frozenset(
 
 @dataclass
 class LabelData:
-    """Per-spool data needed to render a label.
-
-    Decoupled from the SQLAlchemy model so the same renderer serves the local
-    inventory and the Spoolman-backed inventory.
-    """
+    """Shared contents of a spooled filament, material or project label."""
 
     spool_id: int
     name: str
@@ -115,6 +116,7 @@ class LabelData:
     label_weight: int | None = None  # advertised net weight, grams
     note: str | None = None
     added: date | None = None
+    name_font: str = "Helvetica-Bold"
 
 
 def _temps_text(data: LabelData) -> str:
@@ -273,6 +275,24 @@ def _truncate_to_width(c: rl_canvas.Canvas, text: str, font: str, size: float, m
     while text and c.stringWidth(text + ell, font, size) > max_w:
         text = text[:-1]
     return text + ell if text else ell
+
+
+def _wrap_name_lines(
+    c: rl_canvas.Canvas, name: str, font: str, size: float, width: float, line_count: int
+) -> list[str]:
+    words = name.split()
+    lines = []
+    first = 0
+    while first < len(words) and len(lines) < line_count:
+        if len(lines) == line_count - 1:
+            lines.append(_truncate_to_width(c, " ".join(words[first:]), font, size, width))
+            break
+        last = first + 1
+        while last < len(words) and c.stringWidth(" ".join(words[first : last + 1]), font, size) <= width:
+            last += 1
+        lines.append(_truncate_to_width(c, " ".join(words[first:last]), font, size, width))
+        first = last
+    return lines
 
 
 def _draw_label(
@@ -458,7 +478,7 @@ def _draw_label_roomy(
         # Hex colour code — useful for telling near-identical material+colour
         # spools apart when the swatch is small or the user is colour-blind.
         ("hex", _hex_code_label(data.rgba), "Helvetica", 6.5, 1.2),
-        ("name", name if name not in repeats else "", "Helvetica-Bold", 9, 1.2),
+        ("name", name if name not in repeats else "", data.name_font, 9, 1.2),
         ("location", data.storage_location or "", "Helvetica-Oblique", 6.5, 1.2),
         ("material_number", data.material_number or "", "Helvetica", 6.5, 1.2),
         ("temps", _temps_text(data), "Helvetica", 6.5, 1.2),
@@ -468,15 +488,33 @@ def _draw_label_roomy(
     ]
 
     cursor_y = y + h - pad
-    for field, text, font, size, gap in rows:
-        if field not in fields or not text:
-            continue
+    selected_rows = [
+        (field, text, font, size, gap) for field, text, font, size, gap in rows if field in fields and text
+    ]
+    for index, (field, text, font, size, gap) in enumerate(selected_rows):
         if cursor_y - size < floor_y:
             break
         c.setFont(font, size)
-        cursor_y -= size
-        c.drawString(text_x, cursor_y, _truncate_to_width(c, text, font, size, text_w))
-        cursor_y -= gap
+        project_name = field == "name" and font == PROJECT_LABEL_FONT
+        if field == "name":
+            next_rows_height = sum(row[3] + row[4] for row in selected_rows[index + 1 :])
+            available = cursor_y - floor_y - next_rows_height
+            line_count = max(1, min(3, int((available + gap) / (size + gap))))
+            lines = (
+                wrap_project_label_name(text, size, text_w, line_count)
+                if project_name
+                else _wrap_name_lines(c, text, font, size, text_w, line_count)
+            )
+        else:
+            lines = [_truncate_to_width(c, text, font, size, text_w)]
+
+        for line in lines:
+            cursor_y -= size
+            if project_name:
+                draw_project_label_name(c, text_x, cursor_y, line, size)
+            else:
+                c.drawString(text_x, cursor_y, line)
+            cursor_y -= gap
 
     if show_id:
         c.setFont("Helvetica-Bold", id_size)
@@ -506,21 +544,27 @@ def _sheet_layout(template: LabelLayout) -> SheetLayout | None:
     return template if isinstance(template, SheetLayout) else _SHEET_TEMPLATES.get(template)
 
 
-def _render_single_label_pdf(
-    template: TemplateName,
+def render_single_label_pages(
+    size_mm: tuple[float, float],
     data_list: list[LabelData],
     monochrome: bool = False,
     fields: frozenset[LabelField] = DEFAULT_LABEL_FIELDS,
+    *,
+    title: str = "PrintOps labels",
+    min_content_height_mm: float | None = None,
 ) -> bytes:
-    w_mm, h_mm = _SINGLE_LABEL_SIZES_MM[template]
+    w_mm, h_mm = size_mm
     page_w, page_h = w_mm * mm, h_mm * mm
+    scale = min(1.0, h_mm / min_content_height_mm) if min_content_height_mm else 1.0
 
     buf = io.BytesIO()
     c = rl_canvas.Canvas(buf, pagesize=(page_w, page_h))
-    c.setTitle(f"PrintOps spool labels ({template})")
+    c.setTitle(title)
 
     for data in data_list:
-        _draw_label(c, 0, 0, page_w, page_h, data, monochrome, fields)
+        if scale != 1.0:
+            c.scale(scale, scale)
+        _draw_label(c, 0, 0, page_w / scale, page_h / scale, data, monochrome, fields)
         c.showPage()
 
     c.save()
@@ -601,7 +645,9 @@ def render_labels(
     validate_start_position(template, start_position)
     if _sheet_layout(template) is not None:
         return _render_sheet_pdf(template, data_list, monochrome, start_position, fields)
-    return _render_single_label_pdf(template, data_list, monochrome, fields)
+    return render_single_label_pages(
+        label_size_mm(template), data_list, monochrome, fields, title=f"PrintOps spool labels ({template})"
+    )
 
 
 def label_size_mm(template: LabelLayout) -> tuple[float, float]:

@@ -66,6 +66,10 @@ export const archivesPrintLogMethods = {
     }),
 
   getArchiveRuns: (id: number) => request<PrintLogResponse>(`/archives/${id}/runs`),
+  getClosableArchiveRuns: (id: number) =>
+    request<{ id: number; printer_name: string | null; started_at: string | null }[]>(`/archives/${id}/closable-runs`),
+  closeArchiveRunWithoutOutcome: (id: number, runId: number) =>
+    request<{ id: number; status: string }>(`/archives/${id}/runs/${runId}/close-unknown`, { method: 'POST' }),
 
   /**
    * Pre-flight for the delete-confirm modal (#1734). Returns the number of
@@ -333,8 +337,8 @@ export const archivesPrintLogMethods = {
 
   getArchivePlatePreview: (id: number) => withMediaToken(`${API_BASE}/archives/${id}/plate-preview`),
 
-  getArchiveTimelapse: (id: number, runId?: number) =>
-    withMediaToken(`${API_BASE}/archives/${id}/timelapse?v=${Date.now()}${runId == null ? '' : `&run_id=${runId}`}`),
+  getArchiveTimelapse: (id: number, runId?: number, source?: 'primary' | 'layer') =>
+    withMediaToken(`${API_BASE}/archives/${id}/timelapse?v=${Date.now()}${runId == null ? '' : `&run_id=${runId}`}${source ? `&source=${source}` : ''}`),
 
   scanArchiveTimelapse: (id: number) =>
     request<{

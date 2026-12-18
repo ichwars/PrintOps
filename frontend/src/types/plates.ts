@@ -3,6 +3,7 @@ export interface PlateFilament {
   type: string;
   color: string;
   tray_info_idx?: string;
+  nozzle_id?: number | null;
   used_grams: number;
   used_meters: number;
   // True when this AMS slot is consumed by the picked plate. False
@@ -50,6 +51,8 @@ export interface ArchivePlatesResponse extends EmbeddedPresets {
 }
 
 export interface LibraryFilePlatesResponse extends EmbeddedPresets {
+  build_volume?: { x: number; y: number; z: number } | null;
+  filament_colors?: string[];
   file_id: number;
   filename: string;
   plates: PlateMetadata[];

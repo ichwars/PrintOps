@@ -1205,7 +1205,7 @@ describe('SliceModal', () => {
     expect(screen.getByText(/not used by this plate/i)).toBeDefined();
   });
 
-  it('still sends both filaments to the backend even when one slot is disabled', async () => {
+  it('sends bounded filament changes only for the used slot and its selected preset', async () => {
     // The auto-pick scoring fills the disabled slot from project
     // metadata — the slicer CLI requires a profile for every project
     // slot, otherwise it silently fills the gap. The disabled UI is
@@ -1265,7 +1265,38 @@ describe('SliceModal', () => {
     await waitForPrinterSelection('X1C');
 
     const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: /^Slice$/ }));
+    const temperatureSections = screen.getAllByText('Filament settings');
+    expect(temperatureSections).toHaveLength(1);
+    await user.click(temperatureSections[0]);
+    const input = screen.getByRole('spinbutton', { name: /Filament 1.*Nozzle temperature/ });
+    const firstLayer = screen.getByRole('spinbutton', { name: /Filament 1.*First-layer nozzle temperature/ });
+    const flowRatio = screen.getByRole('spinbutton', { name: /Filament 1.*Flow ratio/ });
+    const action = screen.getByRole('button', { name: /^Slice$/ });
+    await user.type(input, '361');
+    expect(action).toBeDisabled();
+    await user.clear(input);
+    expect(action).toBeEnabled();
+    await user.type(input, '232');
+    await user.type(firstLayer, '164');
+    expect(action).toBeDisabled();
+    await user.clear(firstLayer);
+    await user.type(firstLayer, '237');
+    await user.type(flowRatio, '2.1');
+    expect(action).toBeDisabled();
+    await user.clear(flowRatio);
+    await user.type(flowRatio, '0.94');
+    expect(action).toBeEnabled();
+
+    const preset = screen.getByRole('combobox', { name: 'Filament 1 (PLA)' });
+    selectComboboxOption(preset, 'Cloud PLA Grey');
+    expect(input).toHaveValue(null);
+    expect(firstLayer).toHaveValue(null);
+    expect(flowRatio).toHaveValue(null);
+    selectComboboxOption(preset, 'Cloud PLA White');
+    expect(input).toHaveValue(232);
+    expect(firstLayer).toHaveValue(237);
+    expect(flowRatio).toHaveValue(0.94);
+    await user.click(action);
 
     await waitFor(() => {
       const [, body] = mockApi.sliceLibraryFile.mock.calls[0];
@@ -1273,8 +1304,95 @@ describe('SliceModal', () => {
       // 2 auto-picked with grey from the colour-match scoring.
       expect(body.filament_presets).toHaveLength(2);
       expect(body.filament_presets[0]).toEqual({ source: 'cloud', id: 'F-WHITE' });
+      expect(body.nozzle_temperatures).toEqual([232, null]);
+      expect(body.initial_layer_nozzle_temperatures).toEqual([237, null]);
+      expect(body.filament_flow_ratios).toEqual([0.94, null]);
       expect(body.filament_presets[1]).toEqual({ source: 'cloud', id: 'F-GREY' });
     });
+  });
+
+  it('adds and removes a support interface slot and keeps the model filament settings', async () => {
+    mockApi.getSlicerPrinterModels.mockResolvedValueOnce({ 'Bambu Lab X1 Carbon': 'X1C', 'Bambu Lab A1': 'A1' });
+    mockApi.getLibraryFilePlates.mockResolvedValue({
+      file_id: 100,
+      filename: 'Overhang.3mf',
+      embedded_printer: 'Bambu Lab X1 Carbon 0.4 nozzle',
+      embedded_process: '0.20mm',
+      is_multi_plate: false,
+      plates: [{ index: 1, name: 'Plate 1', objects: ['Overhang'], filaments: [] }],
+    });
+    mockApi.getLibraryFileFilamentRequirements.mockResolvedValue({
+      file_id: 100,
+      filename: 'Overhang.3mf',
+      plate_id: 1,
+      filaments: [{ slot_id: 1, type: 'PETG', color: '#222222', used_grams: 0, used_meters: 0 }],
+    });
+    mockApi.getSlicerPresets.mockResolvedValue(makeUnified({
+      standard: {
+        printer: [
+          { id: 'X1C', name: 'Bambu Lab X1 Carbon 0.4 nozzle', source: 'standard' },
+          { id: 'A1', name: 'Bambu Lab A1 0.4 nozzle', source: 'standard' },
+        ],
+        process: [{ id: '0.20mm', name: '0.20mm', source: 'standard' }],
+        filament: [
+          { id: 'PETG', name: 'PETG', source: 'standard', filament_type: 'PETG' },
+          { id: 'PLA', name: 'PLA', source: 'standard', filament_type: 'PLA' },
+        ],
+      },
+    }));
+    mockApi.sliceLibraryFile.mockResolvedValue({ job_id: 50, status: 'pending', status_url: '/api/v1/slice-jobs/50' });
+    renderWithTracker({ source: { kind: 'libraryFile', id: 100, filename: 'Overhang.3mf' }, onClose: vi.fn() });
+    await waitForPrinterSelection('Bambu Lab X1 Carbon 0.4 nozzle');
+    const user = userEvent.setup();
+    await user.click(screen.getByText('Filament settings'));
+    await user.type(screen.getByRole('spinbutton', { name: /Filament.*Nozzle temperature/ }), '230');
+    const add = screen.getByRole('checkbox', { name: 'Add filament for the support interface' });
+    const extraLabel = 'Support interface filament (slot 2)';
+    await user.click(add);
+    selectComboboxOption(screen.getByRole('combobox', { name: extraLabel }), 'PLA');
+    await user.click(add);
+    expect(screen.queryByRole('combobox', { name: extraLabel })).not.toBeInTheDocument();
+    expect(screen.getByRole('spinbutton', { name: /Filament.*Nozzle temperature/ })).toHaveValue(230);
+    await user.click(add);
+    selectComboboxOption(screen.getByRole('combobox', { name: extraLabel }), 'PLA');
+    const printer = screen.getByRole('combobox', { name: 'Printer profile' });
+    selectComboboxOption(printer, 'Bambu Lab A1 0.4 nozzle');
+    expect(add).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: extraLabel })).not.toBeInTheDocument();
+    selectComboboxOption(printer, 'Bambu Lab X1 Carbon 0.4 nozzle');
+    const restoredAdd = screen.getByRole('checkbox', { name: 'Add filament for the support interface' });
+    expect(restoredAdd).not.toBeChecked();
+    await user.click(restoredAdd);
+    selectComboboxOption(screen.getByRole('combobox', { name: extraLabel }), 'PLA');
+    await user.click(screen.getByRole('button', { name: /^Slice$/ }));
+    await waitFor(() => {
+      expect(mockApi.sliceLibraryFile).toHaveBeenCalledWith(100, expect.objectContaining({
+        add_support_interface_filament: true,
+        filament_presets: [{ source: 'standard', id: 'PETG' }, { source: 'standard', id: 'PLA' }],
+        filament_colours: ['#222222', ''],
+        nozzle_temperatures: [230, null],
+      }));
+    });
+  });
+
+  it('hides the support interface slot for a source with a dual-nozzle assignment', async () => {
+    mockApi.getLibraryFilePlates.mockResolvedValue({
+      file_id: 100,
+      filename: 'Overhang.3mf',
+      embedded_printer: 'Bambu Lab H2D 0.4 nozzle',
+      is_multi_plate: false,
+      plates: [{ index: 1, name: 'Plate 1', objects: ['Overhang'], filaments: [] }],
+    });
+    mockApi.getLibraryFileFilamentRequirements.mockResolvedValue({
+      file_id: 100,
+      filename: 'Overhang.3mf',
+      plate_id: 1,
+      filaments: [{ slot_id: 1, type: 'PETG', color: '#222222', used_grams: 0, used_meters: 0, nozzle_id: 0 }],
+    });
+    renderWithTracker({ source: { kind: 'libraryFile', id: 100, filename: 'Overhang.3mf' }, onClose: vi.fn() });
+    await waitForPrinterSelection('Imported X1C 0.4');
+    await screen.findByRole('combobox', { name: 'Filament profile' });
+    expect(screen.queryByRole('checkbox', { name: 'Add filament for the support interface' })).not.toBeInTheDocument();
   });
 
   // Slicer Pipelines (#1425) — Apply / Save integration in SliceModal

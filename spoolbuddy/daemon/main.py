@@ -132,6 +132,7 @@ async def nfc_poll_loop(config: Config, api: APIClient, shared: dict):
                     tray_uuid=event_data.get("tray_uuid"),
                     sak=event_data.get("sak"),
                     tag_type=event_data.get("tag_type"),
+                    ndef_hex=event_data.get("ndef_hex"),
                 )
             elif event_type == "tag_removed":
                 await api.tag_removed(
@@ -193,6 +194,7 @@ async def scale_poll_loop(config: Config, api: APIClient, shared: dict):
 
     last_report = 0.0
     last_reported_grams: float | None = None
+    last_reported_stable: bool | None = None
     last_wake_grams: float | None = None
     REPORT_THRESHOLD = 2.0  # Only report if weight changed by more than this (grams)
     WAKE_THRESHOLD = 50.0  # Only wake display on large changes (spool placed/removed, not sensor bounce)
@@ -205,10 +207,10 @@ async def scale_poll_loop(config: Config, api: APIClient, shared: dict):
                 now = time.monotonic()
 
                 if now - last_report >= config.scale_report_interval:
-                    # Only send when weight changed meaningfully
+                    # A scale can settle without another two-gram step.
                     weight_changed = last_reported_grams is None or abs(grams - last_reported_grams) >= REPORT_THRESHOLD
 
-                    if weight_changed:
+                    if weight_changed or stable != last_reported_stable:
                         # Wake display only on STABLE large weight changes (spool
                         # placed/removed). Without the stability gate, a noisy load
                         # cell that bounces ≥50g around a midpoint repeatedly trips
@@ -232,6 +234,7 @@ async def scale_poll_loop(config: Config, api: APIClient, shared: dict):
                             raw_adc=raw_adc,
                         )
                         last_reported_grams = grams
+                        last_reported_stable = stable
                     last_report = now
 
             await asyncio.sleep(config.scale_read_interval)

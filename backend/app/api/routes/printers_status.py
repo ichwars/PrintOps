@@ -5,11 +5,12 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.app.api.routes.cloud import get_stored_token, resolve_api_key_cloud_owner
+from backend.app.api.routes.cloud import get_stored_token
 from backend.app.core.auth import (
     OwnershipAccess,
     RequireOverlayTokenIfAuthEnabled,
     RequirePermissionIfAuthEnabled,
+    RequirePrinterPermissionIfAuthEnabled,
     is_auth_enabled,
     require_permission_with_key,
 )
@@ -18,7 +19,6 @@ from backend.app.core.permissions import Permission
 from backend.app.core.row_visibility import RowVisibility, resolve_printer_visibility
 from backend.app.models.print_queue import PrintQueueItem
 from backend.app.models.printer import Printer
-from backend.app.models.user import User
 from backend.app.schemas.printer import (
     DiagnosticRequest,
     FilaSwitchResponse,
@@ -31,6 +31,7 @@ from backend.app.schemas.printer import (
     hms_error_responses,
 )
 from backend.app.services.pause_eta import next_pause
+from backend.app.services.preheat_display import preheat_for_printer
 from backend.app.services.printer_diagnostic import run_connection_diagnostic
 from backend.app.services.printer_manager import (
     drying_screen_only,
@@ -66,7 +67,6 @@ printer_manager = _PrinterManagerProxy()
 async def get_printer_status(
     printer_id: int,
     access: OwnershipAccess = Depends(require_permission_with_key(Permission.PRINTERS_READ)),
-    cloud_owner: User | None = Depends(resolve_api_key_cloud_owner),
     db: AsyncSession = DB_SESSION,
 ):
     """Get real-time status of a printer."""
@@ -77,11 +77,13 @@ async def get_printer_status(
     if not printer:
         raise HTTPException(404, "Printer not found")
 
-    return await build_printer_status(db, printer, await printer_cloud_configured(db, visibility, cloud_owner))
+    return await build_printer_status(db, printer, await printer_cloud_configured(db, visibility))
 
 
-async def printer_cloud_configured(db: AsyncSession, visibility: RowVisibility, cloud_owner: User | None) -> bool:
-    cloud_user = visibility.user if visibility.api_key is None else cloud_owner
+async def printer_cloud_configured(db: AsyncSession, visibility: RowVisibility) -> bool:
+    if visibility.api_key is not None and not visibility.api_key.can_access_cloud:
+        return False
+    cloud_user = visibility.user
     if cloud_user is None and await is_auth_enabled(db):
         return False
     cloud_token, _cloud_email, _cloud_region = await get_stored_token(db, cloud_user)
@@ -262,6 +264,8 @@ async def build_printer_status(db: AsyncSession, printer: Printer, cloud_configu
         progress=state.progress,
         remaining_time=state.remaining_time,
         next_pause=next_pause(state),
+        queue_preheat=preheat_for_printer(printer_id),
+        plate_detection_paused=state.state == "PAUSE" and state.plate_detection_paused,
         layer_num=state.layer_num,
         total_layers=state.total_layers,
         temperatures=temperatures,
@@ -437,7 +441,7 @@ async def get_overlay_status(
 @router.get("/{printer_id}/current-print-user")
 async def get_current_print_user(
     printer_id: int,
-    _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_READ),
+    _=RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_READ),
     db: AsyncSession = DB_SESSION,
 ):
     """Get the user who started the current print (for reprint tracking).
@@ -458,7 +462,7 @@ async def get_current_print_user(
 @router.post("/{printer_id}/refresh-status")
 async def refresh_printer_status(
     printer_id: int,
-    _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_READ),
+    _=RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_READ),
     db: AsyncSession = DB_SESSION,
 ):
     """Request a full status refresh from the printer (sends pushall command)."""
@@ -477,7 +481,7 @@ async def refresh_printer_status(
 @router.post("/{printer_id}/connect")
 async def connect_printer(
     printer_id: int,
-    _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
+    _=RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
     db: AsyncSession = DB_SESSION,
 ):
     """Manually connect to a printer."""
@@ -493,7 +497,7 @@ async def connect_printer(
 @router.post("/{printer_id}/disconnect")
 async def disconnect_printer(
     printer_id: int,
-    _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
+    _=RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
     db: AsyncSession = DB_SESSION,
 ):
     """Manually disconnect from a printer."""
@@ -543,7 +547,7 @@ async def diagnose_connection(
 @router.get("/{printer_id}/diagnostic", response_model=PrinterDiagnosticResult)
 async def diagnose_printer(
     printer_id: int,
-    _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_READ),
+    _=RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_READ),
     db: AsyncSession = DB_SESSION,
 ):
     """Run connection diagnostics for an existing saved printer.

@@ -2155,7 +2155,6 @@ function InventoryPage({ spoolmanMode = false, spoolmanModeReady = true }: { spo
         defaultColumns={localizedDefaultColumns}
         onSave={handleColumnConfigSave}
       />
-
       {scanOpen && canScan && <QrAssignTargetModal key={String(spoolmanMode)} spoolmanMode={spoolmanMode} onClose={() => setScanOpen(false)} />}
       <LabelTemplatePickerModal
         isOpen={labelPickerSpoolIds !== null}
@@ -2163,8 +2162,9 @@ function InventoryPage({ spoolmanMode = false, spoolmanModeReady = true }: { spo
         availableSpools={filteredSpools}
         initialSelectedIds={labelPickerSpoolIds ?? []}
         spoolmanMode={spoolmanMode}
+        brotherQL={!authLoading && hasPermission('inventory:read') && hasPermission('inventory:update')
+          ? settings?.brother_ql : null}
       />
-
       <BulkEditSpoolsModal
         isOpen={bulkEditOpen}
         selectedCount={selectedIds.size}

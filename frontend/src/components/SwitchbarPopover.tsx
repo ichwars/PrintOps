@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { useAuth } from '../contexts/AuthContext';
 import { Plug, Power, PowerOff, Loader2, Wifi, WifiOff, Zap, Radio, Eye } from 'lucide-react';
 import { api } from '../api/client';
 import type { SmartPlug } from '../api/client';
@@ -10,7 +11,7 @@ interface SwitchbarPopoverProps {
   onClose: () => void;
 }
 
-function SwitchItem({ plug }: { plug: SmartPlug }) {
+function SwitchItem({ plug, canControl }: { plug: SmartPlug; canControl: boolean }) {
   const { t: translateInterface } = useTranslation();
   const queryClient = useQueryClient();
   const [confirmAction, setConfirmAction] = useState<'on' | 'off' | null>(null);
@@ -103,7 +104,7 @@ function SwitchItem({ plug }: { plug: SmartPlug }) {
         </div>
 
         {/* Hide on/off buttons for MQTT plugs (monitor-only) */}
-        {!isMqtt && (
+        {canControl && !isMqtt && (
           <div className="flex gap-1">
             <button
               onClick={() => setConfirmAction('on')}
@@ -133,7 +134,7 @@ function SwitchItem({ plug }: { plug: SmartPlug }) {
         )}
       </div>
 
-      {confirmAction && (
+      {canControl && confirmAction && (
         <ConfirmModal
           title={`Turn ${confirmAction === 'on' ? 'On' : 'Off'} Smart Plug`}
           message={`Are you sure you want to turn ${confirmAction === 'on' ? 'on' : 'off'} "${plug.name}"?`}
@@ -150,10 +151,12 @@ function SwitchItem({ plug }: { plug: SmartPlug }) {
 export function SwitchbarPopover({ onClose }: SwitchbarPopoverProps) {
   const { t: translateInterface } = useTranslation();
   const { t } = useTranslation();
-  // Fetch all smart plugs
+  const { hasPermission } = useAuth();
+  const canControl = hasPermission('smart_plugs:control');
   const { data: plugs, isLoading } = useQuery({
     queryKey: ['smart-plugs'],
     queryFn: api.getSmartPlugs,
+    enabled: hasPermission('smart_plugs:read'),
   });
 
   // Filter to only show plugs with show_in_switchbar enabled
@@ -189,7 +192,7 @@ export function SwitchbarPopover({ onClose }: SwitchbarPopoverProps) {
         ) : (
           <div className="space-y-1">
             {switchbarPlugs.map(plug => (
-              <SwitchItem key={plug.id} plug={plug} />
+              <SwitchItem key={plug.id} plug={plug} canControl={canControl} />
             ))}
           </div>
         )}

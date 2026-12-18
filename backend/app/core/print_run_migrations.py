@@ -3,8 +3,19 @@
 from sqlalchemy import text
 
 
+async def migrate_queue_dispatch_columns(conn, safe_execute) -> None:
+    """Add dispatch columns after the legacy SQLite table rebuild."""
+    time_type = "DATETIME" if conn.dialect.name == "sqlite" else "TIMESTAMP"
+    await safe_execute(conn, f"ALTER TABLE print_queue ADD COLUMN dispatching_at {time_type}")
+    await safe_execute(conn, "ALTER TABLE print_queue ADD COLUMN manual_start_approved BOOLEAN")
+
+
 async def migrate_print_run_columns(conn, safe_execute):
     await safe_execute(conn, "ALTER TABLE print_archives ADD COLUMN plate_estimates JSON")
+    await safe_execute(conn, "ALTER TABLE print_archives ADD COLUMN slicer_gcode_hash VARCHAR(64)")
+    await safe_execute(
+        conn, "CREATE INDEX IF NOT EXISTS ix_print_archives_slicer_gcode_hash ON print_archives (slicer_gcode_hash)"
+    )
     await safe_execute(
         conn,
         "ALTER TABLE print_archives ADD COLUMN source_library_file_id INTEGER REFERENCES library_files(id) ON DELETE SET NULL",
@@ -13,6 +24,8 @@ async def migrate_print_run_columns(conn, safe_execute):
     await safe_execute(conn, "ALTER TABLE print_log_entries ADD COLUMN subtask_id VARCHAR(64)")
     await safe_execute(conn, "ALTER TABLE print_log_entries ADD COLUMN ended_offline BOOLEAN")
     await safe_execute(conn, "ALTER TABLE print_log_entries ADD COLUMN timelapse_path VARCHAR(500)")
+    await safe_execute(conn, "ALTER TABLE print_archives ADD COLUMN layer_timelapse_path VARCHAR(500)")
+    await safe_execute(conn, "ALTER TABLE print_log_entries ADD COLUMN layer_timelapse_path VARCHAR(500)")
     await safe_execute(conn, "ALTER TABLE print_log_entries ADD COLUMN timelapse_baseline JSON")
     await safe_execute(conn, "ALTER TABLE print_log_entries ADD COLUMN photos JSON")
     await safe_execute(conn, "ALTER TABLE print_log_entries ADD COLUMN confirm_token_run_scoped BOOLEAN")

@@ -46,6 +46,7 @@ export interface Archive {
   content_hash: string | null;
   thumbnail_path: string | null;
   timelapse_path: string | null;
+  layer_timelapse_path?: string | null;
   source_3mf_path: string | null;
   f3d_path: string | null;
   duplicates: ArchiveDuplicate[] | null;
@@ -138,6 +139,7 @@ export interface PrintLogEntry {
   estimate_grams?: number | null;
   photos?: string[] | null;
   has_timelapse?: boolean;
+  has_layer_timelapse?: boolean;
   filament_type: string | null;
   filament_color: string | null;
   filament_used_grams: number | null;
@@ -322,6 +324,14 @@ export interface ProjectProductionDestination {
   location_id: number;
 }
 
+export interface ProjectFilePrintStatus {
+  queued: number;
+  printing: number;
+  completed: number;
+  failed: number;
+  rejected: number;
+}
+
 export interface Project {
   id: number;
   name: string;
@@ -347,6 +357,7 @@ export interface Project {
   updated_at: string;
   stats?: ProjectStats;
   rollup_stats?: ProjectStats | null;
+  file_print_status?: Record<number, ProjectFilePrintStatus>;
   url: string | null;  // External link rendered next to project name on the card (#1155)
   cover_image_filename: string | null;  // Filename within project attachments dir (#1155)
 }

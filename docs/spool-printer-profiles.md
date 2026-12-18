@@ -27,12 +27,51 @@ while retaining configured model overrides and K profiles. Closing the preset
 search without choosing an option preserves the saved name even when its preset
 is missing from the list.
 
+Im nativen Spulenlager kannst du unter **Filament** die minimale und maximale
+Düsentemperatur speichern. Ist ein Bereich im gewählten Preset verfügbar und
+sind noch keine Werte hinterlegt, zeigt die Maske einen Vorschlag. Beim
+Bearbeiten bleiben unveränderte Werte erhalten. Beim Kopieren werden die
+gespeicherten Werte übernommen. Beide Felder können einzeln geleert werden.
+
+In the native spool inventory, set the minimum and maximum nozzle temperature
+under **Filament**. The editor suggests the selected preset's range when it is
+available and the spool has no stored values. An unrelated edit preserves the
+stored range. A copy carries over the stored values. Each field can be cleared
+independently.
+
+Im Slice-Dialog kann jeder auf der Platte verwendete Filamentslot unter
+**Düsentemperatur** einen Wert für die normalen Schichten erhalten. Erlaubt
+sind ganze Grad Celsius von 165 bis 360. Ein leeres Feld verwendet den
+Profilwert. Die Temperatur gilt nur für den aktuellen Slice-Auftrag und
+wird zusammen mit dem gewählten Profil an den Sidecar gesendet. Die Quelldatei
+und das gespeicherte Profil bleiben erhalten. Mit eigener Temperatur verwendet
+der Auftrag durchgehend die gewählten Profile. Scheitert der Slice, bleibt
+der Fehler sichtbar.
+
+In the Slice dialog, open **Nozzle temperature** on a filament slot used by
+the plate. Enter a whole number from 165 to 360 °C for normal layers, or leave
+it blank to use the preset. The value applies to the current slice job. The
+source file and saved profile are preserved. A job with an explicit
+temperature keeps the selected profiles throughout. If slicing fails,
+PrintOps shows the error.
+
 If the separate model-map save fails, the editor retains the draft and saved
 spool IDs. Retrying saves the profiles without repeating a successful spool
 create or update; bulk retries reuse every created ID. The editor reports success
 and closes only after the requested profiles are saved.
 The assignment paths and slot display use the same model resolver. RFID paths
 keep the firmware's tag metadata and use existing calibration selection commands.
+
+Bei einer verzögerten Zuordnung in der internen Spulenverwaltung lädt PrintOps
+das Cloud-Preset nur für das ursprüngliche Konto oder den ursprünglichen
+API-Schlüssel mit gültiger Cloud- und Druckerfreigabe. Ein geändertes Preset
+erfordert eine neue Zuordnung, um diese Freigabe anzuwenden. Bestehende
+Zuordnungen ohne gespeicherte Freigabe verwenden die lokale Auflösung.
+
+When an internal inventory assignment is deferred, PrintOps resolves the cloud
+preset under the original user or API key with current cloud and printer access.
+Assign the spool again to authorize a different preset. Existing assignments
+without stored authorization use the local lookup path.
 
 Overrides are application-owned records in `spool_filament_preset` and
 `spoolman_filament_preset`. Normal database startup creates these tables on both

@@ -25,6 +25,7 @@ class EventType(StrEnum):
     FILAMENT_LOW = "filament_low"
     MAINTENANCE_DUE = "maintenance_due"
     AMS_HUMIDITY_HIGH = "ams_humidity_high"
+    AMS_DRYING_COMPLETE = "ams_drying_complete"
     AMS_TEMPERATURE_HIGH = "ams_temperature_high"
     BED_COOLED = "bed_cooled"
     HA_SENSOR_ALERT = "ha_sensor_alert"
@@ -34,7 +35,7 @@ class EventType(StrEnum):
 
 # Available variables for each event type
 EVENT_VARIABLES: dict[str, list[str]] = {
-    "print_start": ["printer", "filename", "estimated_time", "eta", "timestamp", "app_name"],
+    "print_start": ["printer", "filename", "estimated_time", "eta", "submitted_by", "timestamp", "app_name"],
     "print_complete": [
         "archive_id",
         "run_id",
@@ -44,6 +45,7 @@ EVENT_VARIABLES: dict[str, list[str]] = {
         "filament_grams",
         "filament_details",
         "finish_photo_url",
+        "submitted_by",
         "timestamp",
         "app_name",
     ],
@@ -58,6 +60,7 @@ EVENT_VARIABLES: dict[str, list[str]] = {
         "progress",
         "reason",
         "finish_photo_url",
+        "submitted_by",
         "timestamp",
         "app_name",
     ],
@@ -71,6 +74,7 @@ EVENT_VARIABLES: dict[str, list[str]] = {
         "filament_details",
         "progress",
         "finish_photo_url",
+        "submitted_by",
         "timestamp",
         "app_name",
     ],
@@ -113,6 +117,7 @@ EVENT_VARIABLES: dict[str, list[str]] = {
     "filament_low": ["printer", "slot", "remaining_percent", "color", "timestamp", "app_name"],
     "maintenance_due": ["printer", "items", "timestamp", "app_name"],
     "ams_humidity_high": ["printer", "ams_label", "humidity", "threshold", "timestamp", "app_name"],
+    "ams_drying_complete": ["printer", "ams_label", "duration", "temperature", "timestamp", "app_name"],
     "ams_temperature_high": ["printer", "ams_label", "temperature", "threshold", "timestamp", "app_name"],
     "bed_cooled": ["printer", "bed_temp", "threshold", "filename", "timestamp", "app_name"],
     "storage_sensor_alert": ["location", "sensor", "state", "timestamp", "app_name"],
@@ -273,6 +278,14 @@ SAMPLE_DATA: dict[str, dict[str, str]] = {
         "ams_label": "AMS-A",
         "humidity": "75",
         "threshold": "60",
+        "timestamp": "2024-01-15 14:30",
+        "app_name": "PrintOps",
+    },
+    "ams_drying_complete": {
+        "printer": "Bambu X1C",
+        "ams_label": "HT-A",
+        "duration": "8.0",
+        "temperature": "55",
         "timestamp": "2024-01-15 14:30",
         "app_name": "PrintOps",
     },

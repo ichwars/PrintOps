@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.tasks import spawn_background_task
 from backend.app.services.drying_ownership import has_drying_reservation, printer_operation
-from backend.app.services.drying_telemetry import invalidate_drying_availability
+from backend.app.services.drying_telemetry import invalidate_drying_availability, printer_has_active_drying
 from backend.app.services.homeassistant import homeassistant_service
 from backend.app.services.preheat_ownership import preheat_ownership
 from backend.app.services.printer_manager import printer_manager
@@ -48,15 +48,41 @@ class SmartPlugManager:
             and (preheat_ownership.blocks_power_off(printer_id) or printer_manager.is_print_active(printer_id))
         )
 
+    @staticmethod
+    def _cooldown_temperature(printer_id: int, source: str) -> float | None:
+        if source == "bed":
+            return printer_manager.get_cooldown_bed_temperature(printer_id)
+        if source == "nozzle":
+            return printer_manager.get_cooldown_nozzle_temperature(printer_id)
+        return None
+
+    def _is_cool(self, printer_id: int | None, source: str, threshold: int | None) -> bool:
+        if threshold is None:
+            return True
+        temperature = self._cooldown_temperature(printer_id, source) if printer_id is not None else None
+        return temperature is not None and temperature < threshold
+
     async def _turn_off_if_safe(
-        self, service, plug, printer_id: int | None, controls_printer_power=True, db=None
+        self,
+        service,
+        plug,
+        printer_id: int | None,
+        controls_printer_power=True,
+        db=None,
+        *,
+        temp_threshold: int | None = None,
+        temp_source: str = "nozzle",
     ) -> bool:
         if self._power_off_blocked(printer_id) or printer_id in preheat_ownership.power_off_in_progress:
             return False
         if not printer_id or not controls_printer_power:
             if getattr(plug, "id", None) is not None and await self.is_mqtt_meter(plug.id, db):
                 return False
-            if self._power_off_blocked(printer_id) or printer_id in preheat_ownership.power_off_in_progress:
+            if (
+                self._power_off_blocked(printer_id)
+                or printer_id in preheat_ownership.power_off_in_progress
+                or not self._is_cool(printer_id, temp_source, temp_threshold)
+            ):
                 return False
             with preheat_ownership.power_off_window(printer_id):
                 return await service.turn_off(plug)
@@ -64,7 +90,15 @@ class SmartPlugManager:
             from backend.app.core.database import async_session
 
             async with async_session() as session:
-                result = await self._turn_off_if_safe(service, plug, printer_id, controls_printer_power, session)
+                result = await self._turn_off_if_safe(
+                    service,
+                    plug,
+                    printer_id,
+                    controls_printer_power,
+                    session,
+                    temp_threshold=temp_threshold,
+                    temp_source=temp_source,
+                )
                 await session.commit()
                 return result
         async with printer_operation(db, printer_id):
@@ -72,9 +106,12 @@ class SmartPlugManager:
                 await has_drying_reservation(db, printer_id)
                 or (getattr(plug, "id", None) is not None and await self.is_mqtt_meter(plug.id, db))
                 or self._power_off_blocked(printer_id)
+                or printer_has_active_drying(printer_manager.get_status(printer_id))
                 or printer_id in preheat_ownership.power_off_in_progress
             ):
                 logger.info("Deferring power-off: drying or heater ownership reserves printer %s", printer_id)
+                return False
+            if not self._is_cool(printer_id, temp_source, temp_threshold):
                 return False
             # Exclude heater acquisition while the hardware service awaits its reply.
             with preheat_ownership.power_off_window(printer_id):
@@ -445,7 +482,8 @@ class SmartPlugManager:
 
         Honours the per-plug ``off_delay_mode`` — ``time`` waits
         ``off_delay_minutes``; ``temperature`` waits until the nozzle drops
-        below ``off_temp_threshold`` (#1890 — the queue/scheduler auto-off
+        below ``off_temp_threshold`` or the bed below ``off_bed_temp_threshold``,
+        depending on ``off_temp_source`` (#1890 — the queue/scheduler auto-off
         paths used to hardcode 50°C / 600s and ignore these settings). Both
         branches register a cancellable task in ``_pending_off``, so a re-print
         cancels the pending off via :meth:`on_print_start`.
@@ -567,6 +605,8 @@ class SmartPlugManager:
         """Wait and turn off."""
         try:
             await asyncio.sleep(delay_seconds)
+            if controls_printer_power:
+                await self._wait_for_drying(printer_id, delay_seconds)
 
             # #1890: never cut power while a print is loaded / running. The
             # delay fires unconditionally after N minutes, so if the user
@@ -621,12 +661,28 @@ class SmartPlugManager:
             if self._pending_off.get(plug_id) is asyncio.current_task():
                 self._pending_off.pop(plug_id, None)
 
+    @staticmethod
+    async def _wait_for_drying(printer_id: int, after_seconds: int) -> None:
+        while printer_has_active_drying(printer_manager.get_status(printer_id)):
+            while printer_has_active_drying(printer_manager.get_status(printer_id)):
+                await asyncio.sleep(30)
+            if after_seconds > 0:
+                await asyncio.sleep(after_seconds)
+
     def _schedule_temp_based_off(self, plug: "SmartPlug", printer_id: int, temp_threshold: int):
         """Monitor temperature and turn off when below threshold."""
         # Cancel any existing task for this plug
         self._cancel_pending_off(plug.id)
 
-        logger.info("Scheduling temperature-based turn-off for plug '%s' (threshold: %s°C)", plug.name, temp_threshold)
+        temp_source = plug.off_temp_source or "nozzle"
+        if temp_source == "bed":
+            temp_threshold = plug.off_bed_temp_threshold
+        logger.info(
+            "Scheduling temperature-based turn-off for plug '%s' (%s threshold: %s°C)",
+            plug.name,
+            temp_source,
+            temp_threshold,
+        )
 
         # Mark as pending in database (survives restarts)
         spawn_background_task(self._mark_auto_off_pending(plug.id, True), name=f"plug-auto-off-pending-{plug.id}")
@@ -641,6 +697,7 @@ class SmartPlugManager:
                 plug.password,
                 printer_id,
                 temp_threshold,
+                temp_source=temp_source,
                 controls_printer_power=plug.controls_printer_power,
                 rest_off_url=plug.rest_off_url if plug.plug_type == "rest" else None,
                 rest_off_body=plug.rest_off_body if plug.plug_type == "rest" else None,
@@ -661,6 +718,7 @@ class SmartPlugManager:
         printer_id: int,
         temp_threshold: int,
         *,
+        temp_source: str = "nozzle",
         controls_printer_power: bool = True,
         rest_off_url: str | None = None,
         rest_off_body: str | None = None,
@@ -669,7 +727,7 @@ class SmartPlugManager:
     ):
         """Poll temperature until below threshold, then turn off.
 
-        For dual-extruder printers (H2 series), checks both nozzles.
+        Nozzle mode checks both nozzles on dual-extruder printers.
         """
         try:
             check_interval = 10  # seconds
@@ -677,29 +735,17 @@ class SmartPlugManager:
             elapsed = 0
 
             while elapsed < max_wait:
-                status = printer_manager.get_status(printer_id)
+                temperature = self._cooldown_temperature(printer_id, temp_source)
 
-                if status:
-                    temps = status.temperatures or {}
-                    nozzle_temp = temps.get("nozzle", 999)
-                    # Check second nozzle for dual-extruder printers (H2 series)
-                    nozzle_2_temp = temps.get("nozzle_2")
-
-                    # Get the maximum temperature across all nozzles
-                    max_nozzle_temp = nozzle_temp
-                    if nozzle_2_temp is not None:
-                        max_nozzle_temp = max(nozzle_temp, nozzle_2_temp)
-                        logger.info(
-                            f"Temp check plug {plug_id}: nozzle1={nozzle_temp}°C, "
-                            f"nozzle2={nozzle_2_temp}°C, max={max_nozzle_temp}°C, "
-                            f"threshold={temp_threshold}°C"
-                        )
-                    else:
-                        logger.info(
-                            "Temp check plug %s: nozzle=%s°C, threshold=%s°C", plug_id, nozzle_temp, temp_threshold
-                        )
-
-                    if max_nozzle_temp < temp_threshold:
+                if temperature is not None:
+                    logger.info(
+                        "Temp check plug %s: %s=%s°C, threshold=%s°C",
+                        plug_id,
+                        temp_source,
+                        temperature,
+                        temp_threshold,
+                    )
+                    if temperature < temp_threshold:
                         # #1890: the nozzle can dip below the threshold between
                         # a finished print and a fresh one starting (e.g. a
                         # touchscreen reprint during the PREPARE/heating phase).
@@ -720,8 +766,14 @@ class SmartPlugManager:
 
                         if await self.is_mqtt_meter(plug_id):
                             return
+                        if controls_printer_power:
+                            await self._wait_for_drying(printer_id, 0)
+                            if self._power_off_blocked(printer_id):
+                                await asyncio.sleep(check_interval)
+                                elapsed += check_interval
+                                continue
 
-                        # All nozzles are below threshold, turn off
+                        # The selected temperature is below its threshold.
                         class PlugInfo:
                             def __init__(self):
                                 self.id = plug_id
@@ -739,21 +791,35 @@ class SmartPlugManager:
 
                         plug_info = PlugInfo()
                         service = await self.get_service_for_plug(plug_info)
-                        if self._power_off_blocked(printer_id):
+                        # Drying and resolving the switch may outlast the first temperature sample.
+                        temperature = self._cooldown_temperature(printer_id, temp_source)
+                        if temperature is None or temperature >= temp_threshold or self._power_off_blocked(printer_id):
                             await asyncio.sleep(check_interval)
                             elapsed += check_interval
                             continue
-                        success = await self._turn_off_if_safe(service, plug_info, printer_id, controls_printer_power)
+                        success = await self._turn_off_if_safe(
+                            service,
+                            plug_info,
+                            printer_id,
+                            controls_printer_power,
+                            temp_threshold=temp_threshold,
+                            temp_source=temp_source,
+                        )
                         if success:
                             logger.info(
-                                "Turned off plug %s after nozzle temp dropped to %s°C (threshold: %s°C)",
+                                "Turned off plug %s after %s temperature dropped to %s°C (threshold: %s°C)",
                                 plug_id,
-                                max_nozzle_temp,
+                                temp_source,
+                                temperature,
                                 temp_threshold,
                             )
                             await self._mark_auto_off_executed(plug_id)
                             if controls_printer_power:
                                 printer_manager.mark_printer_offline(printer_id)
+                        elif not self._is_cool(printer_id, temp_source, temp_threshold):
+                            await asyncio.sleep(check_interval)
+                            elapsed += check_interval
+                            continue
 
                         break
 
@@ -861,6 +927,9 @@ class SmartPlugManager:
                 pending_plugs = result.scalars().all()
 
                 for plug in pending_plugs:
+                    printer_id = plug.printer_id
+                    if printer_id is None:
+                        continue
                     if plug.plug_type == "mqtt":
                         plug.auto_off_pending = False
                         plug.auto_off_pending_since = None
@@ -882,20 +951,18 @@ class SmartPlugManager:
                             await db.commit()
                             continue
 
-                    logger.info("Resuming pending auto-off for plug '%s' (printer %s)", plug.name, plug.printer_id)
+                    logger.info("Resuming pending auto-off for plug '%s' (printer %s)", plug.name, printer_id)
 
                     # #1890: never resume a power-off onto a live print. If the
                     # printer started a new print during the downtime, the stale
                     # pending off must be dropped, not executed — same guard the
                     # live off-executors use.
-                    if preheat_ownership.blocks_power_off(plug.printer_id) or printer_manager.is_print_active(
-                        plug.printer_id
-                    ):
+                    if preheat_ownership.blocks_power_off(printer_id) or printer_manager.is_print_active(printer_id):
                         logger.info(
                             "Not resuming auto-off for plug '%s': printer %s is printing or has preheat ownership (state=%s); clearing pending",
                             plug.name,
-                            plug.printer_id,
-                            getattr(printer_manager.get_status(plug.printer_id), "state", "unknown"),
+                            printer_id,
+                            getattr(printer_manager.get_status(printer_id), "state", "unknown"),
                         )
                         plug.auto_off_pending = False
                         plug.auto_off_pending_since = None
@@ -904,24 +971,28 @@ class SmartPlugManager:
 
                     # Resume the appropriate off mode
                     if plug.off_delay_mode == "temperature":
-                        self._schedule_temp_based_off(plug, plug.printer_id, plug.off_temp_threshold)
+                        self._schedule_temp_based_off(plug, printer_id, plug.off_temp_threshold)
+                    elif plug.controls_printer_power and printer_has_active_drying(
+                        printer_manager.get_status(printer_id)
+                    ):
+                        self._schedule_delayed_off(plug, printer_id, plug.off_delay_minutes * 60)
                     else:
                         # For time mode, just turn off immediately since delay already passed
                         logger.info("Time-based auto-off was pending, turning off plug '%s' now", plug.name)
 
                         service = await self.get_service_for_plug(plug, db)
-                        if self._power_off_blocked(plug.printer_id):
+                        if self._power_off_blocked(printer_id):
                             plug.auto_off_pending = False
                             plug.auto_off_pending_since = None
                             await db.commit()
                             continue
                         success = await self._turn_off_if_safe(
-                            service, plug, plug.printer_id, plug.controls_printer_power, db
+                            service, plug, printer_id, plug.controls_printer_power, db
                         )
                         if success:
                             await self._mark_auto_off_executed(plug.id)
                             if plug.controls_printer_power:
-                                printer_manager.mark_printer_offline(plug.printer_id)
+                                printer_manager.mark_printer_offline(printer_id)
 
                 if pending_plugs:
                     logger.info("Resumed %s pending auto-off(s)", len(pending_plugs))

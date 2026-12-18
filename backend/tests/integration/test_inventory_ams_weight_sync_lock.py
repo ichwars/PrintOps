@@ -19,9 +19,9 @@ from backend.app.models.spool_assignment import SpoolAssignment
 from backend.app.models.spoolbuddy_device import SpoolBuddyDevice
 
 
-async def _assigned_spool(db_session, printer_factory, *, locked: bool) -> int:
+async def _assigned_spool(db_session, printer_factory, *, locked: bool, weight_used: float = 100) -> int:
     printer = await printer_factory()
-    spool = Spool(material="PLA", label_weight=1000, core_weight=250, weight_used=100, weight_locked=locked)
+    spool = Spool(material="PLA", label_weight=1000, core_weight=250, weight_used=weight_used, weight_locked=locked)
     db_session.add(spool)
     await db_session.flush()
     db_session.add(SpoolAssignment(spool_id=spool.id, printer_id=printer.id, ams_id=0, tray_id=0))
@@ -55,6 +55,22 @@ async def test_the_sync_updates_a_locked_spool_and_releases_the_lock(
     spool = await db_session.get(Spool, spool_id)
     await db_session.refresh(spool)
     assert (spool.weight_used, spool.weight_locked) == (500, False)
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+async def test_matching_ams_percentage_preserves_a_precise_weight_and_releases_the_lock(
+    async_client: AsyncClient, db_session, printer_factory
+):
+    spool_id = await _assigned_spool(db_session, printer_factory, locked=True, weight_used=35.0)
+
+    response = await _sync(async_client, _printer("IDLE", remain=96))
+
+    assert response.status_code == 200
+    assert response.json() == {"synced": 0, "skipped": 1, "printing": 0}
+    spool = await db_session.get(Spool, spool_id)
+    await db_session.refresh(spool)
+    assert (spool.weight_used, spool.weight_locked) == (35.0, False)
 
 
 @pytest.mark.asyncio

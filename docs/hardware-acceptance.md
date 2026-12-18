@@ -11,6 +11,19 @@ Die Bewertung bezieht sich auf den integrierten Stand `4d8db877` und die
 Akzeptanzkriterien der unten verlinkten Issues. Sie ist keine Behauptung über
 erfolgreich ausgeführte Druck-, Heiz- oder Trocknungsversuche.
 
+## Geltungsbereich der Mehrdrucker-Beta
+
+Für die lokalen Anbindungen Moonraker, PrusaLink und OctoPrint wird **keine
+physische Geräteabnahme** durchgeführt, weil kein Contributor ein
+Referenzgerät besitzt. Maßgeblich ist dort die Softwareabnahme: Simulatorläufe,
+Integrationstests, Produktionscontainerprüfung, Sicherheits- und
+Migrationsprüfungen sowie die Rückkehrprobe auf SQLite und PostgreSQL 16. Die
+Abschnitte zu Moonraker und zu den weiteren Beta-Adaptern unten halten fest,
+welche Beobachtung am realen Gerät damit fehlt. Die Einträge **BLOCKED** und
+„nicht durchgeführt“ in der Abnahmematrix betreffen die Bambu-Gerätelinien und
+bleiben unverändert. Das Restrisiko steht in der
+[WP5-Softwareabnahme](../specs/001-multi-printer-beta/wp5-software-acceptance.md#restrisiko-ohne-geräteabnahme).
+
 ## Abnahmematrix
 
 | Issue | Erfüllte Software-Kriterien | Geräte-Nachweis | Entscheidung |
@@ -27,6 +40,10 @@ eine gültige vierteilige Version und ein in der aktuellen Verbindung tatsächli
 gemeldetes Heiz-AMS sind erforderlich. Eine erfolgreiche Veröffentlichung oder
 ein positives Command-Receipt erfüllt weder „Trocknung läuft“ noch „Druck läuft“.
 
+## Moonraker WP2
+
+Die [WP2-Abnahme](../specs/001-multi-printer-beta/wp2-acceptance.md) zum Beta-Branch verwendet den P2S als Bambu-Referenz. Die Softwareprobe läuft mit simuliertem P2S-Status und neun lokalen HTTP-Quellen. Eine Geräteabnahme findet für diese Beta nicht statt, weil kein Moonraker-Referenzgerät verfügbar ist. Reale Mischbetriebs-, Referenzlauf- und native Kameradaten liegen deshalb nicht vor; die Softwarenachweise stehen in der verlinkten WP2-Seite. [#507](https://github.com/ichwars/PrintOps/issues/507)
+
 ## Exakte Vergleichskonfigurationen
 
 | Vergleich | Angegebener Stand | Zu erfassender Nachweis | Erwartete Grenze |
@@ -41,6 +58,20 @@ kein nachgewiesenes Minimum für Rack-IDs. Die Firmwaregrenze bleibt für jeden
 Rohcode leer, bis der [H2C-Dispatch-Audit](h2c-nozzle-mapping-dispatch-audit.md)
 vollständig erfüllt ist. Für HS/HH und Düsendurchmesser werden die tatsächlich
 gemeldeten Werte festgehalten; Modellnamen ersetzen diese Daten nicht.
+
+## P3C-Mischfilament aus geslicten 3MF-Dateien
+
+Für [#434](https://github.com/ichwars/PrintOps/issues/434) ergänzt die Queue
+beim Start mit AMS den Platzhalter für eindeutig belegte virtuelle Slots am
+Ende der Zuordnung. Dafür braucht PrintOps eine gemeldete AMS-Einheit und
+die Slicer-Metadaten der ausgewählten Platte. Die Regression verwendet
+einen synthetischen P3C-Würfel aus Bambu Studio 02.09.02.65 mit zwei
+physischen PLA-Spulen und einem virtuellen Mix.
+
+Die Geräteabnahme bleibt offen. Sie erfordert einen P3C mit dokumentiertem
+Firmware- und AMS-Stand, einen erfolgreichen Druckstart für diese Platte und
+den Nachweis, dass beide physischen Spulen wie zugeordnet verwendet werden.
+Die Bearbeitung von Mischrezepten in PrintOps bleibt separat.
 
 ## Lesende Erhebung auf der erreichbaren lokalen Installation
 
@@ -160,6 +191,7 @@ anonymisierte Kopie.
 | Geplante Trocknung | Ein `print.command = ams_filament_drying` mit Ziel-AMS, `temp`, `duration`, `mode = 1`, `rotate_tray`, `close_power_conflict = false`; korrespondierende Firmwareantwort samt `result`/Hinderungsfeldern. | Receipt/Publish allein bestätigt keinen Start. **PASS:** nach Claim/Publish frische explizite positive `dry_time` derselben Einheit, später frische explizite `dry_time = 0`; Lauf `awaiting_ack → running → completed`. **FAIL:** Wiederholung desselben Tagesclaims oder Start auf ungeeigneter Einheit. |
 | Unklarer Trocknungsstart | Fehlende Startbestätigung, Verbindungsabbruch oder widersprüchliche Meldung. | **PASS:** `uncertain` mit Grund, Reservierung bleibt, kein automatischer Retry/erzwungener Stopp. Ein aktueller Nullwert ohne vorherigen Start wird nicht als erfolgreicher Abschluss ausgegeben. |
 | Bett-Warmhalten | Bestehender `gcode_line` mit `M140 S<ausgewählter Bettwert>` und nach Freigabe `M140 S0`; Eigentumsdatei mit absolutem `expires_at` und `purpose = keep_warm`. | **PASS:** ein Hold, kein erneuertes Zeitbudget; Gerät meldet den Zielwert bzw. anschließend 0. Auf P2S/X1C kein zusätzlicher `M141`-/Düsenbefehl. **FAIL:** neue Hold-Frist durch gewöhnlichen Tick oder weiter gehaltene eigene Heizung nach endgültiger Freigabe. |
+| FTPS-Wiederanlauf ([#291](https://github.com/ichwars/PrintOps/issues/291)) | Fehlende Abschlussmeldung, per `SIZE` bestätigte Dateigröße, Warteschlangenstatus und `project_file` protokollieren. | **PASS:** Bei bestätigter Größenabweichung bleibt der Job in der Warteschlange. Im Wiederanlauf wird die Datei erneut vollständig übertragen. Erst danach wird genau ein Startbefehl ausgegeben. **FAIL:** Startbefehl für eine bestätigte Teildatei. |
 | Dispatch-Übergabe | `project_file` und nachfolgender realer Gerätestatus `PREPARE`, `SLICING`, `RUNNING` oder `PAUSE`. | **PASS:** Ownership wird erst durch den tatsächlichen Druckstart übergeben; Upload/Publish allein genügt nicht. Danach keine Abschaltung der Druckheizung. |
 | K-Profile | `extrusion_cali_get` nach Durchmesser; Antwort mit Sequenz-ID, `nozzle_diameter`, `filaments[].cali_idx`, `extruder_id`, `nozzle_id`, `k_value`; installierte Düse und berichtete Flow-Kennung. | **PASS:** andere Durchmesser bleiben im Cache, K nur im eindeutig passenden Kontext. **FAIL:** gleicher Index wählt anderen Extruder/Durchmesser/Flow. Fehlende Zuordnung bleibt ohne automatische Auswahl. |
 | H2C-Routing | Native `project_file`, VP-Eingang, gespeicherter Queuewert und PrintOps-Publish je fester/Rack/gemischter Platte. | Vor Freigabe **PASS** der Grenze nur bei fehlendem physischem `nozzle_mapping` und sichtbarem Fallback. **BLOCKED** für produktive Gerätefreigabe, bis alle drei realen A/B-Drucke erfolgreich sind. |
@@ -254,3 +286,26 @@ Zusätzlich deckt `backend/tests/postgres/test_issue_149_k_profile_contexts.py`
 die PostgreSQL-Migration ab; hierfür ist die separate isolierte PostgreSQL-
 Testumgebung erforderlich. Datenbank-/Transporttests sind kein Ersatz für die
 in #126, #150 und #149 ausdrücklich geforderten Gerätenachweise.
+
+## Moonraker-Datei- und Auftragsbeta
+
+| Kombination | Im Simulator belegt | Geräteabnahme |
+| --- | --- | --- |
+| Moonraker und Klipper mit einem Werkzeug, Raw-G-Code, festem Slicer-Profil | Upload ohne Autostart, einmaliger Startversand, Zuordnung der Gerätehistorie, Pause, Fortsetzen und Abbruch nur für den passenden aktiven Auftrag | Nicht durchgeführt, da kein Referenzgerät verfügbar ist. Modell, Firmware und Slicer-Profil sind nicht geprüft. |
+| Moonraker und Klipper mit mehreren Werkzeugen oder Materialzuführungen | Strukturprüfung erfasst erkannte abweichende Werkzeugkennungen und weist sie für diese Stufe ab. | Gesperrt. |
+| Lokaler Mischbetrieb des Referenzpaares mit P2S | Separater Software-Probelauf der Statusansicht und isolierte Prüfung der Gerätebefehle. | Nicht durchgeführt, da kein physisches Referenzpaar verfügbar ist. |
+
+Für die voreingestellte Lesevorschau und das Vormerken von Dateien gelten die Schritte in der [Beta-Anleitung](moonraker-beta.md). Eine Übernahme von Schreibfreigaben beim Vollrestore ist unterbunden. Vor jedem Start prüft die Software erneut den Beta-Schalter, die Gerätebindung samt Profil-Hash, die administrative Profilfreigabe und den Quell-Hash. Pause, Fortsetzen und Abbruch prüfen die Gerätebindung; das Fortsetzen verlangt zusätzlich die gültige Profilfreigabe, während Pause und Abbruch auch nach einem Widerruf möglich bleiben, damit ein laufender Auftrag bedienbar ist. Die API-Version wird in der Verbindungsprobe und bei OctoPrint zusätzlich einmal vor dem Upload geprüft, nicht bei jedem Steuerbefehl. Drucker, Firmware, API-Version, Slicer-Profil und Kamerapfad für genau eine getestete Kombination werden für diese Beta nicht erhoben; ein Schreibstart braucht die administrative Profilfreigabe je Gerät.
+
+## Moonraker-Lesevorschau
+
+Der Softwarepfad verwendet simulierte Verbindungen und beobachtet bereit, druckend, veraltet, offline und wieder verbunden. Eine Abnahme an einem realen Moonraker-/Klipper-System findet für diese Beta nicht statt, weil kein Referenzgerät verfügbar ist und die Softwarenachweise maßgeblich sind. Modell, Firmware und API-Version am realen Gerät sind deshalb nicht erfasst. [#507](https://github.com/ichwars/PrintOps/issues/507) [Einrichtung der Vorschau](moonraker-beta.md)
+
+## Weitere Beta-Adapter
+
+| Kombination | Im Adaptertest belegt | Geräteabnahme |
+| --- | --- | --- |
+| PrusaLink über die moderne lokale Buddy-API, USB und Roh-G-Code | Verbindungsprobe, frischer Speicherstatus, Upload ohne Autostart, exakte Dateibytes und Zuordnung über Langname, FAT-Kurzname und Job-ID. Ein weiterhin sichtbares passendes Jobdetail kann den Endzustand belegen. | Nicht durchgeführt, da kein Referenzgerät verfügbar ist. Referenzmodell und Firmware sind nicht geprüft. Ein Abschluss wird nur nach vorheriger Live-Beobachtung erkannt; sonst bleibt der Versuch ungeklärt. `.bgcode` braucht eine eigene Prüfung. [WP6](../specs/001-multi-printer-beta/tasks.md#wp6--prusalink-als-eigene-beta-welle) |
+| OctoPrint über die Kompatibilitäts-API `0.1`, lokale Host-Datei und Roh-G-Code | Versionsprobe, getrennte Herkunft und vollständige Pfade, Dateibytes, dateibezogener Start sowie Ergebnis aus Terminalereignis oder eindeutigem positiven Dateiverlauf. | Nicht durchgeführt, da kein Referenzhost verfügbar ist. Firmware, lokale Rolle, Proxy und geräteweite Bedienbefehle sind nicht geprüft. [WP7](../specs/001-multi-printer-beta/tasks.md#wp7--octoprint-als-eigene-beta-welle) |
+
+Für jede Kombination sind die genaue Firmware, der Serverstand, die Berechtigungen und erreichbare Belege für Beginn und Ende des Drucklaufs die Voraussetzung einer Geräteabnahme. Für diese Beta werden diese Angaben nicht erhoben, weil keine Geräteabnahme stattfindet. Der [Abnahmeplan](../specs/001-multi-printer-beta/quickstart.md#abnahmematrix) enthält die passenden Fälle für einen späteren Lauf.

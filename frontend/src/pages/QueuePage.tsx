@@ -21,7 +21,11 @@ import {
 import { CSS } from '@dnd-kit/utilities';
 import { compareQueueOrder } from '../utils/queueOrder';
 import { queueItemDisplayName } from '../utils/queueItemName';
+import { materialPolicyMessage } from '../utils/materialPolicyMessage';
 import { useQueueHistory } from '../hooks/useQueueHistory';
+import { RawGcodeQueueActions } from '../components/RawGcodeQueueActions';
+import { QueueDuplicateButton } from '../components/QueueDuplicateButton';
+import { QueueMaterialsSummary } from '../components/QueueMaterialsSummary';
 import {
   Clock,
   Trash2,
@@ -55,14 +59,12 @@ import {
   ChevronRight,
   ChevronUp,
   List,
-  GanttChart,
   Code,
   Snail,
   Package,
   PackageOpen,
   Ungroup,
   Ban,
-  Workflow,
 } from 'lucide-react';
 import { api, ApiError } from '../api/client';
 import { PipelineRunsView } from './PipelineRunsPage';
@@ -79,6 +81,10 @@ import { useAuth } from '../contexts/AuthContext';
 import { QueueFailureBanners } from '../components/QueueFailureBanners';
 import { QueueFilamentNotes } from '../components/QueueFilamentNotes';
 import { QueueStatsBar } from '../components/QueueStatsBar';
+import { QueuePreheatBadge } from '../components/QueuePreheatBadge';
+import { QueuePreheatStartButton } from '../components/QueuePreheatStartButton';
+import { QueueTasks } from '../components/QueueTasks';
+import { QueueViewTabs, type QueueViewTab } from '../components/QueueViewTabs';
 import { CompactHistoryRow } from '../components/CompactHistoryRow';
 import { ThumbnailHoverPreview } from '../components/ThumbnailHoverPreview';
 import { queueItemThumbnailUrl } from '../utils/queueItemThumbnail';
@@ -103,7 +109,6 @@ function StatusBadge({ status, waitingReason, printerState, t }: { status: Print
     );
   }
 
-  // Special case: printing but printer is paused
   if (status === 'printing' && printerState === 'PAUSE') {
     return (
       <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border text-yellow-700 dark:text-yellow-400 bg-yellow-50 dark:bg-yellow-400/10 border-yellow-200 dark:border-yellow-400/20">
@@ -120,6 +125,7 @@ function StatusBadge({ status, waitingReason, printerState, t }: { status: Print
     failed: { icon: XCircle, color: 'text-status-error bg-status-error/10 border-status-error/20', label: t('queue.status.failed') },
     skipped: { icon: SkipForward, color: 'text-orange-700 dark:text-orange-400 bg-orange-50 dark:bg-orange-400/10 border-orange-200 dark:border-orange-400/20', label: t('queue.status.skipped') },
     cancelled: { icon: X, color: 'text-gray-400 bg-gray-400/10 border-gray-400/20', label: t('queue.status.cancelled') },
+    outcome_unknown: { icon: Clock, color: 'text-bambu-gray-light bg-bambu-dark-tertiary', label: t('archives.runLog.status.outcome_unknown') },
   };
 
   const { icon: Icon, color, label } = config[status];
@@ -132,7 +138,6 @@ function StatusBadge({ status, waitingReason, printerState, t }: { status: Print
   );
 }
 
-// Bulk edit modal for multiple queue items
 function BulkEditModal({
   selectedCount,
   printers,
@@ -311,7 +316,6 @@ function TriStateToggle({
   );
 }
 
-// Sortable queue item for drag and drop
 function SortableQueueItem({
   item,
   position,
@@ -357,7 +361,6 @@ function SortableQueueItem({
   t: (key: string, options?: Record<string, unknown>) => string;
 }) {
   const thumbnailUrl = queueItemThumbnailUrl(item);
-  // Fetch printer status every 30 seconds while printing to monitor progress
   const { data: status } = useQuery({
     queryKey: ['printerStatus', item.printer_id],
     queryFn: () => api.getPrinterStatus(item.printer_id!),
@@ -365,7 +368,6 @@ function SortableQueueItem({
     enabled: item.printer_id != null && item.status === 'printing',
   });
 
-  // Determine if we're printing a library file
   const isLibraryFile = !!item.library_file_id && !item.archive_id;
   // Fetch archive plate details. Skip when the linked archive has been
   // soft-deleted (#1348 follow-up): its 3MF is gone from disk so the
@@ -376,14 +378,12 @@ function SortableQueueItem({
     enabled: !!item.archive_id && !isLibraryFile && !item.archive_deleted,
   });
 
-  // Fetch library file plate details
   const { data: libraryPlatesData } = useQuery({
     queryKey: ['library-file-plates', item.library_file_id],
     queryFn: () => api.getLibraryFilePlates(item.library_file_id!),
     enabled: isLibraryFile && !!item.library_file_id,
   });
 
-  // Combine plates data from either source
   const platesData = isLibraryFile ? libraryPlatesData : archivePlatesData;
   const plates = platesData?.plates ?? [];
 
@@ -554,7 +554,7 @@ function SortableQueueItem({
               {(item.variants?.length ?? 0) > 1 && !item.printer_id
                 ? `${t('queue.filter.any')} ${item.variants!.map(v => v.target_model).join(' / ')}${item.target_location ? ` @ ${item.target_location}` : ''}`
                 : item.target_model && !item.printer_id
-                ? `${t('queue.filter.any')} ${item.target_model}${item.target_location ? ` @ ${item.target_location}` : ''}${item.required_filament_types?.length ? ` (${item.required_filament_types.join(', ')})` : ''}`
+                ? `${t('queue.filter.any')} ${item.target_model}${item.target_location ? ` @ ${item.target_location}` : ''}`
                 : item.printer_id === null
                   ? t('queue.filter.unassigned')
                   : (item.printer_name || `${t('common.printer')} #${item.printer_id}`)}
@@ -600,7 +600,7 @@ function SortableQueueItem({
                 {item.created_by_username}
               </span>
             )}
-            {isPending && !item.manual_start && (
+            {isPending && (!item.manual_start || !!item.scheduled_time) && (
               <span className="flex items-center gap-1.5">
                 <Clock className="w-3.5 h-3.5" />
                 {item.scheduled_time
@@ -611,6 +611,8 @@ function SortableQueueItem({
               </span>
             )}
           </div>
+
+          <QueueMaterialsSummary item={item} plates={plates} />
 
           {/* Options badges */}
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 mt-1.5 sm:mt-2">
@@ -691,16 +693,19 @@ function SortableQueueItem({
           )}
           <QueueFilamentNotes item={item} printerStatus={status} t={t} />
 
-          {/* Waiting reason for model-based assignments */}
-          {item.waiting_reason && item.status === 'pending' && (
+          {((item.waiting_reason && item.status === 'pending') || item.raw_gcode_phase === 'unknown') && (
             <p className="text-[10px] sm:text-xs text-purple-700 dark:text-purple-400 mt-1.5 sm:mt-2 flex items-start gap-1">
               <AlertCircle className="w-3 h-3 mt-0.5 flex-shrink-0" />
-              <span>{item.waiting_reason.startsWith('batch_predecessor:')
-                ? <>
-                    {t('queue.batch.waitingForStep', { step: item.waiting_reason.split(':')[1] })}
-                    {item.batch_predecessor_name && <span className="break-words"> ({item.batch_predecessor_name})</span>}
-                  </>
-                : item.waiting_reason}</span>
+              <span>{item.waiting_reason?.startsWith('batch_predecessor:') ? (
+                <>
+                  {t('queue.batch.waitingForStep', { step: item.waiting_reason.split(':')[1] })}
+                  {item.batch_predecessor_name && <span className="break-words"> ({item.batch_predecessor_name})</span>}
+                </>
+              ) : item.raw_gcode_staged ? (
+                t(item.raw_gcode_phase === 'unknown' ? 'rawGcodeBeta.needsReview'
+                    : item.raw_gcode_phase && item.raw_gcode_phase !== 'not_started' ? 'rawGcodeBeta.awaitingObservation'
+                    : item.raw_gcode_dispatch_available ? 'rawGcodeBeta.ready' : 'rawGcodeBeta.staged')
+              ) : materialPolicyMessage(item.waiting_reason ?? '', t) ?? item.waiting_reason}</span>
             </p>
           )}
 
@@ -715,7 +720,6 @@ function SortableQueueItem({
             </p>
           )}
 
-          {/* Error message */}
           {item.error_message && (
             <p className="text-[10px] sm:text-xs text-red-700 dark:text-red-400 mt-1.5 sm:mt-2 flex items-center gap-1">
               <AlertCircle className="w-3 h-3" />
@@ -724,12 +728,11 @@ function SortableQueueItem({
           )}
         </div>
 
-        {/* Status badge + Actions */}
         <div className="flex flex-col sm:flex-row items-end sm:items-center gap-2 sm:gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
-          <StatusBadge status={item.status} waitingReason={item.waiting_reason} printerState={printerState} t={t} />
+          {item.queue_preheat ? <QueuePreheatBadge phase={item.queue_preheat} /> : <StatusBadge status={item.status} waitingReason={item.waiting_reason} printerState={printerState} t={t} />}
 
           <div className="flex items-center gap-0.5 sm:gap-1">
-            {isPrinting && (
+            {isPrinting && !item.raw_gcode_staged && (
               <Button
                 variant="ghost"
                 size="sm"
@@ -741,9 +744,12 @@ function SortableQueueItem({
                 <StopCircle className="w-4 h-4" />
               </Button>
             )}
+            {item.raw_gcode_staged && item.printer_id !== null && <RawGcodeQueueActions item={item} printerId={item.printer_id} />}
+            {!item.raw_gcode_staged && <QueueDuplicateButton item={item} canCreate={hasPermission('queue:create')} />}
             {isPending && (
               <>
-                {item.manual_start && (
+                {item.queue_preheat && canModify('queue', 'update', item.created_by_id) && <QueuePreheatStartButton itemId={item.id} />}
+                {item.manual_start && !item.raw_gcode_staged && !item.queue_preheat && (
                   <Button
                     variant="ghost"
                     size="sm"
@@ -755,7 +761,7 @@ function SortableQueueItem({
                     <Play className="w-4 h-4" />
                   </Button>
                 )}
-                <Button
+                {!item.raw_gcode_staged && <Button
                   variant="ghost"
                   size="sm"
                   onClick={onEdit}
@@ -764,12 +770,12 @@ function SortableQueueItem({
                   className="p-1.5 sm:p-2"
                 >
                   <Pencil className="w-4 h-4" />
-                </Button>
+                </Button>}
                 <Button
                   variant="ghost"
                   size="sm"
                   onClick={onCancel}
-                  disabled={!canModify('queue', 'delete', item.created_by_id)}
+                  disabled={!canModify('queue', 'delete', item.created_by_id) || ['start_window', 'acknowledged', 'unknown'].includes(item.raw_gcode_phase ?? '')}
                   title={!canModify('queue', 'delete', item.created_by_id) ? t('queue.permissions.noCancel') : t('common.cancel')}
                   className="text-red-600 dark:text-red-400 hover:text-red-700 dark:hover:text-red-300 hover:bg-red-50 dark:hover:bg-red-500/10 p-1.5 sm:p-2"
                 >
@@ -779,7 +785,7 @@ function SortableQueueItem({
             )}
             {isHistory && (
               <>
-                <Button
+                {(!item.raw_gcode_staged || item.archive_id !== null) && <Button
                   variant="ghost"
                   size="sm"
                   onClick={onRequeue}
@@ -788,7 +794,7 @@ function SortableQueueItem({
                   className="text-bambu-green hover:text-bambu-green/80 hover:bg-bambu-green/10 p-1.5 sm:p-2"
                 >
                   <RefreshCw className="w-4 h-4" />
-                </Button>
+                </Button>}
                 <Button
                   variant="ghost"
                   size="sm"
@@ -1374,16 +1380,16 @@ export function QueuePage() {
   // History tab renders unconditionally so this no longer drives the UI.
   // Tabbed page structure: Active queue stays as the main view; History
   // and Timeline split off. Persists per-user via localStorage.
-  const [activeTab, setActiveTab] = useState<'queue' | 'batches' | 'history' | 'timeline' | 'pipelines'>(() => {
+  const [activeTab, setActiveTab] = useState<QueueViewTab>(() => {
     // URL deep-link wins so the legacy /pipelines/runs redirect lands on the
     // right tab. localStorage holds the per-user last-selected fallback.
     const search = new URLSearchParams(window.location.search);
     const url = search.get('tab');
-    if (url === 'pipelines' || url === 'history' || url === 'timeline' || url === 'queue' || url === 'batches') {
+    if (url === 'pipelines' || url === 'history' || url === 'timeline' || url === 'queue' || url === 'batches' || url === 'tasks') {
       return url;
     }
     const saved = localStorage.getItem('queue.activeTab');
-    if (saved === 'history' || saved === 'timeline' || saved === 'pipelines' || saved === 'batches') return saved;
+    if (saved === 'history' || saved === 'timeline' || saved === 'pipelines' || saved === 'batches' || saved === 'tasks') return saved;
     return 'queue';
   });
   // Active-tab layout toggle. "position" = today's flat list; "printer"
@@ -1465,7 +1471,7 @@ export function QueuePage() {
   const activeStatus = !filterStatus
     ? 'pending,printing,skipped'
     : ['pending', 'printing', 'skipped'].includes(filterStatus) ? filterStatus : null;
-  const { data: queue, isLoading } = useQuery({
+  const { data: queue, isLoading, isError } = useQuery({
     queryKey: ['queue', filterPrinter, activeStatus],
     queryFn: () => api.getQueue(filterPrinter || undefined, activeStatus || undefined),
     enabled: activeTab !== 'history' && activeStatus !== null,
@@ -1481,6 +1487,12 @@ export function QueuePage() {
   const { data: printers } = useQuery({
     queryKey: ['printers'],
     queryFn: () => api.getPrinters(),
+  });
+
+  const { data: printerPreferences } = useQuery({
+    queryKey: ['ui-preferences'],
+    queryFn: api.getUiPreferences,
+    enabled: activeTab === 'tasks' && hasPermission('printers:read'),
   });
 
   const sjfMutation = useMutation({
@@ -1823,11 +1835,11 @@ export function QueuePage() {
   const [etaNow, setEtaNow] = useState(() => Date.now());
   const hasEtas = etaEligibleIds.size > 0;
   useEffect(() => {
-    if (!hasEtas) return;
+    if (!hasEtas && activeTab !== 'tasks') return;
     setEtaNow(Date.now());
     const timer = setInterval(() => setEtaNow(Date.now()), 30000);
     return () => clearInterval(timer);
-  }, [hasEtas]);
+  }, [activeTab, hasEtas]);
 
   // Build a map of printer_id -> state for quick lookup
   const printerStateMap = useMemo(() => {
@@ -2159,42 +2171,14 @@ export function QueuePage() {
         </div>
       </div>
 
-      {/* Tab strip — Active queue is the main view; History and Timeline
-          live in their own tabs so the queue page stays focused. */}
-      <div className="flex gap-1 border-b border-bambu-dark-tertiary mb-6 overflow-x-auto">
-        {([
-          { id: 'queue' as const, label: t('queue.tabs.queue'), icon: Clock, count: pendingItems.length + activeItems.length },
-          { id: 'batches' as const, label: t('queue.tabs.batches'), icon: Package, count: activeBatchCount },
-          { id: 'history' as const, label: t('queue.tabs.history'), icon: ListOrdered, count: history.total },
-          { id: 'timeline' as const, label: t('queue.tabs.timeline'), icon: GanttChart, count: null as number | null },
-          // Slicer Pipelines dashboard (#1425 PR C). Lives here instead of
-          // its own sidebar entry so the Print Queue page is the single
-          // place an operator looks for "what's running / what ran".
-          { id: 'pipelines' as const, label: t('queue.tabs.pipelines'), icon: Workflow, count: null as number | null },
-        ]).map(({ id, label, icon: Icon, count }) => (
-          <button
-            key={id}
-            onClick={() => setActiveTab(id)}
-            className={`px-4 py-2.5 text-sm flex items-center gap-2 border-b-2 -mb-px transition-colors whitespace-nowrap ${
-              activeTab === id
-                ? 'text-white border-bambu-green font-medium'
-                : 'text-bambu-gray border-transparent hover:text-white'
-            }`}
-          >
-            <Icon className="w-4 h-4" />
-            {label}
-            {count !== null && count > 0 && (
-              <span className={`text-xs px-1.5 py-0.5 rounded-full ${
-                activeTab === id ? 'bg-bambu-green/20 text-bambu-green' : 'bg-bambu-dark-tertiary text-bambu-gray'
-              }`}>
-                {count}
-              </span>
-            )}
-          </button>
-        ))}
-      </div>
+      <QueueViewTabs
+        activeTab={activeTab}
+        setActiveTab={setActiveTab}
+        queueCount={pendingItems.length + activeItems.length}
+        activeBatchCount={activeBatchCount}
+        historyCount={history.total}
+      />
 
-      {/* Summary Stats — about the print queue, not pipelines. */}
       {activeTab !== 'pipelines' && activeTab !== 'batches' && <QueueStatsBar
         activeCount={activeItems.length}
         pendingCount={pendingItems.length}
@@ -2242,6 +2226,7 @@ export function QueuePage() {
           <option value="failed">{t('queue.status.failed')}</option>
           <option value="skipped">{t('queue.status.skipped')}</option>
           <option value="cancelled">{t('queue.status.cancelled')}</option>
+          <option value="outcome_unknown">{t('archives.runLog.status.outcome_unknown')}</option>
         </LegacySelect>
 
         {uniqueLocations.length > 0 && (
@@ -2327,6 +2312,24 @@ export function QueuePage() {
         <PipelineRunsView />
       ) : activeTab === 'batches' ? (
         <BatchOrdersView hasPermission={hasPermission} canUpdate={(id) => canModify('queue', 'update', id)} t={t} />
+      ) : activeTab === 'tasks' ? (
+        isLoading ? (
+          <p className="py-12 text-center text-bambu-gray">{t('common.loading')}</p>
+        ) : isError && !queue ? (
+          <p role="alert" className="py-12 text-center text-status-error">{t('errors.loadFailed')}</p>
+        ) : (
+          <QueueTasks
+            items={pendingItems}
+            printers={hasPermission('printers:read') ? printers ?? [] : []}
+            plateClearRequired={printerPreferences?.require_plate_clear === true}
+            statusByPrinter={liveStatusByPrinter}
+            now={etaNow}
+            canEdit={item => canModify('queue', 'update', item.created_by_id)}
+            onEdit={setEditItem}
+            onStart={item => startMutation.mutate({ id: item.id })}
+            startPending={startMutation.isPending}
+          />
+        )
       ) : (activeTab === 'history' ? history.isLoading : isLoading) ? (
         <div className="text-center py-12 text-bambu-gray">{t('common.loading')}</div>
       ) : activeTab === 'history' && history.isError && !history.items.length ? (

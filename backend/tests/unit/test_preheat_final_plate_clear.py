@@ -8,18 +8,22 @@ from sqlalchemy import delete, select, update
 
 from backend.app.models.print_queue import PrintQueueItem
 from backend.app.models.settings import Settings
+from backend.app.services import plate_clear
 from backend.tests.unit.test_preheat_external_print_race import external_print  # noqa: F401
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("global_setting, printer_setting", [(True, None), (False, True)])
 @pytest.mark.parametrize(
     "mutation,journal_failure", [(None, False), ("cancelled", False), ("deleted", False), (None, True)]
 )
 async def test_unobserved_complete_external_print_blocks_final_publish(
-    external_print, monkeypatch, mutation, journal_failure
+    external_print, monkeypatch, mutation, journal_failure, global_setting, printer_setting
 ):
     context = external_print
     context.owner.poll_seconds = 60
+    monkeypatch.setattr(plate_clear, "_overrides", {})
+    plate_clear.set_override(context.printer_id, printer_setting)
     if journal_failure:
         original_unlink = Path.unlink
 
@@ -30,7 +34,7 @@ async def test_unobserved_complete_external_print_blocks_final_publish(
 
         monkeypatch.setattr(Path, "unlink", unlink)
     async with context.factory() as db:
-        db.add(Settings(key="require_plate_clear", value="true"))
+        db.add(Settings(key="require_plate_clear", value=str(global_setting).lower()))
         await db.commit()
     completed = False
     lease = None
@@ -84,11 +88,16 @@ async def test_unobserved_complete_external_print_blocks_final_publish(
 
 
 @pytest.mark.asyncio
-async def test_disabled_plate_gate_preserves_automatic_dispatch(external_print, monkeypatch):
+@pytest.mark.parametrize("global_setting, printer_setting", [(False, None), (True, False)])
+async def test_disabled_plate_gate_preserves_automatic_dispatch(
+    external_print, monkeypatch, global_setting, printer_setting
+):
     context = external_print
     context.owner.poll_seconds = 60
+    monkeypatch.setattr(plate_clear, "_overrides", {})
+    plate_clear.set_override(context.printer_id, printer_setting)
     async with context.factory() as db:
-        db.add(Settings(key="require_plate_clear", value="false"))
+        db.add(Settings(key="require_plate_clear", value=str(global_setting).lower()))
         await db.commit()
 
     async def upload(*args):

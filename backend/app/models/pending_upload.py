@@ -29,6 +29,8 @@ class PendingUpload(Base):
     # Source info
     source_ip: Mapped[str | None] = mapped_column(String(45), nullable=True)
 
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+
     # Status: pending, archived, discarded
     status: Mapped[str] = mapped_column(String(20), default="pending")
 

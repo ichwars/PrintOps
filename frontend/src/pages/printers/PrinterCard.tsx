@@ -1,14 +1,15 @@
 import { externalHotend, externalSlotIndex } from '../../utils/trayIds';
-import { ams3hDryerGridColumns, ams3hSlotGridPlacement, amsUnitSlotCount, isAms3hUnit, rackExternalLabel } from '../../utils/amsHelpers';
+import { ams3hSlotGridPlacement, amsUnitSlotCount, isAms3hUnit, isAms3pUnit, rackExternalLabel } from '../../utils/amsHelpers';
 import { auxiliaryFanItems, usesExhaustFanLabel } from './printer-fans';
 import { createAmsSlotActions } from './PrinterCardAmsActions';
 import { computePopoverPosition } from '../../utils/popoverPosition';
 import { buildPresetOptions } from '../../utils/temperatureFanPresets';
 import { Checkbox } from '../../components/ui';
-import { Link, Unlink, Signal, Clock, RefreshCw, HardDrive, AlertTriangle, Zap, Wrench, ChevronDown, ArrowLeft, ArrowRight, ArrowUp, ArrowDown, Layers, Loader2, Square, Pause, Play, X, Fan, Wind, AirVent, Download, ScanSearch, CheckCircle, CheckSquare, User, Home, Printer as PrinterIcon, Info, Cable, Flame, Snowflake, Gauge, DoorOpen, DoorClosed, Move, Stethoscope, LineChart as LineChartIcon } from 'lucide-react';
+import { Signal, Clock, RefreshCw, HardDrive, AlertTriangle, Zap, Wrench, ChevronDown, ArrowLeft, ArrowRight, ArrowUp, ArrowDown, Layers, Loader2, Square, Pause, Play, X, Fan, Wind, AirVent, Download, ScanSearch, CheckCircle, CheckSquare, User, Home, Printer as PrinterIcon, Info, Cable, Flame, Snowflake, Gauge, DoorOpen, DoorClosed, Move, Stethoscope, LineChart as LineChartIcon } from 'lucide-react';
 import { formatDateOnly, formatETA, formatDuration } from '../../utils/date';
 import { Card, CardContent } from '../../components/Card';
 import { PrinterCardScaledContent } from './PrinterCardTextScale';
+import { PrinterCardFooter, PrinterCardModelImage, PrinterCardProgress } from './printer-card-shared';
 import { Button } from '../../components/Button';
 import { filterKnownHMSErrors, isSevereHMSError } from '../../components/HMSErrorModal';
 import { PrinterQueueWidget } from '../../components/PrinterQueueWidget';
@@ -19,19 +20,23 @@ import { ChamberLight } from '../../components/icons/ChamberLight';
 import { PlateClearedIcon } from '../../components/icons/PlateClearedIcon';
 import { SkipObjectsIcon } from '../../components/SkipObjectsModal';
 import { pendingSlotSpool, isAmsHtUnit, trayForSlot, getAmsLabel, getGlobalTrayId, getFillBarColor, getSpoolmanFillLevel, getFallbackSpoolTag, isBambuLabSpool, slotPresetDescribesTray } from '../../utils/amsHelpers';
-import { getPrinterImage, getWifiStrength } from '../../utils/printer';
+import { getWifiStrength, IDLE_PRINTER_STATES } from '../../utils/printer';
 import { isBedSlinger } from '../../utils/bedSlinger';
 import { PRINTER_CONTROL_CAPABILITIES, isCloudControlCandidate, isCloudControlUncertain, isPrintOpsCloudControlImplemented, type PrinterControlAction } from '../../utils/printerControlCapabilities';
 import { FilamentSlotCircle } from '../../components/FilamentSlotCircle';
 import { getColorName } from '../../utils/colors';
-import { MODELS_WITH_CHAMBER_FAN, getStatusDisplay } from './printer-status';
-import { CoverImage, DualNozzleHoverCard, HeaterTemperatureReadings, HeaterThermometer, HumidityIndicator, NozzleBadge, NozzleIcon, NozzleRackCard, NozzleSlotHoverCard, TemperatureIndicator } from './printer-card-visuals';
+import { QueuePreheatBadge } from '../../components/QueuePreheatBadge';
+import { MODELS_WITH_CHAMBER_FAN, getStatusDisplay, mapModelCode } from './printer-status';
+import { DualNozzleHoverCard, HeaterTemperatureReadings, HeaterThermometer, HumidityIndicator, NozzleBadge, NozzleIcon, NozzleRackCard, NozzleSlotHoverCard, PrinterConnectionIndicator, PrinterPauseDetails, TemperatureIndicator } from './printer-card-visuals';
 import { IndicatorControlPopover, NozzleTemperatureControlBox } from './printer-toolbar';
+import { RackAmsUnloadAllButton } from './RackAmsUnloadAllButton';
+import { Ams3hDryerDecoration, Ams3hDryerExternalFeed } from './Ams3hDryer';
 import { AmsNameHoverCard } from './AmsNameHoverCard';
 import { DRYING_POPOVER_ESTIMATED_HEIGHT, DRYING_POPOVER_WIDTH } from './printer-card-constants';
 import { formatKValue, getEmptySlotKind } from './printer-card-utils';
 import type { PrinterCardProps } from './printer-card-types';
 import { usePrinterCardModel } from './usePrinterCardModel';
+import { PrinterCardJobPanel, PrinterCardSectionTitle } from './PrinterCardJobPanel';
 import { PrinterCardOverlays } from './PrinterCardOverlays';
 import { AiDetectionBadge } from '../../components/AiDetectionBadge';
 import { useCameraViewPreference } from '../../hooks/useCameraViewPreference';
@@ -64,7 +69,7 @@ export function PrinterCard(props: PrinterCardProps) {
     isDraggingFile, isDropUploading, setAmsHistoryModal, setHeaterHistoryModal, setAssignSpoolModal,
     setConfigureSlotModal, setShowFirmwareModal, isCheckingPlate, status, firmwareInfo,
     loadedFilamentTypes, loadedFilaments, loadedVariants, filamentInfo, slotPresets, amsLabels,
-    refetchAmsLabels, wifiSignal, isConnected, amsExtruderMap, amsData, effectiveTrayNow,
+    refetchAmsLabels, wifiSignal, isConnected, statusFailed, amsExtruderMap, amsData, effectiveTrayNow,
     expectedTray, previousTray, smartPlug, scriptPlugs, plugStatus, queueCount, currentPrintUser,
     lastPrint, needsPlateClear, showClearPlateButton, hasPrinterControlPermission,
     localPrinterControlUnavailable, cloudControlConfigured, activeControlPath,
@@ -77,11 +82,12 @@ export function PrinterCard(props: PrinterCardProps) {
     chamberTemperatureMutation, fanSpeedMutation, selectExtruderMutation, chamberLightMutation,
     printSpeedMutation, airductMutation, bedJogMutation, xyJogMutation, extruderJogMutation,
     homeAxesMutation, plateDetectionMutation, maintenanceMutation, objectsData, refreshingSlot,
-    handleTogglePlateDetection, handleOpenPlateManagement, getImageSize, getTitleSize, getSpacing,
+    handleTogglePlateDetection, handleOpenPlateManagement, sizes,
     canDrop, handleCardDragEnter, handleCardDragOver, handleCardDragLeave, handleCardDrop,
     handleCardClick, footerActionButtonClass, footerIconButtonClass, trayLayout,
   } = model;
 
+const controlModel = mapModelCode(printer.model?.trim().toUpperCase() ?? null).toUpperCase().replace(/[ -]/g, '');
 const plateStatusPill = plateStatus ? (
     <span className={`inline-flex flex-shrink-0 items-center rounded-full px-2 py-0.5 text-[10px] font-medium ${plateStatus.className}`}>
       {plateStatus.label}
@@ -146,44 +152,17 @@ return (
       )}
       <PrinterCardScaledContent className={`${cardSize >= 3 ? 'p-5' : ''} flex flex-1 flex-col`}>
         {/* Header */}
-        <div className={getSpacing()}>
+        <div className={sizes.spacing}>
           {/* Top row: Image, Name, Menu */}
           <div className="flex items-start justify-between gap-2">
             <div className="flex items-center gap-3 min-w-0 flex-1">
               {/* Printer Model Image */}
-              <img
-                src={getPrinterImage(printer.model)}
-                alt={printer.model || t('common.printer')}
-                className={`object-contain rounded-lg flex-shrink-0 ${getImageSize()}`}
-              />
+              <PrinterCardModelImage model={printer.model} className={sizes.image} />
               <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-2">
-                    <h3 className={`font-semibold text-white ${getTitleSize()}`}>{printer.name}</h3>
-                    {/* Connection indicator dot for compact mode */}
-                    {viewMode === 'compact' && (() => {
-                      const hmsErrors = status?.connected && status.hms_errors ? filterKnownHMSErrors(status.hms_errors) : [];
-                      const hasSevere = hmsErrors.some(isSevereHMSError);
-                      const hasWarning = hmsErrors.length > 0;
-                      const pipColor = !status?.connected
-                        ? 'bg-status-error'
-                        : hasSevere
-                          ? 'bg-status-error'
-                          : hasWarning
-                            ? 'bg-status-warning'
-                            : 'bg-status-ok';
-                      const pipTitle = !status?.connected
-                        ? t('printers.connection.offline')
-                        : hasWarning
-                          ? `${hmsErrors.length} HMS ${hmsErrors.length === 1 ? 'error' : 'errors'}`
-                          : t('printers.connection.connected');
-                      return (
-                        <div
-                          className={`w-2 h-2 rounded-full flex-shrink-0 ${pipColor}`}
-                          title={pipTitle}
-                        />
-                      );
-                    })()}
+                    <h3 className={`font-semibold text-white ${sizes.title}`}>{printer.name}</h3>
+                    {viewMode === 'compact' && <PrinterConnectionIndicator connected={isConnected} failed={statusFailed} errors={status?.hms_errors} compact />}
                   </div>
                   {viewMode === 'compact' && showClearPlateButton && (
                     <button
@@ -233,20 +212,7 @@ return (
                   {t('printers.maintenance.pillLabel')}
                 </span>
               ) : (
-                <span
-                  className={`flex items-center gap-1.5 px-2 py-1 rounded-md text-xs ${
-                    status?.connected
-                      ? 'bg-status-ok/20 text-status-ok'
-                      : 'bg-status-error/20 text-status-error'
-                  }`}
-                >
-                  {status?.connected ? (
-                    <Link className="w-3 h-3" />
-                  ) : (
-                    <Unlink className="w-3 h-3" />
-                  )}
-                  {status?.connected ? t('printers.connection.connected') : t('printers.connection.offline')}
-                </span>
+                <PrinterConnectionIndicator connected={isConnected} failed={statusFailed} />
               )}
               {localPrinterControlUnavailable && (
                 <span
@@ -296,7 +262,7 @@ return (
                 {t('printers.controlMatrix.title', 'Steuerwege')}
               </button>
               {/* Run connection diagnostic — offered when the printer is offline, NOT in maintenance */}
-              {printer.is_active !== false && !status?.connected && (
+              {printer.is_active !== false && isConnected === false && (
                 <button
                   onClick={() => setShowDiagnostic(true)}
                   className="flex items-center gap-1 px-2 py-1 rounded-md text-xs cursor-pointer bg-bambu-dark-tertiary text-bambu-gray hover:text-white transition-colors"
@@ -417,7 +383,7 @@ return (
 
               {/* Enclosure Door Badge — models with an actual door sensor.
                   P1S has an enclosure door but no sensor; P1P has no enclosure at all. */}
-              {status?.connected && ['X1C', 'X1', 'X1E', 'X2D', 'P2S', 'H2D', 'H2D Pro', 'H2C', 'H2S', 'H3C'].includes(printer.model ?? '') && (
+              {status?.connected && ['X1C', 'X1', 'X1E', 'X2D', 'P2S', 'H2D', 'H2DPRO', 'H2C', 'H2S', 'H3C', 'P3C'].includes(controlModel) && (
                 <span
                   className={`flex items-center px-2 py-1 rounded-md text-xs ${
                     status.door_open
@@ -543,8 +509,6 @@ return (
           </div>
         )}
 
-        {/* Status — see the equivalent defensive `=== false` check on the
-            header pill above for why this is not `!printer.is_active`. */}
         {printer.is_active === false ? (
           // Maintenance mode (#1476) — replaces the cover/progress container
           // so the card keeps the same height. Renders for both compact and
@@ -560,12 +524,7 @@ return (
               </div>
             ) : (
               <>
-                <div className="flex items-center gap-2 mb-2">
-                  <span className="text-[10px] text-bambu-gray font-medium">
-                    {t('printers.status.title', 'Status')}
-                  </span>
-                  <div className="flex-1 h-[2px] bg-bambu-dark-tertiary" />
-                </div>
+                <PrinterCardSectionTitle>{t('printers.status.title', 'Status')}</PrinterCardSectionTitle>
                 <div className="p-3 bg-amber-50 dark:bg-amber-500/10 border border-amber-300 dark:border-amber-500/30 rounded-[10px] flex items-center gap-3">
                   <Wrench className="w-6 h-6 text-amber-600 dark:text-amber-400 shrink-0" />
                   <div className="flex-1 min-w-0">
@@ -591,8 +550,9 @@ return (
           </>
         ) : status?.connected && (
           <>
-            {/* Compact: Simple status bar */}
-            {viewMode === 'compact' ? (
+            {status.queue_preheat && status.state !== 'RUNNING' && status.state !== 'PAUSE' && status.state !== 'FAILED' ? (
+              <QueuePreheatBadge className="mt-2" phase={status.queue_preheat} />
+            ) : viewMode === 'compact' ? (
               (() => {
                 const hmsErrors = status.hms_errors ? filterKnownHMSErrors(status.hms_errors) : [];
                 const hasProblem = status.state === 'FAILED' || hmsErrors.length > 0;
@@ -604,35 +564,13 @@ return (
                       ? 100
                       : 0;
                 const isActiveCompactPrint = status.state === 'RUNNING' || status.state === 'PAUSE';
-                const compactProgressClass = hasProblem
-                  ? 'bg-status-error'
-                  : status.state === 'PAUSE'
-                    ? 'bg-status-warning'
-                    : 'bg-bambu-green';
-
-                return (
-                  <div className="relative mt-2 flex items-center gap-2">
-                    <div className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-bambu-dark-tertiary">
-                      <div
-                        className={`${compactProgressClass} h-1.5 rounded-full transition-all`}
-                        style={{ width: `${compactProgress}%` }}
-                      />
-                    </div>
-                    <span className={`w-9 shrink-0 text-right text-[11px] leading-none ${isActiveCompactPrint ? 'text-white' : 'text-bambu-gray'}`}>
-                      {isActiveCompactPrint ? `${Math.round(compactProgress)}%` : '---%'}
-                    </span>
-                  </div>
-                );
+                return <PrinterCardProgress compact progress={compactProgress} active={isActiveCompactPrint}
+                  paused={status.state === 'PAUSE'} problem={hasProblem} />;
               })()
             ) : (
               /* Expanded: Full status section */
               <>
-                <div className="flex items-center gap-2 mb-2">
-                  <span className="text-[10px] text-bambu-gray font-medium">
-                    {t('printers.status.title', 'Status')}
-                  </span>
-                  <div className="flex-1 h-[2px] bg-bambu-dark-tertiary" />
-                </div>
+                <PrinterCardSectionTitle>{t('printers.status.title', 'Status')}</PrinterCardSectionTitle>
 
                 {/* Current Print or Idle Placeholder */}
                 {(() => {
@@ -643,7 +581,15 @@ return (
                   const progress = isActivePrint ? (status.progress || 0) : showRetainedPrint ? 100 : 0;
 
                   return (
-                    <div className="p-2 bg-bambu-dark rounded-[10px] relative overflow-hidden">
+                    <PrinterCardJobPanel
+                      activity={getStatusDisplay(status.state, status.stg_cur_name)}
+                      printName={printName}
+                      coverUrl={coverUrl}
+                      progress={progress}
+                      active={Boolean(isActivePrint || showRetainedPrint)}
+                      paused={isActivePrint && status.state === 'PAUSE'}
+                      statusBadge={plateStatusPill}
+                      action={(
                       <button
                         onClick={() => setShowSkipObjectsModal(true)}
                         disabled={!isActivePrint || (status.printable_objects_count ?? 0) < 2 || !hasPermission('printers:control')}
@@ -669,30 +615,9 @@ return (
                           </span>
                         )}
                       </button>
-                      <div className="flex items-stretch gap-2">
-                        <CoverImage
-                          url={coverUrl}
-                          printName={printName || undefined}
-                          className="w-24 h-24 max-[520px]:w-20 max-[520px]:h-20"
-                        />
-                        <div className="flex h-24 max-[520px]:h-20 min-w-0 flex-1 flex-col justify-between pt-1">
-                          <div className="flex min-h-[18px] items-center gap-2 pr-8">
-                            <p className="min-w-0 truncate text-sm text-bambu-gray">{getStatusDisplay(status.state, status.stg_cur_name)}</p>
-                            {plateStatusPill}
-                          </div>
-                          <p className={`min-h-[18px] truncate pr-8 text-sm ${printName ? 'text-white' : 'text-bambu-gray/70'}`}>
-                            {printName || t('printers.noActiveJob', 'No active job')}
-                          </p>
-                          <div className="flex h-3 items-center gap-2 text-sm">
-                            <div className="h-1.5 min-w-0 flex-1 rounded-full bg-bambu-dark-tertiary">
-                              <div
-                                className={`${isActivePrint ? (status.state === 'PAUSE' ? 'bg-status-warning' : 'bg-bambu-green') : showRetainedPrint ? 'bg-bambu-green' : 'bg-bambu-dark-tertiary'} h-1.5 rounded-full transition-all`}
-                                style={{ width: `${progress}%` }}
-                              />
-                            </div>
-                            <span className={`w-9 shrink-0 pr-1 text-right text-[11px] leading-none ${isActivePrint || showRetainedPrint ? 'text-white' : 'text-bambu-gray'}`}>{isActivePrint || showRetainedPrint ? `${Math.round(progress)}%` : '---%'}</span>
-                          </div>
-                          <div className="flex min-h-[16px] items-center gap-2 text-xs text-bambu-gray">
+                      )}
+                      metadata={(
+                        <>
                             {isActivePrint ? (
                               <>
                                 {status.remaining_time != null && status.remaining_time > 0 && (
@@ -731,9 +656,9 @@ return (
                             ) : (
                               <span>{t('printers.readyToPrint')}</span>
                             )}
-                          </div>
-                        </div>
-                      </div>
+                        </>
+                      )}
+                    >
                       <PrinterQueueWidget
                         printerId={printer.id}
                         printerModel={printer.model}
@@ -742,23 +667,13 @@ return (
                         loadedVariants={loadedVariants}
                         variant="panelExtension"
                       />
-                    </div>
+                    </PrinterCardJobPanel>
                   );
                 })()}
               </>
             )}
 
-            {status.state === 'RUNNING' && status.next_pause && (
-              <p className="mt-1 flex items-center gap-1 text-xs text-blue-700 dark:text-blue-400">
-                <Pause className="w-3 h-3 shrink-0" aria-hidden="true" />
-                {status.next_pause.minutes == null
-                  ? t('printers.pauseAtLayer', { layer: status.next_pause.layer })
-                  : t('printers.pauseIn', {
-                    layer: status.next_pause.layer,
-                    time: formatDuration(Math.max(status.next_pause.minutes, 1) * 60),
-                  })}
-              </p>
-            )}
+            <PrinterPauseDetails status={status} />
 
             {/* Temperatures */}
             {status.temperatures && viewMode === 'expanded' && (() => {
@@ -799,12 +714,10 @@ return (
               const statusControlClass = `relative text-center px-2 py-1.5 bg-bambu-dark rounded-lg flex-1 flex flex-col justify-center items-center transition-colors ${
                 canUseTemperatureControls ? 'cursor-pointer hover:bg-bambu-dark-tertiary' : 'cursor-default opacity-80'
               }`;
-              // Chamber fan only exists on enclosed Bambu models. Open-frame
-              // printers (A1, A1 Mini, A2L, P1P) have no chamber fan — showing
-              // the widget there is at best dead UI and at worst suggests a
-              // control that does nothing. Mirrors the enclosure-door badge
-              // gate above.
-              const hasChamberFan = MODELS_WITH_CHAMBER_FAN.has(printer.model ?? '');
+              const isExhaustFan = usesExhaustFanLabel(printer.model);
+              const showsFan3 = isExhaustFan
+                ? status.exhaust_fan_present !== false
+                : MODELS_WITH_CHAMBER_FAN.has(printer.model ?? '');
               const fanItems = [
                 {
                   key: 'part',
@@ -814,11 +727,11 @@ return (
                   activeClass: 'text-cyan-600 dark:text-cyan-400',
                 },
                 ...auxiliaryFanItems(printer.model, status, t).map(item => ({ ...item, Icon: Wind })),
-                ...(hasChamberFan && (!usesExhaustFanLabel(printer.model) || status.exhaust_fan_present !== false)
+                ...(showsFan3
                   ? [
                       {
                         key: 'chamber',
-                        label: t(usesExhaustFanLabel(printer.model) ? 'printers.fans.exhaust' : 'printers.fans.chamber'),
+                        label: t(isExhaustFan ? 'printers.fans.exhaust' : 'printers.fans.chamber'),
                         value: status.big_fan2_speed ?? 0,
                         Icon: AirVent,
                         activeClass: 'text-green-600 dark:text-green-400',
@@ -1105,7 +1018,7 @@ return (
               const isControlBusy = stopPrintMutation.isPending || pausePrintMutation.isPending || resumePrintMutation.isPending;
               const unavailablePrintActionClass = 'bg-bambu-dark text-bambu-gray/50 cursor-not-allowed opacity-50';
               const iconControlClass = 'flex h-8 w-8 items-center justify-center rounded-lg text-xs font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed';
-              const printControlClass = 'flex h-8 w-20 items-center justify-center gap-1 px-2 rounded-lg text-xs font-medium transition-colors';
+              const printControlClass = 'flex h-8 items-center justify-center gap-1 whitespace-nowrap rounded-lg px-2 text-xs font-medium transition-colors';
 
               return (
                 <div className="mt-3">
@@ -1117,7 +1030,7 @@ return (
                     <div className="flex-1 h-[2px] bg-bambu-dark-tertiary" />
                   </div>
 
-                  <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-2">
                     {/* Left: Secondary controls */}
                     <div className="flex flex-wrap items-center gap-2 min-w-0">
                       <button
@@ -1133,8 +1046,7 @@ return (
                         <ChamberLight on={status.chamber_light ?? false} className="w-4 h-4" />
                       </button>
 
-                      {/* Airduct Mode (P2S / X2D / H2*) */}
-                      {(['P2S', 'X2D', 'H2D Pro', 'H2C', 'H2S'].includes(printer.model ?? '')) && (() => {
+                      {(['P2S', 'X2D', 'H2D', 'H2DPRO', 'H2C', 'H2S', 'H3C'].includes(controlModel)) && (() => {
                         const isHeating = status.airduct_mode === 1;
                         const Icon = isHeating ? Flame : Snowflake;
                         const color = isHeating ? 'text-orange-600 dark:text-orange-400' : 'text-sky-600 dark:text-sky-400';
@@ -1433,7 +1345,7 @@ return (
                     </div>
 
                     {/* Right: Print Control Buttons */}
-                    <div className="ml-auto flex items-center justify-end gap-2 flex-shrink-0">
+                    <div className="flex shrink-0 items-center gap-2">
                       {/* Pause/Resume button */}
                       {(() => {
                         const pauseAction: PrinterControlAction = isPaused ? 'resume' : 'pause';
@@ -1505,9 +1417,7 @@ return (
                 ? [...status.vt_tray].filter((vt) => vt.tray_type || rackExternalAssigned(vt)).sort((a, b) => (b.id ?? 254) - (a.id ?? 254))
                 : [...status.vt_tray].sort((a, b) => (a.id ?? 254) - (b.id ?? 254));
               const filamentSlotClass = 'min-w-14';
-              const ams3hSlotGridStyle: React.CSSProperties = {
-                gridTemplateColumns: `repeat(10, minmax(1.75rem, 1fr))`,
-              };
+              const rackGrid = (columns: number) => ({ gridTemplateColumns: `repeat(${columns}, minmax(1.75rem, 1fr))` });
               // #1762 (comment 2): while a print is running/paused, overlay a small
               // "P1 / P2 / P3" pill on each slot referenced by the active print's
               // mapping. Catches the reporter's scenario — "any X1C" queue job
@@ -1531,7 +1441,6 @@ return (
                 <div className="mt-3">
                   <PrinterFilamentHeader backupState={status.ams_filament_backup} onBackupClick={() => setAmsBackupModalOpen(true)} canToggleExternal={hasLiveAms && status.vt_tray.length > 0} externalDisplay={externalDisplay} />
 
-                  {/* AMS Content */}
                   <div className="flex flex-wrap gap-2">
                     {/* Regular AMS units */}
                     {regularAms.map((ams) => {
@@ -1543,25 +1452,17 @@ return (
                       const cardAms3h = isAms3hUnit(ams);
                       const cardLabel = getAmsLabel(ams.id, ams.ams_type);
                       const slotIndexes = Array.from({ length: amsUnitSlotCount(ams) }, (_, slotIdx) => slotIdx);
-                      // The AMS 3H dryer box around its two back-row slots, with the
-                      // dryer's own humidity and temperature.
+                      const cardAms3p = isAms3pUnit(ams);
+                      const rackColumns = cardAms3h ? 10 : cardAms3p ? 8 : 0;
                       const ams3hDrySlots = cardAms3h ? (ams.dryer_slots ?? []) : [];
-                      const ams3hDryer = cardAms3h ? ams3hDryerGridColumns(ams3hDrySlots) : null;
-                      const ams3hDryerActive = ams.dry_time > 0 || (ams.dry_status >= 1 && ams.dry_status <= 4);
-                      const ams3hDryerTitle = ams3hDrySlots.length === 2
-                        ? t('printers.drying.ams3hDryerSlots', { a: ams3hDrySlots[0] + 1, b: ams3hDrySlots[1] + 1 })
-                        : undefined;
                       const ams3hDryerTrays = ams3hDrySlots
                         .map((slotIdx) => trayForSlot(ams.tray, slotIdx))
                         .filter((tray): tray is AMSTray => tray !== undefined);
 
                       return (
-                        // The AMS 3H card is ten half-slot columns wide: five slots, nine gaps.
-                        <div key={ams.id} style={cardAms3h ? getAmsCardStyle(5, 9) : getAmsCardStyle(4)} className="min-w-0 p-2 bg-bambu-dark rounded-[10px] space-y-1">
-                            {/* Header: Label + Stats (no icon) */}
+                        <div key={ams.id} style={rackColumns ? getAmsCardStyle(rackColumns / 2, rackColumns - 1) : getAmsCardStyle(4)} className="min-w-0 p-2 bg-bambu-dark rounded-[10px] space-y-1">
                             <div className="flex w-full min-h-7 items-center justify-between gap-2 rounded-lg bg-bambu-dark-secondary px-2 py-1">
                               <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                                {/* AMS name — hover to see serial, firmware, and edit friendly name */}
                                 <AmsNameHoverCard
                                   ams={ams}
                                   printerId={printer.id}
@@ -1571,13 +1472,17 @@ return (
                                   onSaved={refetchAmsLabels}
                                 >
                                   <span className="block truncate text-[10px] text-white font-medium cursor-default select-none">
-                                    {amsLabels?.[ams.id] || getAmsLabel(ams.id)}
+                                    {amsLabels?.[ams.id] || cardLabel}
                                   </span>
                                 </AmsNameHoverCard>
                                 {isDualNozzle && (isLeftNozzle || isRightNozzle) && (
                                   <NozzleBadge side={isLeftNozzle ? 'L' : 'R'} />
                                 )}
                               </div>
+                              {rackColumns > 0 && hasPrinterControlPermission && ams.tray.some(tray => cardAms3p ? tray.in_hotend : tray.state === 27) && (
+                                <RackAmsUnloadAllButton printerId={printer.id} amsId={ams.id} unit={cardLabel}
+                                  disabled={!canUsePrinterControl || !IDLE_PRINTER_STATES.has(status.state ?? '') || Boolean(status.ams_status_main)} />
+                              )}
                               {(ams.humidity != null || ams.temp != null) && (
                                 <div className="flex shrink-0 items-center gap-1.5">
                                   {ams.humidity != null && (
@@ -1608,7 +1513,6 @@ return (
                                       />
                                     </div>
                                   )}
-                                  {/* Drying button — only for AMS 2 Pro (n3f) and AMS-HT (n3s) */}
                                   {(status.supports_drying || status.drying_screen_only) && (ams.module_type === 'n3f' || ams.module_type === 'n3s' || cardAms3h) && hasPrinterControlPermission && (
                                     <button
                                       disabled={localPrinterControlUnavailable || status.drying_screen_only || !!(ams.dry_sf_reason?.length && ams.dry_time === 0)}
@@ -1678,27 +1582,8 @@ return (
                               </div>
                             )}
                             {/* Slots grid: 4 columns - always render 4 slots (nine on the AMS 3H) */}
-                            <div className="grid w-full gap-1" style={cardAms3h ? ams3hSlotGridStyle : { gridTemplateColumns: 'repeat(4, minmax(3.5rem, 1fr))' }}>
-                              {ams3hDryer && (
-                                <div
-                                  aria-hidden="true"
-                                  data-testid="ams3h-dryer"
-                                  className={`rounded-lg pointer-events-none transition-colors ${ams3hDryerActive ? 'bg-amber-500/15 ring-1 ring-amber-500/40' : 'bg-bambu-dark-tertiary/60'}`}
-                                  style={{ gridRow: 1, gridColumn: `${ams3hDryer.start} / ${ams3hDryer.end}`, margin: '-0.125rem' }}
-                                />
-                              )}
-                              {ams3hDryer?.info != null && (
-                                <div
-                                  title={ams3hDryerTitle}
-                                  data-testid="ams3h-dryer-info"
-                                  className="flex flex-col items-center justify-center gap-0.5 text-[length:var(--pc-t9,9px)] leading-none text-bambu-gray"
-                                  style={{ gridRow: 1, gridColumn: `${ams3hDryer.info} / span 1` }}
-                                >
-                                  <Flame className={`w-[var(--pc-i3,0.75rem)] h-[var(--pc-i3,0.75rem)] ${ams3hDryerActive ? 'text-amber-500 dark:text-amber-400' : 'text-bambu-gray'}`} />
-                                  {ams.dryer_humidity != null && <span>{ams.dryer_humidity}%</span>}
-                                  {ams.dryer_temp != null && <span>{Math.round(ams.dryer_temp)}°</span>}
-                                </div>
-                              )}
+                            <div className="grid w-full gap-1" style={rackColumns ? rackGrid(rackColumns) : { gridTemplateColumns: 'repeat(4, minmax(3.5rem, 1fr))' }}>
+                              {cardAms3h && <Ams3hDryerDecoration ams={ams} slots={ams3hDrySlots} />}
                               {slotIndexes.map((slotIdx) => {
                                 // Find tray data for this slot (may be undefined if data incomplete)
                                 // Use array index if available, as tray.id may not always be set
@@ -1706,6 +1591,9 @@ return (
                                 const hasFillLevel = tray?.tray_type && tray.remain >= 0;
                                 const isEmpty = !tray?.tray_type;
                                 const emptyKind = getEmptySlotKind(tray);
+                                const dryerFeed = emptyKind === 'physical' && ams3hDrySlots.includes(slotIdx)
+                                  ? status.vt_tray.find(input => input.id != null && externalHotend(input.id) === slotIdx && input.tray_type)
+                                  : undefined;
                                 // Check if this is the currently loaded tray
                                 // Global tray ID = ams.id * 4 + slot index (for standard AMS, utils/trayIds)
                                 const globalTrayId = getGlobalTrayId(ams.id, slotIdx, false, ams.ams_type);
@@ -1832,7 +1720,6 @@ return (
                                     <div className="text-[9px] text-white font-bold truncate">
                                       {tray?.tray_type || pending?.material || t(emptyKind === 'reset' ? 'ams.slotUnconfigured' : 'ams.slotEmpty')}
                                     </div>
-                                    {/* Fill bar */}
                                     <div className="mt-1 h-1.5 bg-black/30 rounded-full overflow-hidden">
                                       {effectiveFill !== null && effectiveFill >= 0 && !isEmpty && tray && (
                                         <div
@@ -1849,7 +1736,7 @@ return (
 
                                 // Wrapper with menu button, dropdown, and loading overlay (outside hover card)
                                 return (
-                                  <div key={slotIdx} style={cardAms3h ? ams3hSlotGridPlacement(slotIdx + 1) : undefined} className={`relative group w-full ${filamentSlotClass}`}>
+                                  <div key={slotIdx} style={rackColumns ? ams3hSlotGridPlacement(slotIdx + 1) : undefined} className={`relative group w-full ${filamentSlotClass}`}>
                                     {/* Loading overlay during RFID re-read */}
                                     {isRefreshing && (
                                       <div className="absolute inset-0 bg-bambu-dark-tertiary/80 rounded flex items-center justify-center z-20">
@@ -1857,7 +1744,9 @@ return (
                                       </div>
                                     )}
                                     {/* Hover card wraps only the visual content */}
-                                    {filamentData ? (
+                                    {dryerFeed?.id != null ? (
+                                      <Ams3hDryerExternalFeed tray={dryerFeed} inputId={dryerFeed.id} slotNumber={slotIdx + 1} />
+                                    ) : filamentData ? (
                                       <FilamentHoverCard
                                         data={filamentData}
                                         actions={renderAmsSlotActions({
@@ -2684,10 +2573,10 @@ return (
                 {/* Auto-off */}
                 <button
                   onClick={() => toggleAutoOffMutation.mutate(!smartPlug.auto_off)}
-                  disabled={toggleAutoOffMutation.isPending || smartPlug.auto_off_executed || !hasPermission('smart_plugs:control')}
-                  title={!hasPermission('smart_plugs:control') ? t('printers.permission.noSmartPlugControl') : (smartPlug.auto_off_executed ? t('printers.autoOffExecuted') : t('printers.autoOffAfterPrint'))}
+                  disabled={toggleAutoOffMutation.isPending || smartPlug.auto_off_executed || !hasPermission('smart_plugs:update')}
+                  title={!hasPermission('smart_plugs:update') ? t('printers.permission.noSmartPlugControl') : (smartPlug.auto_off_executed ? t('printers.autoOffExecuted') : t('printers.autoOffAfterPrint'))}
                   className={`flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg text-xs font-bold transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
-                    !hasPermission('smart_plugs:control')
+                    !hasPermission('smart_plugs:update')
                       ? 'bg-bambu-dark-tertiary/50 text-bambu-gray/50'
                       : smartPlug.auto_off || smartPlug.auto_off_executed
                         ? 'bg-bambu-green/20 text-bambu-green hover:bg-bambu-green/30'
@@ -2720,7 +2609,7 @@ return (
             </div>
 
             {/* HA entity buttons row */}
-            {scriptPlugs && scriptPlugs.length > 0 && (
+            {hasPermission('smart_plugs:control') && scriptPlugs && scriptPlugs.length > 0 && (
               <div className="flex items-center gap-2 mt-2">
                 <Home className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 flex-shrink-0" />
                 <span className="text-xs text-bambu-gray">HA:</span>
@@ -2756,11 +2645,7 @@ return (
         <PrinterHASensorRow printerId={printer.id} />
 
         {/* Connection Info & Actions */}
-        <div className="pt-4">
-            <div className="mb-3 h-[2px] bg-bambu-dark-tertiary" />
-            <div className="flex items-center justify-between gap-2">
-              {printerActionsMenu}
-              <div className="flex items-center justify-end gap-2 flex-wrap">
+        <PrinterCardFooter menu={printerActionsMenu}>
                 <CameraLaunchButton printerId={printer.id} printerName={printer.name} serialNumber={printer.serial_number}
                   fallback={cameraViewMode} contentMode={cameraPreference.mode} ready={cameraPreference.ready}
                   connected={!!status?.connected} permitted={hasPermission('camera:view')}
@@ -2801,9 +2686,7 @@ return (
                     {t('common.print')}
                   </Button>
                 )}
-              </div>
-            </div>
-        </div>
+        </PrinterCardFooter>
           </div>
         )}
       </PrinterCardScaledContent>

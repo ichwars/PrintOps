@@ -9,6 +9,7 @@ import { ConfirmModal } from '../ConfirmModal';
 import { NumberField } from '../ui';
 import { buildLoadedFilaments, useFilamentMapping } from '../../hooks/useFilamentMapping';
 import { useMultiPrinterFilamentMapping } from '../../hooks/useMultiPrinterFilamentMapping';
+import { supportsNozzleOffsetCali } from '../../utils/printer';
 import { getBedTypeInfo } from '../../utils/bedType';
 import { effectivePreferLowest, filamentTypesCompatible } from '../../utils/amsHelpers';
 import { FilamentMapping } from './FilamentMapping';
@@ -61,6 +62,7 @@ export function PrintModal(props: PrintModalProps) {
     slotMaterialsPerPrinter, archiveDetailsPending, libraryDetailsPending, slicedForModel,
     selectorModel, separateJobsIncompatible, handleMultiFileModeChange,
   } = usePrintModalSelection(props);
+  const requiresManualStart = scheduleOptions.scheduleType !== 'asap' && scheduleOptions.requireManualStart;
 
   // Fetch plates for archives
   const { data: archivePlatesData, isError: archivePlatesError } = useQuery({
@@ -264,20 +266,13 @@ export function PrintModal(props: PrintModalProps) {
     }
   }, [mode, selectedPrinters, selectedPlate, initialPrinterIds, initialPlateId, setInitialExpandApplied, setManualMappings, setPerPrinterConfigs]);
 
-  // Clear filament overrides when target model or plate changes (but not on initial mount for edit mode)
-  const [prevTargetModel, setPrevTargetModel] = useState(targetModel);
+  // Slot IDs are shared across plates. Only the plate-specific override choices are reset.
   const [prevPlateForOverrides, setPrevPlateForOverrides] = useState(selectedPlate);
   useEffect(() => {
-    if (targetModel !== prevTargetModel || selectedPlate !== prevPlateForOverrides) {
-      setPrevTargetModel(targetModel);
-      setPrevPlateForOverrides(selectedPlate);
-      // Don't clear on initial render in edit mode (values are initialized from queueItem)
-      if (mode !== 'edit-queue-item' || prevTargetModel !== null) {
-        setFilamentOverrides({});
-        setForceColorMatch({});
-      }
-    }
-  }, [targetModel, selectedPlate, prevTargetModel, prevPlateForOverrides, mode, setFilamentOverrides, setForceColorMatch]);
+    if (selectedPlate === prevPlateForOverrides) return;
+    setPrevPlateForOverrides(selectedPlate);
+    if (mode !== 'edit-queue-item' || prevPlateForOverrides !== null) setFilamentOverrides({});
+  }, [selectedPlate, prevPlateForOverrides, mode, setFilamentOverrides]);
 
   // Auto-expand per-printer mapping when setting is enabled and multiple printers selected
   // Only applies once per printer on initial selection, not when user unchecks
@@ -483,12 +478,20 @@ export function PrintModal(props: PrintModalProps) {
     const printerOverridesForPlate = (printerId: number | null, plateId: number | null) => {
       if (plateId !== selectedPlate || printerId == null) return undefined;
       const sameTarget = isEditing && queueItem?.printer_id === printerId && initialPlateId === plateId;
+      const config = perPrinterConfigs[printerId];
+      const isMultiPrinter = selectedPrinters.length > 1;
+      const chosenTrays = isMultiPrinter
+        ? Object.fromEntries((config?.pickedSlots ?? []).map((slot) => [slot, config.manualMappings[slot]]))
+        : sharedMappingPrinterId == null || sharedMappingPrinterId === printerId ? manualMappings : undefined;
+      const status = isMultiPrinter
+        ? multiPrinterMapping.printerResults.find((result) => result.printerId === printerId)?.status
+        : printerId === effectivePrinterId ? printerStatus : undefined;
       return fixedPrinterFilamentOverrides({
         entries: filamentOverridesArray,
         changes: filamentOverrides,
-        forceVisible: selectedPrinters.length === 1 && (Boolean(showFilamentMapping) || sameTarget),
-        chosenTrays: sharedMappingPrinterId == null || sharedMappingPrinterId === printerId ? manualMappings : undefined,
-        status: printerId === effectivePrinterId ? printerStatus : undefined,
+        forceVisible: selectedPlates.size <= 1 && (Boolean(showFilamentMapping) || sameTarget),
+        chosenTrays,
+        status,
         saved: sameTarget ? queueItem : undefined,
       });
     };
@@ -528,7 +531,7 @@ export function PrintModal(props: PrintModalProps) {
           require_previous_success: scheduleOptions.requirePreviousSuccess,
           auto_off_after: scheduleOptions.autoOffAfter,
           gcode_injection: scheduleOptions.gcodeInjection,
-          manual_start: scheduleOptions.scheduleType === 'queue' && scheduleOptions.requireManualStart,
+          manual_start: requiresManualStart,
           scheduled_time: scheduleOptions.scheduleType === 'scheduled' && scheduleOptions.scheduledTime
             ? new Date(scheduleOptions.scheduledTime).toISOString()
             : undefined,
@@ -615,7 +618,7 @@ export function PrintModal(props: PrintModalProps) {
               require_previous_success: scheduleOptions.requirePreviousSuccess,
               auto_off_after: scheduleOptions.autoOffAfter,
               gcode_injection: scheduleOptions.gcodeInjection,
-              manual_start: (scheduleOptions.scheduleType === 'queue' && scheduleOptions.requireManualStart),
+              manual_start: requiresManualStart,
               scheduled_time: scheduleOptions.scheduleType === 'scheduled' && scheduleOptions.scheduledTime
                 ? new Date(scheduleOptions.scheduledTime).toISOString()
                 : undefined,
@@ -776,7 +779,7 @@ export function PrintModal(props: PrintModalProps) {
       require_previous_success: scheduleOptions.requirePreviousSuccess,
       auto_off_after: scheduleOptions.autoOffAfter,
       gcode_injection: scheduleOptions.gcodeInjection,
-      manual_start: scheduleOptions.scheduleType === 'queue' && scheduleOptions.requireManualStart,
+      manual_start: requiresManualStart,
       // When the user clicks "Print Anyway" on the frontend deficit warning,
       // persist that acknowledgement so the scheduler doesn't immediately
       // re-flag the item on its first dispatch tick (#1698-followup).
@@ -814,7 +817,7 @@ export function PrintModal(props: PrintModalProps) {
               require_previous_success: scheduleOptions.requirePreviousSuccess,
               auto_off_after: scheduleOptions.autoOffAfter,
               gcode_injection: scheduleOptions.gcodeInjection,
-              manual_start: scheduleOptions.scheduleType === 'queue' && scheduleOptions.requireManualStart,
+              manual_start: requiresManualStart,
               ams_mapping: undefined,
               plate_id: plateId,
               scheduled_time: scheduleOptions.scheduleType === 'scheduled' && scheduleOptions.scheduledTime
@@ -871,7 +874,7 @@ export function PrintModal(props: PrintModalProps) {
                 require_previous_success: scheduleOptions.requirePreviousSuccess,
                 auto_off_after: scheduleOptions.autoOffAfter,
                 gcode_injection: scheduleOptions.gcodeInjection,
-                manual_start: scheduleOptions.scheduleType === 'queue' && scheduleOptions.requireManualStart,
+                manual_start: requiresManualStart,
                 ams_mapping: printerMapping,
                 skip_filament_check: mappingSubstitutesMaterial(printerId, plateId, printerMapping) ? true : undefined,
                 plate_id: plateId,
@@ -1052,28 +1055,15 @@ export function PrintModal(props: PrintModalProps) {
   // Cross-model items have no targetModel by design — their candidates each
   // carry their own — so gate on having somewhere to source choices from.
   // Separate jobs send no overrides: the slots listed are the first file's.
+  const canPickInventorySpool = !isCrossModel && !!settings && !settings.spoolman_enabled && hasPermission('inventory:read');
   const showFilamentOverride =
     assignmentMode === 'model'
     && !isSeparateJobs
     && (isCrossModel || !!targetModel)
-    && !!effectiveAvailableFilaments
-    && effectiveAvailableFilaments.length > 0;
-  // Dual-nozzle gate for the Nozzle Offset Calibration toggle (#1682).
-  // Mirrors backend `DUAL_NOZZLE_MODELS` so model-based assignment can show
-  // the toggle without a specific printer selected. For printer-mode we rely
-  // on the canonical `nozzle_count` field auto-detected from MQTT.
-  const DUAL_NOZZLE_MODELS = useMemo(
-    () => new Set(['H2D', 'H2DPRO', 'H2C', 'X2D']),
-    [],
-  );
-  const showDualNozzleOptions = useMemo(() => {
-    if (assignmentMode === 'model') {
-      if (!targetModel) return false;
-      return DUAL_NOZZLE_MODELS.has(targetModel.toUpperCase().replace(/[\s-]/g, ''));
-    }
-    if (!printers || selectedPrinters.length === 0) return false;
-    return selectedPrinters.some(id => printers.find(p => p.id === id)?.nozzle_count === 2);
-  }, [assignmentMode, targetModel, printers, selectedPrinters, DUAL_NOZZLE_MODELS]);
+    && (canPickInventorySpool || !!effectiveAvailableFilaments?.length);
+  const showNozzleOffsetCali = assignmentMode === 'model'
+    ? supportsNozzleOffsetCali({ model: targetModel })
+    : (printers ?? []).some(printer => selectedPrinters.includes(printer.id) && supportsNozzleOffsetCali(printer));
 
   return (
     <div
@@ -1242,7 +1232,8 @@ export function PrintModal(props: PrintModalProps) {
             {showFilamentOverride && effectiveFilamentReqs && (
               <FilamentOverride
                 filamentReqs={effectiveFilamentReqs}
-                availableFilaments={effectiveAvailableFilaments!}
+                availableFilaments={effectiveAvailableFilaments ?? []}
+                canPickInventorySpool={canPickInventorySpool}
                 overrides={filamentOverrides}
                 onChange={setFilamentOverrides}
                 forceColorMatch={forceColorMatch}
@@ -1323,6 +1314,9 @@ export function PrintModal(props: PrintModalProps) {
                 currencySymbol={currencySymbol}
                 defaultCostPerKg={defaultCostPerKg}
                 forceColorMatch={forceColorMatch}
+                forceRequirements={filamentOverrides}
+                savedMapping={queueItem?.printer_id === effectivePrinterId && initialPlateId === selectedPlate
+                  ? queueItem.ams_mapping : undefined}
                 onForceColorMatchChange={(slotId, value) =>
                   setForceColorMatch((prev) => ({ ...prev, [slotId]: value }))
                 }
@@ -1335,7 +1329,7 @@ export function PrintModal(props: PrintModalProps) {
                 options={printOptions}
                 onChange={setPrintOptions}
                 defaultExpanded={!!initialSelectedPrinterIds?.length}
-                showDualNozzleOptions={showDualNozzleOptions}
+                showNozzleOffsetCali={showNozzleOffsetCali}
               />
             )}
 

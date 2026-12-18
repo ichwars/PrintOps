@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
 import { api, type SpoolFilamentPreset } from '../../api/client';
 import { repairLegacyBambuFilamentId } from './utils';
+import { buildCompatibilityIndex } from '../../utils/slicerPrinterMatch';
 
 export function useModelPresets(isOpen: boolean, sourceId: number | undefined, spoolman: boolean) {
   const [presets, setPresets] = useState<SpoolFilamentPreset[]>([]);
-  const [models, setModels] = useState<string[]>([]);
+  const [registry, setRegistry] = useState<Record<string, string>>({});
+  const models = [...new Set(Object.values(registry))].sort();
   const [touched, setTouched] = useState(false);
   const [loading, setLoading] = useState(!!sourceId);
   const [error, setError] = useState(false);
@@ -22,8 +24,8 @@ export function useModelPresets(isOpen: boolean, sourceId: number | undefined, s
     setLoading(!!sourceId);
     setLoadedFor('');
     api.getSlicerPrinterModels().then(registry => {
-      if (!cancelled) setModels([...new Set(Object.values(registry))].sort());
-    }).catch(() => { if (!cancelled) setModels([]); });
+      if (!cancelled) setRegistry(registry);
+    }).catch(() => { if (!cancelled) setRegistry({}); });
     if (sourceId) {
       const get = spoolman ? api.getSpoolmanFilamentPresets : api.getSpoolFilamentPresets;
       get(sourceId).then(rows => {
@@ -53,5 +55,5 @@ export function useModelPresets(isOpen: boolean, sourceId: number | undefined, s
     await put(targetId, presets);
   };
 
-  return { presets, models, touched, loading: pending, error, update, save, retry: () => setRevision(v => v + 1) };
+  return { presets, models, compatibilityIndex: buildCompatibilityIndex(registry), touched, loading: pending, error, update, save, retry: () => setRevision(v => v + 1) };
 }

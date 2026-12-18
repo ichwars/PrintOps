@@ -1,9 +1,8 @@
 import type { ElementType } from 'react';
 import { useTranslation } from 'react-i18next';
+import { wikiUrl } from '../lib/wikiLinks';
 import { XCircle, AlertTriangle, CheckCircle2, ExternalLink, Wrench, ServerCog, Bug } from 'lucide-react';
 import type { LogFinding, LogFindingCategory, SystemHealthResult } from '../api/client';
-
-const WIKI_TROUBLESHOOTING = 'https://github.com/ichwars/PrintOps/wiki/reference/troubleshooting/';
 
 const CATEGORY_META: Record<LogFindingCategory, { icon: ElementType; badgeClass: string }> = {
   layer8: { icon: Wrench, badgeClass: 'bg-bambu-green/15 text-bambu-green border-bambu-green/30' },
@@ -17,7 +16,7 @@ const CATEGORY_META: Record<LogFindingCategory, { icon: ElementType; badgeClass:
  * still renders gracefully via the defaultValue fallbacks.
  */
 function FindingCard({ finding }: { finding: LogFinding }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const id = finding.signature_id;
   const name = t(`systemHealth.signature.${id}.name`, { defaultValue: id });
   const cause = t(`systemHealth.signature.${id}.cause`, { defaultValue: '' });
@@ -62,7 +61,7 @@ function FindingCard({ finding }: { finding: LogFinding }) {
           {t('systemHealth.occurrences', { times: finding.count, lastSeen: finding.last_seen })}
         </span>
         <a
-          href={`${WIKI_TROUBLESHOOTING}#${finding.wiki_anchor}`}
+          href={wikiUrl(i18n?.resolvedLanguage ?? i18n?.language, 'troubleshooting/#' + finding.wiki_anchor)}
           target="_blank"
           rel="noopener noreferrer"
           className="inline-flex items-center gap-1 text-xs text-bambu-green hover:underline"

@@ -143,7 +143,11 @@ async def update_queue_status_for_completion(
 ) -> tuple[int, str, bool] | None:
     """Update only the printing row positively matched to this completion."""
     result = await db.execute(
-        select(PrintQueueItem).where(PrintQueueItem.printer_id == printer_id).where(PrintQueueItem.status == "printing")
+        select(PrintQueueItem).where(
+            PrintQueueItem.printer_id == printer_id,
+            PrintQueueItem.status == "printing",
+            PrintQueueItem.raw_gcode_binding.is_(None),
+        )
     )
     items = list(result.scalars().all())
     if len(items) > 1:
@@ -233,7 +237,7 @@ class StrandedPrintRecovery:
             result = await db.execute(
                 select(PrintQueueItem)
                 .where(PrintQueueItem.status == "printing")
-                .where(PrintQueueItem.printer_id.is_not(None))
+                .where(PrintQueueItem.printer_id.is_not(None), PrintQueueItem.raw_gcode_binding.is_(None))
             )
             items = list(result.scalars().all())
             if not items:

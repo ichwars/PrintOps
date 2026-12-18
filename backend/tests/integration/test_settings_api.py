@@ -47,6 +47,24 @@ class TestSettingsAPI:
         assert isinstance(result["auto_archive"], bool)
         assert isinstance(result["currency"], str)
 
+    @pytest.mark.integration
+    async def test_loaded_filament_settings_are_off_by_default_and_validate_wait(self, async_client):
+        response = await async_client.get("/api/v1/settings/")
+        assert response.json()["queue_loaded_filament_first"] is False
+        assert response.json()["queue_max_wait_hours"] == 48
+
+        invalid = await async_client.put("/api/v1/settings/", json={"queue_max_wait_hours": 0})
+        assert invalid.status_code == 422
+        unlimited = await async_client.put("/api/v1/settings/", json={"queue_max_wait_hours": None})
+        assert unlimited.status_code == 422
+        enabled = await async_client.put(
+            "/api/v1/settings/", json={"queue_loaded_filament_first": True, "queue_max_wait_hours": 2}
+        )
+        assert enabled.status_code == 200
+        response = await async_client.get("/api/v1/settings/")
+        assert response.json()["queue_loaded_filament_first"] is True
+        assert response.json()["queue_max_wait_hours"] == 2
+
     @pytest.mark.asyncio
     @pytest.mark.integration
     async def test_require_plate_clear_updates_wled_mapping(self, async_client: AsyncClient, monkeypatch):

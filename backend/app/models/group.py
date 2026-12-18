@@ -38,6 +38,9 @@ class Group(Base):
     name: Mapped[str] = mapped_column(String(100), unique=True, index=True)
     description: Mapped[str | None] = mapped_column(String(500), nullable=True)
     permissions: Mapped[list[str]] = mapped_column(JSON, default=list)
+    # NULL is inactive. An empty list authorizes no material for managed starts.
+    # Only managed jobs with an account are covered, excluding VP proxy and running prints.
+    filament_type_allowlist: Mapped[list[str] | None] = mapped_column(JSON(none_as_null=True))
     is_system: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())

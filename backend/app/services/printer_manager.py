@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.models.printer import Printer
+from backend.app.services import plate_clear
 from backend.app.services.bambu_mqtt import BambuMQTTClient, MQTTLogEntry, PrinterState, get_stage_name
 from backend.app.services.drying_cycle import DryingCycleEnd
 from backend.app.services.pause_eta import next_pause
@@ -17,7 +18,8 @@ from backend.app.services.runout_tray import (
     paused_trays,
     resolve_expected_tray as resolve_expected_tray,
 )
-from backend.app.utils.printer_models import has_ams3h
+from backend.app.services.spool_assignment_reconnect import LocalAmsReconnect, replay_local_ams_assignments
+from backend.app.utils.printer_models import has_ams3h, normalize_printer_model, normalize_printer_model_id
 from backend.app.utils.tray_ids import (
     TrayLayout,
 )
@@ -41,6 +43,10 @@ CHAMBER_TEMP_SUPPORTED_MODELS = frozenset(
         "H2DPRO",
         "H2S",  # H2 series
         "H3C",  # H3 series
+        # P3C: the adaptive-airflow unit's exhaust speed is auto-controlled
+        # by chamber temperature (cooling-fan-system wiki), so the chamber
+        # temp is measured and reported — sensor-only, like the enclosed P2S.
+        "P3C",  # P3 series
         # Internal codes (from MQTT/SSDP)
         "BL-P001",  # X1/X1C
         "C13",  # X1E
@@ -53,6 +59,7 @@ CHAMBER_TEMP_SUPPORTED_MODELS = frozenset(
         "O2D",  # H2D Pro (alternate code)
         "N7",  # P2S
         "N10",  # H3C
+        "N11",  # P3C
     ]
 )
 
@@ -228,6 +235,7 @@ def is_bed_slinger(model: str | None) -> bool:
 _DRYING_MIN_FIRMWARE: dict[str, str] = {
     "H2D": "01.02.30.00",
     "H2S": "01.02.00.00",
+    "O1S": "01.02.00.00",  # H2S SSDP model code
     "H2C": "01.02.00.00",
     "O1C": "01.02.00.00",  # H2C SSDP model code
     "O1C2": "01.02.00.00",  # H2C dual-nozzle SSDP model code
@@ -236,8 +244,11 @@ _DRYING_MIN_FIRMWARE: dict[str, str] = {
     "P2S": "01.02.00.00",
     "N7": "01.02.00.00",  # P2S internal model code
 }
-# Models that definitely don't support AMS drying (no AMS 2 Pro / AMS-HT compatibility)
-_DRYING_UNSUPPORTED_MODELS = frozenset({"A1", "A1MINI", "A1-MINI", "O1S", "N1", "N2S"})
+# Models that definitely don't support AMS drying (no AMS 2 Pro / AMS-HT
+# compatibility — the A1 family only gained AMS 2 Pro/HT hardware support in
+# firmware 01.07, but Studio/Handy-controlled drying never arrived for it;
+# on the A1 it stays an LCD-screen-only operation).
+_DRYING_UNSUPPORTED_MODELS = frozenset({"A1", "A1MINI", "A1-MINI", "N1", "N2S"})
 _DRYING_SCREEN_ONLY_MODELS = frozenset({"P1P", "P1S"})
 
 
@@ -282,6 +293,7 @@ _DRY_WHILE_PRINTING_MIN_FIRMWARE: dict[str, str] = {
     "O1C": "01.02.00.00",  # H2C SSDP code
     "O1C2": "01.02.00.00",  # H2C dual-nozzle SSDP code
     "H2S": "01.02.00.00",
+    "O1S": "01.02.00.00",  # H2S SSDP code
     "X2D": "01.01.00.00",
     "N6": "01.01.00.00",  # X2D internal code
     "X1C": "01.11.02.00",
@@ -411,6 +423,10 @@ class PrinterManager:
             self._schedule_async(self._persist_awaiting_plate_clear(printer_id, awaiting))
             self._schedule_async(self.broadcast_status_change(printer_id))
 
+    def notify_status_update(self, printer_id: int) -> None:
+        if self._loop and self._loop.is_running():
+            self._schedule_async(self.broadcast_status_change(printer_id))
+
     async def broadcast_status_change(self, printer_id: int) -> None:
         """Emit a ``printer_status`` WebSocket update for this printer (#1128).
 
@@ -473,9 +489,14 @@ class PrinterManager:
 
         try:
             async with async_session() as db:
-                result = await db.execute(select(Printer.id).where(Printer.awaiting_plate_clear.is_(True)))
-                ids = {row[0] for row in result.all()}
+                rows = (
+                    await db.execute(select(Printer.id, Printer.awaiting_plate_clear, Printer.require_plate_clear))
+                ).all()
+                ids = {pid for pid, pending, _ in rows if pending}
                 self._awaiting_plate_clear = ids
+                plate_clear.load_overrides(
+                    {pid: requirement for pid, _, requirement in rows if requirement is not None}
+                )
                 if ids:
                     logger.info("Loaded %d printer(s) awaiting plate-clear acknowledgment: %s", len(ids), sorted(ids))
         except Exception as e:
@@ -648,6 +669,12 @@ class PrinterManager:
         )
 
         client.on_assignment_verified = on_assignment_verified
+        if normalize_printer_model(normalize_printer_model_id(printer.model)) == "X1C":
+            client.local_ams_reconnect = LocalAmsReconnect(
+                lambda generation, slots: self._schedule_async(
+                    replay_local_ams_assignments(printer_id, client, generation, slots)
+                )
+            )
         client.connect()
         self._clients[printer_id] = client
         self._models[printer_id] = printer.model  # Cache model for feature detection
@@ -682,6 +709,24 @@ class PrinterManager:
             client.check_staleness()
             return client.state
         return None
+
+    def get_cooldown_nozzle_temperature(self, printer_id: int) -> float | None:
+        state = self.get_status(printer_id)
+        if state is None or not state.connected or (reading := state.nozzle_cooldown_reading) is None:
+            return None
+        return reading.fresh_temperature(state.connection_generation, BambuMQTTClient.STALE_TIMEOUT)
+
+    def get_cooldown_bed_temperature(self, printer_id: int) -> float | None:
+        state = self.get_status(printer_id)
+        if (
+            state is None
+            or not state.connected
+            or (reading := state.bed_cooldown_reading) is None
+            or state.state not in ("IDLE", "FINISH", "FAILED")
+            or state.cooldown_gcode_report != (state.connection_generation, state.state)
+        ):
+            return None
+        return reading.fresh_temperature(state.connection_generation, BambuMQTTClient.STALE_TIMEOUT)
 
     # Gcode states in which a job is loaded / in progress and cutting power
     # would ruin the print. PAUSE is included on purpose — a paused print is
@@ -1064,6 +1109,7 @@ def resolve_plate_id(state) -> int | None:
 
 
 def _add_printer_display_fields(result, state, printer_id, model) -> None:
+    result["plate_detection_paused"] = state.state == "PAUSE" and state.plate_detection_paused
     # Add cover URL if there's an active print and printer_id is provided
     # Include PAUSE state so skip objects modal can show cover
     if printer_id and state.state in ("RUNNING", "PAUSE") and state.gcode_file:
@@ -1098,6 +1144,7 @@ def printer_state_to_dict(
             (``{ams_id: {"filament": str, "temp": int}}``) sourced from the
             BambuMQTTClient cache so the badge can display "PETG @ 65°C".
     """
+    from backend.app.services.preheat_display import serialized_preheat_for_printer
     from backend.app.services.printer_status_ams import serialize_ams_state
 
     raw_data = state.raw_data or {}
@@ -1107,8 +1154,6 @@ def printer_state_to_dict(
     # Get ams_extruder_map from raw_data (populated by MQTT handler from AMS info field)
     ams_extruder_map = getattr(state, "ams_extruder_map", None) or {}
 
-    # Filter out chamber temp for models that don't have a real sensor
-    # P1P, P1S, A1, A1Mini report meaningless chamber_temper values
     temperatures = state.temperatures
     if not supports_chamber_temp(model):
         temperatures = {
@@ -1124,6 +1169,7 @@ def printer_state_to_dict(
         "progress": state.progress,
         "remaining_time": state.remaining_time,
         "next_pause": next_pause(state),
+        "queue_preheat": serialized_preheat_for_printer(printer_id),
         "layer_num": state.layer_num,
         "total_layers": state.total_layers,
         "temperatures": temperatures,

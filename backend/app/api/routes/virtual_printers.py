@@ -2,13 +2,19 @@ import logging
 import shutil
 from pathlib import Path
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.app.core.auth import OwnershipAccess, RequirePermissionIfAuthEnabled, require_permission_with_key
+from backend.app.core.auth import (
+    OwnershipAccess,
+    RequirePermissionIfAuthEnabled,
+    get_current_active_user,
+    is_auth_enabled,
+    require_permission_with_key,
+)
 from backend.app.core.database import DB_SESSION
 from backend.app.core.permissions import Permission
 from backend.app.core.printer_associations import delete_virtual_printer_rows
@@ -281,6 +287,75 @@ async def create_virtual_printer(
     return await _vp_to_dict(vp, db)
 
 
+@router.get("/connect-info")
+async def slicer_connect_info(
+    db: AsyncSession = DB_SESSION,
+    user: User = Depends(get_current_active_user),
+):
+    """Show connect details under the same printer and mode rules as network authentication."""
+    from backend.app.models.virtual_printer import VirtualPrinter
+    from backend.app.services.virtual_printer.personal_codes import can_use_personal_vp
+
+    if not await is_auth_enabled(db):
+        raise HTTPException(403, "Personal slicer access requires authentication")
+    printers = await db.scalars(
+        select(VirtualPrinter)
+        .where(VirtualPrinter.enabled.is_(True))
+        .order_by(VirtualPrinter.position, VirtualPrinter.id)
+    )
+    result = []
+    for printer in printers:
+        if not can_use_personal_vp(user, printer):
+            continue
+        details = await _vp_to_dict(printer, db)
+        result.append(
+            {
+                key: details[key]
+                for key in (
+                    "id",
+                    "name",
+                    "serial",
+                    "model_name",
+                    "bind_ip",
+                    "advertised_ip",
+                    "remote_interface_ip",
+                )
+            }
+        )
+    return {"has_personal_code": bool(user.personal_vp_code_digest), "printers": result}
+
+
+@router.post("/personal-access-code")
+async def create_personal_slicer_code(
+    db: AsyncSession = DB_SESSION,
+    user: User = Depends(get_current_active_user),
+):
+    """Rotate the current user's access code and return it only on this response."""
+    from backend.app.services.virtual_printer.personal_codes import rotate_personal_code
+
+    code = await rotate_personal_code(db, user.id)
+    if code is None:
+        raise HTTPException(403, "No virtual printer is eligible for personal slicer access")
+    return JSONResponse({"access_code": code}, headers={"Cache-Control": "no-store"})
+
+
+@router.get("/personal-ca-certificate")
+async def personal_slicer_certificate(
+    db: AsyncSession = DB_SESSION,
+    user: User = Depends(get_current_active_user),
+):
+    """Provide the public CA certificate for eligible slicer connections."""
+    from backend.app.models.virtual_printer import VirtualPrinter
+    from backend.app.services.virtual_printer.personal_codes import can_use_personal_vp
+
+    if not await is_auth_enabled(db):
+        raise HTTPException(403, "Personal slicer access requires authentication")
+    printers = await db.scalars(select(VirtualPrinter).where(VirtualPrinter.enabled.is_(True)))
+    if not any(can_use_personal_vp(user, printer) for printer in printers):
+        raise HTTPException(403, "No virtual printer is eligible for personal slicer access")
+    return await get_ca_certificate()
+
+
 @router.get("/tailscale-status", response_model=TailscaleStatusResponse)
 async def get_tailscale_status(
     _: User | None = RequirePermissionIfAuthEnabled(Permission.SETTINGS_READ),
@@ -432,6 +507,10 @@ async def update_virtual_printer(
         # Auto-inherit model from target printer in proxy mode (unless user explicitly set model)
         if body.model is None and vp.mode == "proxy" and target_printer.model:
             vp.model = _resolve_printer_model(target_printer.model) or target_printer.model
+    elif "target_printer_id" in body.model_fields_set:
+        if vp.mode == "proxy":
+            return JSONResponse(status_code=400, content={"detail": "Target printer is required for proxy mode"})
+        vp.target_printer_id = None
     if body.auto_dispatch is not None:
         vp.auto_dispatch = body.auto_dispatch
     if body.queue_force_color_match is not None:

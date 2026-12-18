@@ -20,6 +20,7 @@ def _windows_rows():
         file_size=1,
         thumbnail_path="archive\\12\\thumbnail.png",
         timelapse_path="archive\\12\\timelapse.mp4",
+        layer_timelapse_path="archive\\12\\layer.mp4",
         source_3mf_path="archive\\12\\source\\Brachy.3mf",
         f3d_path="archive\\12\\design.f3d",
     )
@@ -34,6 +35,7 @@ def _windows_rows():
         status="completed",
         thumbnail_path="archive\\12\\thumbnail.png",
         timelapse_path="archive\\12\\timelapse.mp4",
+        layer_timelapse_path="archive\\12\\layer.mp4",
     )
     return archive, library_file, log_entry
 
@@ -56,12 +58,14 @@ async def test_windows_paths_get_slashes(db_session, tmp_path):
         archive.file_path,
         archive.thumbnail_path,
         archive.timelapse_path,
+        archive.layer_timelapse_path,
         archive.source_3mf_path,
         archive.f3d_path,
     ) == (
         "archive/12/Brachy.3mf",
         "archive/12/thumbnail.png",
         "archive/12/timelapse.mp4",
+        "archive/12/layer.mp4",
         "archive/12/source/Brachy.3mf",
         "archive/12/design.f3d",
     )
@@ -71,9 +75,10 @@ async def test_windows_paths_get_slashes(db_session, tmp_path):
         "archive/library/thumbnails/abc.png",
     )
     log_entry = (await db_session.execute(select(PrintLogEntry))).scalar_one()
-    assert (log_entry.thumbnail_path, log_entry.timelapse_path) == (
+    assert (log_entry.thumbnail_path, log_entry.timelapse_path, log_entry.layer_timelapse_path) == (
         "archive/12/thumbnail.png",
         "archive/12/timelapse.mp4",
+        "archive/12/layer.mp4",
     )
 
 

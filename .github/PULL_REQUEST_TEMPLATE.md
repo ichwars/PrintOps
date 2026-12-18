@@ -9,21 +9,12 @@ Fixes #
 
 ## Documentation
 
-<!--
-If this PR changes user-visible behavior, config keys, ports, CLI flags,
-URLs, or installation steps, link matching PRs in the docs repos below.
-Internal refactors, bug fixes with no observable change, and test-only
-changes are exempt — just check the "not required" box and say why.
+<!-- Identify user-facing changes and link the affected website wiki article.
+For pending updates, give the article and publication status.
+See CONTRIBUTING.md for the two-language workflow. -->
 
-See CONTRIBUTING.md → Documentation Requirements for the full rules.
--->
-
-**Companion docs PRs** (delete lines that don't apply):
-- PrintOps docs: ___
-
-**Pick one**:
-- [ ] Docs PR(s) linked above
-- [ ] No docs update required — reason: ___
+- [ ] Website wiki URL or pending article: ___
+- [ ] No user documentation update needed. Reason: ___
 
 ## Type of Change
 

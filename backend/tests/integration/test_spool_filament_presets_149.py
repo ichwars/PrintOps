@@ -144,6 +144,7 @@ async def test_manual_assignment_uses_persisted_model_and_generic_not_previous_s
     db_session.add(SpoolFilamentPreset(spool_id=legacy_spool.id, printer_model=model, slicer_filament=preset))
     await db_session.commit()
     state = SimpleNamespace(
+        connected=True,
         nozzles=[SimpleNamespace(nozzle_diameter="0.4", nozzle_type="stainless_steel")],
         nozzle_rack=[],
         ams_extruder_map={},

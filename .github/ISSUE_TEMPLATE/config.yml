@@ -1,5 +1,5 @@
 blank_issues_enabled: false
 contact_links:
   - name: PrintOps documentation
-    url: https://github.com/ichwars/PrintOps/wiki/
+    url: https://printops.mysyslab.de/en/wiki/
     about: Check the project wiki before opening a bug report or support question.

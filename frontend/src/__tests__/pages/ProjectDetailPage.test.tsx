@@ -90,6 +90,33 @@ describe('ProjectDetailPage', () => {
     );
   });
 
+  it('only displays recorded print statuses for the corresponding visible file', async () => {
+    server.use(
+      http.get('/api/v1/projects/:id', () => HttpResponse.json({
+        ...mockProject,
+        file_print_status: {
+          11: { queued: 2, printing: 1, completed: 3, failed: 1, rejected: 1 },
+          99: { queued: 99, printing: 0, completed: 0, failed: 0, rejected: 0 },
+        },
+      })),
+      http.get('/api/v1/library/files', () => HttpResponse.json([
+        makeFile({ id: 11, filename: 'recorded.gcode.3mf' }),
+        makeFile({ id: 12, filename: 'no-runs.gcode.3mf' }),
+      ])),
+    );
+
+    render(<ProjectDetailPage />);
+    const recorded = (await screen.findByText('recorded.gcode.3mf')).parentElement!;
+    expect(recorded).toHaveTextContent('Queued 2');
+    expect(recorded).toHaveTextContent('Printing 1');
+    expect(recorded).toHaveTextContent('Completed 3');
+    expect(recorded).toHaveTextContent('Failed 1');
+    expect(recorded).toHaveTextContent('Rejected 1');
+    const empty = screen.getByText('no-runs.gcode.3mf').parentElement!;
+    expect(empty).not.toHaveTextContent(/Queued|Printing|Completed|Failed|Rejected/);
+    expect(screen.queryByText('Queued 99')).not.toBeInTheDocument();
+  });
+
   it.each([
     { dueDate: '2026-12-05T00:00:00', today: 5, status: 'Due today' },
     { dueDate: '2026-12-05T00:00:00Z', today: 3, status: '2 days left' },

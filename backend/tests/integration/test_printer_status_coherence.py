@@ -1,6 +1,9 @@
 """REST status and pushed status retain the same AMS and machine evidence."""
 
-from unittest.mock import MagicMock, patch
+import logging
+from contextlib import nullcontext
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -125,3 +128,70 @@ async def test_extruder_feed_occupancy_preserves_inactive_nozzle_and_excludes_un
         "0": {"ams_id": None, "has_filament": False},
         "1": {"ams_id": None, "has_filament": True},
     }
+
+
+async def test_camera_pause_reason_is_available_in_rest_and_pushed_status(async_client, printer_factory):
+    from backend.app.services.bambu_mqtt import BambuMQTTClient
+    from backend.app.services.print_event_tasks import check_print_start_plate
+
+    printer = await printer_factory(plate_detection_enabled=True)
+    client = BambuMQTTClient("192.0.2.10", printer.serial_number, "test")
+    client.state.connected = True
+    client._client = MagicMock()
+    client._client.publish.return_value.rc = 0
+    client._update_state({"gcode_state": "RUNNING", "subtask_id": "42", "gcode_file": "part.gcode"})
+    occupied = SimpleNamespace(is_empty=False, confidence=0.98, difference_percent=14, needs_calibration=False)
+    logger = logging.getLogger(__name__)
+    ws = AsyncMock()
+    with (
+        patch("backend.app.api.routes.printers_status.printer_manager") as manager,
+        patch("backend.app.services.camera_light.hold_camera_light", lambda *args, **kwargs: nullcontext()),
+        patch("backend.app.services.plate_detection.check_plate_empty", AsyncMock(return_value=occupied)),
+    ):
+        manager.get_client.return_value = client
+        manager.get_status.return_value = client.state
+        manager.get_drying_targets.return_value = {}
+        manager.is_awaiting_plate_clear.return_value = False
+        await check_print_start_plate(
+            printer.id,
+            printer,
+            None,
+            logger,
+            printer_manager=manager,
+            ws_manager=ws,
+            notification_service=AsyncMock(),
+            _capture_snapshot_for_notification=AsyncMock(),
+        )
+        client._client.publish.assert_called_once()
+        assert ws.broadcast.await_args.args[0]["type"] == "plate_not_empty"
+
+        for gcode_state, expected in (
+            ("RUNNING", False),
+            ("PAUSE", True),
+            ("PAUSE", True),
+            ("RUNNING", False),
+            ("PAUSE", False),
+        ):
+            client._update_state({"gcode_state": gcode_state})
+            response = await async_client.get(f"/api/v1/printers/{printer.id}/status")
+            assert response.status_code == 200
+            assert response.json()["plate_detection_paused"] is expected
+            assert printer_state_to_dict(client.state)["plate_detection_paused"] is expected
+
+
+@pytest.mark.parametrize("condition", ["mqtt-rejected", "timeout", "different-job"])
+async def test_camera_pause_request_does_not_label_an_unrelated_pause(monkeypatch, condition):
+    from backend.app.services.bambu_mqtt import BambuMQTTClient
+
+    client = BambuMQTTClient("192.0.2.10", "TEST323", "test")
+    client.state.connected = True
+    client._client = MagicMock()
+    client._client.publish.return_value.rc = 4 if condition == "mqtt-rejected" else 0
+    client._update_state({"gcode_state": "RUNNING", "subtask_id": "42", "gcode_file": "part.gcode"})
+    clock = [100.0]
+    monkeypatch.setattr("backend.app.services.bambu_print_pause.monotonic", lambda: clock[0])
+    assert client.pause_print(plate_detection=True) is (condition != "mqtt-rejected")
+    if condition == "timeout":
+        clock[0] += 60
+    client._update_state({"gcode_state": "PAUSE", "subtask_id": "84" if condition == "different-job" else "42"})
+    assert printer_state_to_dict(client.state)["plate_detection_paused"] is False

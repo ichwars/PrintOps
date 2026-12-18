@@ -6,7 +6,7 @@
  * one file queued side by side looked like the same job.
  */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { render } from '@testing-library/react';
 import { QueueTimelineView } from '../../components/QueueTimelineView';
 import { CompactHistoryRow } from '../../components/CompactHistoryRow';
@@ -34,18 +34,19 @@ const fromArchive = { archive_id: 7, archive_thumbnail: 'thumb.png' };
 const fromLibrary = { archive_id: null, archive_thumbnail: null, library_file_id: 9, library_file_thumbnail: 'thumb.png' };
 
 function timelineImages(queued: PrintQueueItem): string[] {
+  const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(480);
   const { container, unmount } = render(
     <QueueTimelineView
       queueItems={[queued]}
       printers={printers}
       printerStatuses={{ 1: { progress: 50, remaining_time: 30, state: 'RUNNING' } }}
-      sjfEnabled={false}
       onItemClick={() => {}}
       t={(key: string) => key}
     />,
   );
   const srcs = Array.from(container.querySelectorAll('img')).map((img) => img.getAttribute('src') ?? '');
   unmount();
+  width.mockRestore();
   return srcs;
 }
 

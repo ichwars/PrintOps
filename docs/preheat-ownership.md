@@ -1,7 +1,7 @@
 # Queue preheat ownership and rollback
 
 The existing preheat option remains off by default. The separate
-[opt-in bed keep-warm option](queue-keep-warm.md) also defaults off. Both reuse
+[opt-in bed keep-warm option](https://printops.mysyslab.de/en/wiki/reference/queue-keep-warm/) also defaults off. Both reuse
 existing printer commands and model capabilities. P2S and X1C continue to warm the chamber through the bed; only
 models already recognized as having a chamber heater receive chamber commands.
 
@@ -44,6 +44,10 @@ Automatic SmartPlug time, temperature, scheduled and restart power-off paths
 respect both actual printing and preheat ownership. They also recheck ownership
 after awaited service configuration. Corrupt records, missing telemetry, offline
 printers and unverifiable MQTT sessions keep automatic power-off blocked.
+Temperature-based auto-off only uses a recent nozzle reading from a live MQTT
+report in the current connection. On dual-nozzle models the same report must
+verify both nozzles. Missing, invalid and expired readings postpone cut-off.
+The reading is checked again after the power-off interlock is acquired.
 
 After an unclean restart or MQTT client replacement, a matching numeric target
 cannot prove that the previous lease still owns a heater: someone may have

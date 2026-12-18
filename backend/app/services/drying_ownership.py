@@ -25,12 +25,16 @@ async def printer_operation(db: AsyncSession, printer_id: int):
     locks = _locks.setdefault(asyncio.get_running_loop(), {})
     lock = locks.setdefault(printer_id, asyncio.Lock())
     async with lock:
-        # UPDATE obtains SQLite's transaction write lock and PostgreSQL's row lock.
-        # Keep metadata timestamps unchanged while using the row as the mutex.
-        await db.execute(
-            update(Printer).where(Printer.id == printer_id).values(id=Printer.id, updated_at=Printer.updated_at)
-        )
+        await lock_printer_row(db, printer_id)
         yield
+
+
+async def lock_printer_row(db: AsyncSession, printer_id: int) -> None:
+    # UPDATE obtains SQLite's transaction write lock and PostgreSQL's row lock.
+    # Keep metadata timestamps unchanged while using the row as the mutex.
+    await db.execute(
+        update(Printer).where(Printer.id == printer_id).values(id=Printer.id, updated_at=Printer.updated_at)
+    )
 
 
 async def reserved_printers(db: AsyncSession) -> set[int]:
@@ -79,6 +83,7 @@ async def claim_queue_item(db: AsyncSession, item_id: int, selected_printer_id: 
                 PrintQueueItem.batch_id == target.batch_id,
                 PrintQueueItem.batch_position == target.batch_position,
                 PrintQueueItem.status == "pending",
+                PrintQueueItem.raw_gcode_binding.is_(None),
                 PrintQueueItem.dispatching_at.is_(None),
                 ~PrintQueueItem.batch.has(PrintBatch.status == "cancelled"),
                 batch_dispatch_allowed(),

@@ -1,3 +1,5 @@
+import type { QueuePreheatStatus } from './diagnostics-printers';
+
 // Smart Plug types
 export interface SmartPlug {
   id: number;
@@ -55,6 +57,8 @@ export interface SmartPlug {
   off_delay_mode: 'time' | 'temperature';
   off_delay_minutes: number;
   off_temp_threshold: number;
+  off_temp_source?: 'nozzle' | 'bed';
+  off_bed_temp_threshold?: number;
   // #1349: auto-off after AMS drying completes.
   auto_off_after_drying: boolean;
   off_delay_after_drying_minutes: number;
@@ -135,6 +139,8 @@ export interface SmartPlugCreate {
   off_delay_mode?: 'time' | 'temperature';
   off_delay_minutes?: number;
   off_temp_threshold?: number;
+  off_temp_source?: 'nozzle' | 'bed';
+  off_bed_temp_threshold?: number;
   // #1349
   auto_off_after_drying?: boolean;
   off_delay_after_drying_minutes?: number;
@@ -207,6 +213,8 @@ export interface SmartPlugUpdate {
   off_delay_mode?: 'time' | 'temperature';
   off_delay_minutes?: number;
   off_temp_threshold?: number;
+  off_temp_source?: 'nozzle' | 'bed';
+  off_bed_temp_threshold?: number;
   // #1349
   auto_off_after_drying?: boolean;
   off_delay_after_drying_minutes?: number;
@@ -310,6 +318,9 @@ export interface PrintQueueHistoryResponse {
 }
 
 export interface PrintQueueItem {
+  raw_gcode_staged?: boolean;
+  raw_gcode_phase?: string | null;
+  raw_gcode_dispatch_available?: boolean;
   confirm_outcome?: boolean;
   expected_parts?: number | null;
   id: number;
@@ -317,13 +328,18 @@ export interface PrintQueueItem {
   target_model: string | null;  // Target printer model for model-based assignment
   target_location: string | null;  // Target location filter for model-based assignment
   required_filament_types: string[] | null;  // Required filament types for model-based assignment
-  waiting_reason: string | null;  // Why a model-based job hasn't started yet
+  waiting_reason: string | null;  // Why a pending job hasn't started yet
   batch_predecessor_name?: string | null;
+  wait_requires_attention?: boolean;
+  queue_preheat?: QueuePreheatStatus | null;
   variants?: Array<{
     library_file_id: number;
     filename: string;
     target_model: string;
     position: number;
+    plate_id?: number | null;
+    required_filament_types?: string[] | null;
+    filament_overrides?: PrintQueueItem['filament_overrides'];
   }>;
   // Either archive_id OR library_file_id must be set (archive created at print start)
   archive_id: number | null;
@@ -344,7 +360,7 @@ export interface PrintQueueItem {
   skip_filament_check: boolean;
   ams_mapping: number[] | null;  // AMS slot mapping for multi-color prints
   color_substitutions?: QueueColorSubstitution[] | null;
-  filament_overrides: Array<{ slot_id: number; type: string; color: string; color_name?: string; tray_info_idx?: string; force_color_match?: boolean }> | null;  // Filament overrides for model-based assignment
+  filament_overrides: Array<{ slot_id: number; type: string; color: string; color_name?: string; tray_info_idx?: string; force_color_match?: boolean; inventory_spool_id?: number }> | null;  // Filament overrides for model-based assignment
   plate_id: number | null;  // Plate ID for multi-plate 3MF files
   // Print options
   bed_levelling: boolean;
@@ -356,7 +372,7 @@ export interface PrintQueueItem {
   nozzle_offset_cali: boolean;
   preheat_override: 'inherit' | 'on' | 'off';
   preheat_chamber_target_override: number | null;
-  status: 'pending' | 'printing' | 'completed' | 'failed' | 'skipped' | 'cancelled';
+  status: 'pending' | 'printing' | 'completed' | 'failed' | 'skipped' | 'cancelled' | 'outcome_unknown';
   started_at: string | null;
   completed_at: string | null;
   error_message: string | null;
@@ -557,7 +573,7 @@ export interface PrintQueueItemCreate {
   printer_id?: number | null;  // null = unassigned
   target_model?: string | null;  // Target printer model (mutually exclusive with printer_id)
   target_location?: string | null;  // Target location filter (only used with target_model)
-  filament_overrides?: Array<{ slot_id: number; type: string; color: string; color_name?: string; tray_info_idx?: string; force_color_match?: boolean }> | null;
+  filament_overrides?: Array<{ slot_id: number; type: string; color: string; color_name?: string; tray_info_idx?: string; force_color_match?: boolean; inventory_spool_id?: number }> | null;
   archive_id?: number | null;
   library_file_id?: number | null;
   scheduled_time?: string | null;
@@ -630,7 +646,7 @@ export interface PrintQueueItemUpdate {
   printer_id?: number | null;  // null = unassign
   target_model?: string | null;  // Target printer model (mutually exclusive with printer_id)
   target_location?: string | null;  // Target location filter (only used with target_model)
-  filament_overrides?: Array<{ slot_id: number; type: string; color: string; color_name?: string; tray_info_idx?: string; force_color_match?: boolean }> | null;
+  filament_overrides?: Array<{ slot_id: number; type: string; color: string; color_name?: string; tray_info_idx?: string; force_color_match?: boolean; inventory_spool_id?: number }> | null;
   position?: number;
   scheduled_time?: string | null;
   require_previous_success?: boolean;

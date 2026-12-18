@@ -55,6 +55,15 @@ const builtin = (overrides: Partial<BuiltinFilament> = {}): BuiltinFilament => (
 });
 
 describe('buildFilamentOptions', () => {
+  it('passes validated imported model compatibility to the form picker', () => {
+    const options = buildFilamentOptions([], new Set(), [
+      localPreset({ id: 21, compatible_printers: JSON.stringify(['Bambu Lab P2S 0.2mm (Custom)', 47]) }),
+      localPreset({ id: 22, compatible_printers: 'invalid JSON' }),
+    ]);
+    expect(options.find(option => option.code === '21')?.compatible_printers).toEqual(['Bambu Lab P2S 0.2mm (Custom)']);
+    expect(options.find(option => option.code === '22')?.compatible_printers).toBeUndefined();
+  });
+
 
   it('uses the actual Bambu filament IDs in the offline preset list', () => {
     const options = buildFilamentOptions([], new Set());

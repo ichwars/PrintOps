@@ -27,7 +27,9 @@
   <a href="#where-printops-is-going">Direction</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#release-integrity">Release integrity</a> ·
-  <a href="docs/README.md">Documentation</a>
+  <a href="https://printops.mysyslab.de/en/">Website</a> ·
+  <a href="https://printops.mysyslab.de/en/wiki/">Wiki (EN)</a> ·
+  <a href="https://printops.mysyslab.de/de/wiki/">Wiki (DE)</a>
 </p>
 
 PrintOps brings the operational work around 3D printing into one place. It
@@ -77,8 +79,8 @@ primary need is printer control and automation.
   inventory that can grow with the workshop.
 - **Print-farm operators** get a shared view of printers, queues, files,
   materials, maintenance, and production work.
-- **Small businesses** get the foundation for connecting stock, purchasing,
-  costing, customers, quotations, orders, and documents.
+- **Small businesses** can manage stock, purchasing, costing, customers,
+  quotations, orders, and business documents in PrintOps.
 - **Developers** get an AGPL-licensed, self-hosted Python and TypeScript codebase
   with automated tests, API-oriented services, and room for integrations.
 
@@ -101,14 +103,23 @@ primary need is printer control and automation.
   and auditable stock movements.
 - Central supplier records with preferred and alternative procurement offers,
   package quantities, prices, links, and lead times for material and filament.
+- Stock forecasts and replenishment needs for materials and finished goods,
+  saved shopping lists, purchase orders, and partial goods receipts.
 
-### Commercial foundation
+### Orders and business documents
 
 - Business profiles, customer records, and permissions.
-- Costing workspaces that connect project, material, machine, labor, and overhead
-  data.
-- Foundations for quotations, orders, reservations, and related
-  commercial workflows.
+- Capture customer enquiries and calculate material, machine, labor, and overhead
+  costs in a shared costing workspace.
+- Create quotations from approved costing revisions. Accepting a quotation
+  creates an order, a draft order confirmation, and stock reservations.
+  The order tracks confirmed production quantities.
+- Business documents include quotations, order confirmations, delivery notes,
+  invoices, corrections, credit notes, and reminders. Version history and
+  audit logs record changes and approvals.
+- Generate XRechnung and ZUGFeRD e-invoices with offline validation before
+  issuance.
+- The Business Dashboard shows order values, payments, and costs.
 
 ### Platform
 
@@ -119,25 +130,16 @@ primary need is printer control and automation.
   printer-control surface maintainable as the fork grows.
 - Role-based permissions, API keys, integrations, responsive layouts, and a
   multilingual interface.
+- TOTP secrets and OIDC client secrets are encrypted at rest by default.
+  Writing new secrets in plaintext requires an explicit recovery opt-in.
 
 ## Where PrintOps is going
 
-This is product direction, not a claim that every workflow below is complete in
-the current release.
-
-- **One connected operating flow:** enquiry → costing → quotation → order →
-  purchasing and reservation → production → delivery → invoicing.
-- **Complete business documents:** quotations, order confirmations, delivery
-  notes, invoices, corrections, credit notes, reminders, and related records.
-- **Standards-compliant electronic invoicing:** structured formats and validation
-  for increasingly digital accounting workflows.
-- **Safer self-hosted secrets:** TOTP and OIDC client secrets are encrypted at
-  rest by default, and new plaintext secret writes require an explicit recovery
-  opt-in.
-- **Deeper planning and traceability:** purchasing, production capacity,
-  material demand, document history, reporting, and auditability.
-- **A coherent product experience:** consistent workflows and visual language
-  across printer operations, projects, warehouse, orders, and settings.
+- Link order requirements more closely to purchasing and carry confirmed
+  production quantities through to delivery and invoicing.
+- Expand production capacity planning across printers, projects, and orders.
+- Make navigation and recurring actions more consistent across printers,
+  projects, warehouse, orders, and settings.
 
 ## Quick start
 
@@ -152,7 +154,7 @@ chmod +x docker-install.sh
 ./docker-install.sh
 ```
 
-**Windows PowerShell:**
+**Windows PowerShell (Docker):**
 
 ```powershell
 powershell -ExecutionPolicy Bypass -Command "iwr -useb https://raw.githubusercontent.com/ichwars/PrintOps/main/install/docker-install.ps1 -OutFile docker-install.ps1; .\docker-install.ps1"
@@ -160,12 +162,12 @@ powershell -ExecutionPolicy Bypass -Command "iwr -useb https://raw.githubusercon
 
 Open `http://localhost:8000` after installation. Docker Desktop cannot provide
 LAN printer auto-discovery, so Windows and macOS users may need to add printers
-by IP. See the [complete installation guide](install/README.md) for Docker,
-native installation, custom ports, updates, and troubleshooting.
+by IP. The [installation guide](https://printops.mysyslab.de/en/wiki/installation/) covers Docker and
+native installs, including the [Windows x64 setup wizard](https://printops.mysyslab.de/en/wiki/installation/#windows).
 
 ## Document Layouts and PDF Evidence
 
-Settings -> Order Management -> Format & Preview provides a versioned,
+Settings → Orders & Calculation → Format & Preview provides a versioned,
 structured editor for all commercial-document layouts. It renders genuine
 multi-page A4 or Letter PDFs on the left and keeps the compact layout controls
 on the right. Draft changes autosave; only blocker-free, validated versions can
@@ -235,17 +237,15 @@ documentation updates.
 
 ## Project status
 
-PrintOps is under active development. The printer-management foundation is
-broad and proven; the warehouse and commercial domains are evolving quickly.
-Sections under **Available today** describe shipped capabilities. Sections under
-**Where PrintOps is going** describe intended outcomes and must not be read as a
-promise that every workflow is finished in the current release.
+PrintOps is under active development. The [release notes](https://github.com/ichwars/PrintOps/releases)
+list changes in each published version.
 
 ## Documentation and contributing
 
-- [Documentation index](docs/README.md)
-- [Installation guide](install/README.md)
-- [Updating PrintOps](UPDATING.md)
+- [Website (English)](https://printops.mysyslab.de/en/) · [Website (Deutsch)](https://printops.mysyslab.de/de/)
+- [Wiki (English)](https://printops.mysyslab.de/en/wiki/) · [Wiki (Deutsch)](https://printops.mysyslab.de/de/wiki/)
+- [Installation](https://printops.mysyslab.de/en/wiki/installation/) · [Windows setup](https://printops.mysyslab.de/en/wiki/installation/#windows) · [Updating PrintOps](https://printops.mysyslab.de/en/wiki/reference/updating/)
+- [Repository documentation](docs/README.md)
 - [Contributing guide](CONTRIBUTING.md)
 - [Code of Conduct](CODE_OF_CONDUCT.md)
 - [Security policy](SECURITY.md)

@@ -3,6 +3,7 @@ import { screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { render, selectComboboxOption } from '../utils';
 import { LabelTemplatePickerModal } from '../../components/LabelTemplatePickerModal';
 import { api } from '../../api/client';
+import { brotherQLApi, type BrotherQLSettings } from '../../api/client/brother-ql';
 import { smallPartsApi } from '../../api/smallParts';
 import { labelTemplatesApi } from '../../api/client/label-templates';
 import { DEFAULT_SHEET } from '../../utils/labelSheetLayout';
@@ -18,6 +19,10 @@ vi.mock('../../api/client', () => ({
     getUiFlags: vi.fn().mockResolvedValue({}),
     getAuthStatus: vi.fn().mockResolvedValue({ auth_enabled: false }),
   },
+}));
+
+vi.mock('../../api/client/brother-ql', () => ({
+  brotherQLApi: { printSpools: vi.fn() },
 }));
 
 vi.mock('../../api/smallParts', () => ({
@@ -62,6 +67,33 @@ beforeEach(() => {
 });
 
 describe('LabelTemplatePickerModal', () => {
+  it('prints selected Spoolman labels with a valid continuous cut length', async () => {
+    const printer: BrotherQLSettings = {
+      model: 'QL-820NWB', media: 'DK-22223', width_mm: 50, length_mm: 40,
+      min_length_mm: 20, max_length_mm: 200, max_labels: 10,
+    };
+    vi.mocked(brotherQLApi.printSpools).mockResolvedValue({ submitted: 2, confirmed: 0 });
+    render(<LabelTemplatePickerModal isOpen onClose={vi.fn()} availableSpools={SPOOLS}
+      initialSelectedIds={[2, 1]} spoolmanMode brotherQL={printer} />);
+    const print = screen.getByRole('button', { name: 'Print on Brother QL' });
+    const length = screen.getByRole('spinbutton', { name: 'Cut length' });
+    fireEvent.change(length, { target: { value: '19' } });
+    expect(print).toBeDisabled();
+    fireEvent.change(length, { target: { value: '20' } });
+    fireEvent.click(print);
+    await waitFor(() => expect(brotherQLApi.printSpools).toHaveBeenCalledWith(
+      true, [1, 2], expect.arrayContaining(['name', 'qr']), 20,
+    ));
+    expect(await screen.findByText('Sent 2 labels to Brother QL. Printer confirmed 0.')).toBeInTheDocument();
+    expect(api.printSpoolmanSpoolLabels).not.toHaveBeenCalled();
+  });
+
+  it('offers the established PDF templates without a configured Brother QL', () => {
+    render(<LabelTemplatePickerModal isOpen onClose={vi.fn()} availableSpools={SPOOLS} initialSelectedIds={[1]} />);
+    expect(screen.queryByRole('button', { name: 'Print on Brother QL' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Box label.*62/i })).toBeEnabled();
+  });
+
   it('validates geometry and the first slot, previews a custom cell and prints the chosen geometry', async () => {
     vi.mocked(api.printSpoolLabels).mockResolvedValue(PDF_BLOB);
     render(<LabelTemplatePickerModal isOpen onClose={vi.fn()} availableSpools={SPOOLS} initialSelectedIds={[1, 2]} />);

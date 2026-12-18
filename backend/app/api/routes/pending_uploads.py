@@ -1,5 +1,6 @@
 """API routes for pending uploads (virtual printer queue mode)."""
 
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -19,6 +20,13 @@ from backend.app.services.archive import ArchiveService, resolve_display_stem
 router = APIRouter(prefix="/pending-uploads", tags=["pending-uploads"])
 
 
+def _remove_pending_file(file_path: Path) -> None:
+    file_path.unlink(missing_ok=True)
+    directory = file_path.parent
+    if re.fullmatch(r"personal-[0-9a-f]{32}", directory.name) and directory.parent.parent.name == "uploads":
+        directory.rmdir()
+
+
 class ArchiveRequest(BaseModel):
     """Request to archive a pending upload."""
 
@@ -35,6 +43,7 @@ class PendingUploadResponse(BaseModel):
     display_name: str  # Resolved name that mirrors the eventual archive's print_name (#1152 follow-up)
     file_size: int
     source_ip: str | None
+    created_by_id: int | None
     status: str
     tags: str | None
     notes: str | None
@@ -79,6 +88,7 @@ async def _augment_with_display_name(
             display_name=_resolve_display_name(p, prefer_filename),
             file_size=p.file_size,
             source_ip=p.source_ip,
+            created_by_id=p.created_by_id,
             status=p.status,
             tags=p.tags,
             notes=p.notes,
@@ -152,6 +162,7 @@ async def archive_all_pending(
                     "source": "virtual_printer",
                     "source_ip": pending.source_ip,
                 },
+                created_by_id=pending.created_by_id,
                 prefer_filename_for_name=prefer_filename,
             )
 
@@ -163,7 +174,7 @@ async def archive_all_pending(
 
                 # Clean up temp file
                 try:
-                    file_path.unlink()
+                    _remove_pending_file(file_path)
                 except OSError:
                     pass  # Best-effort temp file cleanup after archiving
             else:
@@ -194,7 +205,7 @@ async def discard_all_pending(
         # Delete file from disk
         try:
             file_path = Path(pending.file_path)
-            file_path.unlink(missing_ok=True)
+            _remove_pending_file(file_path)
         except OSError:
             pass  # Best-effort file deletion; record is still marked discarded
 
@@ -261,6 +272,7 @@ async def archive_pending_upload(
             "source": "virtual_printer",
             "source_ip": pending.source_ip,
         },
+        created_by_id=pending.created_by_id,
         project_id=project_id,
         prefer_filename_for_name=prefer_filename,
     )
@@ -288,7 +300,7 @@ async def archive_pending_upload(
 
     # Clean up temp file
     try:
-        file_path.unlink()
+        _remove_pending_file(file_path)
     except OSError:
         pass  # Best-effort temp file cleanup after successful archive
 
@@ -315,7 +327,7 @@ async def discard_pending_upload(
     # Delete file from disk
     file_path = Path(pending.file_path)
     try:
-        file_path.unlink(missing_ok=True)
+        _remove_pending_file(file_path)
     except OSError:
         pass  # Best-effort file deletion on discard
 

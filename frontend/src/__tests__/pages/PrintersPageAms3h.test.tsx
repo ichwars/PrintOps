@@ -5,7 +5,7 @@
  */
 
 import { describe, it, expect, beforeEach } from 'vitest';
-import { screen, waitFor, fireEvent } from '@testing-library/react';
+import { screen, waitFor, fireEvent, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render } from '../utils';
 import { PrintersPage } from '../../pages/PrintersPage';
@@ -110,6 +110,74 @@ describe('PrintersPage - H3C AMS 3H', () => {
     expect(screen.getByTestId('rack-externals-empty')).toHaveTextContent('9');
   });
 
+  it('unloads only the selected AMS 3H after confirmation', async () => {
+    const user = userEvent.setup();
+    const requests: string[] = [];
+    server.use(
+      http.get('/api/v1/printers/:id/status', () => HttpResponse.json(h3cStatus)),
+      http.post('/api/v1/printers/2/ams/unload-all', ({ request }) => {
+        requests.push(new URL(request.url).searchParams.get('ams_id') ?? '');
+        return HttpResponse.json({ success: true, count: 8 });
+      }),
+    );
+    render(<PrintersPage />);
+
+    const button = await screen.findByRole('button', { name: 'Unload all' });
+    await user.click(button);
+    let dialog = screen.getByRole('dialog', { name: 'Unload all slots?' });
+    expect(dialog).toHaveTextContent('stay at the printer');
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(requests).toEqual([]);
+
+    await user.click(button);
+    dialog = screen.getByRole('dialog', { name: 'Unload all slots?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Unload all' }));
+    await waitFor(() => expect(requests).toEqual(['32']));
+  });
+
+  it('offers bulk unload only if a slot has filament in a hotend', async () => {
+    const inletOnly = ams3h.tray.map(slot => ({ ...slot, state: 26 }));
+    server.use(http.get('/api/v1/printers/:id/status', () => HttpResponse.json({
+      ...h3cStatus,
+      ams: [{ ...ams3h, tray: inletOnly }],
+    })));
+    render(<PrintersPage />);
+
+    expect(await screen.findByText('AMS 3H')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Unload all' })).not.toBeInTheDocument();
+  });
+
+  it('shows seven staggered AMS 3P slots and uses reported hotend feeds', async () => {
+    const user = userEvent.setup();
+    const requests: string[] = [];
+    const trays = Array.from({ length: 7 }, (_, index) => ({
+      ...tray(index, 'DE4343FF'), in_hotend: index === 4,
+    }));
+    const rack = { ...ams3h, id: 33, ams_type: 7, tray: trays };
+    server.use(
+      http.get('/api/v1/printers/', () => HttpResponse.json([{ ...mockPrinter, model: 'N11' }])),
+      http.get('/api/v1/printers/:id/status', () => HttpResponse.json({ ...h3cStatus, ams: [rack] })),
+      http.post('/api/v1/printers/2/ams/unload-all', ({ request }) => {
+        requests.push(new URL(request.url).searchParams.get('ams_id') ?? '');
+        return HttpResponse.json({ success: true, count: 1 });
+      }),
+    );
+    render(<PrintersPage />);
+
+    const card = await screen.findByText('AMS 3P');
+    expect(card).toBeInTheDocument();
+    const slots = screen.getAllByTestId('filament-slot');
+    expect(slots).toHaveLength(7);
+    expect(slots[0].closest('.group')).toHaveStyle({ gridRow: 2 });
+    expect(slots[1].closest('.group')).toHaveStyle({ gridRow: 1 });
+
+    await user.click(screen.getByRole('button', { name: 'Unload all' }));
+    const dialog = screen.getByRole('dialog', { name: 'Unload all slots?' });
+    expect(dialog).toHaveTextContent('AMS 3P');
+    await user.click(within(dialog).getByRole('button', { name: 'Unload all' }));
+    await waitFor(() => expect(requests).toEqual(['33']));
+  });
+
   it('loads an AMS 3H slot by its global tray id 28 + slot', async () => {
     const user = userEvent.setup();
     let captured: string | null = null;
@@ -151,6 +219,28 @@ describe('PrintersPage - H3C AMS 3H', () => {
     const slots = screen.getAllByTestId('filament-slot');
     expect(slots[8]).toHaveTextContent('6');
     expect(slots[8]).toHaveTextContent('PETG');
+  });
+
+  it('shows the corresponding external feed inside an empty AMS 3H dryer slot', async () => {
+    const inputs = emptyInputs.map((input) => {
+      if (input.id === 248) return { ...tray(248, 'D33C84FF'), tray_type: 'TPU' };
+      if (input.id === 250) return { ...tray(250, '0066FFFF'), tray_type: 'ABS' };
+      return input;
+    });
+    server.use(http.get('/api/v1/printers/:id/status', () => HttpResponse.json({
+      ...h3cStatus,
+      vt_tray: inputs,
+      ams: [{ ...ams3h, dry_time: 997, dry_status: 2, dryer_humidity: 68, dryer_temp: 76 }],
+    })));
+
+    render(<PrintersPage />);
+
+    const dryerFeed = await screen.findByTestId('ams3h-dryer-external-feed');
+    expect(within(dryerFeed).getByText('TPU')).toBeInTheDocument();
+    expect(within(dryerFeed).getByText('Ext-8')).toBeInTheDocument();
+    expect(within(dryerFeed).queryByRole('button')).not.toBeInTheDocument();
+    expect(screen.getAllByText('TPU')).toHaveLength(2);
+    expect(screen.getAllByText('ABS')).toHaveLength(1);
   });
 
   it('names an external input Ext-n in its Configure dialog', async () => {

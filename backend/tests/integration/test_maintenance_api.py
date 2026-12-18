@@ -129,7 +129,8 @@ class TestPrinterMaintenanceAPI:
         data = response.json()
         assert data["printer_id"] == printer.id
         assert data["printer_name"] == "Maintenance Test Printer"
-        assert "maintenance_items" in data
+        assert data["maintenance_items"]
+        assert all(item["maintenance_type_is_system"] for item in data["maintenance_items"])
         assert "total_print_hours" in data
 
     @pytest.mark.asyncio
@@ -210,6 +211,7 @@ class TestMaintenanceItemsAPI:
         assert response.status_code == 200
         data = response.json()
         assert data["last_performed_at"] is not None
+        assert data["maintenance_type_is_system"] == maintenance_item["maintenance_type_is_system"]
 
     @pytest.mark.asyncio
     @pytest.mark.integration

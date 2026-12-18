@@ -291,6 +291,31 @@ describe('computeAmsMapping', () => {
     expect(result).toEqual([0]);  // Falls back to color match
   });
 
+  it('reserves an exact color for a later slot before using color fallback', () => {
+    const status = createPrinterStatus([{ id: 0, tray: [
+      { id: 0, tray_type: 'PLA', tray_color: '55B688', tray_info_idx: 'BASIC' },
+      { id: 1, tray_type: 'PLA', tray_color: '0000FF', tray_info_idx: 'OTHER' },
+    ] }]);
+    const reqs = { filaments: [
+      { slot_id: 1, type: 'PLA', color: '#FF0000', used_grams: 10, tray_info_idx: 'BASIC' },
+      { slot_id: 2, type: 'PLA', color: '#55B688', used_grams: 20 },
+    ] };
+
+    expect(computeAmsMapping(reqs, status)).toEqual([1, 0]);
+  });
+
+  it('chooses the exact color before a distant matching preset', () => {
+    const status = createPrinterStatus([{ id: 0, tray: [
+      { id: 0, tray_type: 'PLA', tray_color: '55B688', tray_info_idx: 'BASIC' },
+      { id: 1, tray_type: 'PLA', tray_color: '0000FF', tray_info_idx: 'OTHER' },
+    ] }]);
+    const reqs = { filaments: [
+      { slot_id: 1, type: 'PLA', color: '#0000FF', used_grams: 10, tray_info_idx: 'BASIC' },
+    ] };
+
+    expect(computeAmsMapping(reqs, status)).toEqual([1]);
+  });
+
   it('matches by type only when color differs', () => {
     const reqs = {
       filaments: [

@@ -109,6 +109,21 @@ describe('SmartPlugCard', () => {
   });
 
   describe('automation settings', () => {
+    it('shows the saved heated-bed threshold in temperature mode', async () => {
+      const user = userEvent.setup();
+      const plug = createMockPlug({
+        off_delay_mode: 'temperature',
+        off_temp_source: 'bed',
+        off_bed_temp_threshold: 42,
+        off_temp_threshold: 70,
+      });
+      render(<SmartPlugCard plug={plug} onEdit={mockOnEdit} />);
+
+      await user.click(screen.getByRole('button', { name: 'Automation Settings' }));
+      expect(screen.getByRole('spinbutton', { name: 'Temperature threshold (°C)' })).toHaveValue(42);
+      expect(screen.getByText('Turns off when the bed cools below its threshold')).toBeInTheDocument();
+    });
+
     it('shows automation settings section when expanded', async () => {
       const user = userEvent.setup();
       const plug = createMockPlug();

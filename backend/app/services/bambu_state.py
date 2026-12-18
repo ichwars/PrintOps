@@ -1,9 +1,13 @@
 """Decoded printer state, health reports and firmware stage names."""
 
 from dataclasses import dataclass, field
+from math import isfinite
 from typing import TYPE_CHECKING
 
 from backend.app.services.drying_telemetry import DryingTelemetry
+from backend.app.services.material_feed_evidence import MaterialFeedEvidence
+from backend.app.services.rack_ams_unload import RackAmsReports
+from backend.app.services.weighed_spool_presence import WeighedSpoolPresence
 
 
 @dataclass
@@ -94,6 +98,8 @@ def nozzle_print_time_s(value: object) -> int | None:
     """
     if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
         return None
+    if isinstance(value, float) and not isfinite(value):
+        return None
     return int(value)
 
 
@@ -141,6 +147,7 @@ class PrintOptions:
 
 
 if TYPE_CHECKING:
+    from backend.app.services.nozzle_cooldown_telemetry import CooldownReading
     from backend.app.services.pause_eta import PauseTracking
 
 
@@ -149,8 +156,14 @@ class PrinterState:
     drying_telemetry: DryingTelemetry = field(default_factory=DryingTelemetry)
     pause_tracking: "PauseTracking | None" = None
     connection_generation: int = 0
+    material_feed_evidence: MaterialFeedEvidence = field(default_factory=MaterialFeedEvidence, repr=False)
+    rack_ams_reports: RackAmsReports = field(default_factory=RackAmsReports, repr=False)
+    h3c_shared_slot_feed: tuple[int, int, int] | None = field(default=None, repr=False)
+    weighed_spool_presence: WeighedSpoolPresence = field(default_factory=WeighedSpoolPresence, repr=False)
     connected: bool = False
     state: str = "unknown"
+    plate_detection_paused: bool = False
+    plate_detection_pause_deadline: float | None = None
     current_print: str | None = None
     subtask_name: str | None = None
     progress: float = 0.0
@@ -158,6 +171,9 @@ class PrinterState:
     layer_num: int = 0
     total_layers: int = 0
     temperatures: dict = field(default_factory=dict)
+    nozzle_cooldown_reading: "CooldownReading | None" = None
+    bed_cooldown_reading: "CooldownReading | None" = None
+    cooldown_gcode_report: tuple[int, str] | None = None
     raw_data: dict = field(default_factory=dict)
     gcode_file: str | None = None
     subtask_id: str | None = None
@@ -188,6 +204,7 @@ class PrinterState:
     active_extruder: int = 0
     # Currently loaded tray (global ID): 254/255 = external spools, 255 = no filament on legacy printers
     tray_now: int = 255
+    reported_legacy_local_tray: bool = False
     # Raw firmware target/previous slot for paused AMS runout guidance.
     tray_tar: int = 255
     tray_pre: int = 255

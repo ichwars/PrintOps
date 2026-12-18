@@ -253,12 +253,12 @@ class TestMapSpoolmanSpool:
             **MINIMAL_SPOOL,
             "filament": {
                 **MINIMAL_SPOOL["filament"],
-                "name": "PLA Basic Red",
+                "name": "PLA Engineering Red",
                 # No color_name field.
             },
         }
         result = _map_spoolman_spool(spool)
-        assert result["color_name"] == "Basic Red"
+        assert result["color_name"] == "Engineering Red"
         assert result["color_name_is_synthesized"] is True
 
     def test_color_name_falls_back_to_subtype_when_field_missing(self):
@@ -272,15 +272,15 @@ class TestMapSpoolmanSpool:
             **MINIMAL_SPOOL,
             "filament": {
                 **MINIMAL_SPOOL["filament"],
-                "name": "PLA Basic Red",
+                "name": "PLA Engineering Red",
                 # No color_name field — the common case for default Spoolman installs.
             },
         }
         result = _map_spoolman_spool(spool)
-        # subtype is filament_name minus material prefix → "Basic Red"
-        assert result["subtype"] == "Basic Red"
+        # subtype is filament_name minus material prefix → "Engineering Red"
+        assert result["subtype"] == "Engineering Red"
         # color_name falls back to subtype.
-        assert result["color_name"] == "Basic Red"
+        assert result["color_name"] == "Engineering Red"
 
     def test_color_name_read_from_spool_extra_first(self):
         """#1357: the canonical store for color_name is
@@ -328,11 +328,11 @@ class TestMapSpoolmanSpool:
             "extra": {"bambu_color_name": '""'},
             "filament": {
                 **MINIMAL_SPOOL["filament"],
-                "name": "PLA Basic Red",
+                "name": "PLA Engineering Red",
             },
         }
         result = _map_spoolman_spool(spool)
-        assert result["color_name"] == "Basic Red"
+        assert result["color_name"] == "Engineering Red"
         assert result["color_name_is_synthesized"] is True
 
     def test_color_name_none_when_both_fields_empty(self):
@@ -612,3 +612,36 @@ class TestMapSpoolmanSpoolPrice:
 
         spool = {**MINIMAL_SPOOL, "price": math.inf}
         assert _map_spoolman_spool(spool)["cost_per_kg"] is None
+
+
+@pytest.mark.parametrize(
+    ("material", "name", "subtype", "color"),
+    [
+        ("PLA", "Matte Scarlet Red", "Matte", "Scarlet Red"),
+        ("PLA", "PLA Basic Red", "Basic", "Red"),
+        ("PLA", "Matte + Scarlet Red", "Matte", "Scarlet Red"),
+        ("PLA", "Silk+ Baby Blue", "Silk+", "Baby Blue"),
+        ("PLA", "Gold - Basic PLA", "Basic", "Gold"),
+        ("PLA", "Dual-Color Forest Green", "Dual-Color", "Forest Green"),
+        ("PLA Matte", "PLA Matte Grey", None, "Grey"),
+    ],
+)
+def test_product_style_spoolman_name_maps_to_separate_fields(material, name, subtype, color):
+    spool = {"id": 41, "filament": {"material": material, "name": name}}
+    mapped = _map_spoolman_spool(spool)
+    assert mapped["subtype"] == subtype
+    assert mapped["color_name"] == color
+    assert mapped["color_name_is_synthesized"] is False
+    assert mapped["slicer_filament_name"] == name
+
+
+def test_catalogue_name_is_a_fallback_to_stored_color_or_explicit_clear():
+    spool = {
+        "id": 42,
+        "filament": {"material": "PLA", "name": "Matte Scarlet Red"},
+        "extra": {"bambu_color_name": '"My red"'},
+    }
+    assert _map_spoolman_spool(spool)["color_name"] == "My red"
+    spool["extra"]["bambu_color_name"] = '""'
+    mapped = _map_spoolman_spool(spool)
+    assert mapped["color_name_is_synthesized"] is True

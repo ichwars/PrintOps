@@ -5595,8 +5595,8 @@ class TestDryingCompleteCallback:
 
     def test_falling_edge_fires_callback(self, mqtt_client):
         """First push reports drying active, second reports drying done."""
-        # Push 1: AMS 0 drying with 60 minutes remaining.
-        mqtt_client._handle_ams_data({"ams": [{"id": "0", "dry_time": 60, "tray": []}]})
+        # Push 1: AMS 0 drying with two minutes remaining.
+        mqtt_client._handle_ams_data({"ams": [{"id": "0", "dry_time": 2, "tray": []}]})
         assert mqtt_client._drying_events == []
 
         # Push 2: dry_time hits 0 → callback fires with the AMS id.
@@ -5613,7 +5613,7 @@ class TestDryingCompleteCallback:
 
     def test_falling_edge_fires_once(self, mqtt_client):
         """Subsequent zero-pushes after the edge don't refire the callback."""
-        mqtt_client._handle_ams_data({"ams": [{"id": "0", "dry_time": 30, "tray": []}]})
+        mqtt_client._handle_ams_data({"ams": [{"id": "0", "dry_time": 2, "tray": []}]})
         mqtt_client._handle_ams_data({"ams": [{"id": "0", "dry_time": 0, "tray": []}]})
         mqtt_client._handle_ams_data({"ams": [{"id": "0", "dry_time": 0, "tray": []}]})
         mqtt_client._handle_ams_data({"ams": [{"id": "0", "dry_time": 0, "tray": []}]})
@@ -5624,11 +5624,11 @@ class TestDryingCompleteCallback:
         — the falling-edge state is keyed per AMS id."""
         # Both start drying.
         mqtt_client._handle_ams_data(
-            {"ams": [{"id": "0", "dry_time": 30, "tray": []}, {"id": "1", "dry_time": 30, "tray": []}]}
+            {"ams": [{"id": "0", "dry_time": 2, "tray": []}, {"id": "1", "dry_time": 2, "tray": []}]}
         )
         # AMS 0 finishes, AMS 1 still drying.
         mqtt_client._handle_ams_data(
-            {"ams": [{"id": "0", "dry_time": 0, "tray": []}, {"id": "1", "dry_time": 15, "tray": []}]}
+            {"ams": [{"id": "0", "dry_time": 0, "tray": []}, {"id": "1", "dry_time": 1, "tray": []}]}
         )
         assert mqtt_client._drying_events == [0]
         # AMS 1 finishes.
@@ -5641,10 +5641,10 @@ class TestDryingCompleteCallback:
         """A new drying cycle after the previous one finished fires the
         callback again on its own falling edge — covers the user manually
         starting a second dry from the UI."""
-        mqtt_client._handle_ams_data({"ams": [{"id": "0", "dry_time": 30, "tray": []}]})
+        mqtt_client._handle_ams_data({"ams": [{"id": "0", "dry_time": 2, "tray": []}]})
         mqtt_client._handle_ams_data({"ams": [{"id": "0", "dry_time": 0, "tray": []}]})
         # New cycle starts.
-        mqtt_client._handle_ams_data({"ams": [{"id": "0", "dry_time": 45, "tray": []}]})
+        mqtt_client._handle_ams_data({"ams": [{"id": "0", "dry_time": 2, "tray": []}]})
         # And finishes.
         mqtt_client._handle_ams_data({"ams": [{"id": "0", "dry_time": 0, "tray": []}]})
         assert mqtt_client._drying_events == [0, 0]
@@ -5665,7 +5665,7 @@ class TestDryingCompleteCallback:
         # dry_time survived the partial in the merged AMS state.
         assert mqtt_client.state.raw_data["ams"][0]["dry_time"] == 60
 
-        # Drying genuinely finishes → the real edge still fires exactly once.
+        mqtt_client._handle_ams_data({"ams": [{"id": "0", "dry_time": 1, "tray": []}]})
         mqtt_client._handle_ams_data({"ams": [{"id": "0", "dry_time": 0, "tray": []}]})
         assert mqtt_client._drying_events == [0]
 

@@ -77,6 +77,7 @@ async def list_groups(
             name=group.name,
             description=group.description,
             permissions=group.permissions or [],
+            filament_type_allowlist=group.filament_type_allowlist,
             is_system=group.is_system,
             user_count=len(group.users),
             created_at=group.created_at,
@@ -115,6 +116,7 @@ async def create_group(
         name=group_data.name,
         description=group_data.description,
         permissions=group_data.permissions,
+        filament_type_allowlist=group_data.filament_type_allowlist,
         is_system=False,  # User-created groups are not system groups
     )
     db.add(group)
@@ -126,6 +128,7 @@ async def create_group(
         name=group.name,
         description=group.description,
         permissions=group.permissions or [],
+        filament_type_allowlist=group.filament_type_allowlist,
         is_system=group.is_system,
         user_count=0,
         created_at=group.created_at,
@@ -154,6 +157,7 @@ async def get_group(
         name=group.name,
         description=group.description,
         permissions=group.permissions or [],
+        filament_type_allowlist=group.filament_type_allowlist,
         is_system=group.is_system,
         user_count=len(group.users),
         created_at=group.created_at,
@@ -218,6 +222,9 @@ async def update_group(
             )
         group.permissions = group_data.permissions
 
+    if "filament_type_allowlist" in group_data.model_fields_set:
+        group.filament_type_allowlist = group_data.filament_type_allowlist
+
     await db.commit()
     if group_data.permissions is not None:
         await ws_manager.refresh_live_access()
@@ -228,6 +235,7 @@ async def update_group(
         name=group.name,
         description=group.description,
         permissions=group.permissions or [],
+        filament_type_allowlist=group.filament_type_allowlist,
         is_system=group.is_system,
         user_count=len(group.users),
         created_at=group.created_at,

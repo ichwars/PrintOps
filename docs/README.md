@@ -1,79 +1,68 @@
-# PrintOps-Dokumentation
+# PrintOps documentation
 
-Dieser Ordner enthält dauerhaft gepflegte Projekt- und Betriebsdokumentation.
-Kurzlebige Session-Übergaben, Agentenpläne, Testprotokolle und nicht referenzierte
-Screenshots gehören nicht in das Repository.
+The website is the home of the user wiki and its installation, feature and troubleshooting guides.
 
-## Dokumentationsübersicht
+- [Wiki in English](https://printops.mysyslab.de/en/wiki/)
+- [Wiki auf Deutsch](https://printops.mysyslab.de/de/wiki/)
+- [Installation (DE)](https://printops.mysyslab.de/de/wiki/installation/) · [Installation (EN)](https://printops.mysyslab.de/en/wiki/installation/)
 
-| Thema | Dokument | Inhalt |
-| --- | --- | --- |
-| Integration | [App-Nachrichten](app-notifications.md) | Eigene API-Schlüssel, freigegebene Kanäle, Druckerbereiche und Zustellgrenzen |
-| Integration | [Home Assistant MQTT Discovery](home-assistant-discovery.md) | Drucker und AMS automatisch anmelden, Status und Ereignisse auswerten |
-| Authentifizierung | [Administratorzuordnung](authentication/administrator-membership.md) | Rollen, Gruppenmitgliedschaft und Schutz des letzten aktiven Administrators |
-| Authentifizierung | [Azure Entra ID](authentication/entra-id.md) | Einrichtung der OIDC-Anmeldung mit Microsoft Entra ID |
-| Bambu Lab | [Preset Sync API](bambu_lab_preset_sync_api.md) | Referenz der beobachteten Cloud-Endpunkte für Preset-Synchronisation |
-| Betrieb | [Docker-Laufzeitsicherheit](docker-runtime-security.md) | Non-Root-Start, PUID/PGID, Capabilities und Volume-Rechte |
-| Betrieb | [Druckwarteschlange und Filamentzuordnung](print-queue-dispatch.md) | Druckerwechsel, Filamentbestätigung, externe Spulen, Trocknung und Stapel |
-| Betrieb | [Filamentverbrauch und Druckkosten](filament-consumption.md) | Teilverbrauch, Spulenwechsel, Gewichtssperren und Kosten pro Drucklauf |
-| Betrieb | [Druckerstatus und Filamentkennungen](printer-status-filament.md) | Gemeinsame AMS-Darstellung, H2D-Zuordnung, AMS Lite und Preset-IDs |
-| Betrieb | [Druckervideos und Timelapse](printer-video-files.md) | Dateiauswahl, Streaming-Downloads und größenabhängiges Zeitbudget beim Archivieren |
-| Betrieb | [Virtual Printer mit Docker / NAT](virtual-printer-docker-networking.md) | Gemeinsame IPv4-Zieladresse für Discovery und FTPS, Port-Mappings und Beispiele |
-| Migration | [Virtual-Printer-FTP-Port](migration-vp-ftp-port.md) | Umstellung des FTP-Ports und erforderliche Migrationsschritte |
-| Aufträge | [Auftragsverwaltung](order-management.md) | Unternehmensprofile, Kundenstammdaten, Berechtigungen und Nummernkreise |
-| Aufträge und Lager | [Lexware Office und Warenlager](lexware-integration.md) | Lesende Anbindung, geprüfte Stammdatenübernahme, Belege, Finanzen und Warenbestände |
-| Lager | [Lagerorte](storage-locations.md) | Datenmodell und Verhalten strukturierter Lagerorte |
-| NFC und Filament | [Mobiler NFC-Ablauf für Fremdspulen](mobile-nfc-spool-workflow.md) | Produktvorschlag für Scan-Link, Smartphone-Tag und AMS-Zuweisung |
-| Netzwerk | [Proxy-Modus](images/proxy-mode-diagram.png) | Architekturdiagramm des Proxy-Modus |
-| Sicherheit und Release | [Release-Integrität und wöchentliche Wartung](release-security.md) | Security-Prüfungen, automatische Patch-Releases und Artefaktnachweise |
-| Sicherheit | [Alert-Triage 2026-07-23](security-alert-triage-2026-07-23.md) | Befund und Disposition der bereinigten GitHub-Sicherheitswarnungen |
-| Betrieb | [Druckbetrieb, Spulen und Geräte / Printing, spools and devices](bambuddy-november-2026.md) | Einzelaufträge, SpoolBuddy, AMS 3H, Kamerawand, WLED und Profilvorgaben (DE/EN) |
-| Upstream | [Wöchentliche Telegram-Auswahl](upstream-integration-guard.md#wöchentliche-telegram-auswahl) | Aktuelle Änderungen, Prioritäten und Prüf-Issues per Nummernbereich |
-| Upstream | [Gesamtabgleich 2026-10-11](upstream-comparison-2026-10-11.md) | Historische Funktions- und Korrekturmatrix mit fünf Kategorien, Prioritäten und vollständiger Commit-Liste |
-| Upstream | [Umsetzung 2026-10-11](upstream-implementation-2026-10-11.md) | Umsetzung der 36 wichtigen und fehlenden Punkte auf eigenem main, erhaltene PrintOps-Funktionen und Prüfergebnisse |
-| Bedienung | [Neue Druck-, Lager- und Dateifunktionen](upstream-features-guide.md) | Qualitätsbestätigung, Materialnummern, Warnungen, Etiketten, Dateivorschauen und Druckeralarme bedienen |
-| Upstream | [Queue- und Projektfunktionen 2026-08-27](upstream-queue-project-evaluation-2026-08-27.md) | Bewertung, Abgrenzung und Folgeissues für optionale Bambuddy-Funktionen |
-| Upstream | [Slicer-Funktionen 2026-08-27](upstream-slicer-evaluation-2026-08-27.md) | Nutzen-, Plattform- und Wartungsbewertung optionaler Bambuddy-Slicer-Funktionen |
-| Upstream | [H2C- und Home-Assistant-Funktionen 2026-08-27](upstream-h2c-home-assistant-evaluation-2026-08-27.md) | Gerätebestand, Sensorzustände, Interlock-Fallbacks und Folgeissues |
-| Betrieb | [H2C-Nozzle-Mapping-Audit](h2c-nozzle-mapping-dispatch-audit.md) | Software-Sicherheitsgrenze und Hardware-Freigabenachweis für physische H2C-Düsen-IDs |
-| Drucker | [Geräteabnahme und Telemetrie-Nachweise](hardware-acceptance.md) | Issue-Kriterien, Firmware-Vergleiche, lesende Erhebung und anonymisierte Hardware-Nachweise |
-| Entwicklung | [Eingebettete Sidebar-Apps](sidebar-apps.md) | Theme-Nachrichten, Navigation, Origins und Sitzungsgrenzen |
-| Entwicklung | [Modellanbieter](model-providers.md) | MakerWorld-Import, Anbieter-Vertrag, Berechtigungen und HTTP-Lebenszyklus |
-| Entwicklung | [README Editorial Guide](readme-editorial-guide.md) | Zielgruppen, Positionierung und Regeln für die zentrale Projekt-README |
-| Entwicklung | [Python-Abhängigkeiten](dependency-locking.md) | Hashgesicherte Runtime-/Entwicklungs-Locks, Python-Mindestversion und gezielte Sicherheitsupdates |
-| Entwicklung | [Dateien und Auslieferungsbuild](repository-layout.md) | Repository-Hygiene, lokale Artefakte und das benötigte native Frontend-Bundle |
-| Release | [Version 1.2.8.5](releases/1.2.8.5.md) | i18next-Sicherheitsupdate, Warenlager, Aufträge und Bedienoberfläche (DE/EN) |
-| Release | [Version 1.2.8.4](releases/1.2.8.4.md) | Warteschlange, SpoolBuddy, H3C/AMS 3H, Kamera und Wiederherstellung (DE/EN) |
-| Release | [Version 1.2.8.3](releases/1.2.8.3.md) | Bambuddy-Abgleich, Sicherheitskorrekturen und Docker-Upgrade |
-| Release | [Version 1.2.8.2](releases/1.2.8.2.md) | Security-Patch für optionalen nativen Slicer und Entwicklungsumgebungen |
-| Release | [Version 1.2.8.1](releases/1.2.8.1.md) | Security-Patch für Frontend, Python, Container und Windows-PDF-Renderer |
-| Release | [Version 1.2.8.0](releases/1.2.8.0.md) | Neuerungen seit 1.2.7.9, Upgrade-Hinweise, Grenzen und Veröffentlichungsschritte |
-| Browser | [Browser-Kompatibilität](browser-compatibility.md) | Safari-16-Syntaxbaseline, README-Markdown und Grenzen der PDF-Vorschau |
-| Bedienung | [Einstellungen, Übersicht und Business](settings-and-dashboard-controls.md) | Vorgaben, Kataloge, Zeiträume und Kartenlayouts (DE/EN) |
-| Bedienung | [Touch und Tastatur](touch-and-keyboard-controls.md) | Sichtbare Karten-/Zeilenaktionen, Ordnermenüs und Fokusnavigation |
-| Drucker | [Tägliche AMS-Trocknung](scheduled-ams-drying.md) | Fähigkeiten, Zeitzonen, Reservierungen und unbestätigte Starts |
+This directory contains engineering references, repository procedures, release records
+and hardware acceptance evidence. Link user-facing documentation from the website
+wiki. See [Contributing](../CONTRIBUTING.md#documentation-requirements).
 
-Die allgemeine Projektübersicht, Installation und erste Schritte stehen in der
-[README im Projektstamm](../README.md).
+<a name="geplanter-ausbau"></a>
 
-## Regeln für neue Dokumentation
+## Repository documentation
 
-- Nur Inhalte aufnehmen, die nach Abschluss einer Arbeit weiterhin als Referenz
-  dienen.
-- Dateinamen in `kebab-case` wählen und neue Dokumente in dieser Übersicht
-  verlinken.
-- Repository-relative Links verwenden; absolute lokale Dateipfade sind nicht
-  zulässig.
-- Dauerhafte Abbildungen unter `docs/images/` ablegen und aus mindestens einem
-  Dokument referenzieren.
-- Session-Übergaben, Agentenpläne, Design-QA-Belege, temporäre Testpläne und
-  Werkzeugprotokolle lokal halten.
-- Bei Änderungen prüfen, ob Aussagen, Versionsstände und Screenshots weiterhin
-  zum aktuellen Verhalten passen.
+### Development
 
-## Geplanter Ausbau
+- [Bambu Lab Preset Sync API Documentation](bambu_lab_preset_sync_api.md)
+- [Browser-Kompatibilität](browser-compatibility.md)
+- [Python Dependency Locking](dependency-locking.md)
+- [Mobiler NFC-Ablauf für Fremdspulen](mobile-nfc-spool-workflow.md)
+- [Modellanbieter und MakerWorld-Import](model-providers.md)
+- [Model and G-code previews](preview-rendering.md)
+- [README Editorial Guide](readme-editorial-guide.md)
+- [Repository files and generated output](repository-layout.md)
+- [Embedded Sidebar apps](sidebar-apps.md)
 
-Diese Übersicht ist der bereinigte Ausgangspunkt. Weitere Bereiche wie
-Installation, Konfiguration, Rollen und Berechtigungen, Lager- und
-Beschaffungsabläufe, Fehlerbehebung sowie Entwicklerhinweise werden schrittweise
-ergänzt und hier zentral erschlossen.
+### Upstream and review history
+
+- [Druckbetrieb, Spulen und Geräte / Printing, spools and devices](bambuddy-november-2026.md)
+- [Selective camera, filter and UI parity](optional-ui-parity.md)
+- [Ausgewählte Upstream-Erweiterungen](optional-upstream-implementation-2026-10-14.md)
+- [PrintOps / bambuddy: Upstream-Abgleich vom 11. Oktober 2026](upstream-comparison-2026-10-11.md)
+- [Bewertung optionaler H2C- und Home-Assistant-Funktionen](upstream-h2c-home-assistant-evaluation-2026-08-27.md)
+- [PrintOps: Umsetzung des Upstream-Abgleichs vom 11. Oktober 2026](upstream-implementation-2026-10-11.md)
+- [Upstream Integration Guard](upstream-integration-guard.md)
+- [Bewertung optionaler Upstream-Queue- und Projektfunktionen](upstream-queue-project-evaluation-2026-08-27.md)
+- [Bewertung optionaler Upstream-Slicer-Funktionen](upstream-slicer-evaluation-2026-08-27.md)
+
+### Operations and hardware acceptance
+
+- [H2C nozzle-mapping dispatch audit](h2c-nozzle-mapping-dispatch-audit.md)
+- [Geräteabnahme (Bambu) und Softwarenachweise der Mehrdrucker-Beta](hardware-acceptance.md)
+- [Moonraker-Beta](moonraker-beta.md)
+- [PrusaLink-Beta](prusalink-beta.md)
+- [OctoPrint-Beta](octoprint-beta.md)
+- [PDF-Runtime bei nativen Updates](pdf-runtime-updates.md)
+- [Queue preheat ownership and rollback](preheat-ownership.md)
+- [Spool printer profiles](spool-printer-profiles.md)
+
+### Security
+
+- [Docker runtime security](docker-runtime-security.md)
+- [Release integrity and supply-chain verification](release-security.md)
+- [Security Alert Triage — 2026-07-23](security-alert-triage-2026-07-23.md)
+- [Dependabot remediation — 2026-09-11](security-alert-triage-2026-09-11.md)
+
+### Release notes
+
+- [PrintOps 1.2.8.0](releases/1.2.8.0.md)
+- [PrintOps 1.2.8.1](releases/1.2.8.1.md)
+- [PrintOps 1.2.8.2](releases/1.2.8.2.md)
+- [PrintOps 1.2.8.3](releases/1.2.8.3.md)
+- [PrintOps 1.2.8.4](releases/1.2.8.4.md)
+- [PrintOps 1.2.8.5](releases/1.2.8.5.md)
+- [PrintOps 1.2.8.6](releases/1.2.8.6.md)
+- [PrintOps 1.2.8.7](releases/1.2.8.7.md)

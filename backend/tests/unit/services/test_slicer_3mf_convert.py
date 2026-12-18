@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import zipfile
 from io import BytesIO
+from xml.etree import ElementTree as ET
 
 from backend.app.services.slicer_3mf_convert import (
     count_plates_in_3mf,
@@ -139,6 +140,70 @@ class TestMergePlate3mfs:
     def test_single_plate_is_passthrough(self):
         only = self._single_plate_3mf(1, b"GCODE-1")
         assert merge_plate_3mfs([(1, only)]) == only
+
+    def test_reopened_merge_keeps_plate_metadata_and_base_object_references(self):
+        def plate(index, object_id, *, sliced=False):
+            gcode = f'<metadata key="gcode_file" value="Metadata/plate_{index}.gcode"/>' if sliced else ""
+            return (
+                f'<plate><metadata key="plater_id" value="{index}"/>{gcode}'
+                f'<model_instance><metadata key="object_id" value="{object_id}"/></model_instance></plate>'
+            )
+
+        def output(num, model_settings, sequence, **extra_members):
+            return _make_3mf(
+                {
+                    "3D/3dmodel.model": b"<model/>",
+                    "Metadata/model_settings.config": f"<config>{model_settings}</config>".encode(),
+                    "Metadata/slice_info.config": (
+                        f'<config><header><header_item key="version" value="fixture"/></header>'
+                        f'<plate><metadata key="index" value="{num}"/></plate></config>'
+                    ).encode(),
+                    "Metadata/filament_sequence.json": json.dumps(sequence).encode(),
+                    f"Metadata/plate_{num}.gcode": f"GCODE-{num}".encode(),
+                    **extra_members,
+                }
+            )
+
+        first = output(
+            1,
+            plate(1, 11, sliced=True) + plate(2, 21),
+            {"plate_1": [0], "plate_2": []},
+            **{"Metadata/plate_2.gcode": b"STALE GCODE"},
+        )
+        second = output(2, plate(2, 999, sliced=True), {"plate_2": [1, 0]})
+        merged = merge_plate_3mfs([(2, second), (1, first)])
+        with zipfile.ZipFile(BytesIO(merged)) as archive:
+            assert archive.namelist().count("Metadata/plate_2.gcode") == 1
+            assert archive.read("Metadata/plate_2.gcode") == b"GCODE-2"
+            model = ET.fromstring(archive.read("Metadata/model_settings.config"))
+            plate2 = model.findall("plate")[1]
+            assert plate2.find("metadata[@key='gcode_file']").get("value") == "Metadata/plate_2.gcode"
+            assert plate2.find("model_instance/metadata[@key='object_id']").get("value") == "21"
+            header = ET.fromstring(archive.read("Metadata/slice_info.config")).find("header/header_item")
+            assert (header.get("key"), header.get("value")) == ("version", "fixture")
+            assert json.loads(archive.read("Metadata/filament_sequence.json")) == {"plate_1": [0], "plate_2": [1, 0]}
+            rels = ET.fromstring(archive.read("Metadata/_rels/model_settings.config.rels"))
+            assert {rel.get("Target") for rel in rels} == {"/Metadata/plate_1.gcode", "/Metadata/plate_2.gcode"}
+            assert archive.testzip() is None
+
+    def test_model_settings_quoted_values_survive_export(self):
+        import httpx
+
+        from backend.app.services.slicer_api import _handle_slice_response
+
+        archive = _make_3mf(
+            {
+                "Metadata/model_settings.config": (
+                    b'<config>\n<metadata key="compatible_printers" value=""Bambu Lab H3C 0.4 nozzle""/>\n</config>'
+                ),
+                "Metadata/plate_1.gcode": b"G90",
+            }
+        )
+        result = _handle_slice_response(httpx.Response(200, content=archive), export_3mf=True)
+        with zipfile.ZipFile(BytesIO(result.content)) as reopened:
+            root = ET.fromstring(reopened.read("Metadata/model_settings.config"))
+            assert root.find("metadata").get("value") == '"Bambu Lab H3C 0.4 nozzle"'
+            assert reopened.read("Metadata/plate_1.gcode") == b"G90"
 
     def test_overlays_per_plate_artifacts(self):
         p1 = self._single_plate_3mf(1, b"GCODE-PLATE-1")

@@ -1,9 +1,9 @@
 """Pydantic schemas for notification providers."""
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, StrictBool, field_validator, model_validator
 
 from backend.app.core.compat import StrEnum
 from backend.app.schemas.not_null import IgnoresNullForRequiredColumns
@@ -23,6 +23,21 @@ class ProviderType(StrEnum):
     HOMEASSISTANT = "homeassistant"
 
 
+PhotoEvent = Literal[
+    "print_start",
+    "print_progress",
+    "first_layer_complete",
+    "print_complete",
+    "print_failed",
+    "print_stopped",
+    "print_pause_scripted",
+    "printer_error",
+    "ai_failure_detection",
+    "plate_not_empty",
+    "app_message",
+]
+
+
 class NotificationProviderBase(BaseModel):
     """Base schema for notification providers."""
 
@@ -32,6 +47,9 @@ class NotificationProviderBase(BaseModel):
     config: dict[str, Any] = Field(..., description="Provider-specific configuration")
 
     attach_photo: bool = True
+    webhook_include_submitter_email: bool = False
+    homeassistant_action_enabled: StrictBool = False
+    photo_skip_events: list[PhotoEvent] = Field(default_factory=list, max_length=11)
 
     on_app_message: bool = False
 
@@ -62,6 +80,7 @@ class NotificationProviderBase(BaseModel):
     on_stock_break_alert: bool = Field(default=False, description="Notify when stock will run out before replenishment")
 
     # Event triggers - AMS environmental alarms (regular AMS)
+    on_ams_drying_complete: bool = Field(default=False, description="Notify when an AMS drying cycle completes")
     on_ams_humidity_high: bool = Field(default=False, description="Notify when AMS humidity exceeds threshold")
     on_ams_temperature_high: bool = Field(default=False, description="Notify when AMS temperature exceeds threshold")
 
@@ -140,6 +159,9 @@ class NotificationProviderUpdate(IgnoresNullForRequiredColumns):
     provider_type: ProviderType | None = None
     enabled: bool | None = None
     attach_photo: bool | None = None
+    webhook_include_submitter_email: bool | None = None
+    homeassistant_action_enabled: StrictBool | None = None
+    photo_skip_events: list[PhotoEvent] | None = Field(default=None, max_length=11)
     config: dict[str, Any] | None = None
 
     # Event triggers - print lifecycle
@@ -161,6 +183,7 @@ class NotificationProviderUpdate(IgnoresNullForRequiredColumns):
     on_stock_break_alert: bool | None = None
 
     # Event triggers - AMS environmental alarms (regular AMS)
+    on_ams_drying_complete: bool | None = None
     on_ams_humidity_high: bool | None = None
     on_ams_temperature_high: bool | None = None
 
@@ -206,9 +229,11 @@ class NotificationProviderUpdate(IgnoresNullForRequiredColumns):
 
     @model_validator(mode="before")
     @classmethod
-    def reject_null_app_message_opt_in(cls, data: Any) -> Any:
-        if isinstance(data, dict) and "on_app_message" in data and data["on_app_message"] is None:
-            raise ValueError("on_app_message must be true or false")
+    def reject_null_opt_ins(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            for field in ("on_app_message", "homeassistant_action_enabled"):
+                if field in data and data[field] is None:
+                    raise ValueError(f"{field} must be true or false")
         return data
 
 
@@ -232,6 +257,7 @@ class NotificationTestRequest(BaseModel):
     provider_type: ProviderType
     config: dict[str, Any]
     provider_id: int | None = None
+    homeassistant_action_enabled: StrictBool = False
 
 
 class NotificationTestResponse(BaseModel):

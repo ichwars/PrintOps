@@ -7,7 +7,7 @@ import pytest
 from jinja2 import Environment, StrictUndefined
 from paho.mqtt.client import MQTT_ERR_NO_CONN, MQTT_ERR_SUCCESS
 
-from backend.app.services.bambu_state import PrinterState
+from backend.app.services.bambu_state import HMSError, PrinterState
 from backend.app.services.ha_entity_model import ams_device_config, printer_device_config
 from backend.app.services.mqtt_discovery import validate_discovery_prefix
 from backend.app.services.mqtt_relay import MQTTRelayService
@@ -180,6 +180,68 @@ async def test_announce_and_replay_config_on_home_assistant_birth(relay):
 
 
 @pytest.mark.asyncio
+async def test_last_will_is_retained_before_connect_without_discovery(monkeypatch):
+    relay = MQTTRelayService()
+    relay.topic_prefix = "fixture/printops"
+    client = Mock()
+    monkeypatch.setattr("backend.app.services.mqtt_relay.mqtt.Client", Mock(return_value=client))
+    monkeypatch.setattr("backend.app.services.mqtt_relay.asyncio.sleep", AsyncMock())
+
+    assert not relay.discovery.enabled
+    assert await relay._connect("fixture.invalid", 1883, "", "", False)
+    topic, wire = client.will_set.call_args.args
+    assert topic == "fixture/printops/status"
+    assert json.loads(wire) == {"status": "offline", "timestamp": None}
+    assert client.will_set.call_args.kwargs == {"qos": 1, "retain": True}
+    methods = [call[0] for call in client.method_calls]
+    assert methods.index("will_set") < methods.index("connect_async")
+
+
+@pytest.mark.asyncio
+async def test_status_tracks_connectivity_edges_inside_throttle_window(relay):
+    await relay.configure(SETTINGS)
+    relay.STATUS_THROTTLE_SECONDS = 60
+    client = relay.client
+    state = PrinterState(
+        connected=True,
+        door_open=True,
+        active_extruder=1,
+        tray_now=2,
+        hms_errors=[HMSError(code="0123", attr=2, module=1, severity=2, description="Fixture condition")],
+        raw_data={"ams": [ams_raw(AMS_UNIT)]},
+    )
+    await relay.on_printer_status(1, state, "Fixture", SERIAL)
+    await relay.on_printer_status(1, state, "Fixture", SERIAL)  # Continuous telemetry remains throttled.
+    state.connected = False
+    await relay.on_printer_status(1, state, "Fixture", SERIAL)
+    state.connected = True
+    await relay.on_printer_status(1, state, "Fixture", SERIAL)
+
+    online, offline, reconnected = [json.loads(payload) for payload in messages(client, STATUS)]
+    assert [payload["connected"] for payload in (online, offline, reconnected)] == [True, False, True]
+    assert all(call.kwargs["retain"] for call in client.publish.call_args_list if call.args[0] == STATUS)
+    assert (online["door_open"], online["active_extruder"], online["tray_now"]) == (True, 1, 2)
+    assert online["hms_errors"][0]["description"] == "Fixture condition"
+    assert online["ams"][0]["trays"][0]["type"] == "PLA"
+    assert (offline["door_open"], offline["active_extruder"], offline["tray_now"]) == (None, None, None)
+    assert offline["hms_errors"] == []
+
+
+@pytest.mark.asyncio
+async def test_rejected_status_publish_does_not_consume_throttle(relay):
+    await relay.configure({**SETTINGS, "ha_discovery_enabled": False})
+    relay.STATUS_THROTTLE_SECONDS = 60
+    client = relay.client
+    state = PrinterState(connected=True)
+    client.publish.return_value.rc = MQTT_ERR_NO_CONN
+    await relay.on_printer_status(1, state, "Fixture", SERIAL)
+
+    client.publish.return_value.rc = MQTT_ERR_SUCCESS
+    await relay.on_printer_status(1, state, "Fixture", SERIAL)
+    assert len(messages(client, STATUS)) == 2
+
+
+@pytest.mark.asyncio
 async def test_printer_loss_during_broker_outage_recovers_as_offline(relay):
     await relay.configure(SETTINGS)
     state = PrinterState(connected=True)
@@ -300,3 +362,26 @@ async def test_disabled_discovery_keeps_status_payload(relay):
     assert json.loads(messages(relay.client, STATUS)[0])["ams"] == []
     assert not messages(relay.client, PRINTER_CONFIG)
     assert not messages(relay.client, AVAILABILITY)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("dual", [False, True])
+async def test_relay_external_spools_preserve_normalized_slots_but_clear_on_disconnect(relay, dual):
+    await relay.configure({**SETTINGS, "ha_discovery_enabled": False})
+    relay.STATUS_THROTTLE_SECONDS = 60
+    primary = {"id": "254", "tray_type": "PLA", "tray_color": "123456FF", "tag_uid": "private-test-tag"}
+    secondary = {"id": "255", "tray_type": "PETG", "tray_color": "DDEEFFAA", "remain": 72}
+    external_trays = [primary, secondary] if dual else primary
+    state = PrinterState(connected=True, raw_data={"vt_tray": external_trays})
+    model = "H2D" if dual else "X1C"
+    await relay.on_printer_status(1, state, "Fixture", SERIAL, model=model)
+
+    state.connected = False
+    await relay.on_printer_status(1, state, "Fixture", SERIAL, model=model)
+    online, offline = (json.loads(value) for value in messages(relay.client, STATUS))
+    normalized = online["vt_tray"]
+    assert [(slot["id"], slot["type"], slot["color"]) for slot in normalized] == (
+        [(254, "PLA", "123456FF"), (255, "PETG", "DDEEFFAA")] if dual else [(254, "PLA", "123456FF")]
+    )
+    assert "private-test-tag" not in json.dumps(online)
+    assert offline["connected"] is False and offline["vt_tray"] == []

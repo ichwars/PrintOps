@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 const publicRoot = path.resolve(process.cwd(), 'public');
 
@@ -69,6 +69,44 @@ describe('service worker update contract', () => {
     expect(networkRequests).toBe(3);
     expect(await requestAsset('/health')).toBeUndefined();
     expect(await requestAsset(current, { Range: 'bytes=0-4' })).toBeUndefined();
+  });
+
+  it('leaves OIDC redirect navigation and its login status request to the browser', () => {
+    const source = fs.readFileSync(path.join(publicRoot, 'sw.js'), 'utf8');
+    const origin = 'http://localhost';
+    const handlers = new Map<string, (event: unknown) => void>();
+    vm.runInNewContext(source, {
+      URL,
+      Response,
+      caches: { open: async () => ({ put: async () => {} }) },
+      fetch: async () => new Response(null),
+      self: {
+        location: { origin },
+        addEventListener: (type: string, handler: (event: unknown) => void) => handlers.set(type, handler),
+      },
+    });
+
+    const intercept = (pathname: string, mode: string, referrer = origin) => {
+      const respondWith = vi.fn();
+      handlers.get('fetch')!({
+        request: { url: new URL(pathname, origin).href, mode, referrer, method: 'GET', headers: new Headers() },
+        respondWith,
+        waitUntil: vi.fn(),
+      });
+      return respondWith;
+    };
+
+    for (const pathname of [
+      '/api/v1/auth/oidc/callback?code=fixture&state=fixture',
+      '/api/v1/auth/oidc/callback/?error=access_denied',
+      '/login#oidc_token=fixture',
+      '/login/?oidc_error=oidc_provider_error',
+    ]) {
+      expect(intercept(pathname, 'navigate')).not.toHaveBeenCalled();
+    }
+    expect(intercept('/api/v1/auth/advanced-auth/status', 'cors', origin + '/login/')).not.toHaveBeenCalled();
+    expect(intercept('/api/v1/auth/advanced-auth/status', 'cors', origin + '/settings')).toHaveBeenCalledOnce();
+    expect(intercept('/api/v1/auth/status', 'cors', origin + '/login')).toHaveBeenCalledOnce();
   });
 
   it('precaches every generated locale chunk for offline language switching', () => {

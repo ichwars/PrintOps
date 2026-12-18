@@ -49,6 +49,7 @@ export interface SpoolmanFilamentEntry {
   id: number;
   name: string;
   material: string | null;
+  subtype?: string | null;
   color_hex: string | null;
   color_name: string | null;
   weight: number | null;
@@ -229,7 +230,8 @@ export interface SpoolAssignment {
   fingerprint_type: string | null;
   spool?: InventorySpool | null;
   configured: boolean;
-  pending_config?: boolean;  // Slot was empty at assign time; will configure on insert
+  pending_config?: boolean;  // The slot preset has not been sent to the printer.
+  printer_offline?: boolean | null;
   created_at: string;
   ams_label?: string | null;  // User-defined friendly name for the AMS unit
   printer_model?: string | null;  // names a rack printer's external inputs "Ext-n" (utils/trayIds)
@@ -302,12 +304,14 @@ export interface UpdateStatus {
 }
 
 // Maintenance types
+export type MaintenanceIntervalType = 'hours' | 'days' | 'prints';
+
 export interface MaintenanceType {
   id: number;
   name: string;
   description: string | null;
   default_interval_hours: number;
-  interval_type: 'hours' | 'days';  // "hours" = print hours, "days" = calendar days
+  interval_type: MaintenanceIntervalType;
   icon: string | null;
   wiki_url: string | null;  // Documentation link
   is_system: boolean;
@@ -318,7 +322,7 @@ export interface MaintenanceTypeCreate {
   name: string;
   description?: string | null;
   default_interval_hours?: number;
-  interval_type?: 'hours' | 'days';
+  interval_type?: MaintenanceIntervalType;
   icon?: string | null;
   wiki_url?: string | null;
 }
@@ -330,16 +334,19 @@ export interface MaintenanceStatus {
   printer_model: string | null;
   maintenance_type_id: number;
   maintenance_type_name: string;
+  maintenance_type_is_system?: boolean;
   maintenance_type_icon: string | null;
   maintenance_type_wiki_url: string | null;  // Custom wiki URL from type
   enabled: boolean;
-  interval_hours: number;  // For hours type: print hours; for days type: number of days
-  interval_type: 'hours' | 'days';
+  interval_hours: number;  // Threshold value in the configured interval unit
+  interval_type: MaintenanceIntervalType;
   current_hours: number;
   hours_since_maintenance: number;
   hours_until_due: number;
   days_since_maintenance: number | null;  // For days type
   days_until_due: number | null;  // For days type
+  prints_since_maintenance?: number | null;
+  prints_until_due?: number | null;
   is_due: boolean;
   is_warning: boolean;
   last_performed_at: string | null;
@@ -361,6 +368,16 @@ export interface MaintenanceHistory {
   performed_at: string;
   hours_at_maintenance: number;
   notes: string | null;
+  performed_by?: string | null;
+  printer_name_at_reset?: string | null;
+  task_name_at_reset?: string | null;
+}
+
+export interface PrinterMaintenanceHistory extends MaintenanceHistory {
+  printer_id: number;
+  printer_name: string;
+  maintenance_type_name: string;
+  maintenance_type_is_system: boolean;
 }
 
 export interface MaintenanceSummary {

@@ -2,15 +2,71 @@
 
 import logging
 from datetime import datetime, timezone
+from typing import cast
 
 from sqlalchemy import select, update
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.models.print_queue import PrintQueueItem
+from backend.app.models.printer import Printer
 from backend.app.services.notification_service import notification_service
 
 logger = logging.getLogger(__name__)
 MODEL_GATE_WAIT_REASON = "The last print failed on every free matching printer"
+
+
+async def inactive_pinned_printer_ids(db: AsyncSession, items: list[PrintQueueItem]) -> set[int]:
+    pinned_ids = {item.printer_id for item in items if item.printer_id is not None}
+    if not pinned_ids:
+        return set()
+    return set(await db.scalars(select(Printer.id).where(Printer.id.in_(pinned_ids), Printer.is_active.is_(False))))
+
+
+async def mark_printing_for_dispatch(
+    db: AsyncSession, item: PrintQueueItem, color_substitutions: str | None
+) -> datetime | None:
+    """Persist before MQTT only while this job and printer remain dispatchable."""
+    started_at = datetime.now(timezone.utc)
+    result = await db.execute(
+        update(PrintQueueItem)
+        .where(PrintQueueItem.id == item.id)
+        .where(PrintQueueItem.status == "pending", PrintQueueItem.manual_start == item.manual_start)
+        .where(
+            PrintQueueItem.printer_id == item.printer_id,
+            select(Printer.id).where(Printer.id == PrintQueueItem.printer_id, Printer.is_active.is_(True)).exists(),
+        )
+        .values(status="printing", started_at=started_at, color_substitutions=color_substitutions)
+    )
+    await db.commit()
+    return started_at if cast(CursorResult, result).rowcount else None
+
+
+async def discard_aborted_upload(printer, item, remote_path, ftp_timeout, toast_uid, reason, delete_file, send_failed):
+    """Clean up the upload after a late gate or cancellation."""
+    try:
+        await delete_file(
+            printer.ip_address,
+            printer.access_code,
+            remote_path,
+            socket_timeout=ftp_timeout,
+            printer_model=printer.model,
+        )
+    except Exception as cleanup_err:
+        logger.debug(
+            "Queue item %s: best-effort cleanup of uploaded file failed: %s",
+            item.id,
+            cleanup_err,
+        )
+    try:
+        await send_failed(
+            user_id=toast_uid,
+            queue_item_id=item.id,
+            printer_id=item.printer_id,
+            reason=reason,
+        )
+    except Exception:
+        pass
 
 
 async def fail_dispatch(db: AsyncSession, item: PrintQueueItem, message: str) -> bool:
@@ -35,12 +91,13 @@ async def fail_dispatch(db: AsyncSession, item: PrintQueueItem, message: str) ->
     return True
 
 
-async def defer_dispatch(db: AsyncSession, item: PrintQueueItem) -> None:
+async def defer_dispatch(db: AsyncSession, item: PrintQueueItem, *, filament_hold: str | None = None) -> None:
     """Return an unstarted printing item to pending, preserving cancellations."""
+    hold = {"manual_start": True, "waiting_reason": filament_hold} if filament_hold is not None else {}
     await db.execute(
         update(PrintQueueItem)
         .where(PrintQueueItem.id == item.id, PrintQueueItem.status == "printing")
-        .values(status="pending", started_at=None, color_substitutions=None)
+        .values(status="pending", started_at=None, color_substitutions=None, **hold)
         .execution_options(synchronize_session=False)
     )
     await db.commit()
@@ -58,6 +115,7 @@ DISPATCH_INPUTS = (
     "target_model",
     "target_location",
     "manual_start",
+    "manual_start_approved",
     "scheduled_time",
     "nozzle_mapping",
     "archive_id",

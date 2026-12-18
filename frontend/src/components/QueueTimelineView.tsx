@@ -1,24 +1,25 @@
-import { useState, useMemo, useEffect, useRef } from 'react';
+import { useState, useMemo, useEffect, useLayoutEffect, useRef } from 'react';
 import { ChevronLeft, ChevronRight, Clock, Layers, Printer as PrinterIcon } from 'lucide-react';
-import { formatDuration, parseUTCDate } from '../utils/date';
+import { formatDuration, formatDurationFromHours, parseUTCDate } from '../utils/date';
 import type { PrintQueueItem, Printer } from '../api/client';
 import { queueItemThumbnailUrl } from '../utils/queueItemThumbnail';
 import { Button } from './Button';
+import { NativeSelect } from './ui/NativeSelect';
 
-/** Gantt-style 24h-rolling timeline. One horizontal swimlane per printer
+/** Zoomable Gantt-style rolling timeline. One horizontal swimlane per printer
  *  (plus one per active target_model and one for unassigned items). Each
  *  pending or printing job is rendered as a colored bar positioned by its
  *  predicted start time, width = predicted duration. A vertical NOW line
  *  marks current time. Hover a bar for details, click to edit/stop. */
 
 const HOUR_MS = 60 * 60 * 1000;
-const RANGE_HOURS = 24;
-const RANGE_MS = RANGE_HOURS * HOUR_MS;
+const RANGE_HOURS = [2, 6, 12, 24] as const;
 // Minimum bar width — short prints (a few minutes) would otherwise render as
 // 1-2px slivers and be unclickable. 32px keeps them at thumb size.
 const MIN_BAR_PX = 32;
 // Lane height for the bar row + label.
 const LANE_BAR_HEIGHT_PX = 40;
+const BAR_ROW_STEP_PX = LANE_BAR_HEIGHT_PX + 4;
 
 interface ScheduleEvent {
   item: PrintQueueItem;
@@ -45,8 +46,26 @@ interface LaneDescriptor {
   targetModel: string | null;
 }
 
-function formatHour(date: Date): string {
-  return date.toLocaleTimeString(undefined, { hour: 'numeric' });
+function placeBars(events: ScheduleEvent[], start: number, end: number, trackWidth: number) {
+  const scale = trackWidth / (end - start);
+  const rowEnds: number[] = [];
+  if (!trackWidth) return { bars: [], rows: 1 };
+
+  const bars = [...events]
+    .sort((a, b) => a.estimatedStart.getTime() - b.estimatedStart.getTime())
+    .flatMap((event) => {
+      const first = Math.max(start, event.estimatedStart.getTime());
+      const last = Math.min(end, event.estimatedEnd.getTime());
+      if (last <= first) return [];
+      const width = Math.min(trackWidth, Math.max(MIN_BAR_PX, (last - first) * scale));
+      const left = Math.min((first - start) * scale, trackWidth - width);
+      const freeRow = rowEnds.findIndex((previousEnd) => previousEnd <= left);
+      const row = freeRow < 0 ? rowEnds.length : freeRow;
+      rowEnds[row] = left + width;
+      return [{ event, left, width, row }];
+    });
+
+  return { bars, rows: Math.max(1, rowEnds.length) };
 }
 
 function formatTooltipTime(date: Date): string {
@@ -67,18 +86,15 @@ export function QueueTimelineView({
     return () => clearInterval(interval);
   }, []);
 
-  // User can shift the window forward/back in 12h steps. Default = current
-  // time, so the timeline reads "next 24h from now."
+  const [rangeHours, setRangeHours] = useState<number>(24);
   const [windowOffsetMs, setWindowOffsetMs] = useState(0);
-
-  // Round the window start down to the previous full hour so the axis ticks
-  // land on whole hours.
-  const rangeStartMs = useMemo(() => {
-    const target = now.getTime() + windowOffsetMs;
-    return Math.floor(target / HOUR_MS) * HOUR_MS;
-  }, [now, windowOffsetMs]);
-  const rangeEndMs = rangeStartMs + RANGE_MS;
+  const rangeMs = rangeHours * HOUR_MS;
+  const tickMs = rangeMs / 12;
+  const startStepMs = Math.min(HOUR_MS, tickMs);
+  const stepMs = rangeMs / 2;
   const nowMs = now.getTime();
+  const rangeStartMs = Math.floor((nowMs + windowOffsetMs) / startStepMs) * startStepMs;
+  const rangeEndMs = rangeStartMs + rangeMs;
 
   // Build schedule events. Only committed schedules are rendered:
   //  • currently printing → always
@@ -227,18 +243,21 @@ export function QueueTimelineView({
 
   const hourTicks = useMemo(() => {
     const ticks: { ms: number; pct: number; label: string }[] = [];
-    for (let h = 0; h <= RANGE_HOURS; h += 2) {
-      const ms = rangeStartMs + h * HOUR_MS;
+    for (let offset = 0; offset < rangeMs; offset += tickMs) {
+      const ms = rangeStartMs + offset;
       ticks.push({
         ms,
-        pct: (h / RANGE_HOURS) * 100,
-        label: formatHour(new Date(ms)),
+        pct: (offset / rangeMs) * 100,
+        label: new Date(ms).toLocaleTimeString(undefined, {
+          hour: 'numeric',
+          minute: tickMs < HOUR_MS ? '2-digit' : undefined,
+        }),
       });
     }
     return ticks;
-  }, [rangeStartMs]);
+  }, [rangeStartMs, rangeMs, tickMs]);
 
-  const nowPct = ((nowMs - rangeStartMs) / RANGE_MS) * 100;
+  const nowPct = ((nowMs - rangeStartMs) / rangeMs) * 100;
   const nowInView = nowPct >= 0 && nowPct <= 100;
 
   // Aggregated "all done by" across the entire (un-windowed) event set.
@@ -248,19 +267,31 @@ export function QueueTimelineView({
     return latest > 0 ? new Date(latest) : null;
   }, [events]);
 
-  const trackRef = useRef<HTMLDivElement | null>(null);
+  const axis = useRef<HTMLDivElement | null>(null);
+  const [trackWidth, setTrackWidth] = useState(0);
+  const hasLanes = lanes.length > 0;
+  const tickLabelStep = Math.ceil(12 * 58 / Math.max(58, trackWidth));
+  useLayoutEffect(() => {
+    const track = axis.current;
+    if (!hasLanes || !track) return;
+    const measure = () => setTrackWidth(track.clientWidth);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(track);
+    return () => observer.disconnect();
+  }, [hasLanes]);
 
   return (
     <div>
       {/* Window controls */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => setWindowOffsetMs((v) => v - 12 * HOUR_MS)}
+            onClick={() => setWindowOffsetMs((v) => v - stepMs)}
             className="p-1.5"
-            title={t('queue.timeline.window.back12h')}
+            title={t('queue.timeline.window.back', { duration: formatDurationFromHours(rangeHours / 2) })}
           >
             <ChevronLeft className="w-4 h-4" />
           </Button>
@@ -278,9 +309,9 @@ export function QueueTimelineView({
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => setWindowOffsetMs((v) => v + 12 * HOUR_MS)}
+            onClick={() => setWindowOffsetMs((v) => v + stepMs)}
             className="p-1.5"
-            title={t('queue.timeline.window.forward12h')}
+            title={t('queue.timeline.window.forward', { duration: formatDurationFromHours(rangeHours / 2) })}
           >
             <ChevronRight className="w-4 h-4" />
           </Button>
@@ -294,6 +325,21 @@ export function QueueTimelineView({
               {t('queue.timeline.window.now')}
             </Button>
           )}
+          <label className="flex items-center gap-2 text-sm text-bambu-gray">
+            {t('queue.timeline.window.range')}
+            <NativeSelect
+              value={rangeHours}
+              onChange={(event) => {
+                setRangeHours(Number(event.target.value));
+                setWindowOffsetMs(0);
+              }}
+              className="min-h-11 rounded-lg border border-bambu-dark-tertiary bg-bambu-dark px-2 text-white focus-visible:outline-bambu-green"
+            >
+              {RANGE_HOURS.map((hours) => (
+                <option key={hours} value={hours}>{formatDurationFromHours(hours)}</option>
+              ))}
+            </NativeSelect>
+          </label>
         </div>
         {allDoneBy && (
           <span className="text-xs text-bambu-gray flex items-center gap-1.5">
@@ -331,8 +377,8 @@ export function QueueTimelineView({
             <div className="w-32 sm:w-40 shrink-0 px-3 py-2 text-xs font-medium text-bambu-gray border-r border-bambu-dark-tertiary">
               {t('queue.timeline.printerColumnHeader')}
             </div>
-            <div className="relative flex-1 h-9">
-              {hourTicks.map((tick) => (
+            <div ref={axis} className="relative min-w-0 flex-1 h-9">
+              {hourTicks.filter((_, index) => index % tickLabelStep === 0).map((tick) => (
                 <div
                   key={tick.ms}
                   className="absolute top-0 bottom-0 border-l border-bambu-dark-tertiary/40 text-[10px] sm:text-xs text-bambu-gray pl-1 flex items-center"
@@ -345,9 +391,9 @@ export function QueueTimelineView({
           </div>
 
           {/* Lanes */}
-          <div ref={trackRef} className="relative">
+          <div className="relative">
             {lanes.map((lane) => {
-              const laneEvents = eventsByLane.get(lane.key) ?? [];
+              const { bars, rows } = placeBars(eventsByLane.get(lane.key) ?? [], rangeStartMs, rangeEndMs, trackWidth);
               return (
                 <div key={lane.key} className="flex border-b border-bambu-dark-tertiary/40 last:border-b-0">
                   <div className="w-32 sm:w-40 shrink-0 px-3 py-3 border-r border-bambu-dark-tertiary flex items-center gap-2">
@@ -361,8 +407,8 @@ export function QueueTimelineView({
                     <span className="text-sm text-white truncate">{lane.label}</span>
                   </div>
                   <div
-                    className="relative flex-1"
-                    style={{ height: LANE_BAR_HEIGHT_PX + 16 }}
+                    className="relative min-w-0 flex-1"
+                    style={{ height: rows * BAR_ROW_STEP_PX + 12 }}
                   >
                     {/* Hour grid lines */}
                     {hourTicks.map((tick) => (
@@ -385,13 +431,7 @@ export function QueueTimelineView({
                     />
 
                     {/* Job bars */}
-                    {laneEvents.map((ev) => {
-                      // Clip to the visible window.
-                      const startMs = Math.max(rangeStartMs, ev.estimatedStart.getTime());
-                      const endMs = Math.min(rangeEndMs, ev.estimatedEnd.getTime());
-                      if (endMs <= rangeStartMs || startMs >= rangeEndMs) return null;
-                      const leftPct = ((startMs - rangeStartMs) / RANGE_MS) * 100;
-                      const widthPct = ((endMs - startMs) / RANGE_MS) * 100;
+                    {bars.map(({ event: ev, left, width, row }) => {
                       const displayName = ev.item.archive_name
                         || ev.item.library_file_name
                         || `#${ev.item.id}`;
@@ -410,7 +450,8 @@ export function QueueTimelineView({
                           key={ev.item.id}
                           onClick={() => onItemClick(ev.item)}
                           title={tooltipParts}
-                          className={`absolute rounded-md transition-all hover:brightness-110 hover:z-10 overflow-hidden flex items-center gap-1.5 px-1.5 text-left ${
+                          aria-label={displayName}
+                          className={`absolute rounded-md transition-all hover:brightness-110 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-bambu-green overflow-hidden flex items-center gap-1.5 px-1.5 text-left ${
                             isPrinting
                               ? 'bg-blue-500/30 border border-blue-400/60'
                               : isBatched
@@ -418,9 +459,9 @@ export function QueueTimelineView({
                                 : 'bg-bambu-green/20 border border-bambu-green/40'
                           }`}
                           style={{
-                            left: `${leftPct}%`,
-                            width: `max(${MIN_BAR_PX}px, ${widthPct}%)`,
-                            top: 8,
+                            left,
+                            width,
+                            top: 8 + row * BAR_ROW_STEP_PX,
                             height: LANE_BAR_HEIGHT_PX,
                           }}
                         >

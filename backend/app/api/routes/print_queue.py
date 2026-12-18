@@ -20,6 +20,9 @@ from backend.app.api.queue_validation import (
 )
 from backend.app.api.routes.library_variants import normalize_model_name, resolve_variant_model
 from backend.app.api.routes.print_queue_batches import ensure_batch_in_scope, router as batch_router
+from backend.app.api.routes.queue_copy import router as queue_copy_router
+from backend.app.api.routes.queue_preheat import router as queue_preheat_router
+from backend.app.api.routes.queue_raw_gcode import enrich_raw_gcode_phases, router as raw_gcode_router
 from backend.app.core.auth import (
     OwnershipAccess,
     RequirePermissionIfAuthEnabled,
@@ -64,22 +67,33 @@ from backend.app.services.archive_plate_estimates import queue_source_estimate
 from backend.app.services.batch_sequence import WAITING_PREFIX, next_batch_position
 from backend.app.services.filament_deficit import compute_deficit_for_queue_item
 from backend.app.services.filament_requirements import overrides_for_plate
+from backend.app.services.preheat_display import preheat_for_queue_item
 from backend.app.services.print_batch import (
     delete_or_retain_queue_item,
     refresh_batches_after,
     reopen_batch_for_add,
 )
 from backend.app.services.print_defaults import default_print_options
+from backend.app.services.provider_dispatch_state import cancel_pending_raw_item
 from backend.app.services.queue_announcements import announce_queue_jobs_added
 from backend.app.services.queue_failure_gate import resume_model, resume_printers
 from backend.app.services.queue_item_printer import PRINTER_RESOLVED_DEFAULTS
 from backend.app.services.queue_item_updates import apply_bulk_queue_updates
+from backend.app.services.queue_material_policy import (
+    material_allowlist,
+    require_manual_start_materials,
+    require_queue_materials,
+)
+from backend.app.services.queue_model_candidates import queue_models_match
 from backend.app.services.queue_position import lock_queue_positions, reorder_queue_positions
 from backend.app.services.queue_source_metadata import (
     active_printer_model,
     printed_plate_of_multi_plate_file,
+    resolve_queue_source_path,
     saved_slicer_ams_mapping,
 )
+from backend.app.services.queue_spool_selection import require_queue_spool_selection
+from backend.app.services.queue_upload_refusal import asks_nothing_new
 from backend.app.utils.local_time import to_naive_utc
 from backend.app.utils.printer_models import is_gcode_compatible
 from backend.app.utils.safe_path import safe_join_under
@@ -87,17 +101,29 @@ from backend.app.utils.threemf_tools import (
     extract_bed_type_from_3mf,
     extract_print_time_from_3mf,
     inspect_3mf_gcode,
+    slice_filament_is_used,
 )
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/queue", tags=["queue"])
 router.include_router(batch_router)
+router.include_router(queue_copy_router)
+router.include_router(queue_preheat_router)
+router.include_router(raw_gcode_router)
 
 
 def _ensure_queue_printer_access(user: User | None, item: PrintQueueItem) -> None:
     if not user_can_access_printer(user, item.printer_id):
         raise HTTPException(404, "Queue item not found")
+
+
+def _queue_json_list(value: str | None) -> list | None:
+    try:
+        data = json.loads(value) if value else None
+    except json.JSONDecodeError:
+        return None
+    return data if isinstance(data, list) else None
 
 
 def _variant_summaries(item: PrintQueueItem) -> list[QueueVariantSummary]:
@@ -114,6 +140,9 @@ def _variant_summaries(item: PrintQueueItem) -> list[QueueVariantSummary]:
             filename=v.library_file.filename if v.library_file else "",
             target_model=v.target_model,
             position=v.position,
+            plate_id=v.plate_id,
+            required_filament_types=_queue_json_list(v.required_filament_types),
+            filament_overrides=_queue_json_list(v.filament_overrides),
         )
         for v in item.variants
     ]
@@ -159,11 +188,10 @@ def _extract_filament_types_from_3mf(file_path: Path, plate_id: int | None = Non
                                 used_grams = float(used_g)
                             except (ValueError, TypeError):
                                 used_grams = 0
-                            if used_grams > 0 and filament_type:
+                            if slice_filament_is_used(filament_elem, used_grams) and filament_type:
                                 types.add(filament_type)
                         break
             else:
-                # No plate_id specified - extract all filaments with used_g > 0
                 for filament_elem in root.findall(".//filament"):
                     filament_type = filament_elem.get("type", "")
                     used_g = filament_elem.get("used_g", "0")
@@ -171,7 +199,7 @@ def _extract_filament_types_from_3mf(file_path: Path, plate_id: int | None = Non
                         used_grams = float(used_g)
                     except (ValueError, TypeError):
                         used_grams = 0
-                    if used_grams > 0 and filament_type:
+                    if slice_filament_is_used(filament_elem, used_grams) and filament_type:
                         types.add(filament_type)
 
     except Exception as e:
@@ -180,26 +208,8 @@ def _extract_filament_types_from_3mf(file_path: Path, plate_id: int | None = Non
     return sorted(types)
 
 
-# Local alias kept so existing call sites stay compact; the implementation lives
-# in utils/threemf_tools.py so the notification path (main.py) can reuse it
-# without importing from a routes module (#1785).
+# Keep queue and notification estimates on the shared 3MF parser.
 _extract_print_time_from_3mf = extract_print_time_from_3mf
-
-
-async def _resolve_source_path(db: AsyncSession, item: PrintQueueItem) -> Path | None:
-    """Resolve an existing queue item's source 3MF on disk, or None."""
-    if item.archive_id:
-        result = await db.execute(select(PrintArchive).where(PrintArchive.id == item.archive_id))
-        archive = result.scalar_one_or_none()
-        if archive:
-            return settings.base_dir / archive.file_path
-    if item.library_file_id:
-        result = await db.execute(LibraryFile.active().where(LibraryFile.id == item.library_file_id))
-        library_file = result.scalar_one_or_none()
-        if library_file:
-            lib_path = Path(library_file.file_path)
-            return lib_path if lib_path.is_absolute() else settings.base_dir / library_file.file_path
-    return None
 
 
 def _source_sliced_for(archive: PrintArchive | None, library_file: LibraryFile | None) -> str | None:
@@ -216,38 +226,16 @@ _COLOR_SUBSTITUTIONS = TypeAdapter(list[ColorSubstitution])
 
 def _enrich_response(item: PrintQueueItem, shortest_first: bool | None = None) -> PrintQueueItemResponse:
     """Add nested archive/printer/library_file info to response."""
-    # Parse ams_mapping from JSON string BEFORE model_validate
-    ams_mapping_parsed = None
-    if item.ams_mapping:
-        try:
-            ams_mapping_parsed = json.loads(item.ams_mapping)
-        except json.JSONDecodeError:
-            ams_mapping_parsed = None
+    ams_mapping_parsed = _queue_json_list(item.ams_mapping)
+    required_filament_types_parsed = _queue_json_list(item.required_filament_types)
+    filament_overrides_parsed = _queue_json_list(item.filament_overrides)
 
-    # Parse required_filament_types from JSON string
-    required_filament_types_parsed = None
-    if item.required_filament_types:
-        try:
-            required_filament_types_parsed = json.loads(item.required_filament_types)
-        except json.JSONDecodeError:
-            required_filament_types_parsed = None
-
-    # Parse filament_overrides from JSON string
-    filament_overrides_parsed = None
-    if item.filament_overrides:
-        try:
-            filament_overrides_parsed = json.loads(item.filament_overrides)
-        except json.JSONDecodeError:
-            filament_overrides_parsed = None
-
-    # Parse the opaque H2C rack slicer-pick JSON retained from project_file (#1780).
     nozzle_mapping_parsed = None
     if item.nozzle_mapping:
         try:
             nozzle_mapping_parsed = json.loads(item.nozzle_mapping)
         except json.JSONDecodeError:
             nozzle_mapping_parsed = None
-
     nozzles_info_parsed = None
     if item.nozzles_info:
         try:
@@ -261,16 +249,17 @@ def _enrich_response(item: PrintQueueItem, shortest_first: bool | None = None) -
             color_substitutions = _COLOR_SUBSTITUTIONS.validate_json(item.color_substitutions)
         except ValidationError:
             pass
-
-    # Create response with parsed ams_mapping
     item_dict = {
         "id": item.id,
         "printer_id": item.printer_id,
+        "raw_gcode_staged": item.raw_gcode_binding is not None,
         "target_model": item.target_model,
         "target_location": item.target_location,
         "required_filament_types": required_filament_types_parsed,
         "filament_overrides": filament_overrides_parsed,
         "waiting_reason": item.waiting_reason,
+        "queue_preheat": preheat_for_queue_item(item.id),
+        "wait_requires_attention": bool(item.waiting_reason and not asks_nothing_new(item.waiting_reason)),
         "archive_id": item.archive_id,
         "library_file_id": item.library_file_id,
         "position": item.position,
@@ -376,7 +365,9 @@ def _enrich_response(item: PrintQueueItem, shortest_first: bool | None = None) -
                 plate_bed = extract_bed_type_from_3mf(library_file_path, item.plate_id)
                 if plate_bed:
                     response.bed_type = plate_bed
-    if item.printer:
+    if item.raw_gcode_binding:
+        response.printer_name = item.raw_gcode_binding["printer_name"]
+    elif item.printer:
         response.printer_name = item.printer.name
     return response
 
@@ -437,6 +428,7 @@ async def enrich_queue_items(
                 ) or predecessor.library_file.filename
             for response in waiting[(batch_id, position)]:
                 response.batch_predecessor_name = name
+    await enrich_raw_gcode_phases(db, items, responses)
     return responses
 
 
@@ -478,14 +470,18 @@ async def list_queue(
                         PrintQueueItem.printer_id == printer_id,
                         and_(
                             PrintQueueItem.printer_id.is_(None),
-                            func.lower(PrintQueueItem.target_model) == effective_model.lower(),
+                            queue_models_match([effective_model]),
                         ),
                     )
                 )
             else:
                 query = query.where(PrintQueueItem.printer_id == printer_id)
     elif target_model:
-        query = query.where(func.lower(PrintQueueItem.target_model) == target_model.lower())
+        matches = queue_models_match([target_model])
+        assigned = and_(
+            PrintQueueItem.printer_id.is_not(None), func.lower(PrintQueueItem.target_model) == target_model.lower()
+        )
+        query = query.where(or_(and_(PrintQueueItem.printer_id.is_(None), matches), assigned))
     if status:
         query = query.where(PrintQueueItem.status.in_([value.strip() for value in status.split(",") if value.strip()]))
 
@@ -499,6 +495,8 @@ def _print_source_path(stored_path: str) -> Path:
 
 
 def _ensure_sliced_3mf(file_path: Path, filename: str) -> None:
+    if filename.lower().endswith(".gcode") or file_path.suffix.lower() == ".gcode":
+        raise HTTPException(400, "Raw G-code requires a compatible beta dispatch path.")
     if (filename.lower().endswith(".3mf") or file_path.suffix.lower() == ".3mf") and (
         inspect_3mf_gcode(file_path) is False
     ):
@@ -690,18 +688,14 @@ async def create_queue_items(
             raise HTTPException(400, "Printer not found")
         assigned_printer_model = assigned_printer.model
 
-    # Cross-model validation has already found an active candidate.
     if target_model_norm and not data.variants:
         target_model_norm = await require_active_model(db, target_model_norm, visibility.printer_ids)
 
-    # Validate archive exists (if provided) and get it for filament extraction
     archive = await require_archive_source(db, archive_id, visibility) if archive_id else None
     library_file = None
     if library_file_id:
         library_file = await require_library_source(db, library_file_id, visibility)
-        # Bambu SD card is FAT32/exFAT — illegal filename chars would 553 at
-        # FTP upload time (#1540). Reject at queue time so the user gets the
-        # actionable error before waiting in queue.
+        # Reject filenames the printer cannot store before adding the job (#1540).
         from backend.app.utils.filename import InvalidFilenameError, validate_print_filename
 
         try:
@@ -717,10 +711,8 @@ async def create_queue_items(
             f"File was sliced for {sliced_for_model} and cannot be dispatched to {target_hardware_model} printers",
         )
 
-    # Extract filament types for model-based assignment (used by scheduler for validation)
     required_filament_types = None
     file_path = None
-    # Both concrete-printer and model jobs need the source for plate filtering.
     source = archive or library_file
     if source:
         file_path = _print_source_path(source.file_path)
@@ -734,27 +726,33 @@ async def create_queue_items(
                 required_filament_types = json.dumps(filament_types)
                 logger.info("Extracted filament types for model-based queue: %s", filament_types)
 
-    # If filament overrides are provided, update required_filament_types to match override types
     filament_overrides_json = None
     if data.filament_overrides:
         plate_overrides = overrides_for_plate(data.filament_overrides, file_path, plate_id)
         if plate_overrides:
             filament_overrides_json = json.dumps(plate_overrides)
-            # Update required_filament_types from overrides so scheduler validates against overridden types
             override_types = sorted({o["type"] for o in plate_overrides if "type" in o})
             if override_types:
-                # Merge with existing types (overrides may only cover some slots)
                 existing_types = set(json.loads(required_filament_types)) if required_filament_types else set()
-                # Replace types for overridden slots, keep others
                 all_types = existing_types | set(override_types)
                 required_filament_types = json.dumps(sorted(all_types))
 
-    # Validate quantity
+    allowed = await material_allowlist(db, current_user.id if current_user else None)
+    await require_queue_materials(allowed, file_path, plate_id, _queue_json_list(filament_overrides_json))
+    await require_queue_spool_selection(
+        db,
+        current_user,
+        data.filament_overrides,
+        supported=bool(target_model_norm and not variant_specs and data.use_ams and access.api_key is None),
+    )
+    for spec, variant_file, _model in variant_specs:
+        await require_queue_spool_selection(db, current_user, spec.filament_overrides, supported=False)
+        await require_queue_materials(
+            allowed, _print_source_path(variant_file.file_path), spec.plate_id, spec.filament_overrides
+        )
     quantity = max(1, data.quantity)
 
-    # Validate batch_id if provided. Client passes batch_id when adding items
-    # into a pre-created batch (multi-plate auto-batch or "Group as batch" flow).
-    # 404 keeps the existing-id leak surface low.
+    # Validate the batch and keep inaccessible batch IDs indistinguishable from missing IDs.
     batch = None
     batch_id = None
     if data.batch_id is not None:
@@ -1002,6 +1000,8 @@ async def get_queue_item(
         raise HTTPException(404, "Queue item not found")
     if not user_can_access_printer(current_user, item.printer_id):
         raise HTTPException(404, "Queue item not found")
+    if item.raw_gcode_binding:
+        return (await enrich_queue_items(db, [item]))[0]
     return _enrich_response(item)
 
 
@@ -1038,6 +1038,8 @@ async def update_queue_item(
             raise HTTPException(403, "You can only update your own queue items")
     _ensure_queue_printer_access(user, item)
 
+    if item.raw_gcode_binding is not None:
+        raise HTTPException(409, "Select a new source and attest the target to change the raw G-code binding.")
     if item.status != "pending":
         raise HTTPException(400, "Can only update pending items")
 
@@ -1120,23 +1122,26 @@ async def update_queue_item(
     if new_target_model and not new_printer_id:
         update_data["ams_mapping"] = None
 
-    # Serialize ams_mapping to JSON for TEXT column storage
     if "ams_mapping" in update_data:
         update_data["ams_mapping"] = json.dumps(update_data["ams_mapping"]) if update_data["ams_mapping"] else None
 
-    # Serialize filament_overrides to JSON for TEXT column storage
     if "filament_overrides" in update_data:
         overrides = update_data["filament_overrides"]
+        await require_queue_spool_selection(
+            db,
+            user,
+            overrides,
+            supported=bool(new_target_model and not item.variants and update_data.get("use_ams", item.use_ams)),
+        )
         if overrides:
             overrides = overrides_for_plate(
                 overrides,
-                await _resolve_source_path(db, item),
+                await resolve_queue_source_path(db, item),
                 update_data.get("plate_id", item.plate_id),
             )
         update_data["filament_overrides"] = json.dumps(overrides) if overrides else None
 
-    # Serialize H2C rack-swap nozzle pick (#1780) to JSON for TEXT column
-    # storage; same Text-as-opaque-blob convention as ams_mapping above.
+    # Serialize the H2C rack choice for storage.
     if "nozzle_mapping" in update_data:
         update_data["nozzle_mapping"] = (
             json.dumps(update_data["nozzle_mapping"]) if update_data["nozzle_mapping"] else None
@@ -1148,6 +1153,17 @@ async def update_queue_item(
         update_data["print_time_seconds"], _ = queue_source_estimate(
             archive, library_file, update_data["plate_id"], settings.base_dir
         )
+
+    if {"plate_id", "filament_overrides"} & update_data.keys():
+        allowed = await material_allowlist(db, item.created_by_id)
+        if allowed is not None:
+            overrides = _queue_json_list(update_data.get("filament_overrides", item.filament_overrides))
+            await require_queue_materials(
+                allowed,
+                await resolve_queue_source_path(db, item),
+                update_data.get("plate_id", item.plate_id),
+                overrides,
+            )
 
     if update_data:
         conditions = [
@@ -1203,6 +1219,10 @@ async def delete_queue_item(
 
     if item.status == "printing":
         raise HTTPException(400, "Cannot delete item that is currently printing")
+    if item.raw_gcode_binding is not None and item.status == "pending":
+        if not await cancel_pending_raw_item(db, item.id):
+            raise HTTPException(409, "The raw G-code start is already in progress or requires reconciliation.")
+        await db.refresh(item)
 
     removal = await delete_or_retain_queue_item(db, item)
 
@@ -1294,6 +1314,11 @@ async def cancel_queue_item(
     if item.status not in ("pending",):
         raise HTTPException(400, f"Cannot cancel item with status '{item.status}'")
 
+    if item.raw_gcode_binding is not None:
+        if not await cancel_pending_raw_item(db, item.id):
+            raise HTTPException(409, "The raw G-code start is already in progress or requires reconciliation.")
+        return {"message": "Queue item cancelled"}
+
     item.status = "cancelled"
     item.completed_at = datetime.now(timezone.utc)
     await db.commit()
@@ -1342,6 +1367,8 @@ async def stop_queue_item(
             raise HTTPException(403, "You can only stop your own queue items")
     _ensure_queue_printer_access(user, item)
 
+    if item.raw_gcode_binding is not None:
+        raise HTTPException(409, "Device controls for this raw G-code job require its verified provider attempt.")
     if item.status != "printing":
         raise HTTPException(400, f"Can only stop items that are printing, current status: '{item.status}'")
 
@@ -1446,21 +1473,17 @@ async def start_queue_item(
     if not item:
         raise HTTPException(404, "Queue item not found")
 
-    # Ownership check — softer than /cancel because /start is the entry point
-    # for #1670's VP-import flow: an unowned item is claimable by the first
-    # _OWN holder who clicks ▶, and the route below credits them as owner.
-    # An item with a DIFFERENT owner → 403.
     if not can_modify_all and user is not None:
         if item.created_by_id is not None and item.created_by_id != user.id:
             raise HTTPException(403, "You can only start your own queue items")
     _ensure_queue_printer_access(user, item)
 
+    if item.raw_gcode_binding is not None:
+        raise HTTPException(409, "The raw G-code queue cannot start via the legacy dispatch route.")
     if item.status != "pending":
         raise HTTPException(400, f"Can only start pending items, current status: '{item.status}'")
 
-    # Live deficit check — re-evaluated against current spool state, so a
-    # spool swap between scheduler flagging and the user clicking ▶ clears
-    # the block automatically.
+    await require_manual_start_materials(db, item, user.id if user else None, _queue_json_list(item.filament_overrides))
     if not skip_filament_check:
         deficit = await compute_deficit_for_queue_item(db, item)
         if deficit:
@@ -1474,7 +1497,7 @@ async def start_queue_item(
 
         await check_missing_start_filament(db, item)
 
-    # Print Anyway / no deficit: clear the flags and let the scheduler dispatch.
+    item.manual_start_approved = True
     item.manual_start = False
     item.filament_short = False
     # Persist the user's "Print Anyway" decision so the scheduler does not
@@ -1483,7 +1506,6 @@ async def start_queue_item(
     # "scheduler re-blocked on same deficit" forever.
     if skip_filament_check:
         item.skip_filament_check = True
-    # Credit the clicker as the item's owner when no prior owner is set —
     # VP-uploaded queue items arrive over FTP unattributed, so without this
     # the print log's User column stays blank even when auth is on
     # (#1670). An item that already has a creator (UI-added queue items)

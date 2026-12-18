@@ -64,7 +64,24 @@ CSV_COLUMNS = [
     "tag_uid",
     "tray_uuid",
     "tag_type",
+    "core_weight",
+    "slicer_filament",
+    "slicer_filament_name",
+    "data_origin",
+    "weight_locked",
+    "weight_used_baseline",
+    "last_scale_weight",
+    "last_weighed_at",
+    "last_dried_at",
+    "last_dried_temp",
+    "last_dried_hours",
+    "encode_time",
+    "added_full",
 ]
+
+# These describe the source inventory. The target generates its own IDs,
+# relationships and lifecycle timestamps.
+_EXPORT_ONLY_COLUMNS = ("id", "core_weight_catalog_id", "location_id", "stock_checked_at", "created_at", "updated_at")
 
 # Upload ceiling for the import endpoint. A spool inventory CSV is a few KB
 # even with thousands of rows; 5 MB is a generous cap that still refuses an
@@ -79,8 +96,19 @@ _FORMULA_INJECTION_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 # Columns whose CSV cell must be coerced to a number before SpoolCreate sees it.
 # DictReader hands us strings; SpoolCreate wants int/float. Empty cell → omit
 # the field (falls back to the schema default / None).
-_INT_COLUMNS = {"label_weight", "nozzle_temp_min", "nozzle_temp_max", "low_stock_threshold_pct"}
-_FLOAT_COLUMNS = {"cost_per_kg", "weight_used"}
+_INT_COLUMNS = {
+    "label_weight",
+    "core_weight",
+    "last_scale_weight",
+    "last_dried_temp",
+    "nozzle_temp_min",
+    "nozzle_temp_max",
+    "low_stock_threshold_pct",
+}
+_FLOAT_COLUMNS = {"cost_per_kg", "weight_used", "weight_used_baseline", "last_dried_hours"}
+_DATETIME_COLUMNS = ("last_used", "last_weighed_at", "last_dried_at", "encode_time")
+_BOOLEAN_COLUMNS = ("weight_locked", "added_full")
+_BOOLEAN_VALUES = {"true": True, "yes": True, "1": True, "false": False, "no": False, "0": False}
 
 # label_weight default, pulled from the schema so the weight_used bounds check
 # stays in sync if the schema default ever changes.
@@ -391,7 +419,10 @@ async def parse_and_validate(raw_bytes: bytes, db: AsyncSession) -> ImportPrevie
 
     norm_header = [_normalize_header(h) for h in header]
     known = set(CSV_COLUMNS)
-    unknown = [h for h in norm_header if h and h not in known]
+    unknown = [h for h in norm_header if h and h not in known and h not in _EXPORT_ONLY_COLUMNS]
+    export_only = [field for field in _EXPORT_ONLY_COLUMNS if field in norm_header]
+    if export_only:
+        warnings.append(f"Export-only columns not imported: {', '.join(export_only)}")
     if unknown:
         warnings.append(f"Ignoring unknown columns: {', '.join(unknown)}")
     # Map canonical field name → column index in this file (first occurrence).
@@ -458,20 +489,39 @@ async def parse_and_validate(raw_bytes: bytes, db: AsyncSession) -> ImportPrevie
         row_error: str | None = None
 
         # Plain text passthrough columns.
-        for field in ("subtype", "effect_type", "extra_colors", "note", "storage_location", "category"):
+        for field in (
+            "subtype",
+            "effect_type",
+            "extra_colors",
+            "note",
+            "storage_location",
+            "category",
+            "slicer_filament",
+            "slicer_filament_name",
+            "data_origin",
+        ):
             value = cell(raw_row, field)
             if value:
+                limit = getattr(Spool.__table__.c[field].type, "length", None)
+                if limit is not None and len(value) > limit:
+                    row_error = f"{field} is longer than {limit} characters"
+                    break
                 data[field] = value
 
         # Numeric columns: parse only if present, else leave to schema defaults.
-        for field in _INT_COLUMNS:
-            value = cell(raw_row, field)
-            if value:
-                try:
-                    data[field] = int(value)
-                except ValueError:
-                    row_error = f"{field} must be a whole number (got '{value}')"
-                    break
+        if row_error is None:
+            for field in _INT_COLUMNS:
+                value = cell(raw_row, field)
+                if value:
+                    try:
+                        number = int(value)
+                    except ValueError:
+                        row_error = f"{field} must be a whole number (got '{value}')"
+                        break
+                    if not -(2**31) <= number < 2**31:
+                        row_error = f"{field} is outside the supported range"
+                        break
+                    data[field] = number
         if row_error is None:
             for field in _FLOAT_COLUMNS:
                 value = cell(raw_row, field)
@@ -492,15 +542,27 @@ async def parse_and_validate(raw_bytes: bytes, db: AsyncSession) -> ImportPrevie
             elif used > label and not _reports_no_remaining(cell(raw_row, "remaining"), delimiter):
                 row_error = f"weight_used ({used}) exceeds label_weight ({label})"
 
-        # `last_used` is an ORM-only timestamp (not on SpoolCreate); parse it
-        # here and apply it to the validated dict after the SpoolCreate gate.
-        last_used: datetime | None = None
+        # Some portable fields come from previous usage and are not part of
+        # SpoolCreate. Validate them before adding them to the import payload.
+        recorded_fields: dict = {}
         if row_error is None:
-            last_used_cell = cell(raw_row, "last_used")
-            if last_used_cell:
-                last_used = _parse_datetime(last_used_cell)
-                if last_used is None:
-                    row_error = f"last_used must be an ISO date/time (got '{last_used_cell}')"
+            for field in _DATETIME_COLUMNS:
+                value = cell(raw_row, field)
+                if value:
+                    parsed_date = _parse_datetime(value)
+                    if parsed_date is None:
+                        row_error = f"{field} must be an ISO date/time (got '{value}')"
+                        break
+                    recorded_fields[field] = parsed_date
+        if row_error is None:
+            for field in _BOOLEAN_COLUMNS:
+                value = cell(raw_row, field)
+                if value:
+                    parsed_bool = _BOOLEAN_VALUES.get(value.lower())
+                    if parsed_bool is None:
+                        row_error = f"{field} must be true or false (got '{value}')"
+                        break
+                    recorded_fields[field] = parsed_bool
 
         resolved_color = False
         cross_material_color = False
@@ -570,10 +632,11 @@ async def parse_and_validate(raw_bytes: bytes, db: AsyncSession) -> ImportPrevie
         spool_data = spool.model_dump()
         identities_in_use.add(identities)
         spool_data.update({field: value for field, value in identities.items() if value})
-        if last_used is not None:
-            # last_used isn't a SpoolCreate field; graft it onto the persisted
-            # dict so the ORM object carries it.
-            spool_data["last_used"] = last_used
+        spool_data.update(recorded_fields)
+        for field in ("last_dried_temp", "last_dried_hours"):
+            if field in data:
+                spool_data[field] = data[field]
+        lock_entered_spool_weight(spool_data, set(recorded_fields))
 
         rows.append(
             ImportRowResult(
@@ -612,10 +675,11 @@ def serialize(spools: list[Spool]) -> bytes:
     """
     output = io.StringIO()
     writer = csv.writer(output)
-    writer.writerow(CSV_COLUMNS)
+    columns = [*CSV_COLUMNS, *_EXPORT_ONLY_COLUMNS]
+    writer.writerow(columns)
     for spool in spools:
         writer.writerow(
-            [_sanitize_cell(_cell_value(spool, col), preserve_quotes=col in _IDENTITY_COLUMNS) for col in CSV_COLUMNS]
+            [_sanitize_cell(_cell_value(spool, col), preserve_quotes=col in _IDENTITY_COLUMNS) for col in columns]
         )
     return output.getvalue().encode("utf-8")
 
@@ -691,7 +755,7 @@ async def persist_valid_rows(db: AsyncSession, preview: ImportPreview) -> int:
             preview.valid_count -= 1
             preview.error_count += 1
             continue
-        spool = Spool(**lock_entered_spool_weight(dict(row.spool), set()))
+        spool = Spool(**row.spool)
         await ensure_sku(db, spool)
         if not spool.spool_number:
             spool.spool_number = await reserve_number(db, key="spool")

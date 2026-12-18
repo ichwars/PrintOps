@@ -1,9 +1,37 @@
+import { forcedColorsMatch } from './amsHelpers';
+
 export const IDLE_PRINTER_STATES = new Set(['IDLE', 'FINISH', 'FAILED']);
 export const ACTIVE_PRINT_STATES = new Set(['RUNNING', 'PAUSE', 'PREPARE', 'SLICING']);
 
-export function getPrinterImage(model: string | null | undefined): string {
-  if (!model) return '/img/printers/default.png';
+const NOZZLE_OFFSET_MODELS = new Set([
+  'H2D', 'H2DPRO', 'H2C', 'X2D', 'O1D', 'O1E', 'O2D', 'O1C', 'O1C2', 'N6',
+  'H3C', 'N10', 'P3C', 'N11',
+]);
+
+export function supportsNozzleOffsetCali(printer: { model?: string | null; nozzle_count?: number | null }): boolean {
+  const model = printer.model?.toUpperCase().replace(/[\s-]/g, '') ?? '';
+  return printer.nozzle_count === 2 || NOZZLE_OFFSET_MODELS.has(model);
+}
+
+const extraPrinterImages = new Map([
+  ['crealityender3v3ke', 'creality-ender-3-v3-ke.webp'],
+  ['ender3v3ke', 'creality-ender-3-v3-ke.webp'],
+  ['prusamk4s', 'prusa-mk4s.webp'],
+  ['originalprusamk4s', 'prusa-mk4s.webp'],
+  ['mk4s', 'prusa-mk4s.webp'],
+  ['prusamk3s+', 'prusa-mk3s-plus.webp'],
+  ['prusai3mk3s+', 'prusa-mk3s-plus.webp'],
+  ['originalprusai3mk3s+', 'prusa-mk3s-plus.webp'],
+  ['mk3s+', 'prusa-mk3s-plus.webp'],
+]);
+
+export function getPrinterImage(model: string | null | undefined, bambu = true): string {
+  const fallback = '/img/printers/default.png';
+  if (!model) return fallback;
   const m = model.toLowerCase().replace(/\s+/g, '');
+  const extraImage = extraPrinterImages.get(m.replaceAll('-', ''));
+  if (extraImage) return '/img/printers/' + extraImage;
+  if (!bambu) return fallback;
   if (m.includes('x1e')) return '/img/printers/x1e.png';
   if (m.includes('x1c') || m.includes('x1carbon')) return '/img/printers/x1c.png';
   if (m.includes('x1')) return '/img/printers/x1c.png';
@@ -13,6 +41,9 @@ export function getPrinterImage(model: string | null | undefined): string {
   if (m.includes('h2c')) return '/img/printers/h2c.png';
   // Bambu Studio 02.09's own H3C render (resources/images/printer_thumbnail_N10_png.png).
   if (m.includes('h3c') || m === 'n10') return '/img/printers/h3c.png';
+  // P3C: no dedicated artwork yet; the P3C shares the H3C's chassis design,
+  // so it reuses the H3C render (same precedent as H2S reusing h2d.png).
+  if (m.includes('p3c') || m === 'n11') return '/img/printers/h3c.png';
   if (m.includes('h2s')) return '/img/printers/h2d.png';
   if (m.includes('p2s')) return '/img/printers/p1s.png';
   if (m.includes('p1s')) return '/img/printers/p1s.png';
@@ -46,12 +77,18 @@ export function filterCompatibleQueueItems(
   items: PrintQueueItem[],
   loadedFilamentTypes?: Set<string>,
   loadedFilaments?: Set<string>,
-  loadedVariants?: Set<string>
+  loadedVariants?: Set<string>,
+  printerModel?: string | null,
 ): PrintQueueItem[] {
   return items.filter(item => {
+    const variant = item.printer_id == null && printerModel
+      ? item.variants?.find(candidate => candidate.target_model.toLowerCase() === printerModel.toLowerCase())
+      : undefined;
+    const types = variant ? variant.required_filament_types : item.required_filament_types;
+    const overrides = variant ? variant.filament_overrides : item.filament_overrides;
     // Type check: all required filament types must be loaded
-    if (item.required_filament_types && item.required_filament_types.length > 0 && loadedFilamentTypes !== undefined) {
-      if (!item.required_filament_types.every((t: string) => loadedFilamentTypes.has(t.toUpperCase()))) {
+    if (types?.length && loadedFilamentTypes !== undefined) {
+      if (!types.every(type => loadedFilamentTypes.has(type.toUpperCase()))) {
         return false;
       }
     }
@@ -59,20 +96,22 @@ export function filterCompatibleQueueItems(
     // Color check: evaluate force_color_match per slot
     // Only apply when loadedFilaments is provided (not undefined).
     // An empty Set means no filaments are loaded — force-matched slots cannot match.
-    if (item.filament_overrides && item.filament_overrides.length > 0 && loadedFilaments !== undefined) {
-      const forceOverrides = item.filament_overrides.filter(o => o.force_color_match === true);
-      const prefOverrides = item.filament_overrides.filter(o => o.force_color_match !== true);
+    if (overrides?.length && loadedFilaments !== undefined) {
+      const forceOverrides = overrides.filter(o => o.force_color_match === true);
+      const prefOverrides = overrides.filter(o => o.force_color_match !== true);
 
-      // All force-matched slots must have exact type+color on this printer.
+      // Keep the queue list consistent with the scheduler's forced color tolerance.
       if (forceOverrides.length > 0) {
         const allForceMatch = forceOverrides.every(o => {
-          const oType = (o.type || '').toUpperCase();
-          const oColor = (o.color || '').replace('#', '').toLowerCase().slice(0, 6);
-          const oIdx = o.tray_info_idx || '';
-          if (!oIdx || loadedVariants === undefined) {
-            return loadedFilaments.has(`${oType}:${oColor}`);
+          const requiredType = (o.type || '').toUpperCase();
+          const requiredVariant = o.tray_info_idx || '';
+          const candidates = requiredVariant && loadedVariants !== undefined ? loadedVariants : loadedFilaments;
+          for (const candidate of candidates) {
+            const [type, color, variant] = candidate.split(':');
+            if (type !== requiredType || (requiredVariant && variant && requiredVariant !== variant)) continue;
+            if (forcedColorsMatch(color, o.color)) return true;
           }
-          return loadedVariants.has(`${oType}:${oColor}:${oIdx}`) || loadedVariants.has(`${oType}:${oColor}:`);
+          return false;
         });
         if (!allForceMatch) return false;
       }

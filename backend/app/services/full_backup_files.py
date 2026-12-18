@@ -105,7 +105,7 @@ def write_backup_zip(
     filename: str,
 ) -> Path:
     for name, source in directories:
-        if source.is_dir() and any(source.iterdir()):
+        if source.is_dir():
             try:
                 shutil.copytree(source, safe_join_under(staging, name))
             except (shutil.Error, PermissionError) as error:
@@ -124,7 +124,7 @@ def write_backup_zip(
     try:
         with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as backup:
             for path in staging.rglob("*"):
-                if path.is_file():
+                if path.is_file() or path.is_dir():
                     backup.write(path, path.relative_to(staging))
         if output_dir is not None:
             target = safe_join_under(output_dir, filename)

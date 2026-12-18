@@ -359,21 +359,19 @@ class TestExternalStorageCheck:
             result = await run_connection_diagnostic("192.168.1.50", printer=_printer())
         assert _statuses(result)["external_storage"] == "skip"
 
-    async def test_skips_on_a1_no_external_storage_slot(self):
-        # Regression for #1703: A1 and A1 Mini ship without a MicroSD slot
-        # at all, so home_flag bit 11 is never set and a naive read would
-        # report `fail` for every A1-series user. The model-aware skip
-        # branch suppresses that — and the overall result must NOT escalate
-        # to "problems" purely because of this check.
+    @pytest.mark.parametrize("model", ["A1", "A1 Mini", "N1", "A2L", "P1P", "P1S"])
+    async def test_skips_for_card_only_models_without_the_toggle(self, model):
         with _Env(state=_state(store_to_sdcard=False)):
-            result = await run_connection_diagnostic("192.168.1.50", printer=_printer(model="A1"))
+            result = await run_connection_diagnostic("192.168.1.50", printer=_printer(model=model))
         assert _statuses(result)["external_storage"] == "skip"
         assert result.overall == "ok"
 
-    async def test_skips_on_a1_mini_no_external_storage_slot(self):
-        with _Env(state=_state(store_to_sdcard=False)):
-            result = await run_connection_diagnostic("192.168.1.50", printer=_printer(model="A1 Mini"))
-        assert _statuses(result)["external_storage"] == "skip"
+    @pytest.mark.parametrize("model", ["P3C", "N11", "P2S", "H3C"])
+    @pytest.mark.parametrize(("value", "expected"), [(True, "pass"), (False, "fail"), (None, "skip")])
+    async def test_usb_models_use_the_reported_remote_storage_setting(self, model, value, expected):
+        with _Env(state=_state(store_to_sdcard=value)):
+            result = await run_connection_diagnostic("192.168.1.50", printer=_printer(model=model))
+        assert _statuses(result)["external_storage"] == expected
 
     async def test_still_fails_on_x1c_when_toggle_off(self):
         # Sanity: the model-aware skip MUST NOT silently let X1C-class

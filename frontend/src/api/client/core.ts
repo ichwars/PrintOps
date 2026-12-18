@@ -157,9 +157,14 @@ export function parseContentDispositionFilename(header: string | null): string |
   return standardMatch?.[1] || null;
 }
 
-export function buildSlicerUrlFilename(filename: string): string {
+export function buildSlicerUrlFilename(filename: string, fileType?: string | null): string {
   const safe = filename.replace(/[/\\?#]/g, '_');
-  return safe.toLowerCase().endsWith('.3mf') ? safe : `${safe}.3mf`;
+  const current = safe.match(/\.(3mf|stl|ste?p)$/i)?.[1].toLowerCase();
+  const expected = fileType?.match(/^(?:gcode\.)?(3mf|stl|ste?p)$/i)?.[1].toLowerCase();
+  if (!expected) return current ? safe : `${safe}.3mf`;
+  if (expected === current || (expected.startsWith('st') && expected !== 'stl'
+      && (current === 'step' || current === 'stp'))) return safe;
+  return `${safe}.${expected}`;
 }
 
 export async function request<T>(

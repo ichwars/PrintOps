@@ -5,16 +5,12 @@ import type { PrinterStatus, Printer } from '../api/client';
 import {
   buildLoadedFilaments,
   computeAmsMapping,
+  compareFilamentMappings,
+  mappingFromComparisons,
   type LoadedFilament,
   type FilamentRequirement,
 } from './useFilamentMapping';
-import {
-  normalizeColorForCompare,
-  colorsAreSimilar,
-  preferLowestSortKey,
-  compareSortKeys,
-  effectivePreferLowest,
-} from '../utils/amsHelpers';
+import { effectivePreferLowest } from '../utils/amsHelpers';
 
 /**
  * Match status for a single printer's filament configuration.
@@ -31,6 +27,8 @@ export interface PerPrinterConfig {
   manualMappings: Record<number, number>;
   /** Whether this mapping was auto-configured */
   autoConfigured: boolean;
+  /** Slots the operator explicitly picked in this printer editor. */
+  pickedSlots?: number[];
 }
 
 /**
@@ -85,197 +83,6 @@ export interface UseMultiPrinterFilamentMappingResult {
   getFinalMapping: (printerId: number) => number[] | undefined;
   /** Check if all printers have acceptable mappings */
   allPrintersReady: boolean;
-}
-
-/**
- * Compute match details for a printer given filament requirements and loaded filaments.
- */
-function computeMatchDetails(
-  filamentReqs: FilamentRequirement[] | undefined,
-  loadedFilaments: LoadedFilament[],
-  manualMappings: Record<number, number>,
-  preferLowest?: boolean,
-  inventoryByTrayId?: Map<number, number>,
-): { exactMatches: number; typeOnlyMatches: number; missingTypes: number; totalSlots: number; status: PrinterMatchStatus } {
-  if (!filamentReqs || filamentReqs.length === 0) {
-    return { exactMatches: 0, typeOnlyMatches: 0, missingTypes: 0, totalSlots: 0, status: 'full' };
-  }
-
-  let exactMatches = 0;
-  let typeOnlyMatches = 0;
-  let missingTypes = 0;
-  const usedTrayIds = new Set<number>(Object.values(manualMappings));
-
-  for (const req of filamentReqs) {
-    const slotId = req.slot_id || 0;
-
-    // Check manual override first
-    if (slotId > 0 && manualMappings[slotId] !== undefined) {
-      const manualTrayId = manualMappings[slotId];
-      const manualLoaded = loadedFilaments.find((f) => f.globalTrayId === manualTrayId);
-
-      if (manualLoaded) {
-        const typeMatch = manualLoaded.type?.toUpperCase() === req.type?.toUpperCase();
-        const colorMatch =
-          normalizeColorForCompare(manualLoaded.color) === normalizeColorForCompare(req.color) ||
-          colorsAreSimilar(manualLoaded.color, req.color);
-
-        if (typeMatch && colorMatch) {
-          exactMatches++;
-        } else if (typeMatch) {
-          typeOnlyMatches++;
-        } else {
-          missingTypes++;
-        }
-        continue;
-      }
-    }
-
-    // Auto-match with nozzle-aware filtering
-    let candidates = loadedFilaments.filter((f) => !usedTrayIds.has(f.globalTrayId));
-    if (req.nozzle_id != null) {
-      const nozzleFiltered = candidates.filter((f) => f.extruderId === req.nozzle_id);
-      if (nozzleFiltered.length > 0) {
-        candidates = nozzleFiltered;
-      }
-    }
-
-    if (preferLowest) {
-      candidates = [...candidates].sort((a, b) =>
-        compareSortKeys(
-          preferLowestSortKey(a, inventoryByTrayId),
-          preferLowestSortKey(b, inventoryByTrayId),
-        ),
-      );
-    }
-
-    const exactMatch = candidates.find(
-      (f) =>
-        f.type?.toUpperCase() === req.type?.toUpperCase() &&
-        normalizeColorForCompare(f.color) === normalizeColorForCompare(req.color)
-    );
-    const similarMatch = exactMatch
-      ? undefined
-      : candidates.find(
-          (f) =>
-            f.type?.toUpperCase() === req.type?.toUpperCase() &&
-            colorsAreSimilar(f.color, req.color)
-        );
-    const typeOnlyMatch =
-      exactMatch || similarMatch
-        ? undefined
-        : candidates.find(
-            (f) => f.type?.toUpperCase() === req.type?.toUpperCase()
-          );
-    const loaded = exactMatch ?? similarMatch ?? typeOnlyMatch;
-
-    if (loaded) {
-      usedTrayIds.add(loaded.globalTrayId);
-    }
-
-    if (exactMatch || similarMatch) {
-      exactMatches++;
-    } else if (typeOnlyMatch) {
-      typeOnlyMatches++;
-    } else {
-      missingTypes++;
-    }
-  }
-
-  const totalSlots = filamentReqs.length;
-  let status: PrinterMatchStatus = 'full';
-  if (missingTypes > 0) {
-    status = 'missing';
-  } else if (typeOnlyMatches > 0) {
-    status = 'partial';
-  }
-
-  return { exactMatches, typeOnlyMatches, missingTypes, totalSlots, status };
-}
-
-/**
- * Compute AMS mapping with manual overrides applied.
- */
-function computeMappingWithOverrides(
-  filamentReqs: { filaments: FilamentRequirement[] } | undefined,
-  printerStatus: PrinterStatus | undefined,
-  manualMappings: Record<number, number>,
-  preferLowest?: boolean,
-  inventoryByTrayId?: Map<number, number>,
-): number[] | undefined {
-  if (!filamentReqs?.filaments || filamentReqs.filaments.length === 0) return undefined;
-
-  const loadedFilaments = buildLoadedFilaments(printerStatus);
-  if (loadedFilaments.length === 0) return undefined;
-
-  const usedTrayIds = new Set<number>(Object.values(manualMappings));
-  const comparisons: { slot_id: number; globalTrayId: number }[] = [];
-
-  for (const req of filamentReqs.filaments) {
-    const slotId = req.slot_id || 0;
-
-    // Check manual override first
-    if (slotId > 0 && manualMappings[slotId] !== undefined) {
-      comparisons.push({ slot_id: slotId, globalTrayId: manualMappings[slotId] });
-      continue;
-    }
-
-    // Auto-match with nozzle-aware filtering
-    let candidates = loadedFilaments.filter((f) => !usedTrayIds.has(f.globalTrayId));
-    if (req.nozzle_id != null) {
-      const nozzleFiltered = candidates.filter((f) => f.extruderId === req.nozzle_id);
-      if (nozzleFiltered.length > 0) {
-        candidates = nozzleFiltered;
-      }
-    }
-
-    if (preferLowest) {
-      candidates = [...candidates].sort((a, b) =>
-        compareSortKeys(
-          preferLowestSortKey(a, inventoryByTrayId),
-          preferLowestSortKey(b, inventoryByTrayId),
-        ),
-      );
-    }
-
-    const exactMatch = candidates.find(
-      (f) =>
-        f.type?.toUpperCase() === req.type?.toUpperCase() &&
-        normalizeColorForCompare(f.color) === normalizeColorForCompare(req.color)
-    );
-    const similarMatch = exactMatch
-      ? undefined
-      : candidates.find(
-          (f) =>
-            f.type?.toUpperCase() === req.type?.toUpperCase() &&
-            colorsAreSimilar(f.color, req.color)
-        );
-    const typeOnlyMatch =
-      exactMatch || similarMatch
-        ? undefined
-        : candidates.find(
-            (f) => f.type?.toUpperCase() === req.type?.toUpperCase()
-          );
-    const loaded = exactMatch ?? similarMatch ?? typeOnlyMatch;
-
-    if (loaded) {
-      usedTrayIds.add(loaded.globalTrayId);
-    }
-
-    comparisons.push({ slot_id: slotId, globalTrayId: loaded?.globalTrayId ?? -1 });
-  }
-
-  const maxSlotId = Math.max(...comparisons.map((f) => f.slot_id || 0));
-  if (maxSlotId <= 0) return undefined;
-
-  const mapping = new Array(maxSlotId).fill(-1);
-  comparisons.forEach((f) => {
-    if (f.slot_id && f.slot_id > 0) {
-      mapping[f.slot_id - 1] = f.globalTrayId;
-    }
-  });
-
-  return mapping;
 }
 
 /**
@@ -365,17 +172,19 @@ export function useMultiPrinterFilamentMapping(
           ? defaultMappings
           : {};
 
-      // Compute final mapping with overrides
-      const finalMapping = computeMappingWithOverrides(filamentReqs, printerStatus, effectiveMappings, printerPreferLowest, inventoryByTrayId);
-
-      // Compute match details
-      const matchDetails = computeMatchDetails(
-        filamentReqs?.filaments,
+      const comparisons = compareFilamentMappings(
+        filamentReqs?.filaments ?? [],
         loadedFilaments,
         effectiveMappings,
+        printerStatus?.fila_switch?.installed === true,
         printerPreferLowest,
         inventoryByTrayId,
       );
+      const finalMapping = loadedFilaments.length ? mappingFromComparisons(comparisons, effectiveMappings) : undefined;
+      const exactMatches = comparisons.filter((entry) => entry.status === 'match').length;
+      const typeOnlyMatches = comparisons.filter((entry) => entry.status === 'type_only').length;
+      const missingTypes = comparisons.length - exactMatches - typeOnlyMatches;
+      const matchStatus = missingTypes > 0 ? 'missing' : typeOnlyMatches > 0 ? 'partial' : 'full';
 
       return {
         printerId,
@@ -385,11 +194,11 @@ export function useMultiPrinterFilamentMapping(
         loadedFilaments,
         autoMapping,
         finalMapping,
-        matchStatus: matchDetails.status,
-        exactMatches: matchDetails.exactMatches,
-        typeOnlyMatches: matchDetails.typeOnlyMatches,
-        missingTypes: matchDetails.missingTypes,
-        totalSlots: matchDetails.totalSlots,
+        matchStatus,
+        exactMatches,
+        typeOnlyMatches,
+        missingTypes,
+        totalSlots: comparisons.length,
         config,
         inventoryByTrayId,
       };
@@ -435,6 +244,7 @@ export function useMultiPrinterFilamentMapping(
       useDefault: false,
       manualMappings,
       autoConfigured: true,
+      pickedSlots: [],
     });
   };
 

@@ -3,6 +3,7 @@ import { splitFilamentTypes } from '../utils/filamentTypes';
 import { ColumnConfigModal, type ColumnConfig } from '../components/ColumnConfigModal';
 import { ArchiveMergeButton } from '../components/ArchiveMergeButton';
 import { useArchiveHighlight } from './archives/useArchiveHighlight';
+import { ArchiveStatusBadge } from './archives/ArchiveStatusBadge';
 import { unfinishedArchiveStatus } from './archives/unfinishedArchiveStatus';
 import { ArchiveVideosButton } from './archives/ArchiveVideosButton';
 import { ArchiveLogCell } from './archives/ArchiveLogCell';
@@ -13,6 +14,7 @@ import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { wikiUrl } from '../lib/wikiLinks';
 import {
   Download,
   Trash2,
@@ -94,7 +96,7 @@ import { CalendarView } from '../components/CalendarView';
 import { QRCodeModal } from '../components/QRCodeModal';
 import { PhotoGalleryModal } from '../components/PhotoGalleryModal';
 import { ProjectPageModal } from '../components/ProjectPageModal';
-import { TimelapseViewer } from '../components/TimelapseViewer';
+import { ArchiveRecordingsViewer } from './archives/ArchiveRecordingsViewer';
 import { CompareArchivesModal } from '../components/CompareArchivesModal';
 import { PendingUploadsPanel } from '../components/PendingUploadsPanel';
 import { TagManagementModal } from '../components/TagManagementModal';
@@ -211,9 +213,10 @@ function ArchiveCard({
   });
   const [showEdit, setShowEdit] = useState(false);
   const [showPrintLog, setShowPrintLog] = useState(false);
-  const videoCount = archive.timelapse_count ?? Number(Boolean(archive.timelapse_path));
+  const currentVideoCount = Number(Boolean(archive.timelapse_path)) + Number(Boolean(archive.layer_timelapse_path));
+  const videoCount = archive.timelapse_count ?? currentVideoCount;
   const openArchiveVideos = () => {
-    if (videoCount > 1 || !archive.timelapse_path) setShowPrintLog(true);
+    if (videoCount > currentVideoCount || !currentVideoCount) setShowPrintLog(true);
     else setShowTimelapse(true);
   };
   const [showTimelapse, setShowTimelapse] = useState(false);
@@ -835,11 +838,7 @@ function ArchiveCard({
           />
         </button>
         <div className="absolute bottom-2 left-2"><ArchiveOutcomeBadge archive={archive} /></div>
-        {unfinishedArchiveStatus(archive.status) && (
-          <div className="absolute top-2 left-12 px-2 py-1 rounded text-xs bg-status-error/80 text-white">
-            {t(`archives.card.${unfinishedArchiveStatus(archive.status)}`)}
-          </div>
-        )}
+        <ArchiveStatusBadge status={archive.status} className="absolute top-2 left-12 px-2 py-1 rounded text-xs" />
         {/* Duplicate badge */}
         {archive.duplicate_count > 0 && duplicateSequence > 0 && originalArchiveId && (
           <button
@@ -1261,6 +1260,7 @@ function ArchiveCard({
         <PrintLogModal
           archiveId={archive.id}
           archiveName={archive.print_name || archive.filename}
+          canEdit={canModify('archives', 'update', archive.created_by_id)}
           onClose={() => setShowPrintLog(false)}
         />
       )}
@@ -1404,12 +1404,9 @@ function ArchiveCard({
       )}
 
       {/* Timelapse Viewer Modal */}
-      {showTimelapse && archive.timelapse_path && (
-        <TimelapseViewer
-          src={api.getArchiveTimelapse(archive.id)}
-          title={t('archives.modal.timelapse', { name: archive.print_name || archive.filename })}
-          downloadFilename={`${archive.print_name || archive.filename}_timelapse.mp4`}
-          archiveId={archive.id}
+      {showTimelapse && (archive.timelapse_path || archive.layer_timelapse_path) && (
+        <ArchiveRecordingsViewer
+          archive={archive}
           onClose={() => setShowTimelapse(false)}
           onEdit={() => {
             queryClient.invalidateQueries({ queryKey: ['archives'] });
@@ -1584,9 +1581,10 @@ function ArchiveListRow({
   const { hasPermission, canModify } = useAuth();
   const [showEdit, setShowEdit] = useState(false);
   const [showPrintLog, setShowPrintLog] = useState(false);
-  const videoCount = archive.timelapse_count ?? Number(Boolean(archive.timelapse_path));
+  const currentVideoCount = Number(Boolean(archive.timelapse_path)) + Number(Boolean(archive.layer_timelapse_path));
+  const videoCount = archive.timelapse_count ?? currentVideoCount;
   const openArchiveVideos = () => {
-    if (videoCount > 1 || !archive.timelapse_path) setShowPrintLog(true);
+    if (videoCount > currentVideoCount || !currentVideoCount) setShowPrintLog(true);
     else setShowTimelapse(true);
   };
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
@@ -2100,11 +2098,7 @@ function ArchiveListRow({
           <div className="flex items-center gap-2">
             <p className="text-white text-sm truncate">{archiveDisplayName(archive, t)}</p>
             <ArchiveOutcomeBadge archive={archive} />
-            {unfinishedArchiveStatus(archive.status) && (
-              <span className="px-1.5 py-0.5 rounded text-[10px] leading-tight bg-status-error/80 text-white flex-shrink-0">
-                {t(`archives.card.${unfinishedArchiveStatus(archive.status)}`)}
-              </span>
-            )}
+            <ArchiveStatusBadge status={archive.status} className="px-1.5 py-0.5 rounded text-[10px] leading-tight flex-shrink-0" />
             {archive.duplicate_count > 0 && duplicateSequence > 0 && originalArchiveId && (
               <button
                 onClick={(e) => {
@@ -2281,6 +2275,7 @@ function ArchiveListRow({
         <PrintLogModal
           archiveId={archive.id}
           archiveName={archive.print_name || archive.filename}
+          canEdit={canModify('archives', 'update', archive.created_by_id)}
           onClose={() => setShowPrintLog(false)}
         />
       )}
@@ -2424,12 +2419,9 @@ function ArchiveListRow({
       )}
 
       {/* Timelapse Viewer Modal */}
-      {showTimelapse && archive.timelapse_path && (
-        <TimelapseViewer
-          src={api.getArchiveTimelapse(archive.id)}
-          title={t('archives.modal.timelapse', { name: archive.print_name || archive.filename })}
-          downloadFilename={`${archive.print_name || archive.filename}_timelapse.mp4`}
-          archiveId={archive.id}
+      {showTimelapse && (archive.timelapse_path || archive.layer_timelapse_path) && (
+        <ArchiveRecordingsViewer
+          archive={archive}
           onClose={() => setShowTimelapse(false)}
           onEdit={() => {
             queryClient.invalidateQueries({ queryKey: ['archives'] });
@@ -2591,7 +2583,7 @@ function isArchiveEnergyFocus(value: string | null): value is ArchiveEnergyFocus
 }
 
 export function ArchivesPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const queryClient = useQueryClient();
   const { showToast } = useToast();
   const { hasPermission, hasAnyPermission } = useAuth();
@@ -2762,7 +2754,6 @@ export function ArchivesPage() {
     () => logColumns.filter((c) => c.visible).map((c) => c.id),
     [logColumns],
   );
-
 
   // Clear highlight after 5 seconds and scroll to highlighted element
   useEffect(() => {
@@ -3297,6 +3288,18 @@ export function ArchivesPage() {
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [handleKeyDown]);
 
+  const archivePagination = (
+    <ArchivePaginationBar
+      pageIndex={visiblePageIndex}
+      pageSize={pageSize}
+      totalRows={totalFiltered}
+      onPageChange={setPageIndex}
+      onPageSizeChange={(size) => { setPageSize(size); setPageIndex(0); }}
+      t={t}
+    />
+  );
+  const topArchivePagination = pageSize > 0 && totalFiltered > pageSize ? archivePagination : null;
+
   return (
     <div
       className="p-4 md:p-8 relative"
@@ -3392,7 +3395,7 @@ export function ArchivesPage() {
             <div className="text-xs text-amber-800/90 dark:text-amber-200/80 mt-1">
               {t('archives.no3mfBanner.body')}{' '}
               <a
-                href="https://github.com/ichwars/PrintOps/wiki/getting-started/#step-4-enable-store-sent-files-on-external-storage"
+                href={wikiUrl(i18n?.resolvedLanguage ?? i18n?.language, 'printers/#store-sent-files-on-external-storage')}
                 target="_blank"
                 rel="noreferrer"
                 className="underline hover:text-amber-900 dark:hover:text-amber-100 inline-flex items-center gap-1"
@@ -3830,6 +3833,7 @@ export function ArchivesPage() {
         </Card>
       ) : viewMode === 'grid' ? (
         <>
+          {topArchivePagination}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
             {paginatedArchives?.map((archive) => (
               <ArchiveCard
@@ -3850,17 +3854,11 @@ export function ArchivesPage() {
               />
             ))}
           </div>
-          <ArchivePaginationBar
-            pageIndex={visiblePageIndex}
-            pageSize={pageSize}
-            totalRows={totalFiltered}
-            onPageChange={setPageIndex}
-            onPageSizeChange={(size) => { setPageSize(size); setPageIndex(0); }}
-            t={t}
-          />
+          {archivePagination}
         </>
       ) : viewMode === 'list' ? (
         <>
+          {topArchivePagination}
           <Card data-table-list>
             <div className="divide-y divide-bambu-dark-tertiary">
               {/* List Header */}
@@ -3891,14 +3889,7 @@ export function ArchivesPage() {
               ))}
             </div>
           </Card>
-          <ArchivePaginationBar
-            pageIndex={visiblePageIndex}
-            pageSize={pageSize}
-            totalRows={totalFiltered}
-            onPageChange={setPageIndex}
-            onPageSizeChange={(size) => { setPageSize(size); setPageIndex(0); }}
-            t={t}
-          />
+          {archivePagination}
         </>
       ) : viewMode === 'log' ? (
         <div className="space-y-4">
@@ -3951,6 +3942,7 @@ export function ArchivesPage() {
                   <option value="stopped">{t('archives.status.stopped')}</option>
                   <option value="cancelled">{t('archives.log.cancelled')}</option>
                   <option value="skipped">{t('archives.log.skipped')}</option>
+                  <option value="outcome_unknown">{t('archives.runLog.status.outcome_unknown')}</option>
                 </LegacySelect>
                 {/* Date range */}
                 <div className="flex items-center gap-2">

@@ -44,6 +44,28 @@ class ArchiveBudget:
 DEFAULT_ARCHIVE_BUDGET = ArchiveBudget()
 
 
+class ArchiveOutputBudgetWriter:
+    """File adapter that prevents a ZIP rewrite from exceeding its output cap."""
+
+    def __init__(self, raw, max_bytes: int):
+        self.raw = raw
+        self.max_bytes = max_bytes
+
+    def write(self, data: bytes) -> int:
+        if self.raw.tell() + len(data) > self.max_bytes:
+            raise ArchiveBudgetError("modified 3MF exceeds the output budget")
+        return self.raw.write(data)
+
+    def flush(self) -> None:
+        self.raw.flush()
+
+    def close(self) -> None:
+        self.raw.close()
+
+    def __getattr__(self, name):
+        return getattr(self.raw, name)
+
+
 def safe_archive_basename(filename: str) -> str:
     """Return a basename after normalising POSIX and Windows separators."""
     return Path(filename.replace("\\", "/")).name
@@ -172,7 +194,15 @@ def read_xml_member(
     *,
     budget: ArchiveBudget = DEFAULT_ARCHIVE_BUDGET,
 ):
-    root = ET.fromstring(read_zip_member(archive, member, budget=budget, max_bytes=budget.max_metadata_bytes))
+    return parse_xml_payload(
+        read_zip_member(archive, member, budget=budget, max_bytes=budget.max_metadata_bytes), budget
+    )
+
+
+def parse_xml_payload(data: bytes, budget: ArchiveBudget = DEFAULT_ARCHIVE_BUDGET):
+    if len(data) > budget.max_metadata_bytes:
+        raise ArchiveBudgetError("XML exceeds maximum metadata size")
+    root = ET.fromstring(data)
     stack = [(root, 1)]
     nodes = 0
     while stack:

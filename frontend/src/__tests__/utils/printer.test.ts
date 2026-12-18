@@ -120,6 +120,19 @@ describe('getPrinterImage', () => {
 });
 
 describe('filterCompatibleQueueItems', () => {
+  it('uses the alternative assigned to the printer model for materials', () => {
+    const item = queueItem([]);
+    item.printer_id = null;
+    item.required_filament_types = ['PLA'];
+    item.variants = [
+      { library_file_id: 1, target_model: 'H2S', filename: 'a.3mf', position: 0, required_filament_types: ['PLA'] },
+      { library_file_id: 2, target_model: 'H2C', filename: 'b.3mf', position: 1, required_filament_types: ['ABS'] },
+    ];
+
+    expect(filterCompatibleQueueItems([item], new Set(['ABS']), undefined, undefined, 'H2C')).toEqual([item]);
+    expect(filterCompatibleQueueItems([item], new Set(['PLA']), undefined, undefined, 'H2C')).toEqual([]);
+  });
+
   it('requires the force-color tray_info_idx when variant data is available', () => {
     const item = queueItem([
       {
@@ -141,6 +154,18 @@ describe('filterCompatibleQueueItems', () => {
     expect(result).toEqual([]);
   });
 
+  it.each([
+    ['55b687', 'GFA00', true],
+    ['55b670', 'GFA00', false],
+    ['55b687', 'GFA01', false],
+  ])('uses the scheduler tolerance for forced colour %s with variant %s', (color, variant, fits) => {
+    const item = queueItem([{ slot_id: 1, type: 'PLA', color: '#55B688', tray_info_idx: 'GFA00', force_color_match: true }]);
+    const result = filterCompatibleQueueItems(
+      [item], new Set(['PLA']), new Set(['PLA:' + color]), new Set(['PLA:' + color + ':' + variant]),
+    );
+    expect(result).toEqual(fits ? [item] : []);
+  });
+
   it('lets blank loaded variants satisfy force-color fallback', () => {
     const item = queueItem([
       {
@@ -160,5 +185,19 @@ describe('filterCompatibleQueueItems', () => {
     );
 
     expect(result).toEqual([item]);
+  });
+});
+
+describe('P3C', () => {
+  it('resolves the P3C image by name or model code', () => {
+    // No dedicated P3C artwork yet: the P3C shares the H3C's chassis design,
+    // so it reuses h3c.png (same precedent as H2S reusing h2d.png).
+    expect(getPrinterImage('P3C')).toBe('/img/printers/h3c.png');
+    expect(getPrinterImage('p3c')).toBe('/img/printers/h3c.png');
+    expect(getPrinterImage('N11')).toBe('/img/printers/h3c.png');
+  });
+
+  it('does not take the P2S image', () => {
+    expect(getPrinterImage('P2S')).toBe('/img/printers/p1s.png');
   });
 });

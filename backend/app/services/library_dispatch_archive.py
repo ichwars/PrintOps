@@ -1,6 +1,8 @@
 """Choose an existing archive for the exact file selected by a queue dispatch."""
 
 import asyncio
+import json
+import logging
 from pathlib import Path
 from weakref import WeakValueDictionary
 
@@ -8,20 +10,90 @@ from sqlalchemy import or_, select, text
 
 from backend.app.core.config import settings
 from backend.app.models.archive import PrintArchive
+from backend.app.models.printer import PrinterIdentity
 from backend.app.services.archive import ArchiveService
+from backend.app.services.queue_source_metadata import resolve_verified_raw_gcode
+from backend.app.utils.library_files import RawGcodeError
 from backend.app.utils.safe_path import PathTraversalError, safe_join_under
 
 _locks: WeakValueDictionary[tuple, asyncio.Lock] = WeakValueDictionary()
+logger = logging.getLogger(__name__)
 
 
-def _matches_archived_bytes(file_path: str, content_hash: str) -> bool:
+def cleanup_consumed_library_files(queue_item_id: int, paths: list[Path]) -> None:
+    for path in paths:
+        try:
+            if path.exists():
+                path.unlink()
+        except OSError as cleanup_err:
+            logger.warning(
+                "TRANSIENT_LIBRARY_FILE_ORPHAN %s",
+                json.dumps(
+                    {"queue_item_id": queue_item_id, "path": str(path), "error": str(cleanup_err)}, sort_keys=True
+                ),
+            )
+
+
+def _matches_archived_bytes(file_path: str, content_hash: str, size: int | None = None) -> bool:
     if not file_path:
         return False
     try:
         archive_file = safe_join_under(settings.base_dir, file_path, http=False)
-        return archive_file.is_file() and ArchiveService.compute_file_hash(archive_file) == content_hash
+        return (
+            archive_file.is_file()
+            and (
+                size is None
+                or (archive_file.is_relative_to(settings.archive_dir.resolve()) and archive_file.stat().st_size == size)
+            )
+            and ArchiveService.compute_file_hash(archive_file) == content_hash
+        )
     except (PathTraversalError, OSError):
         return False
+
+
+async def archive_raw_gcode_dispatch(db, item, expected_sha256: str) -> PrintArchive:
+    """Reuse a verified original only for the same source, owner, project and printer."""
+    if item.printer_id is None or item.created_by_id is None:
+        raise RawGcodeError("Raw G-code dispatch requires an explicit printer and owner.")
+    source = await resolve_verified_raw_gcode(db, item, expected_sha256)
+    if source.archive_id is not None:
+        provider = await db.scalar(select(PrinterIdentity.provider).where(PrinterIdentity.id == item.printer_id))
+        if provider in (None, "bambu"):
+            raise RawGcodeError("The target has no raw G-code provider.")
+        archive = await db.get(PrintArchive, source.archive_id)
+        if archive is None:
+            raise RawGcodeError("The raw G-code archive no longer exists.")
+        return archive
+
+    identity = "raw-gcode", source.sha256, source.library_file_id, item.printer_id, item.created_by_id, item.project_id
+    lock = _locks.setdefault(identity, asyncio.Lock())
+    async with lock:
+        if db.get_bind().dialect.name == "postgresql":
+            await db.execute(
+                text("SELECT pg_advisory_xact_lock(3375, hashtext(:identity))"), {"identity": repr(identity)}
+            )
+        candidates = await db.scalars(
+            select(PrintArchive)
+            .where(
+                PrintArchive.content_hash == source.sha256,
+                PrintArchive.created_by_id == item.created_by_id,
+                PrintArchive.project_id.is_not_distinct_from(item.project_id),
+                PrintArchive.printer_id == item.printer_id,
+                PrintArchive.source_library_file_id == source.library_file_id,
+                PrintArchive.deleted_at.is_(None),
+            )
+            .order_by(PrintArchive.id.desc())
+            .with_for_update()
+        )
+        for archive in candidates:
+            if "raw_gcode" in (archive.extra_data or {}) and await asyncio.to_thread(
+                _matches_archived_bytes, archive.file_path, source.sha256, len(source.content)
+            ):
+                await db.commit()
+                return archive
+        return await ArchiveService(db).archive_raw_gcode(
+            source, printer_id=item.printer_id, owner_id=item.created_by_id, project_id=item.project_id
+        )
 
 
 async def archive_library_dispatch(db, item, source_file: Path, filename: str):

@@ -3,12 +3,15 @@ import logging
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.api.routes.cloud import build_authenticated_cloud, resolve_api_key_cloud_owner
 from backend.app.core.auth import (
+    RequireAdminIfAuthEnabled,
     RequirePermissionIfAuthEnabled,
+    RequirePrinterPermissionIfAuthEnabled,
     check_printer_access,
     is_auth_enabled,
     resolve_optional_api_key,
@@ -27,6 +30,7 @@ from backend.app.services.drying_ownership import printer_operation_guard
 from backend.app.services.printer_manager import (
     supports_chamber_heater,
 )
+from backend.app.services.printer_providers.moonraker_jobs import JobControl
 from backend.app.utils.printer_models import aux_fan_sides, uses_exhaust_fan_label
 from backend.app.utils.safe_path import safe_join_under
 
@@ -142,11 +146,116 @@ async def _send_print_command_with_cloud_fallback(
     raise HTTPException(400, "Local printer control unavailable")
 
 
+class BetaStartRequest(BaseModel):
+    plate_confirmed: bool = Field(strict=True)
+
+
+def _provider_command_error(error: Exception) -> HTTPException:
+    # Shared semantics with the preview routes; the dispatch commands keep 409 as
+    # the status for codes the central table does not classify, so an unreachable
+    # printer stops looking like a conflict.
+    from backend.app.api.routes.printer_previews import provider_error_response
+
+    # These credentials come from the database, so the caller cannot correct them
+    # by editing the request: a rejection by the device is an upstream failure.
+    if str(error) == "access_denied":
+        return HTTPException(502, detail={"code": "access_denied"})
+    return provider_error_response(error, unmapped_status=409)
+
+
+@router.post("/{printer_id}/beta-jobs/{queue_id}/start", status_code=202)
+async def start_beta_job(
+    printer_id: int,
+    queue_id: int,
+    data: BetaStartRequest,
+    operator: User | None = RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
+):
+    from backend.app.core.database import async_session
+    from backend.app.services.printer_providers.transport import ProviderError, printer_http_client
+    from backend.app.services.provider_raw_gcode_dispatch import dispatch_staged_raw_job
+
+    if operator is None:
+        raise HTTPException(403, detail={"code": "dispatch_access_denied"})
+    async with printer_http_client() as client:
+        try:
+            attempt_id = await dispatch_staged_raw_job(
+                async_session,
+                client,
+                queue_id=queue_id,
+                printer_id=printer_id,
+                operator_id=operator.id,
+                plate_confirmed=data.plate_confirmed,
+            )
+        except ProviderError as exc:
+            raise _provider_command_error(exc) from exc
+    return {"attempt_id": attempt_id, "phase": "awaiting_observation"}
+
+
+@router.post("/{printer_id}/beta-jobs/{queue_id}/controls/{action}", status_code=202)
+async def control_beta_job(
+    printer_id: int,
+    queue_id: int,
+    action: JobControl,
+    operator: User | None = RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
+):
+    from backend.app.core.database import async_session
+    from backend.app.services.printer_providers.transport import ProviderError, printer_http_client
+    from backend.app.services.provider_raw_gcode_dispatch import control_active_raw_job
+
+    if operator is None:
+        raise HTTPException(403, detail={"code": "dispatch_access_denied"})
+    async with printer_http_client() as client:
+        try:
+            attempt_id = await control_active_raw_job(
+                async_session,
+                client,
+                queue_id=queue_id,
+                printer_id=printer_id,
+                operator_id=operator.id,
+                action=action,
+            )
+        except ProviderError as exc:
+            raise _provider_command_error(exc) from exc
+    return {"attempt_id": attempt_id, "phase": "awaiting_observation"}
+
+
+class BetaResolutionRequest(BaseModel):
+    reason: str = Field(min_length=8, max_length=500)
+
+
+@router.post("/{printer_id}/beta-jobs/{queue_id}/resolve")
+async def resolve_beta_job(
+    printer_id: int,
+    queue_id: int,
+    data: BetaResolutionRequest,
+    admin: User | None = RequireAdminIfAuthEnabled(),
+):
+    from backend.app.core.database import async_session
+    from backend.app.services.printer_providers.transport import ProviderError, printer_http_client
+    from backend.app.services.provider_raw_gcode_dispatch import resolve_uncertain_raw_job
+
+    if admin is None:
+        raise HTTPException(403, detail={"code": "dispatch_access_denied"})
+    async with printer_http_client() as client:
+        try:
+            attempt_id = await resolve_uncertain_raw_job(
+                async_session,
+                client,
+                queue_id=queue_id,
+                printer_id=printer_id,
+                operator_id=admin.id,
+                reason=data.reason,
+            )
+        except ProviderError as exc:
+            raise _provider_command_error(exc) from exc
+    return {"attempt_id": attempt_id, "phase": "resolved"}
+
+
 @router.post("/{printer_id}/debug/simulate-print-complete")
 async def debug_simulate_print_complete(
     printer_id: int,
     db: AsyncSession = DB_SESSION,
-    _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
+    _=RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
     _drying_guard=Depends(printer_operation_guard, scope="function"),
 ):
     """DEBUG: Simulate print completion to test freeze behavior.
@@ -194,7 +303,7 @@ async def debug_simulate_print_complete(
 @router.post("/{printer_id}/print/stop")
 async def stop_print(
     printer_id: int,
-    current_user: User | None = RequirePermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
+    current_user: User | None = RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
     cloud_owner: User | None = Depends(resolve_api_key_cloud_owner),
     db: AsyncSession = DB_SESSION,
     _drying_guard=Depends(printer_operation_guard, scope="function"),
@@ -223,7 +332,7 @@ async def stop_print(
 @router.post("/{printer_id}/clear-plate")
 async def clear_plate(
     printer_id: int,
-    _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_CLEAR_PLATE),
+    _=RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_CLEAR_PLATE),
     db: AsyncSession = DB_SESSION,
     _drying_guard=Depends(printer_operation_guard, scope="function"),
 ):
@@ -260,7 +369,7 @@ async def clear_plate(
 @router.post("/{printer_id}/print/pause")
 async def pause_print(
     printer_id: int,
-    current_user: User | None = RequirePermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
+    current_user: User | None = RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
     cloud_owner: User | None = Depends(resolve_api_key_cloud_owner),
     db: AsyncSession = DB_SESSION,
     _drying_guard=Depends(printer_operation_guard, scope="function"),
@@ -280,7 +389,7 @@ async def pause_print(
 @router.post("/{printer_id}/print/resume")
 async def resume_print(
     printer_id: int,
-    current_user: User | None = RequirePermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
+    current_user: User | None = RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
     cloud_owner: User | None = Depends(resolve_api_key_cloud_owner),
     db: AsyncSession = DB_SESSION,
     _drying_guard=Depends(printer_operation_guard, scope="function"),
@@ -301,7 +410,7 @@ async def resume_print(
 async def set_print_speed(
     printer_id: int,
     mode: int = Query(..., description="Speed mode (1=silent, 2=standard, 3=sport, 4=ludicrous)"),
-    current_user: User | None = RequirePermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
+    current_user: User | None = RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
     cloud_owner: User | None = Depends(resolve_api_key_cloud_owner),
     db: AsyncSession = DB_SESSION,
     _drying_guard=Depends(printer_operation_guard, scope="function"),
@@ -327,7 +436,7 @@ async def set_nozzle_temperature(
     printer_id: int,
     target: int = Query(..., ge=0, le=320, description="Target nozzle temperature in Celsius; 0 turns heating off"),
     nozzle: int = Query(0, ge=0, le=1, description="Nozzle/extruder index (0=right/default, 1=left)"),
-    current_user: User | None = RequirePermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
+    current_user: User | None = RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
     cloud_owner: User | None = Depends(resolve_api_key_cloud_owner),
     db: AsyncSession = DB_SESSION,
     _drying_guard=Depends(printer_operation_guard, scope="function"),
@@ -348,7 +457,7 @@ async def set_nozzle_temperature(
 async def set_bed_temperature(
     printer_id: int,
     target: int = Query(..., ge=0, le=140, description="Target bed temperature in Celsius; 0 turns heating off"),
-    current_user: User | None = RequirePermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
+    current_user: User | None = RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
     cloud_owner: User | None = Depends(resolve_api_key_cloud_owner),
     db: AsyncSession = DB_SESSION,
     _drying_guard=Depends(printer_operation_guard, scope="function"),
@@ -370,7 +479,7 @@ async def set_bed_temperature(
 async def set_chamber_temperature(
     printer_id: int,
     target: int = Query(..., ge=0, le=60, description="Target chamber temperature in Celsius; 0 turns heating off"),
-    current_user: User | None = RequirePermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
+    current_user: User | None = RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
     cloud_owner: User | None = Depends(resolve_api_key_cloud_owner),
     db: AsyncSession = DB_SESSION,
     _drying_guard=Depends(printer_operation_guard, scope="function"),
@@ -407,7 +516,7 @@ async def set_fan_speed(
     printer_id: int,
     fan: str = Query(..., description="Fan to control: part, aux, aux2 (second auxiliary), or chamber"),
     speed: int = Query(..., ge=0, le=100, description="Fan speed percentage"),
-    current_user: User | None = RequirePermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
+    current_user: User | None = RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
     cloud_owner: User | None = Depends(resolve_api_key_cloud_owner),
     db: AsyncSession = DB_SESSION,
     _drying_guard=Depends(printer_operation_guard, scope="function"),
@@ -449,7 +558,7 @@ async def set_fan_speed(
 async def select_extruder(
     printer_id: int,
     extruder: int = Query(..., ge=0, le=1, description="Extruder index (0=right, 1=left)"),
-    _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
+    _=RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
     db: AsyncSession = DB_SESSION,
     _drying_guard=Depends(printer_operation_guard, scope="function"),
 ):
@@ -474,7 +583,7 @@ async def select_extruder(
 async def set_airduct_mode(
     printer_id: int,
     mode: str = Query(..., description="Airduct mode: 'cooling' or 'heating'"),
-    _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
+    _=RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
     db: AsyncSession = DB_SESSION,
     _drying_guard=Depends(printer_operation_guard, scope="function"),
 ):
@@ -502,7 +611,7 @@ async def set_airduct_mode(
 async def set_chamber_light(
     printer_id: int,
     on: bool = Query(..., description="True to turn on, False to turn off"),
-    current_user: User | None = RequirePermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
+    current_user: User | None = RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
     cloud_owner: User | None = Depends(resolve_api_key_cloud_owner),
     db: AsyncSession = DB_SESSION,
     _drying_guard=Depends(printer_operation_guard, scope="function"),
@@ -556,7 +665,7 @@ async def bed_jog(
         description="Deprecated compatibility parameter; ignored. Jog commands never change soft endstops.",
         deprecated=True,
     ),
-    _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
+    _=RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
     db: AsyncSession = DB_SESSION,
     _drying_guard=Depends(printer_operation_guard, scope="function"),
 ):
@@ -597,7 +706,7 @@ async def xy_jog(
     printer_id: int,
     x: float = Query(0, description="Signed relative X movement in mm"),
     y: float = Query(0, description="Signed relative Y movement in mm"),
-    _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
+    _=RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
     db: AsyncSession = DB_SESSION,
     _drying_guard=Depends(printer_operation_guard, scope="function"),
 ):
@@ -636,7 +745,7 @@ async def extruder_jog(
     distance: float = Query(
         ..., description="Signed relative extrusion distance in mm. Positive extrudes, negative retracts."
     ),
-    _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
+    _=RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
     db: AsyncSession = DB_SESSION,
     _drying_guard=Depends(printer_operation_guard, scope="function"),
 ):
@@ -671,7 +780,7 @@ async def home_axes(
         "all",
         description="Legacy; accepted values are 'z' | 'xy' | 'all'. Always runs the printer's full auto-home sequence — see below.",
     ),
-    _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
+    _=RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
     db: AsyncSession = DB_SESSION,
     _drying_guard=Depends(printer_operation_guard, scope="function"),
 ):
@@ -712,7 +821,7 @@ async def home_axes(
 @router.post("/{printer_id}/hms/clear")
 async def clear_hms_errors(
     printer_id: int,
-    _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
+    _=RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
     db: AsyncSession = DB_SESSION,
     _drying_guard=Depends(printer_operation_guard, scope="function"),
 ):
@@ -956,7 +1065,7 @@ async def skip_objects(
 @router.get("/{printer_id}/runtime-debug")
 async def get_runtime_debug(
     printer_id: int,
-    _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_READ),
+    _=RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_READ),
     db: AsyncSession = DB_SESSION,
 ):
     """Debug endpoint: Get runtime tracking status for a printer."""
@@ -991,7 +1100,7 @@ async def get_runtime_debug(
 async def execute_hms_action(
     printer_id: int,
     body: HmsActionBody,
-    _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
+    _=RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
     db: AsyncSession = DB_SESSION,
     _drying_guard=Depends(printer_operation_guard, scope="function"),
 ):

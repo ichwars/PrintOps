@@ -18,6 +18,10 @@ vi.mock('react-i18next', () => ({
   }),
 }));
 
+vi.mock('../../../contexts/AuthContext', () => ({
+  useAuth: () => ({ hasPermission: () => true }),
+}));
+
 vi.mock('../../../api/client', () => ({
   api: {
     getPrinters: vi.fn().mockResolvedValue([]),

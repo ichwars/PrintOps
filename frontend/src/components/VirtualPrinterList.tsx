@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { wikiUrl } from '../lib/wikiLinks';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Loader2, Plus, Printer, ExternalLink, AlertTriangle, Info, FileText, ShieldCheck, Copy, Check, Download } from 'lucide-react';
 import { multiVirtualPrinterApi, virtualPrinterApi } from '../api/client';
@@ -12,7 +13,7 @@ import { VirtualPrinterCard } from './VirtualPrinterCard';
 import { VirtualPrinterAddDialog } from './VirtualPrinterAddDialog';
 
 export function VirtualPrinterList() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const queryClient = useQueryClient();
   const { showToast } = useToast();
   const [showAddDialog, setShowAddDialog] = useState(false);
@@ -93,7 +94,7 @@ export function VirtualPrinterList() {
                 <p className="text-white font-medium">{t('virtualPrinter.setupRequired.title')}</p>
                 <p className="text-table-secondary mt-1">{t('virtualPrinter.setupRequired.description')}</p>
                 <a
-                  href="https://github.com/ichwars/PrintOps/wiki/features/virtual-printer/"
+                  href={wikiUrl(i18n?.resolvedLanguage ?? i18n?.language, 'reference/virtual-printer-docker-networking/')}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1.5 mt-2 px-3 py-1.5 bg-yellow-100 dark:bg-yellow-500/20 border border-yellow-500/50 rounded text-yellow-800 dark:text-yellow-400 hover:bg-yellow-500/30 transition-colors text-xs"

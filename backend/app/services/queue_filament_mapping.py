@@ -16,8 +16,11 @@ from backend.app.models.library import LibraryFile
 from backend.app.models.print_queue import PrintQueueItem
 from backend.app.models.user import User
 from backend.app.services.notification_service import notification_service
+from backend.app.services.queue_color_substitutions import reported_rgb
 from backend.app.services.queue_dispatch_state import edited_since_loaded
 from backend.app.services.queue_item_printer import drop_printer_resolved
+from backend.app.services.queue_spool_selection import PINNED_SPOOL_UNAVAILABLE, queue_spool_ids
+from backend.app.utils.color_utils import forced_colors_match
 from backend.app.utils.printer_models import is_dual_nozzle_model
 from backend.app.utils.tray_ids import TrayLayout
 
@@ -27,7 +30,7 @@ _EXTERNAL_TRAY_ID_MIN = 254
 _SHORT_HOLD_RECHECK_SECONDS = 120
 
 
-def _is_unmatched_hold_reason(reason: str | None) -> bool:
+def is_unmatched_hold_reason(reason: str | None) -> bool:
     return bool(reason) and reason.startswith(_UNMATCHED_HOLD_PREFIX)
 
 
@@ -164,6 +167,30 @@ async def creator_printer_ids(db: AsyncSession, user_id: int | None) -> set[int]
     return allowed_printer_ids_for_user(user)
 
 
+def fresh_forced_ams_color_hold(item: PrintQueueItem, status, mapping: list | None) -> str | None:
+    """Use fresh printer evidence to catch a changed colour on the outgoing AMS mapping."""
+    if item.skip_filament_check or not isinstance(mapping, list) or not getattr(status, "connected", False):
+        return None
+    forced = _forced_override_requirements(item)
+    if not forced or (evidence := getattr(status, "material_feed_evidence", None)) is None:
+        return None
+
+    layout = TrayLayout.from_state(status)
+    missing = []
+    for requirement in forced:
+        slot = requirement["slot_id"]
+        wanted = reported_rgb(requirement["color"])
+        if not wanted or type(slot) is not int or not 1 <= slot <= len(mapping):
+            continue
+        tray = mapping[slot - 1]
+        if not _is_tray_id(tray) or tray < 0 or layout.is_external(tray):
+            continue
+        actual = reported_rgb(evidence.ams.get_color(status.connection_generation, *layout.slot_key(tray)))
+        if actual and not forced_colors_match(wanted, actual):
+            missing.append(_describe_filament(requirement, "nozzle_id"))
+    return _UNMATCHED_HOLD_PREFIX + ", ".join(missing) if missing else None
+
+
 def filament_constraints(candidate) -> tuple[list[str] | None, list[dict] | None]:
     required_types = None
     overrides = None
@@ -223,7 +250,11 @@ class QueueFilamentMapping:
         # as "resolved *here*" — check the mapping still fits the printer that
         # is about to run this item before trusting it (#2799). "Print anyway"
         # is the user overriding exactly this judgement, so it short-circuits.
-        if item.ams_mapping and not _mapping_is_all_unresolved(stored_mapping):
+        if (
+            item.ams_mapping
+            and not _mapping_is_all_unresolved(stored_mapping)
+            and not queue_spool_ids(item.filament_overrides)
+        ):
             if item.skip_filament_check:
                 return None
             conflict = await self._stored_mapping_conflict(db, printer_id, item, stored_mapping)
@@ -524,9 +555,9 @@ class QueueFilamentMapping:
             if req.get("force_color_match"):
                 want_idx = req.get("tray_info_idx") or ""
                 have_idx = loaded_tray.get("tray_info_idx") or ""
-                if self._normalize_color_for_compare(req.get("color")) != self._normalize_color_for_compare(
-                    loaded_tray.get("color")
-                ) or (want_idx and have_idx and want_idx != have_idx):
+                if not forced_colors_match(req.get("color"), loaded_tray.get("color")) or (
+                    want_idx and have_idx and want_idx != have_idx
+                ):
                     return (
                         f"slot {slot_id} is forced to {req.get('type')} {req.get('color')} "
                         f"but tray {tray} holds {loaded_tray.get('type')} {loaded_tray.get('color')}"
@@ -569,6 +600,8 @@ class QueueFilamentMapping:
                     # `_get_missing_force_color_slots` does, never by a similar
                     # colour or the type alone (#3280).
                     req["force_color_match"] = bool(override.get("force_color_match"))
+                    if "inventory_spool_id" in override:
+                        req["inventory_spool_id"] = override["inventory_spool_id"]
                     logger.debug(
                         "Queue item %s: Override slot %d -> %s %s",
                         item.id,
@@ -767,13 +800,18 @@ class QueueFilamentMapping:
         Empty when the hold would let the item through, including "Print
         Anyway" and a match that fails: the printer is then chosen as before.
         """
-        if item.skip_filament_check:
+        selected = queue_spool_ids(item.filament_overrides)
+        if item.skip_filament_check and not selected:
             return []
         key = (item.id, item.archive_id, item.library_file_id, item.plate_id, item.filament_overrides, printer_id)
         if key in self._unmatched_memo:
             return list(self._unmatched_memo[key])
         try:
             mapping = await self._compute_ams_mapping_for_printer(db, printer_id, item)
+            if any(not mapping or slot > len(mapping) or mapping[slot - 1] < 0 for slot in selected):
+                return [PINNED_SPOOL_UNAVAILABLE]
+            if item.skip_filament_check:
+                return []
             unmatched = await self._unmatched_requirements(db, item, printer_id, mapping)
         except Exception as e:
             logger.warning("Filament match check failed for item %s on printer %s: %s", item.id, printer_id, e)
@@ -995,7 +1033,7 @@ class QueueFilamentMapping:
             return False
         if item.filament_short and await self._release_short_model_hold(db, item, unavailable, require_plate_clear):
             return False
-        if item.waiting_reason and not _is_unmatched_hold_reason(item.waiting_reason):
+        if item.waiting_reason and not is_unmatched_hold_reason(item.waiting_reason):
             item.waiting_reason = None
             await db.commit()
         return True

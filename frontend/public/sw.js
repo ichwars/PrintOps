@@ -129,6 +129,18 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // Firefox handles OIDC document redirects directly when the worker leaves them alone.
+  const path = url.pathname.replace(/\/$/, '');
+  if (request.mode === 'navigate' && (path === '/login' || path === '/api/v1/auth/oidc/callback')) {
+    return;
+  }
+  if (path === '/api/v1/auth/advanced-auth/status' && request.referrer) {
+    const referrer = new URL(request.referrer);
+    if (referrer.origin === url.origin && referrer.pathname.replace(/\/$/, '') === '/login') {
+      return;
+    }
+  }
+
   // Skip WebSocket connections
   if (url.protocol === 'ws:' || url.protocol === 'wss:') {
     return;

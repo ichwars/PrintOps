@@ -605,8 +605,6 @@ $(function () {
                             //update scene if any
                             updateGridMesh();
 
-                            //Needed in case center has changed.
-                            resetCamera();
                         });
 
 
@@ -897,7 +895,9 @@ $(function () {
 
         function GCodeParser(data) {
 
-            var state = { x: 0, y: 0, z: 0, e: 0, f: 0, extruding: false, relative: false };
+            var state = { x: 0, y: 0, z: 0, e: 0, f: 0 };
+            var relativePosition = false;
+            var relativeExtrusion = false;
             var layers = [];
 
             var currentLayer = undefined;
@@ -932,7 +932,9 @@ $(function () {
             //reset parser for another object.
             this.reset = function () {
                 this.clearObject();
-                state = { x: 0, y: 0, z: 0, e: 0, f: 0, extruding: false, relative: false };
+                state = { x: 0, y: 0, z: 0, e: 0, f: 0 };
+                relativePosition = false;
+                relativeExtrusion = false;
                 layers = [];
                 currentLayer = undefined;
                 curColor = defaultColor;
@@ -1161,6 +1163,7 @@ $(function () {
                             var received = 0;
                             myReader.read().then(function processResult(result) {
                                 if (result.done) {
+                                    parserObject.parse(decoder.decode());
                                     parserObject.finishLoading();
                                     return;
                                 }
@@ -1177,6 +1180,7 @@ $(function () {
 
             }
             this.finishLoading = function () {
+                if (previousPiece) this.parse('\n');
                 if (currentLayer !== undefined) {
                     addObject(currentLayer, true);
                 }
@@ -1356,12 +1360,13 @@ $(function () {
                 }
             }
 
-            function delta(v1, v2) {
-                return state.relative ? v2 : v2 - v1;
+            function absolute(v1, v2) {
+                return relativePosition ? v1 + v2 : v2;
             }
 
-            function absolute(v1, v2) {
-                return state.relative ? v1 + v2 : v2;
+            function extrusion(value) {
+                if (value === undefined) return state.e;
+                return relativeExtrusion ? state.e + value : value;
             }
 
             this.parse = function (chunk) {
@@ -1416,9 +1421,9 @@ $(function () {
 
 
                     //remove comments and process command part of line.
-                    var tokens = lines[i].replace(/;.+/g, '').split(' ');
-                    if (tokens.length < 1)
-                        continue; //nothing left to process.
+                    var command = lines[i].split(';', 1)[0].trim();
+                    if (!command) continue;
+                    var tokens = command.split(/\s+/);
 
                     var cmd = tokens[0].toUpperCase();
 
@@ -1428,7 +1433,7 @@ $(function () {
                         if (token[0] !== undefined) {
                             var key = token[0].toLowerCase();
                             var value = parseFloat(token.substring(1));
-                            args[key] = value;
+                            if (Number.isFinite(value)) args[key] = value;
                         }
                     });
 
@@ -1438,26 +1443,14 @@ $(function () {
                             x: args.x !== undefined ? absolute(state.x, args.x) : state.x,
                             y: args.y !== undefined ? absolute(state.y, args.y) : state.y,
                             z: args.z !== undefined ? absolute(state.z, args.z) : state.z,
-                            e: args.e !== undefined ? absolute(state.e, args.e) : state.e,
-                            f: args.f !== undefined ? absolute(state.f, args.f) : state.f,
+                            e: extrusion(args.e),
+                            f: args.f ?? state.f,
                         };
-                        //Layer change detection is or made by watching Z, it's made by watching when we extrude at a new Z position
-                        if (delta(state.e, line.e) > 0) {
-                            var diff = delta(state.e, line.e);
-                            line.extruding = delta(state.e, line.e) > 0;
-                            if (currentLayer == undefined || line.z != currentLayer.z) {
-                                newLayer(line);
-                            }
+                        var moved = line.x !== state.x || line.y !== state.y || line.z !== state.z;
+                        if (line.e > state.e && moved) {
+                            if (!currentLayer || line.z !== currentLayer.z) newLayer(line);
+                            this.addSegment(state, line);
                         }
-
-                        //make sure extruding is updated. might not be needed.
-                        //line.extruding = delta(state.e, line.e) > 0;
-                        //if (line.extruding)
-                        //    addSegment(state, line);//only if extruding right now.
-
-                        //If E is defined in the args then extruding. Todo. is this right?
-                        if (args.e !== undefined)
-                            this.addSegment(state, line);//only if extruding right now.
                         state = line;
                     } else if (cmd === 'G2' || cmd === 'G3') {
                         //G2/G3 - Arc Movement ( G2 clock wise and G3 counter clock wise )
@@ -1479,8 +1472,8 @@ $(function () {
                                 r: args.r !== undefined ? args.r : null,
                                 // What is this K I'm seeing here, lol
                                 //k: args.k !== undefined ? absolute( state.k, args.k ) : state.k,
-                                e: args.e !== undefined ? absolute(state.e, args.e) : state.e,
-                                f: args.f !== undefined ? absolute(state.f, args.f) : state.f,
+                                e: extrusion(args.e),
+                                f: args.f ?? state.f,
                                 is_clockwise: cmd === 'G2'
                             };
                             /*  If R format is working, this could be used.  I have no test code so I can't verify
@@ -1504,12 +1497,11 @@ $(function () {
                             // Set the state to the last segment
                             state = segments[segments.length - 1];
                         }
-                    } else if (cmd === 'G90') {
-                        //G90: Set to Absolute Positioning
-                        state.relative = false;
-                    } else if (cmd === 'G91') {
-                        //G91: Set to state.relative Positioning
-                        state.relative = true;
+                    } else if (cmd === 'G90' || cmd === 'G91') {
+                        relativePosition = cmd === 'G91';
+                        relativeExtrusion = relativePosition;
+                    } else if (cmd === 'M82' || cmd === 'M83') {
+                        relativeExtrusion = cmd === 'M83';
                     } else if (cmd === 'G92') {
                         //G92: Set Position
                         var line = state;

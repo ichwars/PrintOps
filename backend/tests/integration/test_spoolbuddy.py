@@ -974,6 +974,26 @@ class TestScaleEndpoints:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
+    async def test_decimal_scale_weight_keeps_inventory_readable(self, async_client: AsyncClient, spool_factory):
+        spool = await spool_factory(label_weight=1000, core_weight=250, weight_used=0)
+        response = await async_client.post(
+            f"{API}/scale/update-spool-weight",
+            json={"spool_id": spool.id, "weight_grams": 576.5},
+        )
+        assert response.status_code == 200
+        assert response.json()["weight_used"] == 673.5
+
+        for path in (f"/api/v1/inventory/spools/{spool.id}", "/api/v1/inventory/spools"):
+            response = await async_client.get(path)
+            assert response.status_code == 200
+            data = response.json()
+            if isinstance(data, list):
+                data = next(item for item in data if item["id"] == spool.id)
+            assert data["last_scale_weight"] == 577
+            assert data["weight_used"] == 673.5
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
     async def test_update_spool_weight_missing_spool_404(self, async_client: AsyncClient):
         resp = await async_client.post(
             f"{API}/scale/update-spool-weight",

@@ -91,6 +91,7 @@ export interface FilamentOption {
   displayName: string;
   isCustom: boolean;
   allCodes: string[];
+  compatible_printers?: string[] | null;
 }
 
 // Color preset
@@ -105,6 +106,9 @@ export interface SectionProps {
   updateField: <K extends keyof SpoolFormData>(key: K, value: SpoolFormData[K]) => void;
 }
 
+export type FilamentIdentityField = 'material' | 'brand' | 'subtype';
+export type PresetIdentitySources = Partial<Record<FilamentIdentityField, 'preset' | 'product-line'>>;
+
 // Filament section props
 export interface FilamentSectionProps extends SectionProps {
   cloudAuthenticated: boolean;
@@ -115,6 +119,8 @@ export interface FilamentSectionProps extends SectionProps {
   availableBrands: string[];
   availableMaterials: string[];
   quickAdd: boolean;
+  showQuantity?: boolean;
+  presetIdentitySources?: { current: PresetIdentitySources };
   quantity: number;
   onQuantityChange: (value: number) => void;
   errors?: Partial<Record<keyof SpoolFormData, string>>;

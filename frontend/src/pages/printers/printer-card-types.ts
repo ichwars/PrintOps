@@ -1,8 +1,9 @@
-import type { Printer, LinkedSpoolInfo, SpoolAssignment, InventorySpool } from '../../api/client';
+import type { Printer, PrinterStatus, LinkedSpoolInfo, SpoolAssignment, InventorySpool } from '../../api/client';
 import type { PrinterMaintenanceInfo, SpoolmanSlotAssignmentRow, ViewMode } from './types';
 
 export type PrinterCardProps = {
   printer: Printer;
+  readStatus?: (id: number) => Promise<PrinterStatus>;
   hideIfDisconnected?: boolean;
   maintenanceInfo?: PrinterMaintenanceInfo;
   viewMode?: ViewMode;
