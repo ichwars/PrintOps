@@ -1361,7 +1361,9 @@ async def _restore_full_backup(file: UploadFile):
                     # resolvable (instead of blocking the printer forever with
                     # dispatch_active). Attempts that never started - reserved and
                     # uploaded - are additionally held back from opening a start
-                    # window; the existing unsent reaper closes them shortly after.
+                    # window; the unsent reaper closes them after its own budget
+                    # (15 minutes for a reserved upload, about 6 minutes once the
+                    # upload was verified), so the device stays blocked until then.
                     await conn.execute(text("UPDATE provider_dispatch_attempts SET approval_revoked = TRUE"))
             await handle_restored_sessions()
             from backend.app.services.backup_paths import restored_path_message

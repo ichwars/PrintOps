@@ -156,6 +156,10 @@ def _provider_command_error(error: Exception) -> HTTPException:
     # printer stops looking like a conflict.
     from backend.app.api.routes.printer_previews import provider_error_response
 
+    # These credentials come from the database, so the caller cannot correct them
+    # by editing the request: a rejection by the device is an upstream failure.
+    if str(error) == "access_denied":
+        return HTTPException(502, detail={"code": "access_denied"})
     return provider_error_response(error, unmapped_status=409)
 
 

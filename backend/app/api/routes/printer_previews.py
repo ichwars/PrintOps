@@ -113,7 +113,9 @@ PROVIDER_ERROR_STATUS = {
     "octoprint_credentials_required": 400,  # enrollment/probe sent no OctoPrint key
     # The device rejected the credential the caller configured or entered; that is
     # an input problem (same class as invalid_key), not the caller's permission.
-    # Missing permissions are dispatch_access_denied below.
+    # Missing permissions are dispatch_access_denied below. Control routes take
+    # the credential from the stored profile instead, so there they answer 502
+    # (``printers_controls._provider_error``): the caller cannot fix it.
     "access_denied": 400,
     "resolution_reason_required": 400,  # resolving an uncertain job needs a reason
     "unsupported_provider": 400,  # provider without observer or dispatch client
@@ -137,7 +139,7 @@ PROVIDER_ERROR_STATUS = {
     "invalid_attempt_path": 409,  # stored remote path fails validation (stale attempt)
     "device_or_job_already_claimed": 409,  # another attempt owns the device job
     "dispatch_changed": 409,  # the attempt changed while it was resolved
-    "material_policy_restricted": 409,  # material is outside the operator's policy
+    "material_policy_restricted": 403,  # material is outside the operator's policy
     "printer_not_found": 409,  # the staged binding points at a deleted printer
     "source_changed": 409,  # source bytes changed after staging
     "unverified_source": 409,  # the staged source hash could not be confirmed
@@ -592,6 +594,12 @@ async def create_preview(data: PreviewPrinterInput, admin: Admin, db: AsyncSessi
         _set_camera(identity, camera)
         db.add(identity)
         await db.flush()
+        if admin is not None and admin.allowed_printer_ids is not None:
+            # A scoped admin cannot manage what its own scope excludes; give the
+            # creator access to the device it just added.
+            scoped_admin = await db.get(User, admin.id, populate_existing=True)
+            if scoped_admin is not None and identity.id not in scoped_admin.allowed_printer_ids:
+                scoped_admin.allowed_printer_ids = [*scoped_admin.allowed_printer_ids, identity.id]
         preview = PrinterPreview(
             printer_id=identity.id,
             name=name,
@@ -748,7 +756,8 @@ async def delete_preview(printer_id: int, admin: Admin, db: AsyncSession = DB_SE
             raise _missing() if admin is not None else _disabled()
         await prepare_printer_scope_write(db)
         printer, preview = await _get_printer(printer_id, db, lock=True)
-        await _require_enabled(db, True, preview.provider)
+        # No beta gate here on purpose: switching a provider off must never strand
+        # a configured device, otherwise the row can neither be edited nor removed.
         if await active_for_printer(db, printer_id):
             raise HTTPException(409, detail={"code": "dispatch_active"})
         # Archives are observation history, not this preview's property: they are
@@ -759,6 +768,7 @@ async def delete_preview(printer_id: int, admin: Admin, db: AsyncSession = DB_SE
             delete_archives=False,
             dependent_rows=(preview,),
             guard_running_print=True,
+            busy_detail={"code": "dispatch_active"},
         )
         printer_preview_monitor.discard(printer_id)
     for plug_id, plug_type in deletion.plugs:

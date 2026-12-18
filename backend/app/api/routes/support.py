@@ -28,7 +28,7 @@ from backend.app.core.websocket import ws_manager
 from backend.app.models.archive import PrintArchive
 from backend.app.models.filament import Filament
 from backend.app.models.notification import NotificationProvider
-from backend.app.models.printer import Printer
+from backend.app.models.printer import Printer, PrinterIdentity
 from backend.app.models.project import Project
 from backend.app.models.settings import Settings
 from backend.app.models.smart_plug import SmartPlug
@@ -703,7 +703,7 @@ async def _collect_support_info() -> dict:
         result = await db.execute(select(func.count(PrintArchive.id)).where(PrintArchive.status == "completed"))
         info["database"]["archives_completed"] = result.scalar() or 0
 
-        result = await db.execute(select(func.count(Printer.id)))
+        result = await db.execute(select(func.count(PrinterIdentity.id)))
         info["database"]["printers_total"] = result.scalar() or 0
 
         result = await db.execute(select(func.count(Filament.id)))
@@ -715,8 +715,8 @@ async def _collect_support_info() -> dict:
         result = await db.execute(select(func.count(SmartPlug.id)))
         info["database"]["smart_plugs_total"] = result.scalar() or 0
 
-        # Printer info (anonymized - no names, IPs, or serials)
-        result = await db.execute(select(Printer))
+        # Printer info (anonymized - no names, IPs, or serials), every configured device
+        result = await db.execute(select(PrinterIdentity))
         printers = result.scalars().all()
         statuses = printer_manager.get_all_statuses()
 
