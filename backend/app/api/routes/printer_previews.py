@@ -600,8 +600,9 @@ async def create_preview(data: PreviewPrinterInput, admin: Admin, db: AsyncSessi
             # extended, never replaced, and written only for the caller's own row:
             # this is a self-grant, deliberately not behind USERS_UPDATE.
             scoped_admin = await db.get(User, admin.id, populate_existing=True)
-            if scoped_admin is not None and identity.id not in scoped_admin.allowed_printer_ids:
-                scoped_admin.allowed_printer_ids = [*scoped_admin.allowed_printer_ids, identity.id]
+            scope = list(scoped_admin.allowed_printer_ids or []) if scoped_admin is not None else None
+            if scoped_admin is not None and scope is not None and identity.id not in scope:
+                scoped_admin.allowed_printer_ids = [*scope, identity.id]
                 _logger.info(
                     "Preview %s added %s to the printer scope of user %s", identity.id, provider, scoped_admin.id
                 )
