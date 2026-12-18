@@ -33,6 +33,9 @@ ACTIVE_DISPATCH_PHASES = (
     DispatchPhase.PRINTING,
     DispatchPhase.PAUSED,
 )
+# The predicate is baked into the index DDL, so widening ACTIVE_DISPATCH_PHASES
+# needs a migration that rebuilds both partial indexes; create_all never touches
+# an index that already exists.
 _active_dispatch = text("phase IN (" + ", ".join(f"'{phase.value}'" for phase in ACTIVE_DISPATCH_PHASES) + ")")
 
 
