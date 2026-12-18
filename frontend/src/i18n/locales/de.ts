@@ -44,6 +44,8 @@ export default {
       access_denied: "Zugriff verweigert. Prüfe den API-Schlüssel.",
       invalid_response: "PrusaLink hat eine unerwartete Antwort geliefert.",
       prusalink_credentials_required: "Gib den API-Schlüssel für dieses Gerät ein.",
+      internal_error: "Die Statusabfrage ist unerwartet fehlgeschlagen.",
+      poll_io_closed: "Die Statusabfrage wurde beendet. Sie startet mit der nächsten Aktualisierung neu.",
     },
   },
   octoprintPreview: {
@@ -61,6 +63,8 @@ export default {
       access_denied: "Zugriff verweigert. Prüfe den API-Schlüssel.",
       invalid_response: "OctoPrint hat eine unerwartete Antwort geliefert.",
       octoprint_credentials_required: "Gib den API-Schlüssel für dieses Gerät ein.",
+      internal_error: "Die Statusabfrage ist unerwartet fehlgeschlagen.",
+      poll_io_closed: "Die Statusabfrage wurde beendet. Sie startet mit der nächsten Aktualisierung neu.",
     },
   },
   moonrakerPreview: {
@@ -99,6 +103,8 @@ export default {
       invalid_target: "Gib eine gültige lokale Moonraker-Adresse ein.",
       access_denied: "Moonraker verweigert den Zugriff. Prüfe den API-Schlüssel.",
       invalid_response: "Moonraker hat eine unerwartete Antwort geliefert.",
+      internal_error: "Die Statusabfrage ist unerwartet fehlgeschlagen.",
+      poll_io_closed: "Die Statusabfrage wurde beendet. Sie startet mit der nächsten Aktualisierung neu.",
       generic: "Der Vorgang ist fehlgeschlagen.",
     },
   },

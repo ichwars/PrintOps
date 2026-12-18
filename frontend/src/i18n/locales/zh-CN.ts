@@ -44,6 +44,8 @@ export default {
       access_denied: "访问被拒绝，请检查 API 密钥。",
       invalid_response: "PrusaLink 返回了意外的响应。",
       prusalink_credentials_required: "请输入此打印机的 API 密钥。",
+      internal_error: "状态查询意外失败。",
+      poll_io_closed: "状态查询已停止，将在下次更新时重新开始。",
     },
   },
   octoprintPreview: {
@@ -61,6 +63,8 @@ export default {
       access_denied: "访问被拒绝，请检查 API 密钥。",
       invalid_response: "OctoPrint 返回了意外的响应。",
       octoprint_credentials_required: "请输入此打印机的 API 密钥。",
+      internal_error: "状态查询意外失败。",
+      poll_io_closed: "状态查询已停止，将在下次更新时重新开始。",
     },
   },
   moonrakerPreview: {
@@ -99,6 +103,8 @@ export default {
       invalid_target: "请输入有效的本地 Moonraker 地址。",
       access_denied: "Moonraker 拒绝访问，请检查 API 密钥。",
       invalid_response: "Moonraker 返回了意外的响应。",
+      internal_error: "状态查询意外失败。",
+      poll_io_closed: "状态查询已停止，将在下次更新时重新开始。",
       generic: "操作失败。",
     },
   },

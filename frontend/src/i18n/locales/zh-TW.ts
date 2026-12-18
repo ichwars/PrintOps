@@ -44,6 +44,8 @@ export default {
       access_denied: "拒絕存取，請檢查 API 金鑰。",
       invalid_response: "PrusaLink 傳回未預期的回應。",
       prusalink_credentials_required: "請輸入這台印表機的 API 金鑰。",
+      internal_error: "狀態查詢意外失敗。",
+      poll_io_closed: "狀態查詢已停止，將於下次更新時重新開始。",
     },
   },
   octoprintPreview: {
@@ -61,6 +63,8 @@ export default {
       access_denied: "拒絕存取，請檢查 API 金鑰。",
       invalid_response: "OctoPrint 傳回未預期的回應。",
       octoprint_credentials_required: "請輸入這台印表機的 API 金鑰。",
+      internal_error: "狀態查詢意外失敗。",
+      poll_io_closed: "狀態查詢已停止，將於下次更新時重新開始。",
     },
   },
   moonrakerPreview: {
@@ -99,6 +103,8 @@ export default {
       invalid_target: "請輸入有效的本機 Moonraker 位址。",
       access_denied: "Moonraker 拒絕存取，請檢查 API 金鑰。",
       invalid_response: "Moonraker 傳回未預期的回應。",
+      internal_error: "狀態查詢意外失敗。",
+      poll_io_closed: "狀態查詢已停止，將於下次更新時重新開始。",
       generic: "操作失敗。",
     },
   },

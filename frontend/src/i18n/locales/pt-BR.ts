@@ -44,6 +44,8 @@ export default {
       access_denied: "Acesso negado. Verifique a chave de API.",
       invalid_response: "O PrusaLink retornou uma resposta inesperada.",
       prusalink_credentials_required: "Insira a chave de API desta impressora.",
+      internal_error: "A consulta de status falhou de forma inesperada.",
+      poll_io_closed: "A consulta de status foi interrompida. Ela reinicia na próxima atualização.",
     },
   },
   octoprintPreview: {
@@ -61,6 +63,8 @@ export default {
       access_denied: "Acesso negado. Verifique a chave de API.",
       invalid_response: "O OctoPrint retornou uma resposta inesperada.",
       octoprint_credentials_required: "Insira a chave de API desta impressora.",
+      internal_error: "A consulta de status falhou de forma inesperada.",
+      poll_io_closed: "A consulta de status foi interrompida. Ela reinicia na próxima atualização.",
     },
   },
   moonrakerPreview: {
@@ -99,6 +103,8 @@ export default {
       invalid_target: "Informe um endereço local válido do Moonraker.",
       access_denied: "O Moonraker negou o acesso. Verifique a chave de API.",
       invalid_response: "O Moonraker retornou uma resposta inesperada.",
+      internal_error: "A consulta de status falhou de forma inesperada.",
+      poll_io_closed: "A consulta de status foi interrompida. Ela reinicia na próxima atualização.",
       generic: "A operação falhou.",
     },
   },

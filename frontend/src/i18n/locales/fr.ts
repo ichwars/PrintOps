@@ -44,6 +44,8 @@ export default {
       access_denied: "Accès refusé. Vérifiez la clé API.",
       invalid_response: "PrusaLink a renvoyé une réponse inattendue.",
       prusalink_credentials_required: "Saisissez la clé API de cette imprimante.",
+      internal_error: "La requête d'état a échoué de façon inattendue.",
+      poll_io_closed: "La requête d'état a été interrompue. Elle reprend à la prochaine actualisation.",
     },
   },
   octoprintPreview: {
@@ -61,6 +63,8 @@ export default {
       access_denied: "Accès refusé. Vérifiez la clé API.",
       invalid_response: "OctoPrint a renvoyé une réponse inattendue.",
       octoprint_credentials_required: "Saisissez la clé API de cette imprimante.",
+      internal_error: "La requête d'état a échoué de façon inattendue.",
+      poll_io_closed: "La requête d'état a été interrompue. Elle reprend à la prochaine actualisation.",
     },
   },
   moonrakerPreview: {
@@ -99,6 +103,8 @@ export default {
       invalid_target: "Saisissez une adresse Moonraker locale valide.",
       access_denied: "Moonraker refuse l’accès. Vérifiez la clé API.",
       invalid_response: "Moonraker a renvoyé une réponse inattendue.",
+      internal_error: "La requête d'état a échoué de façon inattendue.",
+      poll_io_closed: "La requête d'état a été interrompue. Elle reprend à la prochaine actualisation.",
       generic: "L’opération a échoué.",
     },
   },

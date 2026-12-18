@@ -44,6 +44,8 @@ export default {
       access_denied: "Access denied. Check the API key.",
       invalid_response: "PrusaLink returned an unexpected response.",
       prusalink_credentials_required: "Enter the API key for this printer.",
+      internal_error: "The status request failed unexpectedly.",
+      poll_io_closed: "The status request was stopped. It starts again with the next update.",
     },
   },
   octoprintPreview: {
@@ -61,6 +63,8 @@ export default {
       access_denied: "Access denied. Check the API key.",
       invalid_response: "OctoPrint returned an unexpected response.",
       octoprint_credentials_required: "Enter the API key for this printer.",
+      internal_error: "The status request failed unexpectedly.",
+      poll_io_closed: "The status request was stopped. It starts again with the next update.",
     },
   },
   moonrakerPreview: {
@@ -99,6 +103,8 @@ export default {
       invalid_target: "Enter a valid local Moonraker URL.",
       access_denied: "Moonraker denied access. Check the API key.",
       invalid_response: "Moonraker returned an unexpected response.",
+      internal_error: "The status request failed unexpectedly.",
+      poll_io_closed: "The status request was stopped. It starts again with the next update.",
       generic: "The operation failed.",
     },
   },

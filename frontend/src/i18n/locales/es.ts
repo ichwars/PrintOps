@@ -44,6 +44,8 @@ export default {
       access_denied: "Acceso denegado. Comprueba la clave de API.",
       invalid_response: "PrusaLink devolvió una respuesta inesperada.",
       prusalink_credentials_required: "Introduce la clave de API de esta impresora.",
+      internal_error: "La consulta de estado falló de forma inesperada.",
+      poll_io_closed: "La consulta de estado se detuvo. Se reinicia con la próxima actualización.",
     },
   },
   octoprintPreview: {
@@ -61,6 +63,8 @@ export default {
       access_denied: "Acceso denegado. Comprueba la clave de API.",
       invalid_response: "OctoPrint devolvió una respuesta inesperada.",
       octoprint_credentials_required: "Introduce la clave de API de esta impresora.",
+      internal_error: "La consulta de estado falló de forma inesperada.",
+      poll_io_closed: "La consulta de estado se detuvo. Se reinicia con la próxima actualización.",
     },
   },
   moonrakerPreview: {
@@ -99,6 +103,8 @@ export default {
       invalid_target: "Introduce una dirección local de Moonraker válida.",
       access_denied: "Moonraker denegó el acceso. Revisa la clave de API.",
       invalid_response: "Moonraker devolvió una respuesta inesperada.",
+      internal_error: "La consulta de estado falló de forma inesperada.",
+      poll_io_closed: "La consulta de estado se detuvo. Se reinicia con la próxima actualización.",
       generic: "La operación falló.",
     },
   },

@@ -4,6 +4,10 @@ import type { PrinterStatus } from '../../api/client';
 import { ApiError, getAuthSessionId } from '../../api/client/core';
 import { previewConfigurationAllKey, previewProviders, printerOverviewKey, printerPreviews } from '../../api/client/printer-previews';
 
+// A mirrored status may only be reused while the overview keeps refreshing it.
+// Three missed polls (3 x 5 s) mean the mirror no longer reflects the printer.
+const MIRRORED_STATUS_MAX_AGE_MS = 15_000;
+
 export function usePrinterOverview(printerIds: number[], canRead: boolean) {
   const client = useQueryClient();
   const sessionId = getAuthSessionId();
@@ -53,12 +57,24 @@ export function usePrinterOverview(printerIds: number[], canRead: boolean) {
 
   const readBambuStatus = async (id: number) => {
     if (enabled && ids.includes(id)) {
-      // The overview query mirrors every Bambu status into this cache every
-      // 5 s, so a cached entry is at least as fresh as a new bulk request —
-      // reading it first keeps the per-card refetch from pulling the whole
-      // fleet again.
-      const cached = client.getQueryData<PrinterStatus>(['printerStatus', id]);
-      if (cached && getAuthSessionId() === sessionId) return cached;
+      // The overview mirrors every Bambu status into this cache while it polls,
+      // so reusing it saves a bulk read — but only as long as the mirror is
+      // actually kept up to date. Three missed polls mean the mirror is stale,
+      // an invalidated entry (control actions in HMSErrorModal, AssignSpoolModal,
+      // CameraTileControls, the WebSocket handler) asks for a fresh read, and a
+      // failing overview never refreshes anything. In those cases fall through
+      // to the bulk query and finally to /printers/{id}/status, which still
+      // answers when the bulk endpoint is down.
+      const mirrored = client.getQueryState<PrinterStatus>(['printerStatus', id]);
+      if (
+        mirrored?.data !== undefined
+        && !mirrored.isInvalidated
+        && !overview.isError
+        && Date.now() - mirrored.dataUpdatedAt <= MIRRORED_STATUS_MAX_AGE_MS
+        && getAuthSessionId() === sessionId
+      ) {
+        return mirrored.data;
+      }
       try {
         const response = await client.fetchQuery(options);
         const status = response.bambu.find((item) => item.id === id);

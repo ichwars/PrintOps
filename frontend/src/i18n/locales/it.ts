@@ -44,6 +44,8 @@ export default {
       access_denied: "Accesso negato. Controlla la chiave API.",
       invalid_response: "PrusaLink ha restituito una risposta inattesa.",
       prusalink_credentials_required: "Inserisci la chiave API di questa stampante.",
+      internal_error: "La richiesta di stato non è riuscita per un errore imprevisto.",
+      poll_io_closed: "La richiesta di stato è stata interrotta. Riprende con il prossimo aggiornamento.",
     },
   },
   octoprintPreview: {
@@ -61,6 +63,8 @@ export default {
       access_denied: "Accesso negato. Controlla la chiave API.",
       invalid_response: "OctoPrint ha restituito una risposta inattesa.",
       octoprint_credentials_required: "Inserisci la chiave API di questa stampante.",
+      internal_error: "La richiesta di stato non è riuscita per un errore imprevisto.",
+      poll_io_closed: "La richiesta di stato è stata interrotta. Riprende con il prossimo aggiornamento.",
     },
   },
   moonrakerPreview: {
@@ -99,6 +103,8 @@ export default {
       invalid_target: "Inserisci un indirizzo Moonraker locale valido.",
       access_denied: "Accesso negato da Moonraker. Controlla la chiave API.",
       invalid_response: "Moonraker ha restituito una risposta imprevista.",
+      internal_error: "La richiesta di stato non è riuscita per un errore imprevisto.",
+      poll_io_closed: "La richiesta di stato è stata interrotta. Riprende con il prossimo aggiornamento.",
       generic: "Operazione non riuscita.",
     },
   },

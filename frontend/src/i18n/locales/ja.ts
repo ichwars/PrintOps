@@ -44,6 +44,8 @@ export default {
       access_denied: "アクセスが拒否されました。API キーを確認してください。",
       invalid_response: "PrusaLink が予期しない応答を返しました。",
       prusalink_credentials_required: "このプリンターの API キーを入力してください。",
+      internal_error: "ステータスの取得中に予期しないエラーが発生しました。",
+      poll_io_closed: "ステータスの取得を停止しました。次回の更新で再開します。",
     },
   },
   octoprintPreview: {
@@ -61,6 +63,8 @@ export default {
       access_denied: "アクセスが拒否されました。API キーを確認してください。",
       invalid_response: "OctoPrint が予期しない応答を返しました。",
       octoprint_credentials_required: "このプリンターの API キーを入力してください。",
+      internal_error: "ステータスの取得中に予期しないエラーが発生しました。",
+      poll_io_closed: "ステータスの取得を停止しました。次回の更新で再開します。",
     },
   },
   moonrakerPreview: {
@@ -99,6 +103,8 @@ export default {
       invalid_target: "有効なローカル Moonraker URL を入力してください。",
       access_denied: "Moonraker がアクセスを拒否しました。API キーを確認してください。",
       invalid_response: "Moonraker から予期しない応答が返されました。",
+      internal_error: "ステータスの取得中に予期しないエラーが発生しました。",
+      poll_io_closed: "ステータスの取得を停止しました。次回の更新で再開します。",
       generic: "操作に失敗しました。",
     },
   },

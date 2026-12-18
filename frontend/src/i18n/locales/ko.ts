@@ -44,6 +44,8 @@ export default {
       access_denied: "접근이 거부되었습니다. API 키를 확인하세요.",
       invalid_response: "PrusaLink가 예상하지 못한 응답을 반환했습니다.",
       prusalink_credentials_required: "이 프린터의 API 키를 입력하세요.",
+      internal_error: "상태 조회 중 예기치 않은 오류가 발생했습니다.",
+      poll_io_closed: "상태 조회가 중지되었습니다. 다음 업데이트에서 다시 시작됩니다.",
     },
   },
   octoprintPreview: {
@@ -61,6 +63,8 @@ export default {
       access_denied: "접근이 거부되었습니다. API 키를 확인하세요.",
       invalid_response: "OctoPrint가 예상하지 못한 응답을 반환했습니다.",
       octoprint_credentials_required: "이 프린터의 API 키를 입력하세요.",
+      internal_error: "상태 조회 중 예기치 않은 오류가 발생했습니다.",
+      poll_io_closed: "상태 조회가 중지되었습니다. 다음 업데이트에서 다시 시작됩니다.",
     },
   },
   moonrakerPreview: {
@@ -99,6 +103,8 @@ export default {
       invalid_target: "유효한 로컬 Moonraker 주소를 입력하세요.",
       access_denied: "Moonraker가 액세스를 거부했습니다. API 키를 확인하세요.",
       invalid_response: "Moonraker에서 예상하지 못한 응답이 왔습니다.",
+      internal_error: "상태 조회 중 예기치 않은 오류가 발생했습니다.",
+      poll_io_closed: "상태 조회가 중지되었습니다. 다음 업데이트에서 다시 시작됩니다.",
       generic: "작업에 실패했습니다.",
     },
   },

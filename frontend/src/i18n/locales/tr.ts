@@ -44,6 +44,8 @@ export default {
       access_denied: "Erişim reddedildi. API anahtarını kontrol edin.",
       invalid_response: "PrusaLink beklenmeyen bir yanıt verdi.",
       prusalink_credentials_required: "Bu yazıcının API anahtarını girin.",
+      internal_error: "Durum sorgusu beklenmedik bir şekilde başarısız oldu.",
+      poll_io_closed: "Durum sorgusu durduruldu. Bir sonraki güncellemeyle yeniden başlar.",
     },
   },
   octoprintPreview: {
@@ -61,6 +63,8 @@ export default {
       access_denied: "Erişim reddedildi. API anahtarını kontrol edin.",
       invalid_response: "OctoPrint beklenmeyen bir yanıt verdi.",
       octoprint_credentials_required: "Bu yazıcının API anahtarını girin.",
+      internal_error: "Durum sorgusu beklenmedik bir şekilde başarısız oldu.",
+      poll_io_closed: "Durum sorgusu durduruldu. Bir sonraki güncellemeyle yeniden başlar.",
     },
   },
   moonrakerPreview: {
@@ -99,6 +103,8 @@ export default {
       invalid_target: "Geçerli bir yerel Moonraker adresi girin.",
       access_denied: "Moonraker erişimi reddetti. API anahtarını kontrol edin.",
       invalid_response: "Moonraker beklenmeyen bir yanıt verdi.",
+      internal_error: "Durum sorgusu beklenmedik bir şekilde başarısız oldu.",
+      poll_io_closed: "Durum sorgusu durduruldu. Bir sonraki güncellemeyle yeniden başlar.",
       generic: "İşlem başarısız oldu.",
     },
   },

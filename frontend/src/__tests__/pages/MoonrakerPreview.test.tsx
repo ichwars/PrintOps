@@ -1,8 +1,10 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
-import { expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { PreviewProvider } from '../../api/client/printer-previews';
 import { printerOverviewKey, type PreviewPrinter } from '../../api/client/printer-previews';
+import i18n from '../../i18n';
 import { PrinterProviderBetaSettings } from '../../components/settings/PrinterProviderBetaSettings';
 import { PrinterProviderCard } from '../../pages/printers/PrinterProviderPreview';
 import { AddPrinterModal } from '../../pages/printers/AddPrinterModal';
@@ -274,27 +276,120 @@ it('loads the third provider and Bambu through the same overview request', async
   expect(overviewReads).toBe(1);
 });
 
-it('serves card refetches from the mirrored status cache instead of a second bulk read', async () => {
-  let overviewReads = 0;
-  server.use(
-    http.get('/api/v1/printer-previews/configuration', () => HttpResponse.json({ enabled: true, providers: { moonraker: true } })),
-    http.get('/api/v1/bulk/printer-overview', () => {
-      overviewReads++;
-      return HttpResponse.json({ bambu: [{ id: 7, connected: true }], moonraker_enabled: true, moonraker: [] });
-    }),
-  );
-  const queryClient = createTestQueryClient();
-  render(<QueryClientProvider client={queryClient}><OverviewPreview canManage={false} /></QueryClientProvider>);
-  expect(await screen.findByText('Bambu online')).toBeInTheDocument();
-  expect(overviewReads).toBe(1);
+describe('mirrored Bambu status cache', () => {
+  let bulkReads = 0;
+  let statusReads = 0;
+  let bulkFails = false;
+  let bulkState = 'RUNNING';
 
-  // Mark the overview stale without refetching it: a card refetch would now
-  // have to hit the network if it did not read the mirrored status first.
-  await queryClient.invalidateQueries({ queryKey: printerOverviewKey, refetchType: 'none' });
-  await queryClient.refetchQueries({ queryKey: ['printerStatus', 7] });
+  // The per-printer fallback answers with a different state than the bulk
+  // mirror, so the rendered text shows which source served the card.
+  function StatusProbe() {
+    const { readBambuStatus, statusFailed } = usePrinterOverview([7], true);
+    const status = useQuery({
+      queryKey: ['printerStatus', 7],
+      queryFn: () => readBambuStatus!(7),
+      enabled: readBambuStatus !== undefined,
+    });
+    return <>
+      <span>{status.data?.state ?? 'no state'}</span>
+      <span data-testid="overview-failed">{String(statusFailed)}</span>
+    </>;
+  }
 
-  expect(overviewReads).toBe(1);
-  expect(screen.getByText('Bambu online')).toBeInTheDocument();
+  beforeEach(() => {
+    bulkReads = 0;
+    statusReads = 0;
+    bulkFails = false;
+    bulkState = 'RUNNING';
+    server.use(
+      http.get('/api/v1/printer-previews/configuration', () => HttpResponse.json({ enabled: true, providers: { moonraker: true } })),
+      http.get('/api/v1/bulk/printer-overview', () => {
+        bulkReads++;
+        if (bulkFails) return new HttpResponse(null, { status: 500 });
+        return HttpResponse.json({
+          bambu: [{ id: 7, connected: true, state: bulkState }],
+          moonraker_enabled: true,
+          moonraker: [],
+        });
+      }),
+      http.get('/api/v1/printers/7/status', () => {
+        statusReads++;
+        return HttpResponse.json({ id: 7, connected: true, state: 'IDLE' });
+      }),
+    );
+  });
+
+  it('reuses a fresh mirror instead of a second bulk read', async () => {
+    const queryClient = createTestQueryClient();
+    render(<QueryClientProvider client={queryClient}><StatusProbe /></QueryClientProvider>);
+    expect(await screen.findByText('RUNNING')).toBeInTheDocument();
+    expect(bulkReads).toBe(1);
+
+    // Make the overview stale without refetching it: with a fresh mirror the
+    // card read must not pull the whole fleet again.
+    await queryClient.invalidateQueries({ queryKey: printerOverviewKey, refetchType: 'none' });
+    await queryClient.refetchQueries({ queryKey: ['printerStatus', 7] });
+
+    expect(bulkReads).toBe(1);
+    expect(statusReads).toBe(0);
+    expect(screen.getByText('RUNNING')).toBeInTheDocument();
+  });
+
+  it('refetches instead of reusing a mirror older than three polls', async () => {
+    const queryClient = createTestQueryClient();
+    render(<QueryClientProvider client={queryClient}><StatusProbe /></QueryClientProvider>);
+    expect(await screen.findByText('RUNNING')).toBeInTheDocument();
+
+    // A mirror only gets that old when the bulk poll stopped refreshing it, so
+    // the cached overview data is stale as well and must not short-circuit the
+    // per-printer fallback.
+    bulkFails = true;
+    await queryClient.invalidateQueries({ queryKey: printerOverviewKey, refetchType: 'none' });
+    await queryClient.setQueryData(['printerStatus', 7], { id: 7, connected: true, state: 'RUNNING' }, {
+      updatedAt: Date.now() - 20_000,
+    });
+    await queryClient.refetchQueries({ queryKey: ['printerStatus', 7] });
+
+    expect(statusReads).toBe(1);
+    expect(await screen.findByText('IDLE')).toBeInTheDocument();
+  });
+
+  it('falls back to the per-printer read while the overview is failing', async () => {
+    const queryClient = createTestQueryClient();
+    render(<QueryClientProvider client={queryClient}><StatusProbe /></QueryClientProvider>);
+    expect(await screen.findByText('RUNNING')).toBeInTheDocument();
+
+    bulkFails = true;
+    await act(async () => { await queryClient.refetchQueries({ queryKey: printerOverviewKey }); });
+    // The mirror entry is still fresh, but its source is broken.
+    const overviewQuery = queryClient.getQueryCache().findAll({ queryKey: printerOverviewKey })[0];
+    expect(overviewQuery?.state.status).toBe('error');
+    await waitFor(() => expect(screen.getByTestId('overview-failed')).toHaveTextContent('true'));
+
+    await queryClient.refetchQueries({ queryKey: ['printerStatus', 7] });
+
+    expect(statusReads).toBe(1);
+    expect(await screen.findByText('IDLE')).toBeInTheDocument();
+  });
+
+  it('refetches after a control action invalidated the status entry', async () => {
+    const queryClient = createTestQueryClient();
+    render(<QueryClientProvider client={queryClient}><StatusProbe /></QueryClientProvider>);
+    expect(await screen.findByText('RUNNING')).toBeInTheDocument();
+
+    // The HMS error modal, spool assignment, camera tile controls and the
+    // WebSocket handler invalidate exactly this key and expect a real read
+    // instead of the entry they just marked stale.
+    bulkState = 'PAUSED';
+    await queryClient.invalidateQueries({ queryKey: ['printerStatus', 7], refetchType: 'none' });
+    await queryClient.invalidateQueries({ queryKey: printerOverviewKey, refetchType: 'none' });
+    await queryClient.refetchQueries({ queryKey: ['printerStatus', 7] });
+
+    expect(bulkReads).toBe(2);
+    expect(statusReads).toBe(0);
+    expect(await screen.findByText('PAUSED')).toBeInTheDocument();
+  });
 });
 
 it('seeds the raw G-code profile form with the model saved in the dialog', async () => {
@@ -346,4 +441,48 @@ it('polls the preview configuration at most once a minute while the beta is disa
   } finally {
     vi.useRealTimers();
   }
+});
+
+describe('preview status error codes', () => {
+  afterEach(async () => { await i18n.changeLanguage('en'); });
+
+  function renderStatusError(provider: PreviewProvider, error: string) {
+    render(renderCard({
+      id: provider === 'moonraker' ? 71 : provider === 'prusalink' ? 72 : 73,
+      name: `${provider} error printer`,
+      provider,
+      status: { freshness: 'stale', observed_at: '2026-12-13T06:00:00Z', error, observation: null },
+    }, false));
+    return screen.getByRole('alert');
+  }
+
+  it('translates internal_error under the Moonraker prefix', () => {
+    expect(renderStatusError('moonraker', 'internal_error'))
+      .toHaveTextContent('The status request failed unexpectedly.');
+  });
+
+  it('translates poll_io_closed under the PrusaLink prefix', () => {
+    expect(renderStatusError('prusalink', 'poll_io_closed'))
+      .toHaveTextContent('The status request was stopped. It starts again with the next update.');
+  });
+
+  it('translates internal_error under the OctoPrint prefix', () => {
+    expect(renderStatusError('octoprint', 'internal_error'))
+      .toHaveTextContent('The status request failed unexpectedly.');
+  });
+
+  it('serves the translated catalogue for a non-English app language', async () => {
+    await i18n.changeLanguage('de');
+
+    expect(renderStatusError('moonraker', 'internal_error'))
+      .toHaveTextContent('Die Statusabfrage ist unerwartet fehlgeschlagen.');
+  });
+
+  it('falls back to the generic message instead of showing an unknown key', () => {
+    const alert = renderStatusError('moonraker', 'brand_new_failure_code');
+
+    expect(alert).toHaveTextContent('The operation failed.');
+    expect(alert).not.toHaveTextContent('brand_new_failure_code');
+    expect(alert).not.toHaveTextContent('moonrakerPreview.errors');
+  });
 });

@@ -46,6 +46,8 @@ export default {
       access_denied: "Toegang geweigerd. Controleer de API-sleutel.",
       invalid_response: "PrusaLink gaf een onverwacht antwoord.",
       prusalink_credentials_required: "Voer de API-sleutel voor deze printer in.",
+      internal_error: "Het ophalen van de status is onverwacht mislukt.",
+      poll_io_closed: "Het ophalen van de status is gestopt. Het hervat bij de volgende verversing.",
     },
   },
   octoprintPreview: {
@@ -63,6 +65,8 @@ export default {
       access_denied: "Toegang geweigerd. Controleer de API-sleutel.",
       invalid_response: "OctoPrint gaf een onverwacht antwoord.",
       octoprint_credentials_required: "Voer de API-sleutel voor deze printer in.",
+      internal_error: "Het ophalen van de status is onverwacht mislukt.",
+      poll_io_closed: "Het ophalen van de status is gestopt. Het hervat bij de volgende verversing.",
     },
   },
   moonrakerPreview: {
@@ -101,6 +105,8 @@ export default {
       invalid_target: "Voer een geldig lokaal Moonraker-adres in.",
       access_denied: "Moonraker weigert toegang. Controleer de API-sleutel.",
       invalid_response: "Moonraker gaf een onverwacht antwoord.",
+      internal_error: "Het ophalen van de status is onverwacht mislukt.",
+      poll_io_closed: "Het ophalen van de status is gestopt. Het hervat bij de volgende verversing.",
       generic: "De bewerking is mislukt.",
     },
   },
