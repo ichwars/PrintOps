@@ -218,7 +218,6 @@ async def delete_printer_identity_rows(
     delete_archives: bool,
     dependent_rows: Sequence[object] = (),
     guard_running_print: bool | None = None,
-    busy_detail: object = None,
 ) -> PrinterDeletion:
     """Delete one printer identity with every row that still references it.
 
@@ -251,7 +250,7 @@ async def delete_printer_identity_rows(
     from backend.app.models.maintenance import MaintenanceHistory, PrinterMaintenance, PrinterMaintenancePrint
     from backend.app.models.notification import NotificationProvider
     from backend.app.models.pipeline_run import PipelineJob
-    from backend.app.models.print_queue import PrintQueueItem
+    from backend.app.models.print_queue import PrintQueueItem, PrintQueueVariant
     from backend.app.models.slicer_pipeline import SlicerPipeline
     from backend.app.models.smart_plug import SmartPlug
     from backend.app.models.spool_assignment import SpoolAssignment
@@ -263,10 +262,7 @@ async def delete_printer_identity_rows(
     block_running_print = delete_archives if guard_running_print is None else guard_running_print
     exclusive_archives = exclusive_archives_on_printer(printer_id)
     if block_running_print and await lock_archive_queue_for_deletion(db, archive_deletion_guard_on_printer(printer_id)):
-        raise HTTPException(
-            409,
-            busy_detail or "A print is using this printer's archives. Keep the archives or stop the print first.",
-        )
+        raise HTTPException(409, "A print is using this printer's archives. Keep the archives or stop the print first.")
 
     for row in dependent_rows:
         await db.delete(row)
@@ -328,6 +324,10 @@ async def delete_printer_identity_rows(
 
     # PostgreSQL drops these through the FK cascade; SQLite installs may have the
     # pragma off, and a queue row pointing at a deleted printer can never dispatch.
+    # The variants hang off the queue row with their own cascade, so they go first:
+    # ``print_queue`` has no AUTOINCREMENT, a reused id would adopt stale variants.
+    stale_queue_rows = select(PrintQueueItem.id).where(PrintQueueItem.printer_id == printer_id)
+    await db.execute(sql_delete(PrintQueueVariant).where(PrintQueueVariant.queue_item_id.in_(stale_queue_rows)))
     await db.execute(sql_delete(PrintQueueItem).where(PrintQueueItem.printer_id == printer_id))
 
     # Read before the row is gone: the caller retires MQTT discovery afterwards.

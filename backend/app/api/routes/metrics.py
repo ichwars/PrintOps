@@ -17,6 +17,10 @@ from backend.app.services.printer_manager import printer_manager, supports_chamb
 
 router = APIRouter(tags=["metrics"])
 
+# Every configured device, not only the Bambu fleet that drives the per-printer
+# gauges. Built once: the statement is immutable and safe to share.
+_ACTIVE_DEVICES = select(func.count(PrinterIdentity.id)).where(PrinterIdentity.is_active.is_(True))
+
 
 async def get_prometheus_settings(db: AsyncSession) -> tuple[bool, str]:
     """Get Prometheus settings from database."""
@@ -99,7 +103,7 @@ async def get_metrics(
 
     result = await db.execute(select(Printer).where(Printer.is_active == True))  # noqa: E712
     printers = list(result.scalars().all())
-    configured_printers = await db.scalar(select(func.count(PrinterIdentity.id))) or 0
+    configured_printers = await db.scalar(_ACTIVE_DEVICES) or 0
 
     # Build lookup for printer info
     printer_info = {p.id: p for p in printers}

@@ -661,7 +661,7 @@ async def test_provider_preview_has_independent_live_gate_and_shared_permissions
 
 
 async def test_scoped_admin_keeps_the_preview_it_created(async_client, db_session, preview_users):
-    """A scoped admin must not create a device outside its own scope."""
+    """A scoped admin may enrol a device, and the new device joins its own scope."""
     assert (
         await async_client.post(
             BASE + "/", headers=preview_users["admin"], json={"name": "Foreign", "url": "http://192.168.21.61:7125"}
@@ -884,7 +884,7 @@ async def test_every_reachable_provider_error_code_is_classified():
             # A code assembled from a variable or f-string escapes this guard.
             assert match.group(1) in "\"'", f"{module}: ProviderError argument is not a literal code"
         raised.update(code_pattern.findall(text))
-    assert len(raised) >= 25, f"code scan found only {sorted(raised)}; the paths are stale"
+    assert len(raised) >= 40, f"code scan found only {sorted(raised)}; the paths are stale"
     assert raised - set(PROVIDER_ERROR_STATUS) == set()
     for code in sorted(raised):
         assert provider_error_response(transport.ProviderError(code)).status_code != 500, code

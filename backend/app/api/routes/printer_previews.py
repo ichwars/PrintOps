@@ -115,7 +115,7 @@ PROVIDER_ERROR_STATUS = {
     # an input problem (same class as invalid_key), not the caller's permission.
     # Missing permissions are dispatch_access_denied below. Control routes take
     # the credential from the stored profile instead, so there they answer 502
-    # (``printers_controls._provider_error``): the caller cannot fix it.
+    # (``printers_controls._provider_command_error``): the caller cannot fix it.
     "access_denied": 400,
     "resolution_reason_required": 400,  # resolving an uncertain job needs a reason
     "unsupported_provider": 400,  # provider without observer or dispatch client
@@ -595,11 +595,16 @@ async def create_preview(data: PreviewPrinterInput, admin: Admin, db: AsyncSessi
         db.add(identity)
         await db.flush()
         if admin is not None and admin.allowed_printer_ids is not None:
-            # A scoped admin cannot manage what its own scope excludes; give the
-            # creator access to the device it just added.
+            # A scoped admin cannot manage what its own scope excludes, so without
+            # this the device it just enrolled is invisible to it. The scope is
+            # extended, never replaced, and written only for the caller's own row:
+            # this is a self-grant, deliberately not behind USERS_UPDATE.
             scoped_admin = await db.get(User, admin.id, populate_existing=True)
             if scoped_admin is not None and identity.id not in scoped_admin.allowed_printer_ids:
                 scoped_admin.allowed_printer_ids = [*scoped_admin.allowed_printer_ids, identity.id]
+                _logger.info(
+                    "Preview %s added %s to the printer scope of user %s", identity.id, provider, scoped_admin.id
+                )
         preview = PrinterPreview(
             printer_id=identity.id,
             name=name,
@@ -768,7 +773,6 @@ async def delete_preview(printer_id: int, admin: Admin, db: AsyncSession = DB_SE
             delete_archives=False,
             dependent_rows=(preview,),
             guard_running_print=True,
-            busy_detail={"code": "dispatch_active"},
         )
         printer_preview_monitor.discard(printer_id)
     for plug_id, plug_type in deletion.plugs:
