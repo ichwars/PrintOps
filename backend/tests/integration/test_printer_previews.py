@@ -754,12 +754,45 @@ async def test_duplicate_preview_url_is_reported_as_an_existing_target(async_cli
     assert (await db_session.scalars(select(MoonrakerPrinter.id))).all() == [created.json()["id"]]
 
 
-async def test_unreachable_provider_is_an_upstream_failure(async_client, preview_users):
+@pytest.mark.parametrize(
+    ("code", "status"),
+    [
+        ("unreachable", 502),
+        ("tls_untrusted", 502),
+        ("invalid_response", 502),
+        ("credentials_unavailable", 502),
+        ("access_denied", 400),
+    ],
+)
+async def test_probe_maps_each_provider_error_to_its_documented_status(async_client, preview_users, code, status):
     admin = preview_users["admin"]
-    preview_users["observer"].side_effect = transport.ProviderError("unreachable")
+    preview_users["observer"].side_effect = transport.ProviderError(code)
     response = await async_client.post(BASE + "/test", headers=admin, json={"url": "http://192.168.21.44:7125"})
-    assert response.status_code == 502, response.text
-    assert response.json()["detail"]["code"] == "unreachable"
+    assert (response.status_code, response.json()["detail"]["code"]) == (status, code), response.text
+
+
+@pytest.mark.parametrize(
+    ("provider", "status", "code"),
+    [
+        ("prusalink", 400, "prusalink_credentials_required"),
+        ("octoprint", 400, "octoprint_credentials_required"),
+        # Moonraker needs no key, so an enrollment without one must still probe.
+        ("moonraker", 200, None),
+    ],
+)
+async def test_probe_without_a_device_key_reports_the_real_code(async_client, preview_users, provider, status, code):
+    admin = preview_users["admin"]
+    assert (
+        await async_client.put(f"/api/v1/settings/{provider}-beta", headers=admin, json={"enabled": True})
+    ).status_code == 200
+    # PrusaLink and OctoPrint run their real client here: it rejects a keyless
+    # enrollment before any request leaves the process.
+    response = await async_client.post(
+        BASE + "/test", headers=admin, json={"url": "http://192.168.21.46:7125", "provider": provider}
+    )
+    assert response.status_code == status, response.text
+    if code is not None:
+        assert response.json()["detail"]["code"] == code
 
 
 async def test_provider_error_codes_share_one_status_mapping():
@@ -768,18 +801,66 @@ async def test_provider_error_codes_share_one_status_mapping():
     expected = {
         "invalid_target": 400,
         "raw_gcode_unavailable": 400,
+        "prusalink_credentials_required": 400,
+        "octoprint_credentials_required": 400,
+        "access_denied": 400,
+        "resolution_reason_required": 400,
+        "unsupported_provider": 400,
         "dispatch_access_denied": 403,
         "provider_beta_disabled": 403,
         "profile_changed": 409,
         "printer_not_idle": 409,
+        "ambiguous_storage": 409,
+        "invalid_attempt_path": 409,
+        "storage_unavailable": 409,
+        "command_not_confirmed": 502,
+        "upload_not_confirmed": 502,
+        "poll_io_closed": 502,
         "unreachable": 502,
         "tls_untrusted": 502,
         "invalid_response": 502,
+        "camera_busy": 503,
     }
     for code, status in expected.items():
         assert provider_error_response(transport.ProviderError(code)).status_code == status, code
     unknown = provider_error_response(transport.ProviderError("not_a_provider_code"))
     assert (unknown.status_code, unknown.detail["code"]) == (500, "provider_error")
+
+
+async def test_dispatch_commands_keep_their_conflict_contract():
+    from backend.app.api.routes.printers_controls import _provider_command_error
+
+    for code, status in (
+        ("dispatch_access_denied", 403),
+        ("unreachable", 502),
+        ("command_not_confirmed", 502),
+        ("device_or_job_already_claimed", 409),
+        ("storage_unavailable", 409),
+        ("access_denied", 400),
+        # A future code stays a conflict instead of becoming a server failure.
+        ("not_a_provider_code", 409),
+    ):
+        assert _provider_command_error(transport.ProviderError(code)).status_code == status, code
+
+
+async def test_every_reachable_provider_error_code_is_classified():
+    """A provider code must never reach the API as an unmapped 500."""
+    import pathlib
+    import re
+
+    from backend.app.api.routes.printer_previews import PROVIDER_ERROR_STATUS, provider_error_response
+
+    services = pathlib.Path(__file__).resolve().parents[2] / "app" / "services"
+    modules = [*services.glob("provider*.py"), *(services / "printer_providers").glob("*.py")]
+    raised = {
+        code
+        for module in modules
+        for code in re.findall(r'ProviderError\(\s*"([a-z_]+)"', module.read_text(encoding="utf-8"))
+    }
+    assert len(raised) >= 40, f"code scan found only {sorted(raised)}; the paths are stale"
+    assert raised - set(PROVIDER_ERROR_STATUS) == set()
+    for code in sorted(raised):
+        assert provider_error_response(transport.ProviderError(code)).status_code != 500, code
 
 
 async def test_preview_update_rejects_unknown_fields_and_control_characters(async_client, preview_users):

@@ -7,7 +7,7 @@ from typing import Annotated, Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Response
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from sqlalchemy import and_, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -40,7 +40,11 @@ from backend.app.services.printer_providers.beta import (
 from backend.app.services.printer_providers.monitor import MonitorConnection, printer_preview_monitor
 from backend.app.services.printer_providers.transport import PrinterTarget, ProviderError, resolve_target
 from backend.app.services.provider_dispatch_state import active_for_printer, revoke_profile_attempts
-from backend.app.services.raw_gcode_compatibility import RawGcodePrinterProfile, StoredRawGcodePrinterProfile
+from backend.app.services.raw_gcode_compatibility import (
+    RawGcodePrinterProfile,
+    StoredRawGcodePrinterProfile,
+    parse_stored_profile,
+)
 
 _logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/printer-previews", tags=["printer-previews"])
@@ -96,42 +100,67 @@ def _missing() -> HTTPException:
 
 # Single source of truth for provider error semantics: an unreachable printer
 # must not look like a validation error on one route and an upstream failure on
-# another. Codes missing here are unspecified failures and answer 500.
+# another. Every code raised by ``services/printer_providers`` or the dispatch
+# services is classified here; anything missing answers 500 and is logged.
 PROVIDER_ERROR_STATUS = {
-    # The request itself cannot be honored.
-    "invalid_target": 400,
-    "invalid_key": 400,
-    "invalid_upload_size": 400,
-    "unsupported_source": 400,
-    "raw_gcode_unavailable": 400,
-    # The caller may not use this printer or this feature.
-    "access_denied": 403,
-    "dispatch_access_denied": 403,
-    "provider_dispatch_unapproved": 403,
-    "provider_beta_disabled": 403,
-    # The printer's state or a concurrent change blocks this request.
-    "different_device_job": 409,
-    "invalid_dispatch_binding": 409,
-    "profile_changed": 409,
-    "profile_required": 409,
-    "dispatch_active": 409,
-    "printer_not_idle": 409,
-    "plate_confirmation_required": 409,
-    "start_not_authorized": 409,
-    "dispatch_cancelled": 409,
-    "printer_not_ready": 409,
-    "dispatch_not_resolvable": 409,
-    # The printer, not the request, failed; retrying later may succeed.
-    "unreachable": 502,
-    "tls_untrusted": 502,
-    "invalid_response": 502,
+    # 400 - the caller's own input is unusable: endpoint, credential or field.
+    "invalid_target": 400,  # not a plain http(s) LAN endpoint
+    "invalid_key": 400,  # key value outside the accepted alphabet
+    "invalid_upload_size": 400,  # empty file or above the device limit
+    "unsupported_source": 400,  # staged G-code source kind cannot be dispatched
+    "raw_gcode_unavailable": 400,  # the requested raw G-code is not available
+    "prusalink_credentials_required": 400,  # enrollment/probe sent no PrusaLink key
+    "octoprint_credentials_required": 400,  # enrollment/probe sent no OctoPrint key
+    # The device rejected the credential the caller configured or entered; that is
+    # an input problem (same class as invalid_key), not the caller's permission.
+    # Missing permissions are dispatch_access_denied below.
+    "access_denied": 400,
+    "resolution_reason_required": 400,  # resolving an uncertain job needs a reason
+    "unsupported_provider": 400,  # provider without observer or dispatch client
+    # 403 - the authenticated caller may not use this printer or this feature.
+    "dispatch_access_denied": 403,  # no printer grant or permission for dispatch
+    "provider_dispatch_unapproved": 403,  # an admin has not approved the profile
+    "provider_beta_disabled": 403,  # the provider beta switch is off
+    # 409 - device state or a concurrent change blocks the request.
+    "different_device_job": 409,  # the device reports another job
+    "invalid_dispatch_binding": 409,  # the staged binding is incomplete
+    "profile_changed": 409,  # staged profile hash differs from the stored one
+    "profile_required": 409,  # no usable stored profile
+    "dispatch_active": 409,  # another dispatch attempt is active
+    "printer_not_idle": 409,  # the device is not idle
+    "plate_confirmation_required": 409,  # the operator must confirm the plate
+    "start_not_authorized": 409,  # the device refused to start the job
+    "dispatch_cancelled": 409,  # the attempt was cancelled
+    "printer_not_ready": 409,  # profile missing or plate not cleared
+    "dispatch_not_resolvable": 409,  # the uncertain attempt cannot be resolved
+    "ambiguous_storage": 409,  # local and USB revisions disagree
+    "invalid_attempt_path": 409,  # stored remote path fails validation (stale attempt)
+    "device_or_job_already_claimed": 409,  # another attempt owns the device job
+    "dispatch_changed": 409,  # the attempt changed while it was resolved
+    "material_policy_restricted": 409,  # material is outside the operator's policy
+    "printer_not_found": 409,  # the staged binding points at a deleted printer
+    "source_changed": 409,  # source bytes changed after staging
+    "unverified_source": 409,  # the staged source hash could not be confirmed
+    # The device reports no usable storage for this attempt. Kept as a conflict
+    # like the other device-state codes; the queue item stays retryable.
+    "storage_unavailable": 409,
+    # 502 - the device, not the request, failed; retrying later may succeed.
+    "unreachable": 502,  # the connection failed
+    "tls_untrusted": 502,  # the device certificate was rejected
+    "invalid_response": 502,  # the device answered outside the expected shape
+    "unverified_remote_file": 502,  # the remote file could not be verified
+    "unverified_upload": 502,  # the upload could not be verified
+    "unexpected_upload_start": 502,  # the device started before it was authorized
+    "upload_not_confirmed": 502,  # upload answered without confirming the file
+    "command_not_confirmed": 502,  # a control command never showed its effect
+    "poll_io_closed": 502,  # the poll worker was shut down mid-request
+    # Our stored device credential cannot be decrypted (missing or rotated
+    # encryption key), so the device is unreachable. Enrollment-time encryption
+    # problems are a local precondition and stay 503 in ``_encrypt_key``.
     "credentials_unavailable": 502,
     "provider_credentials_unavailable": 502,
-    "unverified_remote_file": 502,
-    "unverified_upload": 502,
-    "unexpected_upload_start": 502,
-    # Temporary local overload of the camera relay.
-    "camera_busy": 503,
+    # 503 - a local dependency is temporarily exhausted.
+    "camera_busy": 503,  # the camera relay is at its concurrency limit
 }
 
 
@@ -290,34 +319,9 @@ def _set_camera(printer: PrinterIdentity, camera: tuple[str, str] | None) -> Non
     printer.external_camera_enabled = camera is not None
 
 
-_INVALID_PROFILE_LOG_LIMIT = 64
-_reported_invalid_profiles: set[tuple[int, str]] = set()
-
-
-def _report_invalid_profile(printer_id: int, raw_profile: object) -> None:
-    """Report a drifted stored profile once, not on every dashboard poll."""
-    fingerprint = (printer_id, repr(raw_profile)[:512])
-    if fingerprint in _reported_invalid_profiles:
-        return
-    if len(_reported_invalid_profiles) >= _INVALID_PROFILE_LOG_LIMIT:
-        _reported_invalid_profiles.clear()
-    _reported_invalid_profiles.add(fingerprint)
-    _logger.error(
-        "Stored raw G-code profile does not match the current schema and is ignored; "
-        "save the profile again to re-enable raw dispatch: printer_id=%s",
-        printer_id,
-    )
-
-
 def _stored_profile(raw_profile: dict | None, *, printer_id: int) -> StoredRawGcodePrinterProfile | None:
-    """Parse a stored profile; schema drift means "no usable profile", not a 500."""
-    if raw_profile is None:
-        return None
-    try:
-        return StoredRawGcodePrinterProfile.model_validate(raw_profile)
-    except ValidationError:
-        _report_invalid_profile(printer_id, raw_profile)
-        return None
+    """Parse a stored profile through the shared reader (schema drift is not a 500)."""
+    return parse_stored_profile(raw_profile, printer_id=printer_id, log=_logger)
 
 
 def _view_fields(
