@@ -23,10 +23,10 @@ from backend.app.models.settings import Settings
 from backend.app.models.user import User
 from backend.app.services.printer_providers.monitor import MOONRAKER_BETA_KEY
 from backend.app.services.printer_providers.moonraker_jobs import MoonrakerJobClient
-from backend.app.services.printer_providers.transport import PrinterTarget, ProviderError
+from backend.app.services.printer_providers.transport import PrinterTarget, ProviderError, verify_timeout
 from backend.app.services.provider_raw_gcode_dispatch import dispatch_staged_raw_job, resolve_uncertain_raw_job
 from backend.app.services.raw_gcode_compatibility import StoredRawGcodePrinterProfile
-from backend.app.utils.library_files import inspect_raw_gcode
+from backend.app.utils.library_files import MAX_RAW_GCODE_BYTES, inspect_raw_gcode
 
 _PAYLOAD = (
     b"; printer_model = Sample\n; printer_settings_id = Test\n; nozzle_diameter = 0.4\n; filament_type = PLA\nG90\n"
@@ -414,7 +414,7 @@ async def test_switch_revoked_during_source_verification_prevents_upload(test_en
         assert await db.scalar(select(ProviderDispatchAttempt.phase)) == DispatchPhase.NOT_STARTED
 
 
-def _attempt_row(slot, phase, *, reserved_minutes, uploaded_minutes=None):
+def _attempt_row(slot, phase, *, reserved, uploaded=None):
     """Build a reservation row; ``slot`` keeps queue and printer IDs unique.
 
     Active attempts are unique per printer and per queue item, so the reaper
@@ -431,28 +431,38 @@ def _attempt_row(slot, phase, *, reserved_minutes, uploaded_minutes=None):
         source_sha256="0" * 64,
         remote_path=f"printops-{uuid4().hex}.gcode",
         phase=phase,
-        reserved_at=now - timedelta(minutes=reserved_minutes),
-        uploaded_at=None if uploaded_minutes is None else now - timedelta(minutes=uploaded_minutes),
+        reserved_at=now - reserved,
+        uploaded_at=None if uploaded is None else now - uploaded,
     )
 
 
 @pytest.mark.asyncio
 @pytest.mark.integration
-async def test_reaper_covers_the_whole_upload_and_keeps_the_start_window_short(test_engine, staged_job):
-    from backend.app.services.provider_print_reconciliation import _reconciliation_cycle
+async def test_reaper_covers_the_transfer_and_the_verify_of_a_large_payload(test_engine, staged_job):
+    from backend.app.services import provider_print_reconciliation as reconciliation
 
     sessions = async_sessionmaker(test_engine, expire_on_commit=False)
+    budget = reconciliation._UPLOADED_TIMEOUT
     rows = {
-        "uploading": _attempt_row(1, DispatchPhase.RESERVED, reserved_minutes=5),
-        "abandoned_upload": _attempt_row(2, DispatchPhase.RESERVED, reserved_minutes=16),
-        "awaiting_start": _attempt_row(3, DispatchPhase.UPLOADED, reserved_minutes=10, uploaded_minutes=1),
-        "abandoned_start": _attempt_row(4, DispatchPhase.UPLOADED, reserved_minutes=10, uploaded_minutes=4),
+        "uploading": _attempt_row(1, DispatchPhase.RESERVED, reserved=timedelta(minutes=5)),
+        "abandoned_upload": _attempt_row(2, DispatchPhase.RESERVED, reserved=timedelta(minutes=16)),
+        # The verify of the largest payload runs inside UPLOADED and takes longer
+        # than three minutes, so 250 s after the upload must still be untouched.
+        "verifying": _attempt_row(
+            3, DispatchPhase.UPLOADED, reserved=timedelta(minutes=10), uploaded=timedelta(seconds=250)
+        ),
+        "awaiting_start": _attempt_row(
+            4, DispatchPhase.UPLOADED, reserved=timedelta(minutes=10), uploaded=timedelta(minutes=1)
+        ),
+        "abandoned_start": _attempt_row(
+            5, DispatchPhase.UPLOADED, reserved=timedelta(minutes=10), uploaded=budget + timedelta(seconds=60)
+        ),
     }
     async with sessions() as db:
         db.add_all(rows.values())
         await db.commit()
 
-    assert await _reconciliation_cycle(sessions) == []
+    assert await reconciliation._reconciliation_cycle(sessions) == []
 
     async with sessions() as db:
         saved = {name: await db.get(ProviderDispatchAttempt, row.id) for name, row in rows.items()}
@@ -461,6 +471,19 @@ async def test_reaper_covers_the_whole_upload_and_keeps_the_start_window_short(t
     assert phases["uploading"] == (DispatchPhase.RESERVED, None)
     # ... while an abandoned reservation is released eventually.
     assert phases["abandoned_upload"][0] == DispatchPhase.NOT_STARTED and phases["abandoned_upload"][1] is not None
-    # The start window stays short, measured from the completed upload.
+    # Mid-verify and mid-start attempts keep their reservation ...
+    assert phases["verifying"] == (DispatchPhase.UPLOADED, None)
     assert phases["awaiting_start"] == (DispatchPhase.UPLOADED, None)
+    # ... and only an attempt past the whole verify budget is reclaimed.
     assert phases["abandoned_start"][0] == DispatchPhase.NOT_STARTED and phases["abandoned_start"][1] is not None
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+async def test_uploaded_budget_outlives_the_longest_device_verify():
+    from backend.app.services import provider_print_reconciliation as reconciliation
+
+    # ``mark_upload_verified`` runs before ``start`` re-reads the bytes, so the
+    # UPLOADED budget has to cover the payload-scaled verify deadline.
+    longest_verify = timedelta(seconds=verify_timeout(MAX_RAW_GCODE_BYTES))
+    assert longest_verify < reconciliation._UPLOADED_TIMEOUT < reconciliation._RESERVED_TIMEOUT

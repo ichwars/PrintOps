@@ -24,8 +24,14 @@ from backend.app.services.printer_providers.moonraker_jobs import MoonrakerJobCl
 from backend.app.services.printer_providers.octoprint import OctoPrintClient, OctoPrintFile
 from backend.app.services.printer_providers.octoprint_events import wait_for_terminal
 from backend.app.services.printer_providers.prusalink import PrusaLinkClient, PrusaLinkUsbFile
-from backend.app.services.printer_providers.transport import PrinterTarget, ProviderError, printer_http_client
+from backend.app.services.printer_providers.transport import (
+    PrinterTarget,
+    ProviderError,
+    printer_http_client,
+    verify_timeout,
+)
 from backend.app.services.provider_dispatch_state import matches_reconciliation_profile
+from backend.app.utils.library_files import MAX_RAW_GCODE_BYTES
 
 _logger = logging.getLogger(__name__)
 _OBSERVABLE = (
@@ -40,9 +46,11 @@ _START_GRACE = timedelta(seconds=30)
 # accepted 64 MiB upload (see the payload-scaled device deadlines) before the
 # reaper may reclaim the attempt and let a verified upload be reported as unsent.
 _RESERVED_TIMEOUT = timedelta(minutes=15)
-# Once the bytes are on the device only the start window is still pending, so a
-# lost worker is reclaimed quickly and the reservation is released.
-_UNSENT_TIMEOUT = timedelta(minutes=3)
+# ``mark_upload_verified`` runs before ``start`` reads the bytes back, so the
+# attempt sits in UPLOADED for the whole verify pass. Its budget is therefore
+# derived from that same payload-scaled deadline plus a start-argument margin;
+# a guessed minute would let the reaper free a reservation mid-verify.
+_UPLOADED_TIMEOUT = timedelta(seconds=verify_timeout(MAX_RAW_GCODE_BYTES) + 60)
 _CLOCK_SKEW = timedelta(seconds=10)
 _LIVE_STATES = {"printing": DispatchPhase.PRINTING, "paused": DispatchPhase.PAUSED}
 _TERMINAL_STATES = {
@@ -438,7 +446,7 @@ async def _reconciliation_cycle(sessions: async_sessionmaker[AsyncSession]) -> l
                         (ProviderDispatchAttempt.phase == DispatchPhase.UPLOADED)
                         & (
                             func.coalesce(ProviderDispatchAttempt.uploaded_at, ProviderDispatchAttempt.reserved_at)
-                            < now - _UNSENT_TIMEOUT
+                            < now - _UPLOADED_TIMEOUT
                         )
                     ),
                 ),

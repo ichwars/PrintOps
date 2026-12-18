@@ -187,7 +187,7 @@ class PrinterPreviewMonitor:
             # Without this branch ``next_poll`` keeps its old value: the next
             # status() would poll again immediately, hide the failure behind an
             # unset error and leave the task exception unretrieved.
-            _logger.warning("Printer poll raised %s", type(error).__name__)
+            _logger.warning("Printer poll raised %s", type(error).__name__, exc_info=True)
             entry.error = _INTERNAL_ERROR
             self._back_off(entry)
         finally:
