@@ -28,13 +28,13 @@ Bei aktiver Beta können angemeldete Konten mit Upload-Recht einzelne `.gcode`-D
 
 Ein Administrator hinterlegt im Bearbeitungsbereich des Vorschaugeräts ein **G-Code-Profil** mit Slicer-Profilname, Druckermodell und Düsendurchmesser. Konten mit Queue-Recht können die Datei in ihren **Dateidetails → G-Code vormerken** an einen freigegebenen Drucker binden. Dazu Material angeben und die freie Druckplatte bestätigen. Bei fehlenden Slicer-Angaben braucht das bestätigende Konto zusätzlich das Änderungsrecht für das Gerät.
 
-Die Queue zeigt vorgemerkte Rohdateien und das gebundene Ziel. Im Archiv und für Läufe mit archivierter Rohdatei im Queue-Verlauf öffnet Wiederholen erneut die Geräte-, Material- und Plattenauswahl. Der Gerätestart bleibt in der aktuellen Beta-Stufe gesperrt. Die herkömmliche Druckwarteschlange und der Direktdruck nehmen weiterhin geslicte 3MF-Dateien.
+Die Queue zeigt vorgemerkte Rohdateien und das gebundene Ziel. Im Archiv und für Läufe mit archivierter Rohdatei im Queue-Verlauf öffnet Wiederholen erneut die Geräte-, Material- und Plattenauswahl. Der Start über die normale Queue bleibt gesperrt; nach der Profilfreigabe startet ausschließlich der Beta-Pfad je Gerät. Die herkömmliche Druckwarteschlange und der Direktdruck nehmen weiterhin geslicte 3MF-Dateien.
 
 ## Profilfreigabe erteilen und widerrufen
 
 Nach Prüfung der konkreten Kombination aus Gerät, Firmware und Slicer-Profil öffnet ein Administrationskonto mit Zugriff auf den Drucker **Drucker → Bearbeiten** und bestätigt **Profil freigeben**. Die Freigabe gilt für den gespeicherten Profilstand. Änderungen an Profil, Ziel oder Zugangsdaten sowie ein Vollrestore setzen sie zurück. Eine formale Geräteabnahme ist dafür nicht vorgesehen.
 
-**Profilfreigabe widerrufen** sperrt neue Starts und Steuerbefehle. Die Warteschlange gleicht bereits gestartete und ungeklärte Aufträge weiter mit demselben Gerät ab. Beim Vollrestore ist für diesen Abgleich eine erneute Freigabe des gespeicherten Profils erforderlich.
+**Profilfreigabe widerrufen** sperrt neue Starts; Fortsetzen verlangt wieder eine Freigabe, Pause und Abbruch bleiben möglich. Die Warteschlange gleicht bereits gestartete und ungeklärte Aufträge weiter mit demselben Gerät ab, auch nach einem Vollrestore. Der Restore verlangt lediglich für neue Starts eine erneute Freigabe des gespeicherten Profils.
 
 ## Auftragsstatus und Klärung
 
