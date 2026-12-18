@@ -50,13 +50,16 @@ async def backfill_preview_printer_ids(conn: AsyncConnection) -> None:
     previews = cast(Table, PrinterPreview.__table__)
     registry = cast(Table, PrinterIdentity.__table__)
     old = await conn.execute(
-        select(previews.c.id, previews.c.name)
+        select(previews.c.id, previews.c.name, previews.c.provider)
         .where(previews.c.printer_id.is_(None))
         .order_by(previews.c.id)
         .with_for_update()
     )
-    for preview_id, name in old:
+    # The preview row owns the provider. Assuming Moonraker here would silently
+    # register a PrusaLink/OctoPrint preview with the wrong provider, and the
+    # device would then be invisible to every provider-scoped query.
+    for preview_id, name, provider in old:
         result = await conn.execute(
-            registry.insert().values(**moonraker_identity_fields(name)).returning(registry.c.id)
+            registry.insert().values(**preview_identity_fields(name, provider)).returning(registry.c.id)
         )
         await conn.execute(previews.update().where(previews.c.id == preview_id).values(printer_id=result.scalar_one()))

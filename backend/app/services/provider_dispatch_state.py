@@ -3,10 +3,11 @@
 from datetime import UTC, datetime
 from uuid import uuid4
 
-from sqlalchemy import exists, select, update
+from sqlalchemy import exists, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.elements import ColumnElement
 
 from backend.app.models.archive import PrintArchive
 from backend.app.models.print_queue import PrintQueueItem
@@ -19,6 +20,39 @@ from backend.app.services.raw_gcode_compatibility import StoredRawGcodePrinterPr
 
 def _now() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None)
+
+
+def in_flight_queue_item() -> ColumnElement[bool]:
+    """Return the SQL predicate marking a queue item as still in flight.
+
+    Single source of truth for "this queue row must survive": the scheduler
+    counts it to answer the delete-confirm dialog and re-checks it under the
+    row lock before deleting an archive. A queue item is in flight when it is
+    ``printing`` *or* when a provider dispatch attempt for it is still in an
+    active phase.
+
+    The attempt branch is what closes the data-loss window of the beta raw
+    dispatch: a dispatched job keeps its queue row at ``pending`` until the
+    first live observation promotes it (``provider_print_reconciliation``
+    ``_observe_queue_start``), which can take arbitrarily long without an
+    observation. Deleting the archive in that window used to cascade into the
+    queue row, after which the start/end observations had nothing left to
+    record - no print log and no archive result were ever written.
+
+    Bambu printers never own attempts (``reserve_attempt`` requires a beta
+    provider), so for them the predicate degrades to ``status = 'printing'``.
+    """
+    # Keyed on queue_id alone: the attempt is the authoritative link to the
+    # device job, even when the queue row was re-pointed at another printer.
+    active_attempt = (
+        select(ProviderDispatchAttempt.id)
+        .where(
+            ProviderDispatchAttempt.queue_id == PrintQueueItem.id,
+            ProviderDispatchAttempt.phase.in_(ACTIVE_DISPATCH_PHASES),
+        )
+        .exists()
+    )
+    return or_(PrintQueueItem.status == "printing", active_attempt)
 
 
 async def active_for_printer(db: AsyncSession, printer_id: int) -> bool:

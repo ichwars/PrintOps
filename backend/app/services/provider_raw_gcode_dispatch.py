@@ -51,6 +51,21 @@ def _provider_key(preview: PrinterPreview) -> str | None:
         raise ProviderError("provider_credentials_unavailable") from None
 
 
+def _matches_preview_device(preview: PrinterPreview, attempt: ProviderDispatchAttempt) -> bool:
+    """True while *preview* still targets the device and profile of *attempt*.
+
+    Identity only, no approval: provider plus the hash of the stored raw-G-code
+    profile. A preview that was re-pointed at another device, or re-bound to a
+    different profile, fails this check, so a stale attempt can never steer an
+    unrelated printer.
+    """
+    return (
+        preview.provider == attempt.provider
+        and bool(preview.raw_gcode_profile)
+        and StoredRawGcodePrinterProfile.model_validate(preview.raw_gcode_profile).sha256 == attempt.profile_sha256
+    )
+
+
 async def _check_current_job(
     db: AsyncSession, queue_id: int, printer_id: int, operator_id: int, *, lock_switch: bool = False
 ) -> tuple[PrintQueueItem, PrinterPreview, dict]:
@@ -287,14 +302,9 @@ async def control_active_raw_job(
             )
         )
         preview = await db.scalar(select(PrinterPreview).where(PrinterPreview.printer_id == printer_id))
-        if (
-            attempt is None
-            or preview is None
-            or preview.provider != attempt.provider
-            or preview.approved_dispatch_profile_sha256 != attempt.profile_sha256
-            or not preview.raw_gcode_profile
-            or StoredRawGcodePrinterProfile.model_validate(preview.raw_gcode_profile).sha256 != attempt.profile_sha256
-        ):
+        if attempt is None or preview is None or not _matches_preview_device(preview, attempt):
+            raise ProviderError("different_device_job")
+        if action == "resume" and preview.approved_dispatch_profile_sha256 != attempt.profile_sha256:
             raise ProviderError("different_device_job")
         target = PrinterTarget(preview.url, preview.address)
         key = _provider_key(preview)
@@ -302,18 +312,28 @@ async def control_active_raw_job(
     async def authorize() -> None:
         # The device status read may have outlasted the approval. Serialize
         # admission of the command with profile revocation after that read.
+        #
+        # Withdrawing the profile approval must not turn an already running
+        # device job into an uncontrollable one. ``cancel`` and ``pause`` only
+        # stop motion, so they stay available while the preview still describes
+        # this attempt's device (provider plus profile hash, see
+        # ``_matches_preview_device``) - the foreign-device protection is kept,
+        # the approval requirement is not. ``resume`` restarts motion on a
+        # device whose profile the operator just unapproved, so it keeps
+        # requiring the live approval match.
         async with printer_preview_monitor.activation_lock, sessions() as db:
-            approved = await db.scalar(
-                select(PrinterPreview.approved_dispatch_profile_sha256)
+            current = await db.scalar(
+                select(PrinterPreview)
                 .join(ProviderDispatchAttempt, ProviderDispatchAttempt.printer_id == PrinterPreview.printer_id)
                 .where(
                     ProviderDispatchAttempt.id == attempt.id,
                     ProviderDispatchAttempt.phase.in_((DispatchPhase.PRINTING, DispatchPhase.PAUSED)),
                     PrinterPreview.provider == attempt.provider,
-                    PrinterPreview.approved_dispatch_profile_sha256 == attempt.profile_sha256,
                 )
             )
-            if approved is None:
+            if current is None or not _matches_preview_device(current, attempt):
+                raise ProviderError("different_device_job")
+            if action == "resume" and current.approved_dispatch_profile_sha256 != attempt.profile_sha256:
                 raise ProviderError("different_device_job")
 
     if attempt.provider == "prusalink":

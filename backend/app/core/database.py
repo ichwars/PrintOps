@@ -1051,7 +1051,7 @@ async def run_migrations(conn):
     # Migration: Add quantity column to print_archives for tracking item count
     await _safe_execute(conn, "ALTER TABLE print_archives ADD COLUMN quantity INTEGER DEFAULT 1")
 
-    # Migration: Add manual_start column to print_queue for staged prints
+    # Migration: staged raw jobs bind to their verified provider attempt; manual_start gates them
     await _safe_execute(conn, "ALTER TABLE print_queue ADD COLUMN raw_gcode_binding JSON")
     await _safe_execute(conn, "ALTER TABLE print_log_entries ADD COLUMN provider_attempt_id VARCHAR(32)")
     await _safe_execute(

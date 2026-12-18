@@ -1074,37 +1074,48 @@ async def _delete_related_queue_items(db: AsyncSession, archive_id: int) -> int:
 
 
 async def _count_related_queue_items(db: AsyncSession, archive_id: int) -> tuple[int, int]:
-    """Return ``(total, printing)`` queue items linked to *archive_id*.
+    """Return ``(total, in_flight)`` queue items linked to *archive_id*.
 
     Used by the archive GET response so the frontend delete-confirm modal
     can surface how much the deletion will wipe out, and by the delete
-    route so it can 409 when a related row is currently printing (#1734).
+    route so it can 409 when a related row is still in flight (#1734).
+    "In flight" is decided by ``provider_dispatch_state.in_flight_queue_item``
+    so this pre-flight count and the delete guard below cannot drift apart -
+    it covers both a locally ``printing`` row and a beta provider job that is
+    still ``pending`` until its first live observation.
     """
     from sqlalchemy import func as sa_func, select as sa_select
 
     from backend.app.models.print_queue import PrintQueueItem
+    from backend.app.services.provider_dispatch_state import in_flight_queue_item
 
     total = (
         await db.execute(
             sa_select(sa_func.count()).select_from(PrintQueueItem).where(PrintQueueItem.archive_id == archive_id)
         )
     ).scalar_one()
-    printing = (
+    in_flight = (
         await db.execute(
             sa_select(sa_func.count())
             .select_from(PrintQueueItem)
-            .where(
-                PrintQueueItem.archive_id == archive_id,
-                PrintQueueItem.status == "printing",
-            )
+            .where(PrintQueueItem.archive_id == archive_id, in_flight_queue_item())
         )
     ).scalar_one()
-    return int(total or 0), int(printing or 0)
+    return int(total or 0), int(in_flight or 0)
 
 
 async def lock_archive_queue_for_deletion(db: AsyncSession, archive_filter, *, owner_id: int | None = None) -> int:
-    """Serialize archive and queue deletion with the scheduler's dispatch claim."""
+    """Serialize archive and queue deletion with the scheduler's dispatch claim.
+
+    Returns the number of related queue items that are still in flight, using
+    the same ``in_flight_queue_item`` predicate as ``_count_related_queue_items``
+    and the delete-confirm dialog. Counting only ``status = 'printing'`` used to
+    miss provider jobs whose queue row stays ``pending`` until the first live
+    observation, so their archive (and queue row) could be deleted out from
+    under the running device job (#541).
+    """
     from backend.app.models.print_queue import PrintQueueItem
+    from backend.app.services.provider_dispatch_state import in_flight_queue_item
 
     archive_ids = select(PrintArchive.id).where(archive_filter)
     if db.get_bind().dialect.name == "sqlite":
@@ -1114,10 +1125,10 @@ async def lock_archive_queue_for_deletion(db: AsyncSession, archive_filter, *, o
     linked = PrintQueueItem.archive_id.in_(archive_ids)
     if owner_id is not None:
         linked = or_(linked, PrintQueueItem.created_by_id == owner_id)
-    statuses = await db.scalars(
-        select(PrintQueueItem.status).where(linked).order_by(PrintQueueItem.id).with_for_update()
+    in_flight = await db.scalars(
+        select(in_flight_queue_item()).where(linked).order_by(PrintQueueItem.id).with_for_update(of=PrintQueueItem)
     )
-    return sum(queue_status == "printing" for queue_status in statuses)
+    return sum(bool(item_in_flight) for item_in_flight in in_flight)
 
 
 class ArchiveService:

@@ -7,7 +7,7 @@ import sqlite3
 import threading
 import zipfile
 from contextlib import closing
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from unittest.mock import AsyncMock
 
@@ -109,7 +109,7 @@ async def test_full_backup_roundtrips_wal_and_custom_archive_off_event_loop(tmp_
             assert restored_db.execute("SELECT name FROM backup_sample").fetchall() == [("committed in WAL",)]
             assert restored_db.execute(
                 "SELECT phase, approval_revoked FROM provider_dispatch_attempts ORDER BY phase"
-            ).fetchall() == [("printing", 0), ("unknown", 0), ("uploaded", 1)]
+            ).fetchall() == [("printing", 1), ("unknown", 1), ("uploaded", 1)]
             assert restored_db.execute("SELECT approved_dispatch_profile_sha256 FROM printer_previews").fetchone() == (
                 None,
             )
@@ -430,3 +430,173 @@ async def test_saved_backup_route_passes_an_open_file_through_restore_guard(asyn
     response = await async_client.post(f"{settings.api_prefix}/local-backup/backups/{filename}/restore")
     assert response.status_code == 200, response.text
     assert response.json() == {"success": True}
+
+
+@pytest.mark.sqlite_only
+async def test_restore_keeps_sent_provider_attempts_observable_and_resolvable(tmp_path, monkeypatch):
+    """A restored attempt that already left the start window must stay closable.
+
+    Restore drops every profile approval. Before the fix it also cleared the
+    revoked flag of the attempts that had been sent, so they matched neither
+    ``approved == profile_sha`` nor ``approval_revoked``: reconciliation and the
+    manual clarification rejected them, while ``active_for_printer`` kept
+    answering 409 ``dispatch_active`` - the printer stayed blocked forever.
+    """
+    from uuid import uuid4
+
+    import httpx
+    from sqlalchemy import select
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    from backend.app.models.print_queue import PrintQueueItem
+    from backend.app.models.provider_dispatch import DispatchPhase, ProviderDispatchAttempt
+    from backend.app.models.user import User
+    from backend.app.services.provider_dispatch_state import (
+        active_for_printer,
+        cancel_pending_raw_item,
+        matches_reconciliation_profile,
+        open_start_window,
+    )
+    from backend.app.services.provider_raw_gcode_dispatch import resolve_uncertain_raw_job
+    from backend.app.services.raw_gcode_compatibility import StoredRawGcodePrinterProfile
+
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    source = data_dir / "printops.db"
+    url = f"sqlite+aiosqlite:///{source}"
+    monkeypatch.setenv("DATA_DIR", str(data_dir))
+    monkeypatch.setattr(settings, "database_url", url)
+    monkeypatch.setattr(settings, "base_dir", data_dir)
+    monkeypatch.setattr(settings, "archive_dir", tmp_path / "archives")
+    engine = database._create_engine(url)
+    monkeypatch.setattr(database, "engine", engine)
+    monkeypatch.setattr(database, "reinitialize_database", AsyncMock())
+    monkeypatch.setattr(database, "init_db", AsyncMock())
+    monkeypatch.setattr(auth_sessions, "handle_restored_sessions", AsyncMock())
+    database.load_all_models()
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    profile = StoredRawGcodePrinterProfile(
+        name="Klipper fixture", printer_model="Sample", nozzle_mm=0.4, binding_id=uuid4()
+    )
+    observed_window = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(minutes=5)
+
+    async def simulate(request):
+        assert request.url.path == "/printer/objects/query"
+        return httpx.Response(
+            200,
+            json={
+                "result": {
+                    "status": {
+                        "webhooks": {"state": "ready"},
+                        "virtual_sdcard": {"is_active": False},
+                        "print_stats": {"state": "standby", "filename": ""},
+                    }
+                }
+            },
+        )
+
+    try:
+        async with engine.begin() as connection:
+            await connection.run_sync(database.Base.metadata.create_all)
+        async with sessions() as db:
+            operator = User(username="restore-operator", role="admin")
+            db.add(operator)
+            await db.flush()
+            # One device per attempt: the unique index allows a single active
+            # attempt per printer, and each attempt reserves its own device.
+            staged = {}
+            for phase, name, address, suffix in (
+                (DispatchPhase.UNKNOWN, "Restore sent fixture", "192.168.21.15", "sent"),
+                (DispatchPhase.UPLOADED, "Restore unsent fixture", "192.168.21.16", "unsent"),
+            ):
+                printer = MoonrakerPrinter(**moonraker_identity_fields(name))
+                db.add(printer)
+                await db.flush()
+                db.add(
+                    PrinterPreview(
+                        printer_id=printer.id,
+                        name=name,
+                        provider="moonraker",
+                        url=f"http://restore-{suffix}.local:7125",
+                        address=address,
+                        raw_gcode_profile=profile.model_dump(mode="json"),
+                        approved_dispatch_profile_sha256=profile.sha256,
+                    )
+                )
+                item = PrintQueueItem(
+                    printer_id=printer.id,
+                    created_by_id=operator.id,
+                    manual_start=True,
+                    raw_gcode_binding={
+                        "printer_id": printer.id,
+                        "source_sha256": ("9" if suffix == "sent" else "8") * 64,
+                        "profile_sha256": profile.sha256,
+                    },
+                )
+                db.add(item)
+                await db.flush()
+                attempt_id = uuid4().hex
+                db.add(
+                    ProviderDispatchAttempt(
+                        id=attempt_id,
+                        queue_id=item.id,
+                        printer_id=printer.id,
+                        archive_id=item.id,
+                        owner_id=operator.id,
+                        provider="moonraker",
+                        profile_sha256=profile.sha256,
+                        source_sha256=item.raw_gcode_binding["source_sha256"],
+                        remote_path=f"printops-{attempt_id}.gcode",
+                        phase=phase,
+                        reserved_at=observed_window,
+                        start_window_at=observed_window if phase is DispatchPhase.UNKNOWN else None,
+                    )
+                )
+                staged[suffix] = (printer.id, item.id, attempt_id)
+            await db.commit()
+            operator_id = operator.id
+
+        backup_path, _ = await create_backup_zip(tmp_path)
+        with backup_path.open("rb") as backup:
+            restored = await restore_backup(file=UploadFile(backup, filename=backup_path.name))
+        assert restored["success"] is True
+
+        sent_printer_id, sent_queue_id, sent_id = staged["sent"]
+        unsent_printer_id, unsent_queue_id, unsent_id = staged["unsent"]
+        async with sessions() as db:
+            preview = await db.scalar(select(PrinterPreview).where(PrinterPreview.printer_id == sent_printer_id))
+            assert preview.approved_dispatch_profile_sha256 is None
+            sent = await db.get(ProviderDispatchAttempt, sent_id)
+            unsent = await db.get(ProviderDispatchAttempt, unsent_id)
+            assert sent.approval_revoked is True and unsent.approval_revoked is True
+            # Sent attempt: observable and clarifiable without a fresh approval.
+            assert matches_reconciliation_profile(preview, sent)
+            # Never sent: still held back from opening a start window.
+            assert not await open_start_window(db, unsent_id)
+            assert await active_for_printer(db, unsent_printer_id)
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(simulate), trust_env=False) as client:
+            assert (
+                await resolve_uncertain_raw_job(
+                    sessions,
+                    client,
+                    queue_id=sent_queue_id,
+                    printer_id=sent_printer_id,
+                    operator_id=operator_id,
+                    reason="Restored backup; the job never reappeared on the device.",
+                )
+                == sent_id
+            )
+
+        async with sessions() as db:
+            assert (await db.get(ProviderDispatchAttempt, sent_id)).phase == DispatchPhase.RESOLVED
+            # The sent attempt no longer blocks its device ...
+            assert not await active_for_printer(db, sent_printer_id)
+            assert await active_for_printer(db, unsent_printer_id)
+            # ... and the never-sent one is freed by the usual unsent path.
+            assert await cancel_pending_raw_item(db, unsent_queue_id)
+        async with sessions() as db:
+            assert (await db.get(ProviderDispatchAttempt, unsent_id)).phase == DispatchPhase.NOT_STARTED
+            assert not await active_for_printer(db, unsent_printer_id)
+    finally:
+        await engine.dispose()

@@ -165,3 +165,67 @@ async def test_raw_dispatch_archive_survives_source_change_and_keeps_owner(
     await db_session.commit()
     with pytest.raises(RawGcodeError, match="outside managed"):
         await resolve_verified_raw_gcode(db_session, PrintQueueItem(archive_id=first), digest)
+
+
+async def test_dispatched_library_job_keeps_its_archive_undeletable(db_session, test_engine, tmp_path, monkeypatch):
+    """A dispatched raw job owns its archive until the device job is closed."""
+    from backend.app.services.archive import _count_related_queue_items, lock_archive_queue_for_deletion
+    from backend.app.services.provider_dispatch_state import release_before_start, reserve_attempt
+
+    monkeypatch.setattr(settings, "base_dir", tmp_path)
+    monkeypatch.setattr(settings, "archive_dir", tmp_path / "archives")
+    content = b"; printer_model = Fixture\n; nozzle_diameter = 0.4\nG90\n"
+    digest = hashlib.sha256(content).hexdigest()
+    source_path = tmp_path / "archives" / "library" / "files" / "raw.gcode"
+    source_path.parent.mkdir(parents=True)
+    source_path.write_bytes(content)
+    device = MoonrakerPrinter(**moonraker_identity_fields("WP3 deletion guard"))
+    owner = User(username="guard-owner")
+    db_session.add_all([device, owner])
+    await db_session.flush()
+    source = LibraryFile(
+        filename="fixture.gcode",
+        file_path=source_path.relative_to(tmp_path).as_posix(),
+        file_type="gcode",
+        file_size=len(content),
+        file_hash=digest,
+        file_metadata={"raw_gcode": inspect_raw_gcode(content)},
+        created_by_id=owner.id,
+    )
+    db_session.add(source)
+    await db_session.flush()
+    item = PrintQueueItem(
+        printer_id=device.id,
+        library_file_id=source.id,
+        created_by_id=owner.id,
+        manual_start=True,
+        raw_gcode_binding={
+            "printer_id": device.id,
+            "source_sha256": digest,
+            "profile_sha256": "b" * 64,
+            "material": "PLA",
+            "confirmed_metadata_fields": [],
+            "plate_ready": True,
+        },
+    )
+    archive = await archive_raw_gcode_dispatch(db_session, item, digest)
+    item.archive_id = archive.id
+    db_session.add(item)
+    await db_session.commit()
+    queue_id, archive_id, printer_id = item.id, archive.id, device.id
+    sessions = async_sessionmaker(test_engine, expire_on_commit=False)
+    async with sessions() as db:
+        claim = await reserve_attempt(db, queue_id=queue_id, printer_id=printer_id, archive_id=archive_id)
+        assert claim is not None
+    async with sessions() as db:
+        # The dispatch leaves the queue row ``pending`` until the first live
+        # observation, so a status-only guard would let the archive (and, via
+        # the FK cascade, the queue row) be deleted under the running job.
+        assert (await db.get(PrintQueueItem, queue_id)).status == "pending"
+        assert await lock_archive_queue_for_deletion(db, PrintArchive.id == archive_id) == 1
+        assert await _count_related_queue_items(db, archive_id) == (1, 1)
+    async with sessions() as db:
+        assert await release_before_start(db, claim.id)
+    async with sessions() as db:
+        assert await lock_archive_queue_for_deletion(db, PrintArchive.id == archive_id) == 0
+        assert await _count_related_queue_items(db, archive_id) == (1, 0)

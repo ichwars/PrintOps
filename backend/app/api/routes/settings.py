@@ -1352,13 +1352,17 @@ async def _restore_full_backup(file: UploadFile):
                 if await conn.run_sync(lambda sync: inspect(sync).has_table("printer_previews")):
                     await conn.execute(text("UPDATE printer_previews SET approved_dispatch_profile_sha256 = NULL"))
                 if await conn.run_sync(lambda sync: inspect(sync).has_table("provider_dispatch_attempts")):
-                    # Restored addresses require fresh approval. Keep unsent revoked attempts blocked.
-                    await conn.execute(
-                        text(
-                            "UPDATE provider_dispatch_attempts SET approval_revoked = FALSE "
-                            "WHERE approval_revoked = TRUE AND phase NOT IN ('reserved', 'uploaded')"
-                        )
-                    )
+                    # Restored addresses require a fresh profile approval, so every
+                    # attempt is flagged revoked. Revocation is what keeps the two
+                    # recovery paths open after the restore: reconciliation and
+                    # manual clarification accept an attempt when its profile is
+                    # still approved *or* it is revoked, so the attempts that
+                    # already left the start window stay observable and stay
+                    # resolvable (instead of blocking the printer forever with
+                    # dispatch_active). Attempts that never started - reserved and
+                    # uploaded - are additionally held back from opening a start
+                    # window; the existing unsent reaper closes them shortly after.
+                    await conn.execute(text("UPDATE provider_dispatch_attempts SET approval_revoked = TRUE"))
             await handle_restored_sessions()
             from backend.app.services.backup_paths import restored_path_message
 
