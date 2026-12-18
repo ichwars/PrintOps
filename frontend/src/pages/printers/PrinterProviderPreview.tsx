@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { ApiError, getAuthSessionId } from '../../api/client/core';
@@ -7,7 +7,8 @@ import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
 import { printerCostsKey } from '../../api/client/printers-files';
 import { PrinterModelSearch } from '../../components/PrinterModelFields';
-import { Pencil, Trash2 } from 'lucide-react';
+import { Info, Pencil, RotateCw, Stethoscope, Trash2 } from 'lucide-react';
+import { useToast } from '../../contexts/ToastContext';
 import { PrinterCardScaledContent } from './PrinterCardTextScale';
 import { PrinterCardFooter, PrinterCardMenu, PrinterCardModelImage, PrinterCardProgress } from './printer-card-shared';
 import { HeaterTemperatureReadings, HeaterThermometer, PrinterConnectionIndicator } from './printer-card-visuals';
@@ -52,18 +53,16 @@ function PreviewSnapshot({ printerId }: { printerId: number }) {
   );
 }
 
-function PreviewCard({ printer, canViewCamera, onEdit, onRemove, cardSize, viewMode, onOpenCompactCard }: {
+function PreviewCard({ printer, canViewCamera, menu, cardSize, viewMode, onOpenCompactCard }: {
   printer: PreviewPrinter;
   canViewCamera: boolean;
-  onEdit?: () => void;
-  onRemove?: () => void;
+  menu: ReactNode;
   cardSize: number;
   viewMode: ViewMode;
   onOpenCompactCard?: (id: number) => void;
 }) {
   const { t, i18n } = useTranslation();
   const [cameraOpen, setCameraOpen] = useState(false);
-  const [actionsOpen, setActionsOpen] = useState(false);
   const showCamera = canViewCamera && printer.has_camera;
   const { status, provider } = printer;
   const prefix = `${provider}Preview`;
@@ -82,18 +81,6 @@ function PreviewCard({ printer, canViewCamera, onEdit, onRemove, cardSize, viewM
     { key: 'nozzle', color: 'text-orange-400', actual: data?.nozzle_temperature },
     { key: 'bed', color: 'text-blue-400', actual: data?.bed_temperature },
   ];
-  const menu = (onEdit || onRemove) && (
-    <PrinterCardMenu open={actionsOpen} onOpenChange={setActionsOpen}>
-      {onEdit && <button type="button" className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm hover:bg-bambu-dark-tertiary"
-        onClick={() => { setActionsOpen(false); onEdit(); }}>
-        <Pencil className="h-4 w-4" aria-hidden="true" />{t('common.edit')}
-      </button>}
-      {onRemove && <button type="button" className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm text-red-700 hover:bg-bambu-dark-tertiary dark:text-red-400"
-        onClick={() => { setActionsOpen(false); onRemove(); }}>
-        <Trash2 className="h-4 w-4" aria-hidden="true" />{t('common.delete')}
-      </button>}
-    </PrinterCardMenu>
-  );
 
   return (
     <Card id={`printer-card-${printer.id}`} className={`relative flex h-full flex-col ${drilldown ? 'cursor-pointer' : ''}`}
@@ -147,14 +134,14 @@ function PreviewCard({ printer, canViewCamera, onEdit, onRemove, cardSize, viewM
             {showCamera && cameraOpen && <div className="mt-2">
               <PreviewSnapshot key={getAuthSessionId()} printerId={printer.id} />
             </div>}
-            {(menu || showCamera) && <div className="mt-auto">
+            <div className="mt-auto">
               <PrinterCardFooter menu={menu}>
                 {showCamera && <Button size="sm" variant="secondary" aria-expanded={cameraOpen}
                   onClick={() => setCameraOpen((open) => !open)}>
                   {t(cameraOpen ? 'common.close' : 'camera.snapshot')}
                 </Button>}
               </PrinterCardFooter>
-            </div>}
+            </div>
           </>
         )}
       </PrinterCardScaledContent>
@@ -362,6 +349,33 @@ function RawGcodeProfileForm({ printer, onUpdated }: {
   );
 }
 
+function PreviewPrinterInfo({ printer, onClose }: { printer: PreviewPrinter; onClose: () => void }) {
+  const { t, i18n } = useTranslation();
+  const { status } = printer;
+  const rows = [
+    { label: t('printers.name'), value: printer.name },
+    { label: t('printers.model'), value: printer.model },
+    { label: t('printers.modal.connectionType'), value: previewProviderNames[printer.provider] },
+    { label: t('printers.sort.location'), value: printer.location },
+    { label: t('system.version'), value: status.observation?.provider_version },
+    { label: t('common.status'), value: t(`moonrakerPreview.${status.freshness}`) },
+    { label: t('common.time'), value: status.observed_at && new Date(status.observed_at).toLocaleString(i18n.language) },
+  ];
+
+  return (
+    <Modal open onClose={onClose} closeLabel={t('common.close')} title={t('printers.printerInformation')} className="max-w-md">
+      <dl className="grid grid-cols-2 gap-3 text-sm">
+        {rows.map(({ label, value }) => value && (
+          <div className="contents" key={label}>
+            <dt className="text-bambu-gray">{label}</dt>
+            <dd className="break-words">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </Modal>
+  );
+}
+
 export function PrinterProviderCard({ printer, canManage, canViewCamera, cardSize, viewMode, onOpenCompactCard }: {
   printer: PreviewPrinter;
   canManage: boolean;
@@ -372,9 +386,39 @@ export function PrinterProviderCard({ printer, canManage, canViewCamera, cardSiz
 }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
+  const { showToast } = useToast();
+  const [actionsOpen, setActionsOpen] = useState(false);
+  const [infoOpen, setInfoOpen] = useState(false);
   const [editing, setEditing] = useState<PreviewPrinter | null>(null);
   const [editingBusy, setEditingBusy] = useState(false);
   const [removing, setRemoving] = useState(false);
+  const savedPrinter = { id: printer.id, sessionId: getAuthSessionId() };
+  const showError = (code: string | null) => {
+    showToast(t(`${printer.provider}Preview.errors.${code ?? 'generic'}`, {
+      defaultValue: t('moonrakerPreview.errors.generic'),
+    }), 'error');
+  };
+  const showMutationError = (error: Error, { sessionId }: typeof savedPrinter) => {
+    if (getAuthSessionId() === sessionId) showError(error instanceof ApiError ? error.code : null);
+  };
+  const refreshStatus = useMutation({
+    mutationFn: ({ id }: typeof savedPrinter) => printerPreviews.refreshStatus(id),
+    onSuccess: (status, { sessionId }) => {
+      if (getAuthSessionId() !== sessionId) return;
+      void queryClient.invalidateQueries({ queryKey: [...printerOverviewKey, sessionId] });
+      if (status.error) showError(status.error);
+      else showToast(t('printers.forceRefreshSuccess'), 'success');
+    },
+    onError: showMutationError,
+  });
+  const test = useMutation({
+    mutationFn: ({ id }: typeof savedPrinter) => printerPreviews.testSaved(id),
+    onSuccess: (observation, { sessionId }) => {
+      if (getAuthSessionId() !== sessionId) return;
+      showToast([printer.name, t('moonrakerPreview.fresh'), observation.provider_version].filter(Boolean).join(' · '), 'success');
+    },
+    onError: showMutationError,
+  });
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: printerOverviewKey });
     void queryClient.invalidateQueries({ queryKey: ['printer-scope-options'] });
@@ -390,13 +434,30 @@ export function PrinterProviderCard({ printer, canManage, canViewCamera, cardSiz
   });
   const editable = canManage && Boolean(printer.url);
   const closeEditor = () => { if (!editingBusy) setEditing(null); };
+  const actions = [
+    { key: 'common.edit', icon: Pencil, run: editable ? () => setEditing(printer) : undefined },
+    { key: 'printers.printerInformation', icon: Info, run: () => setInfoOpen(true) },
+    { key: 'common.refresh', icon: RotateCw, run: () => refreshStatus.mutate(savedPrinter), busy: refreshStatus.isPending },
+    { key: 'moonrakerPreview.test', icon: Stethoscope, run: editable ? () => test.mutate(savedPrinter) : undefined, busy: test.isPending },
+    { key: 'common.delete', icon: Trash2, run: editable ? () => { remove.reset(); setRemoving(true); } : undefined, danger: true },
+  ];
+  const menu = (
+    <PrinterCardMenu open={actionsOpen} onOpenChange={setActionsOpen}>
+      {actions.map(({ key, icon: Icon, run, busy, danger }) => run && (
+        <button type="button" key={key} disabled={busy}
+          className={`flex w-full items-center gap-2 px-4 py-2 text-left text-sm hover:bg-bambu-dark-tertiary disabled:opacity-50 ${danger ? 'text-red-700 dark:text-red-400' : ''}`}
+          onClick={() => { setActionsOpen(false); run(); }}>
+          <Icon className="h-4 w-4" aria-hidden="true" />{t(key)}
+        </button>
+      ))}
+    </PrinterCardMenu>
+  );
 
   return (
     <>
       <PreviewCard printer={printer} canViewCamera={canViewCamera} cardSize={cardSize} viewMode={viewMode}
-        onOpenCompactCard={onOpenCompactCard}
-        onEdit={editable ? () => setEditing(printer) : undefined}
-        onRemove={editable ? () => { remove.reset(); setRemoving(true); } : undefined} />
+        onOpenCompactCard={onOpenCompactCard} menu={menu} />
+      {infoOpen && <PreviewPrinterInfo printer={printer} onClose={() => setInfoOpen(false)} />}
       {editing && <Modal open onClose={closeEditor} closeLabel={t('common.close')} closeDisabled={editingBusy}
         title={t('printers.editPrinter')} className="max-w-md">
         <PreviewForm provider={editing.provider} printer={editing} onClose={closeEditor}

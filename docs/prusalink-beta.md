@@ -12,6 +12,8 @@ Ein lokaler PrusaLink-Drucker bekommt eine gemeinsame PrintOps-Drucker-ID für d
 
 Die Adresse und der Hinweis auf den hinterlegten Schlüssel stehen Administratoren in der Verwaltung zur Verfügung. Beim Wechsel der Adresse musst du den API-Schlüssel erneut eingeben. Die App-Einrichtung verwendet einen API-Schlüssel für die moderne lokale Schnittstelle.
 
+Die erweiterte Druckerkarte bietet [Druckerinformationen, Aktualisieren und Verbindung testen](moonraker-beta.md#gerätezugriff) im Drei-Punkte-Menü.
+
 ## Roh-G-Code vormerken
 
 1. Hinterlege in den Druckerdetails ein **G-Code-Profil** mit Slicer-Profilname, Druckermodell und Düsendurchmesser.

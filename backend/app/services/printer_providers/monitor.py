@@ -22,6 +22,7 @@ from .prusalink import observe_prusalink, probe_prusalink
 from .transport import PrinterTarget, ProviderError
 
 _POLL_SECONDS = 5
+_MANUAL_REFRESH_SECONDS = 1
 _MAX_CONCURRENT_POLLS = 8
 _POLL_START_SPACING_SECONDS = 0.075
 _STALE_SECONDS = 15
@@ -59,6 +60,16 @@ class MonitorConnection:
     target: PrinterTarget
     encrypted_key: str | None = field(repr=False)
 
+    def api_key(self) -> str | None:
+        if self.encrypted_key is None:
+            return None
+        try:
+            if not self.encrypted_key.startswith("fernet:"):
+                raise RuntimeError("Not encrypted")
+            return mfa_decrypt(self.encrypted_key)
+        except (RuntimeError, ValueError):
+            raise ProviderError("credentials_unavailable") from None
+
 
 @dataclass
 class _Entry:
@@ -67,6 +78,7 @@ class _Entry:
     observed_at: datetime | None = None
     updated: float | None = None
     next_poll: float = 0
+    next_manual_refresh: float = 0
     failures: int = 0
     error: str | None = None
     pending: asyncio.Task[None] | None = None
@@ -133,11 +145,24 @@ class PrinterPreviewMonitor:
         if self._poll_io is not None and not self._entries:
             await self._poll_io.close()
 
-    def status(self, printer_id: int, connection: MonitorConnection) -> ObservationStatus:
+    def _entry(self, printer_id: int, connection: MonitorConnection) -> _Entry:
         entry = self._entries.get(printer_id)
         if entry is None or entry.connection != connection:
             self.discard(printer_id)
             entry = self._entries[printer_id] = _Entry(connection)
+        return entry
+
+    def start_refresh(self, printer_id: int, connection: MonitorConnection) -> asyncio.Task[None] | None:
+        entry = self._entry(printer_id, connection)
+        now = monotonic()
+        if now >= entry.next_manual_refresh:
+            entry.next_manual_refresh = now + _MANUAL_REFRESH_SECONDS
+            if entry.pending is None:
+                entry.pending = asyncio.create_task(self._poll(entry, 0))
+        return entry.pending
+
+    def status(self, printer_id: int, connection: MonitorConnection) -> ObservationStatus:
+        entry = self._entry(printer_id, connection)
         now = monotonic()
         if entry.pending is None and now >= entry.next_poll:
             # Spread snapshots requested together across several event-loop
@@ -164,15 +189,7 @@ class PrinterPreviewMonitor:
                 await asyncio.sleep(delay)
             async with self._limit:
                 connection = entry.connection
-                key = None
-                if connection.encrypted_key is not None:
-                    try:
-                        if not connection.encrypted_key.startswith("fernet:"):
-                            raise RuntimeError("Not encrypted")
-                        key = mfa_decrypt(connection.encrypted_key)
-                    except (RuntimeError, ValueError):
-                        raise ProviderError("credentials_unavailable") from None
-                operation = get_observer(connection.provider)(connection.target, key)
+                operation = get_observer(connection.provider)(connection.target, connection.api_key())
                 observation = await self._poll_io.run(operation) if self._poll_io is not None else await operation
             entry.observation = observation
             entry.updated = monotonic()

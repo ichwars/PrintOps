@@ -38,6 +38,7 @@ from backend.app.services.printer_providers.beta import (
     provider_beta_enabled,
 )
 from backend.app.services.printer_providers.monitor import MonitorConnection, printer_preview_monitor
+from backend.app.services.printer_providers.observation import PrinterObservation
 from backend.app.services.printer_providers.transport import PrinterTarget, ProviderError, resolve_target
 from backend.app.services.provider_dispatch_state import active_for_printer, revoke_profile_attempts
 from backend.app.services.raw_gcode_compatibility import (
@@ -234,11 +235,15 @@ async def _target(url: SecretStr) -> PrinterTarget:
 
 
 async def _probe(db: AsyncSession, provider: str, generation: int, target: PrinterTarget, key: str | None) -> dict:
+    async with printer_preview_monitor.activation_lock:
+        await _require_enabled(db, True, provider, generation)
+        await db.rollback()
+        task = printer_preview_monitor.start_probe(provider, target, key)
+    return await _probe_result(task, provider, generation)
+
+
+async def _probe_result(task: asyncio.Task[PrinterObservation], provider: str, generation: int) -> dict:
     try:
-        async with printer_preview_monitor.activation_lock:
-            await _require_enabled(db, True, provider, generation)
-            await db.rollback()
-            task = printer_preview_monitor.start_probe(provider, target, key)
         observation = await task
         if generation != printer_preview_monitor.generation(provider):
             raise _disabled()
@@ -521,6 +526,61 @@ async def get_preview_status(printer_id: int, access: ReadAccess, db: AsyncSessi
         return _view(
             printer, preview, can_manage=access.api_key is None and access.user is not None and access.user.is_admin
         )
+
+
+@router.post("/{printer_id}/refresh-status")
+async def refresh_preview_status(printer_id: int, access: ReadAccess, db: AsyncSession = DB_SESSION) -> dict:
+    if access.user is None and access.api_key is None:
+        raise _disabled()
+    await resolve_printer_visibility(db, access, Permission.PRINTERS_READ, printer_id)
+    async with printer_preview_monitor.activation_lock:
+        _, preview = await _get_printer(printer_id, db)
+        connection = _connection(preview)
+        provider = connection.provider
+        generation = await _require_enabled(db, True, provider)
+        await db.rollback()
+        task = printer_preview_monitor.start_refresh(printer_id, connection)
+    if task is not None:
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            if generation != printer_preview_monitor.generation(provider):
+                raise _disabled() from None
+            if task.cancelled():
+                raise HTTPException(409, detail={"code": "preview_changed"}) from None
+            raise
+    async with printer_preview_monitor.activation_lock:
+        await _require_enabled(db, True, provider, generation)
+        _, preview = await _get_printer(printer_id, db)
+        if connection != _connection(preview):
+            raise HTTPException(409, detail={"code": "preview_changed"})
+        return asdict(printer_preview_monitor.status(printer_id, connection))
+
+
+@router.post("/{printer_id}/test")
+async def test_saved_connection(printer_id: int, admin: Admin, db: AsyncSession = DB_SESSION) -> dict:
+    if admin is None:
+        raise _disabled()
+    if not user_can_access_printer(admin, printer_id):
+        raise _missing()
+    async with printer_preview_monitor.activation_lock:
+        _, preview = await _get_printer(printer_id, db)
+        connection = _connection(preview)
+        provider = connection.provider
+        generation = await _require_enabled(db, True, provider)
+        await db.rollback()
+        try:
+            key = connection.api_key()
+        except ProviderError as error:
+            raise HTTPException(503, detail={"code": str(error)}) from None
+        task = printer_preview_monitor.start_probe(provider, connection.target, key)
+    result = await _probe_result(task, provider, generation)
+    async with printer_preview_monitor.activation_lock:
+        await _require_enabled(db, True, provider, generation)
+        _, preview = await _get_printer(printer_id, db)
+        if connection != _connection(preview):
+            raise HTTPException(409, detail={"code": "preview_changed"})
+    return result
 
 
 @router.get("/{printer_id}/camera/snapshot")
