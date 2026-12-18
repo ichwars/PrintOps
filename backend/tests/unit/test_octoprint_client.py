@@ -334,5 +334,5 @@ async def test_terminal_watch_verifies_secure_targets_against_the_pinned_store(m
         plain = PrinterTarget("http://octo.lan/host", "192.168.11.87")
         assert await octoprint_events.wait_for_terminal(client, plain, "fixture-key", expected) is None
     # Plain ws:// must not use the pinned store; the client is called with ssl=None.
-    assert seen["uri"] == "ws://octo.lan/host/sockjs/websocket" and seen.get("ssl") is None
+    assert seen["uri"] == "ws://octo.lan/host/sockjs/websocket" and seen["ssl"] is None
     assert "OSError" in caplog.text

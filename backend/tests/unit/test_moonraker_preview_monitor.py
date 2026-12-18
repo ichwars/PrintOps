@@ -201,12 +201,13 @@ async def test_unexpected_poll_error_backs_off_and_reports_a_stable_code(monkeyp
     finally:
         await registry.close()
     assert entry.pending is None
-    # The log names the failure type and carries the traceback for diagnosis,
-    # while its own message stays free of whatever the adapter reported.
+    # The log names the failure type and stays free of whatever the adapter
+    # reported - message and traceback alike, so no adapter payload reaches
+    # the log on every poll.
     (record,) = [entry for entry in caplog.records if entry.name == monitor.__name__]
     assert record.getMessage() == "Printer poll raised RuntimeError"
-    assert record.exc_info is not None and record.exc_info[0] is RuntimeError
-    assert "adapter payload" not in record.getMessage()
+    assert record.exc_info is None
+    assert "adapter payload" not in caplog.text
 
 
 async def _work() -> str:
