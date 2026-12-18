@@ -446,14 +446,15 @@ it('polls the preview configuration at most once a minute while the beta is disa
 describe('preview status error codes', () => {
   afterEach(async () => { await i18n.changeLanguage('en'); });
 
+  // Scoped to its own container so one test can render several cards.
   function renderStatusError(provider: PreviewProvider, error: string) {
-    render(renderCard({
+    const view = render(renderCard({
       id: provider === 'moonraker' ? 71 : provider === 'prusalink' ? 72 : 73,
       name: `${provider} error printer`,
       provider,
       status: { freshness: 'stale', observed_at: '2026-12-13T06:00:00Z', error, observation: null },
     }, false));
-    return screen.getByRole('alert');
+    return within(view.container).getByRole('alert');
   }
 
   it('translates internal_error under the Moonraker prefix', () => {
@@ -476,6 +477,37 @@ describe('preview status error codes', () => {
 
     expect(renderStatusError('moonraker', 'internal_error'))
       .toHaveTextContent('Die Statusabfrage ist unerwartet fehlgeschlagen.');
+    expect(renderStatusError('moonraker', 'profile_invalid'))
+      .toHaveTextContent('Der gespeicherte Profilstand ist nicht mehr lesbar.');
+  });
+
+  it('translates the validation codes the preview API returns', () => {
+    const cases: [PreviewProvider, string, string][] = [
+      ['moonraker', 'invalid_model', 'The model contains characters that are not allowed.'],
+      ['prusalink', 'invalid_location', 'The location contains characters that are not allowed.'],
+      ['octoprint', 'invalid_key', 'The API key is not valid.'],
+      ['moonraker', 'profile_invalid', 'The saved G-code profile can no longer be read. Save and approve the profile again.'],
+    ];
+
+    for (const [provider, code, text] of cases) {
+      const alert = renderStatusError(provider, code);
+      expect(alert).toHaveTextContent(text);
+      expect(alert).not.toHaveTextContent('The operation failed.');
+      expect(alert).not.toHaveTextContent(`errors.${code}`);
+    }
+  });
+
+  it('translates invalid_model on the form error path', async () => {
+    server.use(http.patch('/api/v1/printer-previews/52', () =>
+      HttpResponse.json({ detail: { code: 'invalid_model' } }, { status: 400 })));
+    render(renderCard({ ...scopedCameraPrinter, url: 'http://printer.local:7125', model: 'Original model' }));
+    openEditor();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('The model contains characters that are not allowed.');
+    expect(alert).not.toHaveTextContent('The operation failed.');
   });
 
   it('falls back to the generic message instead of showing an unknown key', () => {
