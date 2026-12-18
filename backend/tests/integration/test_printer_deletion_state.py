@@ -12,6 +12,7 @@ from backend.app.models.active_print_session import ActivePrintSession
 from backend.app.models.active_print_spoolman import ActivePrintSpoolman
 from backend.app.models.archive import PrintArchive
 from backend.app.models.pipeline_run import PipelineJob, PipelineRun
+from backend.app.models.print_queue import PrintQueueItem
 from backend.app.models.slicer_pipeline import SlicerPipeline
 from backend.app.services import kprofile_drift, usage_tracker
 from backend.app.services.print_scheduler import scheduler
@@ -51,6 +52,9 @@ async def test_delete_printer_releases_only_its_live_state_and_keeps_archives(
             ActivePrintSession(printer_id=other.id, started_at=datetime.now(timezone.utc).replace(tzinfo=None)),
             ActivePrintSpoolman(printer_id=removed.id, archive_id=archive.id, ams_trays={}),
             ActivePrintSpoolman(printer_id=other.id, archive_id=archive.id, ams_trays={}),
+            # A queue row that outlives its printer can never be dispatched.
+            PrintQueueItem(printer_id=removed.id, archive_id=archive.id, status="pending"),
+            PrintQueueItem(printer_id=other.id, archive_id=archive.id, status="pending"),
             job,
         ]
     )
@@ -91,6 +95,7 @@ async def test_delete_printer_releases_only_its_live_state_and_keeps_archives(
         assert job.status == "completed"
         assert list(await db_session.scalars(select(ActivePrintSession.printer_id))) == [other_id]
         assert list(await db_session.scalars(select(ActivePrintSpoolman.printer_id))) == [other_id]
+        assert list(await db_session.scalars(select(PrintQueueItem.printer_id))) == [other_id]
         assert main._active_prints == {(other_id, "fixture"): archive.id}
         assert main._print_ams_mappings == {(other_id, archive.id): [4]}
         assert main._last_progress_milestone == {other_id: 60}

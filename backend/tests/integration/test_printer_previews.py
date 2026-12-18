@@ -660,6 +660,29 @@ async def test_provider_preview_has_independent_live_gate_and_shared_permissions
     assert result[f"{provider}_enabled"] is False and result[provider] == []
 
 
+async def test_scoped_admin_keeps_the_preview_it_created(async_client, db_session, preview_users):
+    """A scoped admin must not create a device outside its own scope."""
+    assert (
+        await async_client.post(
+            BASE + "/", headers=preview_users["admin"], json={"name": "Foreign", "url": "http://192.168.21.61:7125"}
+        )
+    ).status_code == 201
+    db_session.add(User(username="scoped-admin", role="admin", allowed_printer_ids=[]))
+    await db_session.commit()
+    scoped = {"Authorization": f"Bearer {create_access_token({'sub': 'scoped-admin'})}"}
+    listing = await async_client.get(BASE + "/", headers=scoped)
+    assert listing.status_code == 200, listing.text
+    assert listing.json() == []
+    created = await async_client.post(
+        BASE + "/", headers=scoped, json={"name": "Own", "url": "http://192.168.21.62:7125"}
+    )
+    assert created.status_code == 201, created.text
+    assert (await async_client.get(f"{BASE}/{created.json()['id']}/status", headers=scoped)).status_code == 200
+    row = await db_session.scalar(select(User).where(User.username == "scoped-admin"))
+    await db_session.refresh(row)
+    assert row.allowed_printer_ids == [created.json()["id"]]
+
+
 async def test_delete_preview_keeps_archives_of_a_running_print(
     async_client, db_session, preview_users, archive_factory
 ):
