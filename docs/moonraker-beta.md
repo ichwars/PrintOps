@@ -32,7 +32,7 @@ Die Queue zeigt vorgemerkte Rohdateien und das gebundene Ziel. Im Archiv und fü
 
 ## Profilfreigabe erteilen und widerrufen
 
-Nach der Abnahme der konkreten Kombination aus Gerät, Firmware und Slicer-Profil öffnet ein Administrationskonto mit Zugriff auf den Drucker **Drucker → Bearbeiten** und bestätigt **Profil freigeben**. Die Freigabe gilt für den gespeicherten Profilstand. Änderungen an Profil, Ziel oder Zugangsdaten sowie ein Vollrestore setzen sie zurück.
+Nach Prüfung der konkreten Kombination aus Gerät, Firmware und Slicer-Profil öffnet ein Administrationskonto mit Zugriff auf den Drucker **Drucker → Bearbeiten** und bestätigt **Profil freigeben**. Die Freigabe gilt für den gespeicherten Profilstand. Änderungen an Profil, Ziel oder Zugangsdaten sowie ein Vollrestore setzen sie zurück. Eine formale Geräteabnahme ist dafür nicht vorgesehen.
 
 **Profilfreigabe widerrufen** sperrt neue Starts und Steuerbefehle. Die Warteschlange gleicht bereits gestartete und ungeklärte Aufträge weiter mit demselben Gerät ab. Beim Vollrestore ist für diesen Abgleich eine erneute Freigabe des gespeicherten Profils erforderlich.
 
@@ -40,7 +40,7 @@ Nach der Abnahme der konkreten Kombination aus Gerät, Firmware und Slicer-Profi
 
 Bei freigegebenen Geräteprofilen unterscheidet die Queue zwischen der Annahme der Startanfrage, einem beobachteten Druck und einem unklaren Versuch. Ein unklarer Versuch blockiert weitere Starts an diesem Gerät. Ein berechtigter Administrator kann ihn mit einer dokumentierten Beobachtung klären, wenn PrintOps den Drucker frisch als frei erkannt hat. Die Klärung schließt den Queue-Auftrag ohne Buchung. Eine erneute Startfreigabe erfordert einen neuen oder nachweislich vor dem Start freigegebenen Versuch.
 
-Der Geräteadapter unterstützt die Bedienung eines zuvor bestätigten Auftrags. Die schreibende Freigabe erfordert eine Abnahme für den konkreten Profilstand. Die sichtbaren Beta-Funktionen und offene Gerätekombinationen stehen in der [Hardwareabnahme](hardware-acceptance.md#moonraker-datei--und-auftragsbeta).
+Der Geräteadapter unterstützt die Bedienung eines zuvor bestätigten Auftrags. Die schreibende Freigabe erfordert eine ausdrückliche Freigabe des konkreten Profilstands. Die sichtbaren Beta-Funktionen stehen in der [Hardwareabnahme](hardware-acceptance.md#moonraker-datei--und-auftragsbeta); eine Geräteabnahme wird für diese Beta nicht durchgeführt.
 
 ## Betrieb und Sicherung
 
@@ -48,7 +48,7 @@ Bei geöffneter Übersicht fragt PrintOps den Status in begrenzten Abständen ab
 
 Ein API-Schlüssel wird verschlüsselt gespeichert und bei der Anzeige durch den Hinweis auf einen hinterlegten Schlüssel ersetzt. Für die Wiederherstellung dient das PrintOps-Vollbackup mit dem zugehörigen Verschlüsselungsschlüssel. Nach einer Vollwiederherstellung ist die Beta deaktiviert und Schreibfreigaben sind widerrufen. Versuche und ihre Zuordnung bleiben erhalten. Git-Backups enthalten die Geräteeinstellungen der Vorschau nicht.
 
-Beim Abschalten stoppt PrintOps Vorschau-Statusabfragen und Verbindungsproben. Kein neuer Geräteauftrag startet. Bereits versandte Startanfragen und beobachtete Drucke können in der Warteschlange weiter abgeglichen werden, auch nach gezieltem Widerruf der Profilfreigabe im laufenden System. Gespeicherte Einträge und Gerätefreigaben bleiben verfügbar, wenn ein Administrator die Vorschau später erneut einschaltet. Die Geräte- und Firmwarefreigabe wird in der [Hardwareabnahme](hardware-acceptance.md) dokumentiert.
+Beim Abschalten stoppt PrintOps Vorschau-Statusabfragen und Verbindungsproben. Kein neuer Geräteauftrag startet. Bereits versandte Startanfragen und beobachtete Drucke können in der Warteschlange weiter abgeglichen werden, auch nach gezieltem Widerruf der Profilfreigabe im laufenden System. Gespeicherte Einträge und Gerätefreigaben bleiben verfügbar, wenn ein Administrator die Vorschau später erneut einschaltet. Eine Geräte- und Firmwareabnahme findet für diese Beta nicht statt; die Softwarenachweise stehen in der [Hardwareabnahme](hardware-acceptance.md).
 
 ## Auf die Version vor der Beta zurückkehren
 

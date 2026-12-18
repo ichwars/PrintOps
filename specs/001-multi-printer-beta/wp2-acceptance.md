@@ -1,8 +1,10 @@
 # WP2-Abnahme der lesenden Moonraker-Beta
 
-**Bambu-Referenz** P2S. **Moonraker-Referenz** Ein extern verfügbarer Single-Tool-Klipper-Drucker mit erreichbarem Moonraker. Die tatsächliche P2S-Firmware wird beim Live-Lauf erfasst. Ein lokaler Moonraker-Drucker ist derzeit nicht verfügbar. [#507](https://github.com/ichwars/PrintOps/issues/507)
+**Bambu-Referenz** P2S. **Moonraker-Referenz** wäre ein Single-Tool-Klipper-Drucker mit erreichbarem Moonraker; ein solches Gerät ist nicht verfügbar. Für diese Beta ist die Softwareabnahme maßgeblich: Die Softwareprobe läuft mit simuliertem P2S-Status und lokalen HTTP-Quellen. Eine physische Geräteabnahme findet nicht statt, weil kein Contributor ein Referenzgerät besitzt; eine erfasste P2S-Firmware liegt deshalb nicht vor. [#507](https://github.com/ichwars/PrintOps/issues/507)
 
-## PrintOps-Live-Lauf am Referenzdrucker
+## PrintOps-Live-Lauf am realen Gerät
+
+Diese Anleitung bleibt für einen späteren Live-Lauf an realer Hardware gültig. Für diese Beta wird sie nicht durchgeführt. Die lesenden Softwarenachweise stehen im Abschnitt zur Probe und in den Messungen dieser Seite.
 
 Der Lauf ergänzt den Betrieb von PrintOps im konkreten Netz. Für die Anbindung in WP3 gelten die vorhandenen Protokollbelege und die gezielten Tests der PrintOps-spezifischen Pfade.
 
@@ -34,7 +36,7 @@ Der Vergleich verwendet denselben PrintOps-Build, dieselbe Datenbank, Teststreck
    umask 077
    ```
 
-3. Beta in der App ausschalten und den Ausgangswert aufnehmen. Anschließend Beta einschalten, gesunden Referenzstatus prüfen und die Lastphase unter sonst gleichen Bedingungen aufnehmen. Bei fehlender physischer Moonraker-Referenz kann für einen reinen Probelauf ein neunter HTTP-Simulator deren Rolle übernehmen. Die Geräteabnahme setzt die Messung mit realer Hardware voraus.
+3. Beta in der App ausschalten und den Ausgangswert aufnehmen. Anschließend Beta einschalten, gesunden Referenzstatus prüfen und die Lastphase unter sonst gleichen Bedingungen aufnehmen. Bei fehlender physischer Moonraker-Referenz kann für einen reinen Probelauf ein neunter HTTP-Simulator deren Rolle übernehmen. Für diese Beta ist die Messung mit diesem Simulator maßgeblich; eine Geräteabnahme mit realer Hardware findet nicht statt.
 
    ```bash
    python tools/moonraker_wp2.py measure --url "$wp2_app_url" \
@@ -75,15 +77,21 @@ Ergänzend beide Phasen mit `--combined` und ansonsten denselben Parametern mess
 codex-test-tmp run -- python -m pytest -q -s --timeout=30 backend/tests/integration/test_moonraker_wp2.py
 ```
 
-Die Probe simuliert einen P2S-Zustand und nutzt neun lokale HTTP-Quellen für Moonraker. Sie belegt sichtbaren Bambu-Fortschritt bei zwei blockierten HTTP-Abfragen, die Folge `fresh → stale → offline → fresh` sowie die Trennung der Kamerapfade per API. Die Laufzeitwerte aus der kurzen Integrationstest-Schleife dienen der Diagnose. Für die Gerätefreigabe maßgeblich sind der kontrollierte AT-04-Lauf und der separat dokumentierte Moonraker-Referenzlauf.
+Die Probe simuliert einen P2S-Zustand und nutzt neun lokale HTTP-Quellen für Moonraker. Sie belegt sichtbaren Bambu-Fortschritt bei zwei blockierten HTTP-Abfragen, die Folge `fresh → stale → offline → fresh` sowie die Trennung der Kamerapfade per API. Die Laufzeitwerte aus der kurzen Integrationstest-Schleife dienen der Diagnose. Für die Softwareabnahme maßgeblich sind der kontrollierte AT-04-Lauf mit Simulator und die Messungen dieser Seite. Eine physische Gerätefreigabe findet nicht statt.
 
 Die zusätzliche SQLite-Probe mit simuliertem Bambu-Status im selben Prozess
 (13. Dezember 2026, 30 Stichproben je Phase bei 1 Hz) beobachtete p95 von
 13,582 ms bei ausgeschalteter und 48,663 ms bei eingeschalteter Beta.
 Bambu lieferte in beiden Phasen durchgängig fortschreitenden simulierten
-Status. Die p95-Erhöhung von 258 % liegt in diesem Aufbau über dem Grenzwert.
-AT-04 bleibt bis zu einer kontrollierten Messung mit realen Referenzgeräten
-und separatem Simulatorhost offen.
+Status. Die p95-Erhöhung von 258 % liegt in diesem Aufbau mit simuliertem Bambu
+im selben Prozess über dem Grenzwert. Die Wiederholung im folgenden Abschnitt
+änderte zwei Dinge zugleich: Der Simulator lief in einem eigenen Prozess, und
+je Beobachtung entstand kein neuer HTTP-Client mehr. Sie lag bei +20,4 % und
+damit ebenfalls knapp darüber. Beide Läufe bleiben als Messprotokoll stehen;
+keiner von beiden wird durch einen günstigeren Lauf ersetzt. Den letzten Stand
+mit 120 Stichproben je Phase hält die
+[Wiederholung auf dem WP5-Stand](#wiederholung-auf-dem-wp5-stand) fest.
+Die Variante mit zwei realen Geräten wird für diese Beta nicht durchgeführt.
 
 ## p95-Ursachenanalyse und Wiederholungsmessung
 
@@ -135,7 +143,7 @@ Die Wiederholung mit separatem Simulatorprozess und dateibasiertem SQLite
 ergab bei ebenfalls 30 Stichproben je Phase 13,552 ms aus und 16,315 ms
 ein (+20,4 %). Die Quellen 7 und 8 liefen absichtlich in den HTTP-Timeout.
 Der Median lag bei 12,933 ms aus und 15,312 ms ein. Damit lag dieser
-Simulatorlauf knapp über dem Grenzwert. Der zusätzliche AT-04-Live-Lauf mit P2S und physischer Moonraker-Referenz bleibt offen.
+Simulatorlauf knapp über dem Grenzwert. Der zusätzliche AT-04-Live-Lauf mit P2S und physischer Moonraker-Referenz wird für diese Beta nicht durchgeführt.
 
 
 ## A/B mit 120 Stichproben je Phase
@@ -209,8 +217,8 @@ Die Differenz beträgt −14,4 %. Alle 120 Antworten je Phase enthielten einen a
 
 Die Gegenprobe in umgekehrter Reihenfolge misst je 30 Stichproben bei 1 Hz. Der p95 lag bei 61,665 ms ein und 207,852 ms aus. Die Mediane lagen näher beieinander, bei 30,239 ms ein und 28,201 ms aus. Alle Bambu-Stichproben lieferten laufenden Status, und die simulierte Moonraker-Referenz blieb frisch. Die Basislinie weist in beiden Wiederholungen deutliche Streuung auf. Die Ergebnisse stützen die Software-Abnahme des gemeinsamen Abrufs. Sie erlauben keine Aussage über einen absoluten Geschwindigkeitsgewinn. Am Geräte-Polling wurde in diesem Schritt nichts geändert.
 
-Die gezielten Backend- und Berechtigungsprüfungen (47 Tests) sowie die Frontend-Prüfungen zur Druckerübersicht und Kamerawand (99 Tests) bestanden. TypeScript, ESLint für die geänderten Dateien und der Produktionsbuild mit Browser-Baseline bestanden. AT-04 am physischen Referenzpaar bleibt offen.
+Die gezielten Backend- und Berechtigungsprüfungen (47 Tests) sowie die Frontend-Prüfungen zur Druckerübersicht und Kamerawand (99 Tests) bestanden. TypeScript, ESLint für die geänderten Dateien und der Produktionsbuild mit Browser-Baseline bestanden. AT-04 am physischen Referenzpaar wird für diese Beta nicht durchgeführt.
 
 ## Wiederholung auf dem WP5-Stand
 
-Der [WP5-Softwarelauf](wp5-software-acceptance.md#latenz-der-gemeinsamen-statusabfrage) hat bei getrennten Simulatoren und je 120 Stichproben erneut den gemeinsamen Statusabruf geprüft. Nach zusammengeführtem Datenbankabruf und isoliertem Polling lag p95 bei 34,603 ms aus und 32,173 ms ein. Die Hardwaremessung bleibt getrennt davon offen.
+Der [WP5-Softwarelauf](wp5-software-acceptance.md#latenz-der-gemeinsamen-statusabfrage) hat bei getrennten Simulatoren und je 120 Stichproben erneut den gemeinsamen Statusabruf geprüft. Nach zusammengeführtem Datenbankabruf und isoliertem Polling lag p95 bei 34,603 ms aus und 32,173 ms ein. Eine Hardwaremessung an realen Referenzgeräten wird für diese Beta nicht durchgeführt.

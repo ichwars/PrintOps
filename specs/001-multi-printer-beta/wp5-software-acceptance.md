@@ -1,6 +1,18 @@
 # WP5 · Softwareabnahme
 
-## Gerätefreigabe
+## Restrisiko ohne Geräteabnahme
+
+Eine physische Geräteabnahme findet für diese Beta nicht statt, weil kein Contributor ein Referenzgerät für Moonraker, PrusaLink oder OctoPrint besitzt. Maßgeblich ist die Softwareabnahme mit Simulatorläufen, Integrationstests und den Läufen dieser Seite. Ungeprüft bleibt damit das Verhalten an echter Firmware und Hardware der drei lokalen Anbindungen: Start- und Endebelege, Zeitverhalten und Zeitfenster, USB- und Jobdetail-Antworten, Kamerapfade sowie jede Abweichung des realen Geräts von den verwendeten Protokollbelegen. Dazu kommen drei Punkte, die nur ein realer Aufbau zeigt:
+
+- **HTTPS-Vertrauensgrenze der Geräte-API.** Für die Geräte-API prüft PrintOps Zertifikate ausschließlich gegen den Zertifikatsspeicher des mitgelieferten Pakets `certifi`; Betriebssystem- und Umgebungsvariablen-Speicher bleiben dort unberücksichtigt, selbstsignierte Zertifikate und eigene Zertifizierungsstellen werden abgelehnt. Kamera-Snapshots und MJPEG laufen über `aiohttp` ohne eigene SSL-Konfiguration und nutzen damit den Standard-Zertifikatsspeicher; ein Zertifikat, das nur dort liegt, wird für die Kamera akzeptiert und für die Geräte-API weiterhin abgelehnt. Ob ein konkreter Drucker oder Host auf dem Geräte-API-Pfad so erreichbar ist, ist ungeprüft. Siehe [PrusaLink-Beta](../../docs/prusalink-beta.md#lesevorschau-einrichten).
+- **Rollen, Rechte und Push am echten Host.** Ob Hostrollen, Proxy und Ereignis-Push so zusammenspielen wie in den simulierten Antworten, zeigt erst der reale Host. Diese Lücke ist in der [WP7-Abnahme](wp7-octoprint.md) benannt.
+- **Echte Netzausfälle über Minuten.** Die Abschalt- und Wiederverbindungsfolgen sind im Simulator im Sekundenbereich belegt: rund 14,1 s, 6,9 s und 11,2 s bis zur erneuten frischen Anzeige sowie `stale` nach 15 und `offline` nach 30 Sekunden. Längere Ausfälle, Wechsel der Netztopologie und Verbindungsabbrüche während eines Befehls sind nicht geprüft.
+
+Die Beta ist deshalb kein Nachweis, dass diese Anbindungen an einem konkreten Gerät drucken.
+
+Als Schutzmaßnahmen bleiben wirksam: der Beta-Schalter je Provider, der ab Werk aus ist, die administrative Profilfreigabe je Gerät, die Live-Deaktivierung und die fail-closed-Startprüfung vor Upload und Startfenster. Ohne Freigabe des gespeicherten Profilstands sendet PrintOps keinen Start. Eine Deaktivierung beendet Statusabfragen, Verbindungsproben und Kamerazugriffe; sie verhindert den Start, weil dieselbe Prüfung unmittelbar vor Upload und Startfenster erneut läuft. Begonnene und ungeklärte Versuche werden weiter abgeglichen. Pause und Abbruch prüfen nur die Gerätebindung und bleiben bewusst auch nach einem Widerruf möglich, damit ein laufender Auftrag bedienbar bleibt; das Fortsetzen verlangt die gültige Profilfreigabe. Für diese drei Steuerbefehle gibt es keine Startprüfung.
+
+## Schreibfreigabe je Gerät
 
 Die geprüften Auftrags- und Bedienwege sind für einzelne Roh-G-Code-Dateien und einen konkret gebundenen Single-Tool-Profilstand vorgesehen. Die Schreibfreigabe ist pro Profil leer, bis die Kombination für den vorgesehenen Einsatz freigegeben wird. Die Lesevorschau und das Vormerken von Bibliotheksdateien verwenden die bestehende Live-Freigabe in den App-Einstellungen.
 
@@ -38,10 +50,10 @@ Der gemeinsame Abruf lädt nur die für die Ansicht benötigten Felder zusammen 
 | Beta aus | 15,882 ms | 34,603 ms | 46,444 ms |
 | Beta ein | 14,310 ms | 32,173 ms | 45,248 ms |
 
-Der Aufschlag beträgt in dieser Messung −7,0 %. Das relative 20-%-Budget ist in diesem Simulatorlauf eingehalten. Der simulierte P2S lieferte in beiden Phasen in 120 von 120 Stichproben laufenden Status. Der Referenzstatus blieb frisch. Wegen der Streuung der Basiswerte ergibt sich daraus kein allgemeiner Geschwindigkeitsgewinn. Die physische Abnahme bleibt offen.
+Der Aufschlag beträgt in dieser Messung −7,0 %. Das relative 20-%-Budget ist in diesem Simulatorlauf eingehalten. Der simulierte P2S lieferte in beiden Phasen in 120 von 120 Stichproben laufenden Status. Der Referenzstatus blieb frisch. Wegen der Streuung der Basiswerte ergibt sich daraus kein allgemeiner Geschwindigkeitsgewinn. Eine Messung an realen Referenzgeräten findet für diese Beta nicht statt.
 
 ## Offene Freigaben
 
-Es steht kein physischer Moonraker-Referenzdrucker zur Verfügung. Die konkrete Modell-, Firmware-, Slicer- und API-Kombination sowie der Mischbetrieb mit dem P2S bleiben deshalb offen. Referenzdaten, Abnahmeumfang und Rücknahmeweg stehen in der [Hardwarematrix](../../docs/hardware-acceptance.md#moonraker-datei--und-auftragsbeta) und im [Prüfplan](quickstart.md). Eine veröffentlichte Vorabversion, ausgelieferte Schreibfreigaben und die Rückkehrprobe mit einem tatsächlich ausgelieferten Release stehen aus.
+Es steht kein physisches Moonraker-Gerät zur Verfügung. Die konkrete Modell-, Firmware-, Slicer- und API-Kombination sowie der Mischbetrieb mit dem P2S bleiben deshalb ungeprüft; das ist das im ersten Abschnitt benannte Restrisiko. Referenzdaten, Prüfumfang der Softwarenachweise und Rücknahmeweg stehen in der [Hardwarematrix](../../docs/hardware-acceptance.md#moonraker-datei--und-auftragsbeta) und im [Prüfplan](quickstart.md). Eine veröffentlichte Vorabversion, ausgelieferte Schreibfreigaben und die Rückkehrprobe mit einem tatsächlich ausgelieferten Release stehen aus. Die Rückkehrprobe auf SQLite und PostgreSQL 16 ist oben dokumentiert.
 
 Die lokale Beta-Anleitung enthält Einrichtung, Rechte, Kamera, Roh-G-Code, Queue, Klärung und Wiederherstellung. Das in der Beitragsdokumentation verlinkte Wiki-Repository war über den Projektzugang nicht erreichbar. Für PrintOps ist das native GitHub-Wiki deaktiviert. Die Freigabeinformationen bleiben bis zur Klärung der Wiki-Ablage in der [Projektanleitung](../../docs/moonraker-beta.md).

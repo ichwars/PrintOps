@@ -18,7 +18,7 @@ Die Adresse und der Hinweis auf den hinterlegten Schlüssel stehen Administrator
 2. Lade die passende `.gcode`-Textdatei in der verwalteten Bibliothek mit der Option **Rohen G-Code für die Drucker-Beta speichern** hoch. Die derzeit geprüfte Dateistrecke umfasst einzelne Rohdateien und den USB-Speicher. `.bgcode` bleibt außerhalb dieses Ablaufs.
 3. Wähle **G-Code vormerken**, den konkreten Drucker und das Material. Bestätige die freie Druckplatte. Fehlende Slicer-Metadaten dürfen Konten mit Änderungsrecht für den Drucker bestätigen. Derselbe Ablauf steht für archivierte Rohdateien über **Wiederholen** zur Verfügung.
 
-Die Queue speichert die Datei- und Profilbindung. Für einen Gerätestart braucht der konkrete Profilstand eine Schreibfreigabe. Die Referenzkombination aus Modell, Firmware und Slicer-Profil wartet auf die physische Abnahme. Bis dahin steht das Vormerken zur Verfügung.
+Die Queue speichert die Datei- und Profilbindung. Für einen Gerätestart braucht der konkrete Profilstand eine Schreibfreigabe. Eine physische Geräteabnahme findet für diese Beta nicht statt, weil kein Referenzgerät verfügbar ist; maßgeblich sind die Softwareprüfungen. Bis zur Freigabe des Profilstands steht das Vormerken zur Verfügung.
 
 Die [administrative Profilfreigabe und ihr Widerruf](moonraker-beta.md#profilfreigabe-erteilen-und-widerrufen) laufen über **Drucker → Bearbeiten**. Der Widerruf hält den Abgleich bereits gestarteter und ungeklärter Aufträge aufrecht.
 
@@ -26,4 +26,12 @@ Die [administrative Profilfreigabe und ihr Widerruf](moonraker-beta.md#profilfre
 
 Im geprüften Softwareablauf überträgt PrintOps die Datei ohne Autostart und prüft die gespeicherten Bytes. Eine unklare Startantwort blockiert weitere Starts an diesem Drucker. Ein Abschluss erfordert ein Jobdetail mit derselben beobachteten ID und derselben USB-Datei. Geht dieses Detail verloren, bleibt der Auftrag zur Klärung. Ein Administrator kann ihn mit dokumentierter Beobachtung und frischem Leerlauf ohne Erfolgsbuchung schließen.
 
-Beim Deaktivieren stoppt die Vorschau für diesen Provider sofort. Bereits gestartete und ungeklärte Versuche können im laufenden System weiter beobachtet werden. Die Vollwiederherstellung deaktiviert beide Vorschau-Schalter und widerruft Schreibfreigaben. Der Ablauf zum Versionswechsel steht in der [Anleitung zur Rückkehr](moonraker-beta.md#auf-die-version-vor-der-beta-zurückkehren). Die offenen Geräteprüfungen stehen in der [Hardwarematrix](hardware-acceptance.md#weitere-beta-adapter).
+### Abschluss nur nach vorheriger Live-Beobachtung
+
+Ein Abschluss wird nur erkannt, wenn der Druck vorher mindestens einmal live beobachtet wurde. Die Gegenprüfung des Endzustands braucht zwei Angaben aus dieser Beobachtung: die Job-ID des laufenden Auftrags und den beobachteten Startzeitpunkt. Beide entstehen ausschließlich aus einer Statusabfrage während des Laufs.
+
+Fehlt diese Live-Beobachtung, bleibt der Versuch ungeklärt. Das betrifft zum Beispiel einen Verbindungsverlust im Startfenster: PrintOps hat die Datei übertragen, sah den Auftrag aber nie als laufend. Der Auftrag wird dann nicht automatisch abgeschlossen, auch wenn das Gerät später ein passendes Jobdetail meldet. Er ist über die administrative Klärung zu schließen: ein Konto mit Administratorrecht und Gerätescope bestätigt eine frische Leerlaufbeobachtung und dokumentiert den Grund. Dabei entsteht keine Erfolgsbuchung; der Auftrag wird als geklärt und abgebrochen geführt.
+
+Diese Grenze folgt aus dem Prüfpfad, nicht aus einem Gerätefehler: Ohne gespeicherte Job-ID und Startzeit lässt sich ein späteres Jobdetail keinem PrintOps-Versuch mehr sicher zuordnen.
+
+Beim Deaktivieren stoppt die Vorschau für diesen Provider sofort. Bereits gestartete und ungeklärte Versuche können im laufenden System weiter beobachtet werden. Die Vollwiederherstellung deaktiviert beide Vorschau-Schalter und widerruft Schreibfreigaben. Der Ablauf zum Versionswechsel steht in der [Anleitung zur Rückkehr](moonraker-beta.md#auf-die-version-vor-der-beta-zurückkehren). Eine Geräteabnahme findet für diese Beta nicht statt; die Softwarenachweise und die offenen Hardwarepunkte stehen in der [Hardwarematrix](hardware-acceptance.md#weitere-beta-adapter).

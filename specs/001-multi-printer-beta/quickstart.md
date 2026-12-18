@@ -4,7 +4,7 @@
 
 Für jeden Durchlauf Build-Commit, Datenbanktyp, Testprofil, Druckermodell, Firmware, lokale API-/Hostversion, Slicer-Version und Geräteprofil notieren. Für Hardwarefälle eine isolierte Installation, eigene Testdateien und die Berechtigung für genau die geplanten Geräteschritte einplanen. Den normalen Weg zur Bedienung am Gerät vorab prüfen. Logs, Screenshots und Testdaten für Freigaben anonymisieren. Projektregeln für Testverzeichnisse und Prüfbefehle stehen in `AGENTS.md` und `CONTRIBUTING.md`.
 
-Vorhandene Protokoll- und Gerätebelege bestimmen die Prüffälle der Adapter. Eigene Softwaretests prüfen die PrintOps-spezifischen Verträge und Datenbankpfade. Hardwarebeobachtung ergänzt konkrete offene Freigabefälle. [Adapterschicht und Prüffälle](research.md#d1--gemeinsame-adapterschicht). Die unten aufgeführten Szenarien sind Sollprüfungen für den Implementierungsstand.
+Vorhandene Protokollbelege und Gerätebeobachtungen bestimmen die Prüffälle der Adapter. Eigene Softwaretests prüfen die PrintOps-spezifischen Verträge und Datenbankpfade. Hardwarebeobachtung ergänzt konkrete offene Freigabefälle. [Adapterschicht und Prüffälle](research.md#d1--gemeinsame-adapterschicht). Die unten aufgeführten Szenarien sind Sollprüfungen für den Implementierungsstand. Soweit ein Szenario reale Geräte, echte Netzabbrüche oder eine physische Geräteabnahme nennt, ist dieser Teil für diese Beta nicht durchgeführt; maßgeblich sind die Softwarenachweise.
 
 ## Abnahmematrix
 
@@ -13,7 +13,7 @@ Vorhandene Protokoll- und Gerätebelege bestimmen die Prüffälle der Adapter. E
 | AT-01 | Neue und migrierte Installation mit Beta aus. Einlesen eines vorhandenen Bambu-Druckers und Öffnen der bisherigen UI. | Alte API- und UI-Abläufe funktionieren. Neue Druckeroperationen des Beta-Providers bleiben aus. | FR-001, FR-004, FR-017, FR-021 · SC-001, SC-007 |
 | AT-02 | Verbindungsprobe mit gültigem bzw. ungültigem Zugang, nicht bereitstehendem Gerät, unbekanntem Typ und gesperrtem Netzwerkziel. Danach Ziel/Profil eines eingerichteten Geräts ändern. | Lesende Probe, differenzierte Fehler, keine Weitergabe von Geheimnissen und Neufreigabe nach geänderter Identität. | FR-002, FR-005, FR-022 · SC-001, SC-005 |
 | AT-03 | Benutzer ohne oder mit falschem/entzogenem Credential, fremdem Scope, fremdem Gerät oder fremder Datei testet Setup, Status, Queue, Steuerung und Ersatzwege. Mit deaktivierter App-Authentifizierung prüfen, dass Beta-Einrichtung und Gerätebefehle gesperrt bleiben. | Projektkonforme 401/403/404. Der Gerätestub registriert null unzulässige Befehle. | FR-005, FR-009, FR-012 · SC-005, SC-009 |
-| AT-04 | Zwei Referenzdrucker und acht HTTP-Simulatoren, verzögerte Antworten, Ausfall und Wiederverbindung. Messung bei gleichem Build, gleicher Last und gleicher Dauer mit und ohne aktivierte Beta. | Frische Statusupdates innerhalb zweier Pollintervalle, stale/offline nach den dokumentierten Grenzen, p95-Statusgrenze eingehalten und Bambu-Auftragsfortschritt sichtbar. | FR-003, FR-006, FR-021 · SC-004, SC-006 |
+| AT-04 | Simulierter Bambu-Zustand und acht HTTP-Simulatoren, verzögerte Antworten, Ausfall und Wiederverbindung. Für den Vergleich mit fehlender Moonraker-Referenz übernimmt ein neunter HTTP-Simulator deren Rolle; die Messungen im Projekt nutzen teils acht, teils neun Quellen. Messung bei gleichem Build, gleicher Last und gleicher Dauer mit und ohne aktivierte Beta. Die Variante mit zwei realen Geräten ist eine Sollprüfung für einen späteren Lauf und nicht Teil dieser Beta. | Frische Statusupdates innerhalb zweier Pollintervalle, stale/offline nach den dokumentierten Grenzen, p95-Statusgrenze eingehalten und Bambu-Auftragsfortschritt sichtbar. | FR-003, FR-006, FR-021 · SC-004, SC-006 |
 | AT-05 | G-code aus passendem Profil, falsches Modell, unbekannte Düse, expliziter Widerspruch, umbenannte oder zu große Datei, unsicherer Name und ein Bambu-3MF. Datei nach bestätigtem Hash ändern. | Nur die zulässige Kombination wird eingereiht. Geänderte Fassung muss neu bestätigt werden. Die bestehende 3MF-Verarbeitung bleibt aktiv. | FR-007, FR-008, FR-009, FR-022 · SC-005, SC-009 |
 | AT-06 | Queue mit freigemeldetem und blockiertem Druckbett, fehlendem Materialnachweis, belegtem Gerät, manueller Startanforderung und konkurrierenden Scheduler-Ticks ausführen. Abbruch vor und nach Ende des Uploads auslösen. | Genau ein Claim je Gerät. Kein Start bei fehlender Vorbedingung. Nach Startfenster Abgleich vor weiterer Aktion. | FR-009, FR-010, FR-011 · SC-003, SC-005 |
 | AT-07 | Vollständigen PrintOps-Ablauf aus Bibliothek und Queue sowie Wiederholung und geschützte Geräteaktionen mit den passenden vorhandenen Protokollfällen prüfen. Einen Parallel- oder Live-Lauf für offene Integrationsfälle gezielt zuordnen. | Gültige Druckdatei erreicht das richtige Gerät und erscheint pro Lauf genau einmal in Historie und Archiv. Echte Druckzustände und erlaubte Bedienelemente stimmen überein. | FR-010, FR-011, FR-012, FR-014, FR-015, FR-018, FR-021 · SC-002, SC-008 |
@@ -33,9 +33,11 @@ Vorhandene Protokoll- und Gerätebelege bestimmen die Prüffälle der Adapter. E
 
 ## Lesende Abnahme in WP2
 
-Der [WP2-Prüfablauf](wp2-acceptance.md) beschreibt die PrintOps-spezifische Latenzmessung und die Ergänzung an realen Geräten. WP3 und WP4 prüfen Dateiübertragung, Gerätebefehle und Jobhistorie anhand passender Protokollfälle.
+Der [WP2-Prüfablauf](wp2-acceptance.md) beschreibt die PrintOps-spezifische Latenzmessung und die Ergänzung an realen Geräten. Diese Ergänzung findet für die Beta nicht statt; belegt sind die Simulator- und Integrationsläufe. WP3 und WP4 prüfen Dateiübertragung, Gerätebefehle und Jobhistorie anhand passender Protokollfälle.
 
 ## Gezielter Hardwareablauf für offene Freigabefälle
+
+Dieser Ablauf ist eine Vorlage für einen späteren Lauf an realen Geräten. Für diese Beta wird er nicht ausgeführt, weil kein Referenzgerät verfügbar ist; maßgeblich sind die Softwarenachweise der [Abnahmematrix](#abnahmematrix).
 
 Die konkrete Reihenfolge je Referenzgerät, das Laufprotokoll und den Rolloutstand enthält die [Geräteabnahme und Rollout](rollout.md).
 

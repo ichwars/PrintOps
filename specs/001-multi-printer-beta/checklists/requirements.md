@@ -23,10 +23,14 @@
 | Sonderfälle der Gerätezuordnung | Fehlende Endevidenz, doppelte Ereignisse, veraltete Historie, unbekannter Verbrauch und ein nativer Parallelbefehl sind ausdrücklich beschrieben. |
 | Projektvorgaben | Issue-Zuordnung, Nachweise, Rechte, Schutz externer Dateien, i18n und Veröffentlichungsdokumentation sind den Arbeitspaketen zugeordnet. |
 
-Die Prüfung betrifft die Planungsartefakte. Die Testfälle in der [Abnahmematrix](../quickstart.md) und die Aufgaben in [tasks.md](../tasks.md) werden mit der Implementierung ausgeführt. Schätzungen und Grenzwerte werden beim jeweiligen Gerätepaar belegt.
+Die Prüfung betrifft die Planungsartefakte. Die Testfälle in der [Abnahmematrix](../quickstart.md) und die Aufgaben in [tasks.md](../tasks.md) werden mit der Implementierung ausgeführt. Schätzungen und Grenzwerte werden an den Simulator- und Integrationsläufen belegt; ein physisches Gerätepaar steht dafür nicht zur Verfügung.
 
-## Vor der jeweiligen Gerätefreigabe offen
+## Gerätefreigabe: für diese Beta nicht durchgeführt
 
-- [ ] Verfügbares Gerät, Firmware, API-/Hostversion, Slicer und verantwortliche Testperson sind für die jeweilige Welle eingetragen.
-- [ ] Der Provider liefert belastbare Belege für Start und Ende. Andernfalls bleibt der betroffene Schreibablauf gesperrt.
-- [ ] Der Build-, Restore-, Software-, Geräte- und Freigabenachweis liegt für die jeweilige Welle vor.
+Eine physische Geräteabnahme findet nicht statt, weil kein Contributor ein Referenzgerät für Moonraker, PrusaLink oder OctoPrint besitzt. Maßgeblich ist die Softwareabnahme. Die folgenden Punkte bleiben deshalb ungeprüft und sind kein Gate dieser Beta:
+
+- Gerät, Firmware, API-/Hostversion, Slicer und verantwortliche Testperson der jeweiligen Welle sind nicht erhoben.
+- Belastbare Belege vom Gerät für Start und Ende liegen nicht vor. Die Software leitet einen Abschluss ausschließlich aus beobachteten Antworten ab; fehlt diese Evidenz, bleibt der betroffene Schreibablauf gesperrt.
+- Einzelne Softwarenachweise liegen je Welle in der zugehörigen Abnahmeseite vor; vollständig abgeschlossen sind sie nicht. In der [WP5-Softwareabnahme](../wp5-software-acceptance.md) steht ein einzelner vollständiger Backend-Lauf des Zielstands aus, und T021 sowie T022 sind offen. Ein Gerätenachweis fehlt.
+
+Schutzmaßnahmen bleiben der Beta-Schalter je Provider, der ab Werk aus ist, die administrative Profilfreigabe je Gerät, die Live-Deaktivierung und die Startprüfung vor Upload und Startfenster. Diese Prüfung deckt Pause, Fortsetzen und Abbruch nicht ab. Das Restrisiko steht in der [WP5-Softwareabnahme](../wp5-software-acceptance.md#restrisiko-ohne-geräteabnahme).
