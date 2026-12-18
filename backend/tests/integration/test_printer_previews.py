@@ -850,13 +850,16 @@ async def test_every_reachable_provider_error_code_is_classified():
 
     from backend.app.api.routes.printer_previews import PROVIDER_ERROR_STATUS, provider_error_response
 
-    services = pathlib.Path(__file__).resolve().parents[2] / "app" / "services"
-    modules = [*services.glob("provider*.py"), *(services / "printer_providers").glob("*.py")]
-    raised = {
-        code
-        for module in modules
-        for code in re.findall(r'ProviderError\(\s*"([a-z_]+)"', module.read_text(encoding="utf-8"))
-    }
+    app = pathlib.Path(__file__).resolve().parents[2] / "app"
+    modules = sorted(app.rglob("*.py"))
+    code_pattern = re.compile(r"""\bProviderError\(\s*["']([a-z_]+)["']\s*\)""")
+    raised: set[str] = set()
+    for module in modules:
+        text = module.read_text(encoding="utf-8")
+        for match in re.finditer(r"(?<!class )\bProviderError\(\s*([^\s)])", text):
+            # A code assembled from a variable or f-string escapes this guard.
+            assert match.group(1) in "\"'", f"{module}: ProviderError argument is not a literal code"
+        raised.update(code_pattern.findall(text))
     assert len(raised) >= 40, f"code scan found only {sorted(raised)}; the paths are stale"
     assert raised - set(PROVIDER_ERROR_STATUS) == set()
     for code in sorted(raised):
