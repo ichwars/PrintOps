@@ -26,6 +26,7 @@ async def resume_printers(db, printer_ids: list[int], *, restore_skipped: bool):
             .where(
                 PrintQueueItem.printer_id.in_(printer_ids),
                 PrintQueueItem.status == "skipped",
+                PrintQueueItem.batch_step_skipped.is_(False),
                 PrintQueueItem.error_message == "Previous print failed or was aborted",
             )
             .values(status="pending", error_message=None, completed_at=None)

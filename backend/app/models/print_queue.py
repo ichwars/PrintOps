@@ -35,6 +35,8 @@ class PrintQueueItem(Base):
     project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id", ondelete="SET NULL"), nullable=True)
     batch_id: Mapped[int | None] = mapped_column(ForeignKey("print_batches.id", ondelete="SET NULL"), nullable=True)
 
+    batch_position: Mapped[int | None] = mapped_column(Integer)
+    batch_step_skipped: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     raw_gcode_binding: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
 
     # Scheduling

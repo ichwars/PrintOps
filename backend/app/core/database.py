@@ -12,6 +12,7 @@ from backend.app.core.app_message_migration import migrate_notification_options
 from backend.app.core.archive_metadata_migration import repair_archive_metadata
 from backend.app.core.archived_spool_migration import release_slots_of_archived_spools
 from backend.app.core.auth_ephemeral_migration import migrate_auth_ephemeral_columns
+from backend.app.core.batch_migrations import migrate_print_batch_schema
 from backend.app.core.commerce_schema_migrations import (
     migrate_commercial_settings,
     migrate_production_quality,
@@ -2154,39 +2155,7 @@ async def run_migrations(conn):
         else "ALTER TABLE smart_plugs ADD COLUMN rest_energy_total_multiplier DOUBLE PRECISION DEFAULT 1.0",
     )
 
-    # Migration: Add batch_id column to print_queue for batch grouping
-    try:
-        async with conn.begin_nested():
-            await conn.execute(
-                text(
-                    "ALTER TABLE print_queue ADD COLUMN batch_id INTEGER REFERENCES print_batches(id) ON DELETE SET NULL"
-                )
-            )
-    except (OperationalError, ProgrammingError):
-        pass
-
-    # Migration (#342): batch orders — planning metadata on print_batches. The
-    # per-plate target rows live in their own table, created by create_all().
-    await _safe_execute(
-        conn, "ALTER TABLE print_batches ADD COLUMN project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL"
-    )
-    await _safe_execute(conn, "ALTER TABLE print_batches ADD COLUMN notes TEXT")
-    if is_sqlite():
-        await _safe_execute(conn, "ALTER TABLE print_batches ADD COLUMN due_date DATETIME")
-        await _safe_execute(conn, "ALTER TABLE print_batches ADD COLUMN completed_at DATETIME")
-    else:
-        await _safe_execute(conn, "ALTER TABLE print_batches ADD COLUMN due_date TIMESTAMP")
-        await _safe_execute(conn, "ALTER TABLE print_batches ADD COLUMN completed_at TIMESTAMP")
-
-    # Migration (#342): attribute a logged run to the queue item that produced
-    # it, so batch cost/energy can be summed without guessing from archive_id.
-    await _safe_execute(
-        conn,
-        "ALTER TABLE print_log_entries ADD COLUMN queue_item_id INTEGER REFERENCES print_queue(id) ON DELETE SET NULL",
-    )
-    await _safe_execute(
-        conn, "CREATE INDEX IF NOT EXISTS ix_print_log_entries_queue_item_id ON print_log_entries (queue_item_id)"
-    )
+    await migrate_print_batch_schema(conn, _safe_execute, sqlite=is_sqlite())
 
     # Migration: Shortest-job-first scheduling columns on print_queue
     await _safe_execute(conn, "ALTER TABLE printers ADD COLUMN wled_config JSON")
