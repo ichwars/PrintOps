@@ -43,6 +43,7 @@ from backend.app.services.bambu_ftp import (
     with_ftp_retry,
 )
 from backend.app.services.bambu_print_identity import print_start_rejection
+from backend.app.services.batch_sequence import batch_dispatch_candidates
 from backend.app.services.drying_ownership import claim_queue_item, reserved_printers
 from backend.app.services.filament_deficit import compute_deficit_for_queue_item, describe_filament_shortage
 from backend.app.services.filament_low_monitor import FilamentLowMonitor
@@ -616,7 +617,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
             )
 
             model_wake_attempted = False
-            for item in items:
+            for item in await batch_dispatch_candidates(db, items):
                 if item.printer_id in inactive_pinned:
                     skip_reasons["maintenance"] = skip_reasons.get("maintenance", 0) + 1
                     continue
