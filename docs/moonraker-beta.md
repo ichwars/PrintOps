@@ -16,6 +16,8 @@ Geräte erhalten eine feste PrintOps-Drucker-ID. Beim Upgrade werden bestehende 
 
 Administratoren verwalten die Verbindung. Benutzer mit Drucker-Leserecht sehen die Vorschau für die ihnen zugewiesenen Geräte. In der Benutzerverwaltung stehen Moonraker-Geräte bei **Druckerzugriff** zur Auswahl. API-Schlüssel benötigen die Berechtigung zum Lesen des Status und Zugriff auf die gleiche Drucker-ID. Bei eingeschränkten Konten führt ein Statusabruf für ein fremdes Gerät zu einem nicht gefundenen Gerät. Die Verbindungsadresse und die Information zum hinterlegten Schlüssel sind Verwaltungsdaten.
 
+Öffne in der erweiterten Druckerkarte das Drei-Punkte-Menü. **Druckerinformationen** zeigt unter anderem Anbindung und letzten Status. **Aktualisieren** fragt den Status des ausgewählten Druckers neu ab. Administratoren mit Gerätezugriff können über **Verbindung testen** die gespeicherte Anbindung prüfen. Die erneute Eingabe des API-Schlüssels entfällt.
+
 ## Kamera
 
 Unter **Drucker → Aktionen → Bearbeiten** am jeweiligen Drucker kann ein Administrator eine separate **Kamera-URL** und die Quelle **HTTP-Snapshot** oder **MJPEG-Stream** hinterlegen. Verwende eine vollständige lokale HTTP(S)-Adresse, etwa `http://kamera.lan/webcam/?action=snapshot`. Leere das Feld und speichere, um die Quelle zu entfernen.

@@ -2,8 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { PreviewProvider } from '../../api/client/printer-previews';
-import { printerOverviewKey, type PreviewPrinter } from '../../api/client/printer-previews';
+import { previewProviders, printerOverviewKey, type PreviewPrinter, type PreviewProvider } from '../../api/client/printer-previews';
 import i18n from '../../i18n';
 import { PrinterProviderBetaSettings } from '../../components/settings/PrinterProviderBetaSettings';
 import { PrinterProviderCard } from '../../pages/printers/PrinterProviderPreview';
@@ -134,6 +133,46 @@ const scopedCameraPrinter: PreviewPrinter = {
   has_camera: true,
   status: { freshness: 'connecting', observation: null, observed_at: null, error: null },
 };
+
+it.each(previewProviders)('opens printer information and runs saved actions for %s', async (provider) => {
+  const observation = { activity: 'idle', provider_version: 'demo-version' };
+  const refresh = vi.fn(() => HttpResponse.json({ ...scopedCameraPrinter.status, observation }));
+  const test = vi.fn(() => HttpResponse.json(observation));
+  server.use(
+    http.post('/api/v1/printer-previews/52/refresh-status', refresh),
+    http.post('/api/v1/printer-previews/52/test', test),
+  );
+  const printer = { ...scopedCameraPrinter, provider, url: 'http://printer.local', model: 'Demo model' };
+  render(renderCard(printer));
+  const menu = screen.getByRole('button', { name: 'Actions' });
+  fireEvent.click(menu);
+  expect(screen.queryByRole('button', { name: /MQTT/ })).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Printer Information' }));
+  const info = screen.getByRole('dialog', { name: 'Printer Information' });
+  expect(within(info).getByText('Demo model')).toBeInTheDocument();
+  fireEvent.click(within(info).getByRole('button', { name: 'Close' }));
+  expect(refresh).not.toHaveBeenCalled();
+  expect(test).not.toHaveBeenCalled();
+
+  fireEvent.click(menu);
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+  expect(await screen.findByText('Refresh requested')).toBeInTheDocument();
+  expect(refresh).toHaveBeenCalledTimes(1);
+  fireEvent.click(menu);
+  fireEvent.click(screen.getByRole('button', { name: 'Test connection' }));
+  expect(await screen.findByText(/demo-version/)).toBeInTheDocument();
+  expect(test).toHaveBeenCalledTimes(1);
+});
+
+it('shows only reading actions for a viewer of an assigned printer', () => {
+  render(renderCard(scopedCameraPrinter, false));
+  fireEvent.click(screen.getByRole('button', { name: 'Actions' }));
+  expect(screen.getByRole('button', { name: 'Printer Information' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Refresh' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Test connection' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+});
 
 it('lets an admin grant and revoke only the saved profile version', async () => {
   const submitted: unknown[] = [];

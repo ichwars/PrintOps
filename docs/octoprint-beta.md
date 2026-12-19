@@ -12,6 +12,8 @@ Die Lesevorschau zeigt Zustand, Temperaturen, Dateipfad und Fortschritt, soweit 
 
 Beim Adresswechsel ist der API-Schlüssel erneut einzugeben. Ein Schlüssel für ein eigenes Konto oder eine eigene Anwendung erleichtert den gezielten Widerruf auf dem Host.
 
+Die erweiterte Druckerkarte bietet [Druckerinformationen, Aktualisieren und Verbindung testen](moonraker-beta.md#gerätezugriff) im Drei-Punkte-Menü.
+
 ## Roh-G-Code vormerken
 
 Hinterlege beim Drucker ein G-Code-Profil mit Slicer-Profilname, Druckermodell und Düsendurchmesser. Lade eine passende `.gcode`-Textdatei als Roh-G-Code in die Bibliothek. Wähle **G-Code vormerken**, den konkreten Drucker und das Material und bestätige die freie Druckplatte. Für archivierte Rohdateien steht derselbe Ablauf über **Wiederholen** zur Verfügung. Der Geräteablauf verwendet den lokalen Host-Speicher.

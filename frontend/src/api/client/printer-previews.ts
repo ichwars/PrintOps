@@ -98,6 +98,10 @@ export const printerPreviews = {
   },
   test: (data: Connection & { provider?: PreviewProvider }) =>
     request<PreviewObservation>('/printer-previews/test', { method: 'POST', body: JSON.stringify(data) }),
+  testSaved: (id: number) =>
+    request<PreviewObservation>(`/printer-previews/${id}/test`, { method: 'POST' }),
+  refreshStatus: (id: number) =>
+    request<PreviewPrinter['status']>(`/printer-previews/${id}/refresh-status`, { method: 'POST' }),
   create: (data: Connection & PrinterDetails & { provider?: PreviewProvider }) =>
     request<PreviewPrinter>('/printer-previews/', { method: 'POST', body: JSON.stringify(data) }),
   update: (id: number, data: Partial<Connection> & PrinterDetails) =>

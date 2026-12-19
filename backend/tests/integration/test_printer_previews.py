@@ -91,11 +91,71 @@ async def test_auth_disabled_blocks_probe(async_client):
     assert response.status_code == 403
     assert (await async_client.put("/api/v1/settings/moonraker-beta", json={"enabled": True})).status_code == 403
     assert (await async_client.get(BASE + "/42/status")).status_code == 403
+    assert (await async_client.post(BASE + "/42/refresh-status")).status_code == 403
+    assert (await async_client.post(BASE + "/42/test")).status_code == 403
     assert (await async_client.get(BASE + "/42/camera/snapshot")).status_code == 403
     response = await async_client.put(
         BASE + "/42/gcode-profile/approval", json={"profile_sha256": "a" * 64, "approved": True}
     )
     assert response.status_code == 403
+
+
+@pytest.mark.parametrize("provider", ["moonraker", "prusalink", "octoprint"])
+async def test_saved_device_refresh_and_probe(async_client, db_session, preview_users, monkeypatch, provider):
+    admin = preview_users["admin"]
+    viewer = preview_users["viewer"]
+    switch = f"/api/v1/settings/{provider}-beta"
+    if provider != "moonraker":
+        assert (await async_client.put(switch, headers=admin, json={"enabled": True})).status_code == 200
+    observer = AsyncMock(return_value=PrinterObservation(activity="idle"))
+    monkeypatch.setitem(monitor._OBSERVERS, provider, observer)
+    if provider != "moonraker":
+        probe = AsyncMock(return_value=PrinterObservation(activity="idle", provider_version="test-version"))
+        monkeypatch.setattr(monitor, f"probe_{provider}", probe)
+    else:
+        probe = observer
+    payload = {"name": "Beta printer", "url": "http://192.168.21.25", "api_key": "fixture-key", "provider": provider}
+    created = await async_client.post(BASE + "/", headers=admin, json=payload)
+    assert created.status_code == 201, created.text
+    printer_id = created.json()["id"]
+    refresh_path = f"{BASE}/{printer_id}/refresh-status"
+    test_path = f"{BASE}/{printer_id}/test"
+
+    assert (await async_client.post(refresh_path)).status_code == 401
+    assert (await async_client.post(test_path)).status_code == 401
+    assert (await async_client.post(refresh_path, headers=viewer)).status_code == 404
+    user = await db_session.scalar(select(User).where(User.username == "preview-viewer"))
+    user.allowed_printer_ids = [printer_id]
+    db_session.add(User(username="limited-admin", role="admin", allowed_printer_ids=[]))
+    await db_session.commit()
+    limited = {"Authorization": f"Bearer {create_access_token({'sub': 'limited-admin'})}"}
+    assert (await async_client.post(test_path, headers=limited)).status_code == 404
+    assert (await async_client.post(test_path, headers=viewer)).status_code == 403
+    assert (await async_client.post(test_path, headers={"X-API-Key": "any-key"})).status_code == 403
+
+    assert (await async_client.post(refresh_path, headers=viewer)).status_code == 200
+    calls = observer.await_count
+    later = monitor.monotonic() + 2
+    monkeypatch.setattr(monitor, "monotonic", lambda: later)
+    observer.return_value = PrinterObservation(activity="printing", filename="new.gcode")
+    refreshed = await async_client.post(refresh_path, headers=viewer)
+    assert refreshed.status_code == 200
+    assert refreshed.json()["observation"]["filename"] == "new.gcode"
+    assert observer.await_count == calls + 1
+    assert (await async_client.post(refresh_path, headers=viewer)).json() == refreshed.json()
+    assert observer.await_count == calls + 1
+    assert payload["api_key"] not in refreshed.text
+
+    calls = probe.await_count
+    tested = await async_client.post(test_path, headers=admin)
+    assert tested.status_code == 200 and payload["api_key"] not in tested.text
+    assert probe.await_count == calls + 1
+    assert probe.await_args.args[1] == payload["api_key"]
+
+    assert (await async_client.put(switch, headers=admin, json={"enabled": False})).status_code == 200
+    assert (await async_client.post(refresh_path, headers=viewer)).status_code == 403
+    assert (await async_client.post(test_path, headers=admin)).status_code == 403
+    assert probe.await_count == calls + 1
 
 
 async def test_profile_approval_requires_scoped_admin_and_exact_saved_version(async_client, db_session, preview_users):
@@ -530,29 +590,42 @@ async def test_live_switch_cancels_camera_snapshot(async_client, preview_users, 
     camera.assert_awaited_once()
 
 
-async def test_live_switch_cancels_running_probe(async_client, preview_users):
+@pytest.mark.parametrize("operation", ["unsaved-test", "saved-test", "refresh-status"])
+async def test_live_switch_cancels_running_device_check(async_client, preview_users, monkeypatch, operation):
     admin = preview_users["admin"]
     viewer = preview_users["viewer"]
     path = "/api/v1/settings/moonraker-beta"
     assert (await async_client.put(path, headers=viewer, json={"enabled": False})).status_code == 403
+    payload = {"url": "http://192.168.21.15:7125"}
+    request_path = BASE + "/test"
+    if operation != "unsaved-test":
+        created = await async_client.post(BASE + "/", headers=admin, json={**payload, "name": "Klipper"})
+        assert created.status_code == 201
+        printer_path = f"{BASE}/{created.json()['id']}"
+        assert (await async_client.post(printer_path + "/refresh-status", headers=admin)).status_code == 200
+        later = monitor.monotonic() + 2
+        monkeypatch.setattr(monitor, "monotonic", lambda: later)
+        request_path = printer_path + ("/test" if operation == "saved-test" else "/refresh-status")
 
+    loop = asyncio.get_running_loop()
     started = asyncio.Event()
     cancelled = asyncio.Event()
 
     async def hold(*_):
-        started.set()
+        loop.call_soon_threadsafe(started.set)
         try:
             await asyncio.Future()
         finally:
-            cancelled.set()
+            loop.call_soon_threadsafe(cancelled.set)
 
     preview_users["observer"].side_effect = hold
-    payload = {"url": "http://192.168.21.15:7125"}
-    probe = asyncio.create_task(async_client.post(BASE + "/test", headers=admin, json=payload))
+    probe = asyncio.create_task(
+        async_client.post(request_path, headers=admin, json=payload if operation == "unsaved-test" else None)
+    )
     await asyncio.wait_for(started.wait(), timeout=3)
     response = await async_client.put(path, headers=admin, json={"enabled": False})
     assert response.status_code == 200
-    assert cancelled.is_set()
+    await asyncio.wait_for(cancelled.wait(), timeout=3)
     assert (await probe).status_code == 403
     assert (await async_client.get(BASE + "/configuration", headers=viewer)).json() == {"enabled": False}
     assert (await async_client.get(BASE + "/", headers=viewer)).status_code == 403
