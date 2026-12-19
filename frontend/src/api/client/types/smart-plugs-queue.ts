@@ -329,6 +329,7 @@ export interface PrintQueueItem {
   target_location: string | null;  // Target location filter for model-based assignment
   required_filament_types: string[] | null;  // Required filament types for model-based assignment
   waiting_reason: string | null;  // Why a pending job hasn't started yet
+  batch_predecessor_name?: string | null;
   wait_requires_attention?: boolean;
   queue_preheat?: QueuePreheatStatus | null;
   variants?: Array<{
@@ -396,6 +397,7 @@ export interface PrintQueueItem {
   // Batch grouping
   batch_id?: number | null;
   batch_name?: string | null;
+  batch_position?: number | null;
   // Shortest-job-first scheduling
   been_jumped?: boolean;
   scheduler_shortest_first?: boolean | null; // List snapshot, no settings:read permission needed
@@ -499,6 +501,8 @@ export interface QueueVariantCreate {
 }
 
 export interface PrintBatch {
+  run_in_order?: boolean;
+  sequence_head?: { id: number; position: number; status: string; can_resolve: boolean } | null;
   accepted_count?: number;
   unconfirmed_count?: number;
   rejected_count?: number;
@@ -607,6 +611,7 @@ export interface PrintQueueItemCreate {
 }
 
 export interface PrintBatchCreate {
+  run_in_order?: boolean;
   name: string;
   archive_id?: number | null;
   library_file_id?: number | null;
@@ -621,6 +626,7 @@ export interface PrintBatchCreate {
 }
 
 export interface PrintBatchUpdate {
+  run_in_order?: boolean;
   name?: string;
   plates?: PrintBatchPlateTarget[];
   project_id?: number | null;
