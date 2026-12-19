@@ -161,11 +161,16 @@ class ColorSubstitution(BaseModel):
 
 class PrintQueueItemResponse(BaseModel):
     id: int
+    raw_gcode_staged: bool = False
+    raw_gcode_phase: str | None = None
+    raw_gcode_dispatch_available: bool = False
     printer_id: int | None  # None = unassigned
     target_model: str | None = None  # Target printer model for model-based assignment
     target_location: str | None = None  # Target location filter for model-based assignment
     required_filament_types: list[str] | None = None  # Required filament types for model-based assignment
     filament_overrides: list[dict] | None = None  # Filament overrides for model-based assignment
+    batch_position: int | None = None
+    batch_predecessor_name: str | None = None
     waiting_reason: str | None = None  # Why a pending job hasn't started yet
     wait_requires_attention: bool = False
     queue_preheat: QueuePreheatStatus | None = None
@@ -355,6 +360,7 @@ class PrintBatchCreate(BaseModel):
     project_id: int | None = None
     due_date: datetime | None = None
     notes: str | None = None
+    run_in_order: bool = False
 
 
 class PrintBatchUpdate(IgnoresNullForRequiredColumns):
@@ -374,6 +380,7 @@ class PrintBatchUpdate(IgnoresNullForRequiredColumns):
     project_id: int | None = None
     due_date: datetime | None = None
     notes: str | None = None
+    run_in_order: bool | None = None
 
 
 class PrintBatchDispatchRequest(BaseModel):
@@ -423,6 +430,13 @@ class PrintBatchPlateProgress(BaseModel):
     can_dispatch: bool = False
 
 
+class PrintBatchStep(BaseModel):
+    id: int
+    position: int
+    status: str
+    can_resolve: bool = False
+
+
 class PrintBatchResponse(BaseModel):
     """Response for a print batch with progress stats."""
 
@@ -445,6 +459,8 @@ class PrintBatchResponse(BaseModel):
     project_id: int | None = None
     due_date: UTCDatetime | None = None
     notes: str | None = None
+    run_in_order: bool = False
+    sequence_head: PrintBatchStep | None = None
     # Derived counts
     pending_count: int = 0
     printing_count: int = 0

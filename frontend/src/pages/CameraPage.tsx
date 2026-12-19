@@ -874,10 +874,10 @@ export function CameraPage() {
       >
         <div ref={viewportRef} className="relative w-full h-full flex items-center justify-center">
           {showTempOverlay && status?.temperatures && (
-            <div className="absolute top-4 right-4 flex flex-col gap-1 bg-black/60 rounded-lg px-3 py-2 text-xs text-white pointer-events-none">
+            <div className="absolute top-4 right-4 z-[1] flex flex-col gap-1 bg-black/70 rounded-lg px-3 py-2 text-xs text-white! pointer-events-none">
               {status.temperatures.nozzle !== undefined && (
                 <div className="flex items-center gap-1.5">
-                  <span className="text-bambu-gray">{t('printers.temperatures.nozzle')}</span>
+                  <span className="text-white/80">{t('printers.temperatures.nozzle')}</span>
                   <span className="font-medium">
                     {Math.round(status.temperatures.nozzle)}°C
                     {status.temperatures.nozzle_2 !== undefined && ` / ${Math.round(status.temperatures.nozzle_2)}°C`}
@@ -886,13 +886,13 @@ export function CameraPage() {
               )}
               {status.temperatures.bed !== undefined && (
                 <div className="flex items-center gap-1.5">
-                  <span className="text-bambu-gray">{t('printers.temperatures.bed')}</span>
+                  <span className="text-white/80">{t('printers.temperatures.bed')}</span>
                   <span className="font-medium">{Math.round(status.temperatures.bed)}°C</span>
                 </div>
               )}
               {status.temperatures.chamber !== undefined && (
                 <div className="flex items-center gap-1.5">
-                  <span className="text-bambu-gray">{t('printers.temperatures.chamber')}</span>
+                  <span className="text-white/80">{t('printers.temperatures.chamber')}</span>
                   <span className="font-medium">{Math.round(status.temperatures.chamber)}°C</span>
                 </div>
               )}

@@ -30,6 +30,7 @@ async def apply_bulk_queue_updates(
             PrintQueueItem.id == existing_id,
             PrintQueueItem.status == "pending",
             PrintQueueItem.dispatching_at.is_(None),
+            PrintQueueItem.raw_gcode_binding.is_(None),
         ]
         if not can_modify_all:
             conditions.append(PrintQueueItem.created_by_id == owner_id if owner_id is not None else false())

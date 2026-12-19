@@ -1,6 +1,31 @@
+import type { PreviewPrinter } from '../../api/client/printer-previews';
+import type { Printer } from '../../api/client';
 import type { HMSError } from '../../api/client';
 import { type PrinterState } from '../../components/BulkPrinterToolbar';
 import { filterKnownHMSErrors } from '../../components/HMSErrorModal';
+
+export type GridPrinter = Printer | PreviewPrinter;
+
+export function isPreviewPrinter(printer: GridPrinter): printer is PreviewPrinter {
+  return !('serial_number' in printer);
+}
+
+export function previewStatusGroup({ status }: PreviewPrinter): PrinterState {
+  // 'connecting' and 'offline' carry no usable observation and can only be
+  // reported as offline. A 'stale' printer still shows its last known job on
+  // the card (progress, filename) next to the "status is stale" hint, so the
+  // summary and sorting must group it by that observation too — otherwise the
+  // header claims the printer is idle while its card reports a running job.
+  if (status.freshness === 'connecting' || status.freshness === 'offline') return 'offline';
+  switch (status.observation?.activity) {
+    case 'printing': return 'printing';
+    case 'paused': return 'paused';
+    case 'complete':
+    case 'cancelled': return 'finished';
+    case 'error': return 'error';
+    default: return 'idle';
+  }
+}
 
 export const STATUS_GROUP_ORDER: string[] = ['error', 'printing', 'paused', 'finished', 'idle', 'offline'];
 

@@ -61,10 +61,14 @@ async def test_usage_write_failure_with_failed_credential_recheck_returns_503(
     db_session.add(APIKey(name="Retryable kiosk", key_prefix=prefix, key_hash=key_hash, can_read_status=True))
     await db_session.commit()
 
+    write_attempted = False
+
     def fails_write_and_recheck(statement):
-        return statement.startswith("update api_keys set last_used") or (
-            statement.startswith("select") and "api_keys.key_hash = ?" in statement
-        )
+        nonlocal write_attempted
+        if statement.startswith("update api_keys set last_used"):
+            write_attempted = True
+            return True
+        return write_attempted and statement.startswith("select") and "api_keys.key_hash =" in statement
 
     headers = {"X-API-Key": full_key}
     with fail_matching_statements(test_engine, fails_write_and_recheck) as failures:

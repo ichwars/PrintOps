@@ -21,7 +21,7 @@ from sqlalchemy.sql.elements import ColumnElement
 from backend.app.core import database as _database
 from backend.app.models.archive import PrintArchive
 from backend.app.models.settings import Settings
-from backend.app.services.archive import ArchiveService, lock_archive_queue_for_deletion
+from backend.app.services.archive import ArchiveDeletionConflict, ArchiveService
 
 logger = logging.getLogger(__name__)
 
@@ -276,8 +276,6 @@ class ArchivePurgeService:
         deleted = 0
         for archive_id in ids:
             async with _database.async_session() as delete_db:
-                if await lock_archive_queue_for_deletion(delete_db, PrintArchive.id == archive_id):
-                    continue
                 if (
                     await delete_db.scalar(
                         select(PrintArchive.id).where(
@@ -288,10 +286,17 @@ class ArchivePurgeService:
                 ):
                     continue
                 service = ArchiveService(delete_db)
-                if purge_stats:
-                    removed = await service.delete_archive(archive_id, purge_stats=True)
-                else:
-                    removed = await service.soft_delete_archive(archive_id)
+                # The service takes the dispatch lock itself and refuses an
+                # archive whose queue rows are in flight or whose ordered
+                # batch step is unfinished (#314), so a conflict means "leave
+                # this one for a later pass".
+                try:
+                    if purge_stats:
+                        removed = await service.delete_archive(archive_id, purge_stats=True)
+                    else:
+                        removed = await service.soft_delete_archive(archive_id)
+                except ArchiveDeletionConflict:
+                    continue
                 deleted += int(removed)
         if deleted:
             logger.info(

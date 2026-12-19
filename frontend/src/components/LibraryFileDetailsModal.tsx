@@ -6,6 +6,7 @@ import { api } from '../api/client';
 import type { LibraryFileListItem } from '../api/client';
 import { Button } from './Button';
 import { FileInput, TextArea, TextField } from './ui';
+import { RawGcodeQueueForm } from './PrintModal/RawGcodeQueueForm';
 import { PhotoGalleryModal } from './PhotoGalleryModal';
 import { useToast } from '../contexts/ToastContext';
 import { formatDate, formatDuration } from '../utils/date';
@@ -16,13 +17,15 @@ interface LibraryFileDetailsModalProps {
   // Notes, link and photos are edits to the file, so they follow the same
   // ownership gate as rename (`canModify('library', 'update', ...)`).
   canEdit: boolean;
+  canStageRawGcode?: boolean;
+  canAttestRawGcode?: boolean;
   onClose: () => void;
 }
 
 // Notes, an external link and photos of the printed result on a library
 // file (#3077) — the same trio EditArchiveModal offers for an archive. Photos
 // are saved as they are added; notes and the link on Save.
-export function LibraryFileDetailsModal({ file, canEdit, onClose }: LibraryFileDetailsModalProps) {
+export function LibraryFileDetailsModal({ file, canEdit, canStageRawGcode, canAttestRawGcode, onClose }: LibraryFileDetailsModalProps) {
   const { t } = useTranslation();
   const { showToast } = useToast();
   const queryClient = useQueryClient();
@@ -201,6 +204,10 @@ export function LibraryFileDetailsModal({ file, canEdit, onClose }: LibraryFileD
               </div>
             ))}
           </dl>
+
+          {canStageRawGcode && !!details?.metadata?.raw_gcode && details.file_hash && (
+            <RawGcodeQueueForm source={{ library_file_id: file.id }} sha256={details.file_hash} canAttest={!!canAttestRawGcode} onQueued={onClose} />
+          )}
 
           {/* Notes */}
           <div>

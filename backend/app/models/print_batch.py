@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, false, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.app.core.database import Base
@@ -36,6 +36,8 @@ class PrintBatch(Base):
 
     # Status: active, completed, cancelled
     status: Mapped[str] = mapped_column(String(20), default="active")
+
+    run_in_order: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
     # Optional link to a Project, which owns the heavier planning metadata
     # (BOM, attachments, tags). The batch keeps only the two fields that are
