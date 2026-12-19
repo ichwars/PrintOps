@@ -465,7 +465,7 @@ area, and any areas where they should still request a second specialist review.
 Co-maintainers are expected to:
 
 - avoid self-approving sensitive changes
-- require two human approvals for auth, permissions, release, Docker, database,
+- require one human approval for auth, permissions, release, Docker, database,
   dependency-lock, and document-issuance changes
 - document emergency bypasses with a follow-up issue or PR
 - help keep CODEOWNERS accurate as ownership grows
