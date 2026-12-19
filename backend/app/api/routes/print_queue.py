@@ -400,6 +400,7 @@ async def enrich_queue_items(
     # Queue readers need only the effective ordering bit.
     sjf = await db.scalar(select(Settings.value).where(Settings.key == "queue_shortest_first"))
     responses = [_enrich_response(item, str(sjf).lower() == "true") for item in items]
+    await enrich_raw_gcode_phases(db, items, responses)
     if visibility is None:
         return responses
 
@@ -428,7 +429,6 @@ async def enrich_queue_items(
                 ) or predecessor.library_file.filename
             for response in waiting[(batch_id, position)]:
                 response.batch_predecessor_name = name
-    await enrich_raw_gcode_phases(db, items, responses)
     return responses
 
 
