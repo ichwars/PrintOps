@@ -24,6 +24,7 @@ from backend.app.services.slice_dispatch import SliceJob, slice_dispatch
 pytestmark = [pytest.mark.asyncio, pytest.mark.integration]
 
 
+@pytest.mark.usefixtures("signed_in_setup_operator")
 async def test_account_delete_preserves_print_history_and_holds_restricted_jobs(
     async_client, db_session, printer_factory, monkeypatch
 ):

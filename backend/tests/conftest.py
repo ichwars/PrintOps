@@ -331,6 +331,20 @@ async def async_client(test_engine, db_session, setup_code_file) -> AsyncGenerat
 
 
 @pytest.fixture
+async def signed_in_setup_operator(async_client):
+    username = "setup_operator"
+    password = "FixturePass1!"  # noqa: S105
+    setup = await async_client.post(
+        "/api/v1/auth/setup",
+        json={"auth_enabled": True, "admin_username": username, "admin_password": password},
+    )
+    assert setup.status_code == 200
+    login = await async_client.post("/api/v1/auth/login", json={"username": username, "password": password})
+    assert login.status_code == 200
+    async_client.headers["Authorization"] = f"Bearer {login.json()['access_token']}"
+
+
+@pytest.fixture
 async def setup_completed_without_auth(async_client):
     response = await async_client.post("/api/v1/auth/setup", json={"auth_enabled": False})
     assert response.status_code == 200

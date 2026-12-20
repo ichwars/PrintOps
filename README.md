@@ -169,6 +169,8 @@ On first launch, open the setup page and read `.setup-code` in the server's
 PrintOps data directory. With the default Docker Compose service, run
 `docker compose exec printops cat /app/data/.setup-code` from the directory
 with your Compose file. Enter the code in the browser to complete setup.
+Complete initial setup before restoring a backup. Managing users and groups
+requires a signed-in administrator.
 
 To re-enable authentication, generate a fresh code on the server as the
 PrintOps service user with `python -m backend.app.core.setup_credential`.
