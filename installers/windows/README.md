@@ -20,6 +20,26 @@ the launcher waits up to 30 seconds for the PrintOps service to answer its
 local health check. It reports a port conflict, service failure or timeout
 before opening the browser. Silent setup skips the launcher.
 
+## First setup and authentication recovery
+
+Open the dashboard to create the setup code. In an elevated PowerShell
+window, read it from the service's setup code file.
+
+```powershell
+$env:PRINTOPS_SETUP_CODE_FILE = "$env:SystemRoot\System32\config\systemprofile\PrintOps\.setup-code"
+Get-Content -LiteralPath $env:PRINTOPS_SETUP_CODE_FILE
+```
+
+Enter the code on the setup page. To re-enable authentication, generate a
+new code from the same elevated PowerShell window using the installed
+Python. Adjust the installation path if you chose a custom directory.
+
+```powershell
+Set-Location "$env:ProgramFiles\PrintOps\app"
+& '..\python\python.exe' -m backend.app.core.setup_credential
+Get-Content -LiteralPath $env:PRINTOPS_SETUP_CODE_FILE
+```
+
 ## Why these choices
 
 See `memory/windows-installer-decision.md` for the full reasoning. Short

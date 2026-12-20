@@ -3,8 +3,15 @@
 Tests the full request/response cycle for /api/v1/auth/ and /api/v1/users/ endpoints.
 """
 
+import asyncio
+import os
+import secrets
+import stat
+
 import pytest
 from httpx import AsyncClient
+
+from backend.app.core.setup_credential import SETUP_CODE_HEADER, provision_setup_code
 
 
 class TestAuthStatusAPI:
@@ -12,7 +19,7 @@ class TestAuthStatusAPI:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
-    async def test_get_auth_status_disabled(self, async_client: AsyncClient):
+    async def test_get_auth_status_disabled(self, async_client: AsyncClient, setup_code_file):
         """Verify auth status returns disabled when not configured."""
         response = await async_client.get("/api/v1/auth/status")
 
@@ -21,10 +28,79 @@ class TestAuthStatusAPI:
         assert "auth_enabled" in result
         assert result["auth_enabled"] is False
         assert result["requires_setup"] is True
+        assert setup_code_file.is_file()
+        assert setup_code_file.read_text(encoding="ascii").strip() not in response.text
+        if os.name == "posix":
+            assert stat.S_IMODE(setup_code_file.stat().st_mode) == 0o600
 
 
 class TestAuthSetupAPI:
     """Integration tests for /api/v1/auth/setup endpoint."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_invalid_setup_code_does_not_change_setup(self, async_client: AsyncClient):
+        provision_setup_code()
+        response = await async_client.post(
+            "/api/v1/auth/setup",
+            headers={SETUP_CODE_HEADER: secrets.token_urlsafe(32)},
+            json={"auth_enabled": False},
+        )
+        assert response.status_code == 401
+        assert (await async_client.get("/api/v1/auth/status")).json()["requires_setup"] is True
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_setup_claim_rolls_back_after_validation_failure(self, async_client: AsyncClient):
+        response = await async_client.post("/api/v1/auth/setup", json={"auth_enabled": True})
+        assert response.status_code == 400
+        response = await async_client.post("/api/v1/auth/setup", json={"auth_enabled": False})
+        assert response.status_code == 200
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    @pytest.mark.parametrize("test_engine", ["file"], indirect=True)
+    async def test_setup_code_can_only_be_used_once(self, async_client: AsyncClient):
+        provision_setup_code()
+        responses = await asyncio.gather(
+            async_client.post("/api/v1/auth/setup", json={"auth_enabled": False}),
+            async_client.post("/api/v1/auth/setup", json={"auth_enabled": False}),
+        )
+        assert sorted(response.status_code for response in responses) == [200, 409]
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_reenable_auth_requires_new_local_code(self, async_client: AsyncClient):
+        first = await async_client.post("/api/v1/auth/setup", json={"auth_enabled": False})
+        assert first.status_code == 200
+        setup = {"auth_enabled": True, "admin_username": "operator", "admin_password": "TestPass1!"}
+        reused = await async_client.post("/api/v1/auth/setup", json=setup)
+        assert reused.status_code == 409
+
+        provision_setup_code(replace=True)
+        repeated = await async_client.post("/api/v1/auth/setup", json={"auth_enabled": False})
+        assert repeated.status_code == 409
+        recovered = await async_client.post("/api/v1/auth/setup", json=setup)
+        assert recovered.status_code == 200
+        assert recovered.json() == {"auth_enabled": True, "admin_created": True}
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_account_management_requires_auth_enabled(self, async_client: AsyncClient):
+        user = await async_client.post(
+            "/api/v1/users", json={"username": "operator", "password": "TestPass1!", "role": "admin"}
+        )
+        group = await async_client.post("/api/v1/groups", json={"name": "Managed Accounts", "permissions": []})
+        assert user.status_code == group.status_code == 403
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_restore_requires_initial_setup(self, async_client: AsyncClient):
+        upload = await async_client.post(
+            "/api/v1/settings/restore", files={"file": ("fixture.zip", b"fixture", "application/zip")}
+        )
+        saved = await async_client.post("/api/v1/local-backup/backups/fixture.zip/restore")
+        assert upload.status_code == saved.status_code == 403
 
     @pytest.mark.asyncio
     @pytest.mark.integration
@@ -887,15 +963,9 @@ class TestAuthMiddlewarePublicRoutes:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
-    async def test_auth_setup_is_public(self, async_client: AsyncClient):
-        """Verify /api/v1/auth/setup is accessible without auth (needed for setup/recovery)."""
-        # Don't enable auth first - test that setup endpoint itself is accessible
-        response = await async_client.post(
-            "/api/v1/auth/setup",
-            json={"auth_enabled": False},
-        )
-        # Should not be 401
-        assert response.status_code != 401
+    async def test_auth_setup_requires_operator_code_without_a_session(self, async_client: AsyncClient):
+        response = await async_client.post("/api/v1/auth/setup", auth=None, json={"auth_enabled": False})
+        assert response.status_code == 401
 
     @pytest.mark.asyncio
     @pytest.mark.integration

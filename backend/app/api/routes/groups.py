@@ -91,7 +91,7 @@ async def list_groups(
 @router.post("/", response_model=GroupResponse, status_code=status.HTTP_201_CREATED)
 async def create_group(
     group_data: GroupCreate,
-    _admin: User | None = RequireAdminIfAuthEnabled(),
+    _admin: User | None = RequireAdminIfAuthEnabled(allow_disabled=False),
     _: User | None = RequirePermissionIfAuthEnabled(Permission.GROUPS_CREATE),
     db: AsyncSession = DB_SESSION,
 ):
@@ -170,7 +170,7 @@ async def get_group(
 async def update_group(
     group_id: int,
     group_data: GroupUpdate,
-    _admin: User | None = RequireAdminIfAuthEnabled(),
+    _admin: User | None = RequireAdminIfAuthEnabled(allow_disabled=False),
     _: User | None = RequirePermissionIfAuthEnabled(Permission.GROUPS_UPDATE),
     db: AsyncSession = DB_SESSION,
 ):
@@ -246,7 +246,7 @@ async def update_group(
 @router.delete("/{group_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_group(
     group_id: int,
-    _admin: User | None = RequireAdminIfAuthEnabled(),
+    _admin: User | None = RequireAdminIfAuthEnabled(allow_disabled=False),
     _: User | None = RequirePermissionIfAuthEnabled(Permission.GROUPS_DELETE),
     db: AsyncSession = DB_SESSION,
 ):
@@ -274,7 +274,7 @@ async def delete_group(
 async def add_user_to_group(
     group_id: int,
     user_id: int,
-    _admin: User | None = RequireAdminIfAuthEnabled(),
+    _admin: User | None = RequireAdminIfAuthEnabled(allow_disabled=False),
     _: User | None = RequirePermissionIfAuthEnabled(Permission.GROUPS_UPDATE),
     db: AsyncSession = DB_SESSION,
 ):
@@ -315,7 +315,7 @@ async def add_user_to_group(
 async def remove_user_from_group(
     group_id: int,
     user_id: int,
-    _admin: User | None = RequireAdminIfAuthEnabled(),
+    _admin: User | None = RequireAdminIfAuthEnabled(allow_disabled=False),
     _: User | None = RequirePermissionIfAuthEnabled(Permission.GROUPS_UPDATE),
     db: AsyncSession = DB_SESSION,
 ):

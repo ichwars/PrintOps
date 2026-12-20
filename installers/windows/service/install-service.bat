@@ -53,6 +53,7 @@ REM in backend/app/services/layer_timelapse.py.
 "%NSSM%" set PrintOps AppEnvironmentExtra ^
     "DATA_DIR=%DATA_DIR%" ^
     "LOG_DIR=%LOG_DIR%" ^
+    "PRINTOPS_SETUP_CODE_FILE=%SystemRoot%\System32\config\systemprofile\PrintOps\.setup-code" ^
     "PORT=%PORT%" ^
     "VERAPDF_CLI=%VERAPDF_CLI%" ^
     "WEASYPRINT_CLI=%WEASYPRINT_CLI%" ^

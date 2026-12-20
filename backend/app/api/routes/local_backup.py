@@ -4,10 +4,13 @@ import logging
 
 from fastapi import APIRouter, Path, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
+from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
 from backend.app.core.auth import RequireAdminIfAuthEnabled, RequirePermissionIfAuthEnabled
+from backend.app.core.database import DB_SESSION
 from backend.app.core.permissions import Permission
+from backend.app.core.setup_credential import require_completed_setup_for_restore
 from backend.app.models.user import User
 from backend.app.services.local_backup import local_backup_service
 
@@ -79,12 +82,16 @@ async def download_backup(
 @router.post("/backups/{filename}/restore")
 async def restore_backup(
     filename: str = Path(..., description="Backup filename to restore"),
+    db: AsyncSession = DB_SESSION,
     _admin: User | None = RequireAdminIfAuthEnabled(),
     _: User | None = RequirePermissionIfAuthEnabled(Permission.SETTINGS_RESTORE),
 ):
     """Restore from a scheduled backup file on the server."""
     from backend.app.api.routes.settings import _restore_full_backup
     from backend.app.services.full_backup_files import finish_restore_on_cancel, full_backup_operation
+
+    if _admin is None:
+        await require_completed_setup_for_restore(db)
 
     async with full_backup_operation():
         settings = await local_backup_service._load_settings()

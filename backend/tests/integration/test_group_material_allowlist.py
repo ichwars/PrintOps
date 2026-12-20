@@ -1,9 +1,12 @@
 import zipfile
 
+import pytest
+
 from backend.tests.integration.test_ownership_permissions import TestOwnershipPermissionsSetup
 from backend.tests.unit.test_preheat_used_slots import sliced_plates
 
 
+@pytest.mark.usefixtures("signed_in_setup_operator")
 async def test_group_material_allowlist_distinguishes_unrestricted_from_active_empty(async_client):
     created = await async_client.post("/api/v1/groups/", json={"name": "Synthetic filament group"})
     assert created.status_code == 201

@@ -6108,6 +6108,8 @@ export default {
 
   // Setup page
   setup: {
+    operatorCode: 'セットアップコード',
+    operatorCodeHelp: 'サーバー上の .setup-code ファイルの場所は、インストールガイドを確認してください。認証を再度有効にするには、サーバーで新しいコードを生成してください。',
     title: 'PrintOps セットアップ',
     subtitle: 'PrintOpsインスタンスの認証を設定',
     enableAuth: '認証を有効化',

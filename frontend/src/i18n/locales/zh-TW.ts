@@ -6096,6 +6096,8 @@ export default {
 
   // Setup page
   setup: {
+    operatorCode: '設定代碼',
+    operatorCodeHelp: '請參閱安裝指南，找出伺服器上的 .setup-code 檔案。如要重新啟用驗證，請在伺服器上產生新代碼。',
     title: 'PrintOps 設定',
     subtitle: '為您的 PrintOps 實例設定身份驗證',
     enableAuth: '啟用身份驗證',

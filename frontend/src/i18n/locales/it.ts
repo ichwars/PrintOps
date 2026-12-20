@@ -6096,6 +6096,8 @@ export default {
 
   // Setup page
   setup: {
+    operatorCode: 'Codice di configurazione',
+    operatorCodeHelp: 'Consulta la guida di installazione per individuare il file .setup-code sul server. Per riattivare l’autenticazione, genera un nuovo codice sul server.',
     title: 'Configurazione PrintOps',
     subtitle: 'Configura autenticazione per la tua istanza PrintOps',
     enableAuth: 'Abilita autenticazione',
