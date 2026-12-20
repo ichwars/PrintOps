@@ -467,9 +467,8 @@ async def test_perform_ssh_update_success(tmp_path, trusted_update_commit):
         mock_settings.base_dir = tmp_path
         await perform_ssh_update("sb-test", "10.0.0.1")
 
-    # Should have run: echo ok, git fetch, exact commit checkout, pip check,
-    # systemctl restart, find (SW cleanup), systemctl restart getty
-    assert len(ssh_calls) == 7
+    # Check out the release, verify dependencies, and restart both services.
+    assert len(ssh_calls) == 6
     assert "echo ok" in ssh_calls[0]
     assert "fetch" in ssh_calls[1]
     assert "checkout" in ssh_calls[2]
@@ -477,8 +476,7 @@ async def test_perform_ssh_update_success(tmp_path, trusted_update_commit):
     assert "pip" in ssh_calls[3] and " check " in ssh_calls[3]
     assert "install" not in ssh_calls[3]
     assert "spoolbuddy.service" in ssh_calls[4]
-    assert "Service Worker" in ssh_calls[5]
-    assert "getty" in ssh_calls[6]
+    assert "getty@tty1.service" in ssh_calls[5]
 
     assert mock_ws.broadcast.call_count >= 4
 

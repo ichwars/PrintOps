@@ -12,6 +12,7 @@ class TestConfigLoad:
         monkeypatch.setenv("SPOOLBUDDY_API_KEY", "test-key-123")
         monkeypatch.setenv("SPOOLBUDDY_DEVICE_ID", "my-device")
         monkeypatch.setenv("SPOOLBUDDY_HOSTNAME", "my-host")
+        monkeypatch.setenv("SPOOLBUDDY_ALLOWED_BACKEND_URLS", "https://one.example/ https://two.example/base/")
 
         cfg = Config.load()
 
@@ -19,6 +20,7 @@ class TestConfigLoad:
         assert cfg.api_key == "test-key-123"
         assert cfg.device_id == "my-device"
         assert cfg.hostname == "my-host"
+        assert cfg.allowed_backend_urls == {"https://one.example", "https://two.example/base"}
 
     def test_load_missing_backend_url_raises(self, monkeypatch):
         monkeypatch.delenv("SPOOLBUDDY_BACKEND_URL", raising=False)

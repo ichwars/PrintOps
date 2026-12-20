@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.app.api.routes.spoolbuddy_load import router as weighed_load_router
 from backend.app.core.auth import (
     OwnershipAccess,
+    RequirePermission,
     RequirePermissionIfAuthEnabled,
     api_key_allows_permission,
     require_permission_with_key,
@@ -332,12 +333,27 @@ async def device_heartbeat(
         except (json.JSONDecodeError, TypeError):
             pending_write = None
         # Don't clear write_tag command — it gets cleared by write-result
-    elif pending == "apply_system_config" and device.pending_system_payload:
+    elif pending == "apply_system_config":
         try:
-            pending_system = json.loads(device.pending_system_payload)
+            stored_config = json.loads(device.pending_system_payload or "{}")
+            if (
+                isinstance(stored_config, dict)
+                and stored_config.get("connection_config_version") == 1
+                and isinstance(stored_config.get("backend_url"), str)
+                and set(stored_config) == {"connection_config_version", "backend_url"}
+            ):
+                pending_system = stored_config
         except (json.JSONDecodeError, TypeError):
+            pass
+        if pending_system is None:
+            # Drop configurations queued before the settings-permission gate.
+            device.pending_system_payload = None
+            device.pending_command = None
+            pending = None
+        elif not req.supports_connection_config:
+            # Keep the command queued for a daemon with a local allowlist.
             pending_system = None
-        # Don't clear config command — it gets cleared by daemon command-result callback
+            pending = None
     elif pending and pending.startswith("run_") and pending.endswith("_diag"):
         # Don't clear diagnostic commands — they get cleared by the device reporting results
         pass
@@ -1148,9 +1164,9 @@ async def queue_system_config_update(
     device_id: str,
     req: SystemConfigRequest,
     db: AsyncSession = DB_SESSION,
-    _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_UPDATE),
+    _: User | None = RequirePermission(Permission.SETTINGS_UPDATE),
 ):
-    """Queue update of SpoolBuddy .env config on the device."""
+    """Queue a backend address change for a device that allows it locally."""
     result = await db.execute(select(SpoolBuddyDevice).where(SpoolBuddyDevice.device_id == device_id))
     device = result.scalar_one_or_none()
     if not device:
@@ -1174,13 +1190,10 @@ async def queue_system_config_update(
     if parsed.username or parsed.password:
         raise HTTPException(status_code=400, detail="backend_url must not contain embedded credentials")
 
-    payload = {
-        "backend_url": req.backend_url.strip(),
-    }
     if req.api_key is not None and req.api_key.strip():
-        payload["api_key"] = req.api_key.strip()
+        raise HTTPException(status_code=400, detail="Change the API key in the local device configuration")
 
-    device.pending_system_payload = json.dumps(payload)
+    device.pending_system_payload = json.dumps({"connection_config_version": 1, "backend_url": req.backend_url.strip()})
     device.pending_command = "apply_system_config"
     await db.commit()
 

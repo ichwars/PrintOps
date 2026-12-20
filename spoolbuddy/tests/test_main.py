@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from daemon.config import Config
-from daemon.main import heartbeat_loop, nfc_poll_loop, scale_poll_loop
+from daemon.main import _approved_backend_url, _set_backend_url, heartbeat_loop, nfc_poll_loop, scale_poll_loop
 
 
 def _make_config(**overrides):
@@ -29,6 +29,36 @@ def _make_api():
     api.update_tare = AsyncMock(return_value={"ok": True})
     api.has_buffered = MagicMock(return_value=False)
     return api
+
+
+def test_backend_switch_uses_local_allowlist_and_retains_local_credentials(tmp_path):
+    current_url = "https://current.example"
+    approved_url = "https://approved.example/base"
+    cfg = _make_config(backend_url=current_url, allowed_backend_urls=frozenset({approved_url}))
+    payload = {"connection_config_version": 1, "backend_url": approved_url + "/"}
+    env_file = tmp_path / ".env"
+    env_file.write_text(f"SPOOLBUDDY_BACKEND_URL={current_url}\nSPOOLBUDDY_API_KEY=test-key\n")
+    env_file.chmod(0o640)
+
+    _set_backend_url(env_file, _approved_backend_url(payload, cfg))
+
+    assert f"SPOOLBUDDY_BACKEND_URL={approved_url}\n" in env_file.read_text()
+    assert "SPOOLBUDDY_API_KEY=test-key\n" in env_file.read_text()
+    assert env_file.stat().st_mode & 0o777 == 0o640
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"connection_config_version": 1, "backend_url": "https://other.example"},
+        {"backend_url": "https://current.example"},
+        {"connection_config_version": 1, "backend_url": "https://current.example", "api_key": "test-key"},
+    ],
+)
+def test_backend_switch_rejects_unapproved_or_legacy_updates(payload):
+    cfg = _make_config(backend_url="https://current.example")
+    with pytest.raises(ValueError):
+        _approved_backend_url(payload, cfg)
 
 
 class TestHeartbeatLoopCommands:
