@@ -38,7 +38,12 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload, undefer
 
-from backend.app.api.routes._oidc_helpers import OIDCPinnedTransport, assert_safe_public_https_url
+from backend.app.api.routes._oidc_helpers import (
+    OIDCEndpointPolicyError,
+    OIDCPinnedTransport,
+    assert_safe_public_https_url,
+    validate_oidc_endpoint_url,
+)
 from backend.app.api.routes.settings import get_setting, set_setting
 from backend.app.core.account_retirement import capture_account, require_current_account
 from backend.app.core.auth import (
@@ -1583,18 +1588,21 @@ async def oidc_authorize(
         logger.error("Failed to fetch OIDC discovery for provider %d: %s", provider_id, exc)
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Failed to fetch OIDC discovery document")
 
-    authorization_endpoint = discovery.get("authorization_endpoint")
-    if not authorization_endpoint:
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY, detail="OIDC discovery document missing authorization_endpoint"
-        )
-    # B2: SSRF guard — reject non-HTTP(S) schemes in the authorization endpoint
-    if not authorization_endpoint.startswith(("https://", "http://")):
-        logger.warning("OIDC discovery authorization_endpoint has invalid scheme: %s", authorization_endpoint)
+    raw_endpoint = discovery.get("authorization_endpoint") if isinstance(discovery, dict) else None
+    if not isinstance(raw_endpoint, str) or not raw_endpoint:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="OIDC discovery document contains invalid authorization_endpoint",
+            detail="OIDC discovery document requires a string authorization_endpoint",
         )
+    try:
+        authorization_endpoint = httpx.URL(raw_endpoint)
+        validate_oidc_endpoint_url(authorization_endpoint)
+    except (httpx.InvalidURL, OIDCEndpointPolicyError) as exc:
+        logger.warning("OIDC discovery returned an invalid authorization endpoint for provider %d", provider_id)
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="OIDC discovery authorization_endpoint must be a valid HTTPS URL",
+        ) from exc
 
     external_url = await _get_base_external_url(db)
     redirect_uri = f"{external_url}/api/v1/auth/oidc/callback"
@@ -1626,19 +1634,17 @@ async def oidc_authorize(
     )
     await db.commit()
 
-    params = urllib.parse.urlencode(
-        {
-            "response_type": "code",
-            "client_id": provider.client_id,
-            "redirect_uri": redirect_uri,
-            "scope": provider.scopes,
-            "state": state,
-            "nonce": nonce,
-            "code_challenge": code_challenge,
-            "code_challenge_method": "S256",
-        }
-    )
-    auth_url = f"{authorization_endpoint}?{params}"
+    params = {
+        "response_type": "code",
+        "client_id": provider.client_id,
+        "redirect_uri": redirect_uri,
+        "scope": provider.scopes,
+        "state": state,
+        "nonce": nonce,
+        "code_challenge": code_challenge,
+        "code_challenge_method": "S256",
+    }
+    auth_url = str(authorization_endpoint.copy_merge_params(params))
     return OIDCAuthorizeResponse(auth_url=auth_url)
 
 

@@ -66,6 +66,9 @@ PrintOps communicates with your printers over your local network using:
 - **MQTT over TLS** (port 8883) - Encrypted printer communication
 - **FTPS** (port 990) - Encrypted file transfers
 
+OIDC providers must publish an HTTPS authorization URL in their discovery
+document. This applies to providers hosted on the local network.
+
 ### Recommendations
 
 1. **Run on trusted network**: PrintOps should only be accessible on your local network

@@ -23,7 +23,8 @@ import jwt as pyjwt
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
-from httpx import AsyncClient
+from httpx import URL, AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.models.auth_ephemeral import AuthEphemeralToken
@@ -702,17 +703,28 @@ class TestEmailOTPMaxAttempts:
 
 
 # ===========================================================================
-# Gap 6: OIDC callback SSRF protection — invalid authorization_endpoint scheme
+# Gap 6: OIDC authorization endpoint transport
 # ===========================================================================
 
 
-class TestOIDCSSRFProtection:
-    """authorization_endpoint with non-http(s) scheme must be rejected."""
+class TestOIDCAuthorizationEndpoint:
+    """Only a valid HTTPS authorization endpoint can start an OIDC session."""
 
     @pytest.mark.asyncio
     @pytest.mark.integration
-    async def test_invalid_authorization_endpoint_scheme_rejected(
-        self, async_client: AsyncClient, db_session: AsyncSession
+    @pytest.mark.parametrize(
+        ("endpoint", "expected_status"),
+        [
+            ("https://authorization.example.com/auth?prompt=login&client_id=metadata", 200),
+            ("http://idp.example.com/auth", 502),
+            ("javascript:alert(1)", 502),
+            ("https:///auth", 502),
+            ("https://idp.example.com/auth#fragment", 502),
+            (42, 502),
+        ],
+    )
+    async def test_authorize_validates_discovered_endpoint(
+        self, async_client: AsyncClient, db_session: AsyncSession, endpoint: str | int, expected_status: int
     ):
         issuer = "https://idp.ssrf.example.com"
         client_id = "ssrf-client"
@@ -734,10 +746,9 @@ class TestOIDCSSRFProtection:
         assert create_resp.status_code == 201
         provider_id = create_resp.json()["id"]
 
-        # Discovery doc returns a javascript: authorization_endpoint
-        malicious_discovery = {
+        discovery = {
             "issuer": issuer,
-            "authorization_endpoint": "javascript:alert(1)",  # <-- malicious
+            "authorization_endpoint": endpoint,
             "token_endpoint": f"{issuer}/token",
             "jwks_uri": f"{issuer}/.well-known/jwks.json",
         }
@@ -755,7 +766,7 @@ class TestOIDCSSRFProtection:
             def raise_for_status(self):
                 pass
 
-        class _MockHttpxClientSSRF:
+        class _MockDiscoveryClient:
             def __init__(self, *args, **kwargs):
                 pass
 
@@ -766,22 +777,31 @@ class TestOIDCSSRFProtection:
                 pass
 
             async def get(self, url, **kwargs):
-                return _MockResp(malicious_discovery)
+                return _MockResp(discovery)
 
             async def post(self, url, **kwargs):
                 return _MockResp({})
 
-        with patch("backend.app.api.routes.mfa.httpx.AsyncClient", _MockHttpxClientSSRF):
+        with patch("backend.app.api.routes.mfa.httpx.AsyncClient", _MockDiscoveryClient):
             # oidc_authorize uses a path parameter, not query param
             authorize_resp = await async_client.get(
                 f"/api/v1/auth/oidc/authorize/{provider_id}",
                 follow_redirects=False,
             )
 
-        # Must be rejected with 502 — B2 guard rejects invalid authorization_endpoint scheme
-        assert authorize_resp.status_code == 502, authorize_resp.json()
-        detail = authorize_resp.json().get("detail", "").lower()
-        assert "authorization_endpoint" in detail or "invalid" in detail
+        assert authorize_resp.status_code == expected_status, authorize_resp.json()
+        state = await db_session.scalar(select(AuthEphemeralToken).where(AuthEphemeralToken.provider_id == provider_id))
+        if expected_status == 502:
+            assert "authorization_endpoint" in authorize_resp.json()["detail"]
+            assert state is None
+            return
+
+        auth_url = URL(authorize_resp.json()["auth_url"])
+        assert auth_url.scheme == "https"
+        assert auth_url.params["prompt"] == "login"
+        assert auth_url.params.get_list("client_id") == [client_id]
+        assert state is not None
+        assert auth_url.params["state"] == state.token
 
 
 # ===========================================================================
