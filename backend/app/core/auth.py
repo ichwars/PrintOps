@@ -1174,7 +1174,7 @@ def require_role(required_role: str):
     return role_checker
 
 
-def require_admin_if_auth_enabled():
+def require_admin_if_auth_enabled(*, allow_disabled: bool = True):
     """Dependency factory that requires admin role if auth is enabled.
 
     GHSA-r2qv follow-up (audit pattern P3): explicitly fail-closed for API
@@ -1202,6 +1202,8 @@ def require_admin_if_auth_enabled():
     ) -> User | None:
         async with async_session() as db:
             if not await is_auth_enabled(db):
+                if not allow_disabled:
+                    raise HTTPException(status.HTTP_403_FORBIDDEN, "Enable authentication to manage accounts")
                 return None  # Auth disabled — no role to check.
 
             # Reject API-keyed requests up front: admin is a user-role
@@ -1404,9 +1406,9 @@ def RequireAdmin():
     return Depends(require_role("admin"))
 
 
-def RequireAdminIfAuthEnabled():
-    """Dependency that requires admin role if auth is enabled."""
-    return Depends(require_admin_if_auth_enabled())
+def RequireAdminIfAuthEnabled(*, allow_disabled: bool = True):
+    """Require an administrator, optionally denying access when auth is off."""
+    return Depends(require_admin_if_auth_enabled(allow_disabled=allow_disabled))
 
 
 def require_permission(*permissions: str | Permission):

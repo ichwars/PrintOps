@@ -6176,6 +6176,8 @@ export default {
 
   // Setup page
   setup: {
+    operatorCode: 'Installatiecode',
+    operatorCodeHelp: 'Raadpleeg de installatiehandleiding voor de locatie van .setup-code op de server. Genereer een nieuwe code op de server om verificatie opnieuw in te schakelen.',
     title: "PrintOps-installatie",
     subtitle: "Authenticatie configureren voor je PrintOps-instantie",
     enableAuth: "Authenticatie inschakelen",

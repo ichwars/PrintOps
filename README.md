@@ -165,6 +165,21 @@ LAN printer auto-discovery, so Windows and macOS users may need to add printers
 by IP. The [installation guide](https://printops.mysyslab.de/en/wiki/installation/) covers Docker and
 native installs, including the [Windows x64 setup wizard](https://printops.mysyslab.de/en/wiki/installation/#windows).
 
+On first launch, open the setup page and read `.setup-code` in the server's
+PrintOps data directory. With the default Docker Compose service, run
+`docker compose exec printops cat /app/data/.setup-code` from the directory
+with your Compose file. Enter the code in the browser to complete setup.
+
+To re-enable authentication, generate a fresh code on the server as the
+PrintOps service user with `python -m backend.app.core.setup_credential`.
+For Docker Compose, run
+`docker compose exec printops python -m backend.app.core.setup_credential`.
+Read the new code from the same file and enter it on the setup page.
+
+For a native Windows service installation, an administrator can read the code
+from `%SystemRoot%\System32\config\systemprofile\PrintOps\.setup-code`.
+Follow the [Windows recovery instructions](installers/windows/README.md#first-setup-and-authentication-recovery) for that service.
+
 ## Document Layouts and PDF Evidence
 
 Settings → Orders & Calculation → Format & Preview provides a versioned,

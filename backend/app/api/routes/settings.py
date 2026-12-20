@@ -30,6 +30,7 @@ from backend.app.core.database import DB_SESSION, H3C_QUEUE_TRAY_MIGRATION_KEY
 from backend.app.core.group_permission_backfills import GROUP_PERMISSION_BACKFILL_KEYS
 from backend.app.core.permissions import Permission
 from backend.app.core.printer_associations import OBICO_PRINTERS_KEY, VIRTUAL_PRINTER_MIGRATION_KEY
+from backend.app.core.setup_credential import require_completed_setup_for_restore
 from backend.app.core.user_printer_scope import (
     USER_PRINTER_SCOPE_MIGRATION_KEY,
     prepare_printer_scope_write,
@@ -1153,6 +1154,9 @@ async def restore_backup(
 ):
     """Replace the database and data directories from a full backup. Restart after restoring."""
     from backend.app.services.full_backup_files import finish_restore_on_cancel, full_backup_operation
+
+    if _admin is None:
+        await require_completed_setup_for_restore(db)
 
     async with full_backup_operation():
         return await finish_restore_on_cancel(_restore_full_backup(file))

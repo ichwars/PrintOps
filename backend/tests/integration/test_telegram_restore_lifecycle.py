@@ -6,11 +6,14 @@ import zipfile
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import pytest
+
 from backend.app.core import auth_sessions, database, db_dialect
 from backend.app.core.config import settings
 from backend.app.services import telegram_polling
 
 
+@pytest.mark.usefixtures("setup_completed_without_auth")
 async def test_restore_awaits_polling_cleanup_before_database_swap(async_client, monkeypatch, tmp_path):
     from backend.app.api.routes import cloud, settings as route
     from backend.app.services import virtual_printer

@@ -409,6 +409,7 @@ async def test_portable_backup_preserves_previous_archive_if_decimal_would_round
     assert previous.read_bytes() == b"previous backup fixture"
 
 
+@pytest.mark.usefixtures("setup_completed_without_auth")
 async def test_saved_backup_route_passes_an_open_file_through_restore_guard(async_client, tmp_path, monkeypatch):
     from backend.app.api.routes import settings as routes
     from backend.app.core.restore_api_guard import pause_api_requests

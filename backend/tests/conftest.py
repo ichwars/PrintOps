@@ -25,7 +25,7 @@ if _pg_data_dir is not None:
     os.environ["DATA_DIR"] = str(Path(_pg_data_dir.name) / "data")
     os.environ["LOG_DIR"] = str(Path(_pg_data_dir.name) / "logs")
 
-from httpx import ASGITransport, AsyncClient  # noqa: E402
+from httpx import ASGITransport, AsyncClient, Auth  # noqa: E402
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine  # noqa: E402
 
 # Ensure settings use our env vars - import and override before database import
@@ -271,10 +271,28 @@ async def db_session(test_engine) -> AsyncGenerator[AsyncSession, None]:
 
 
 @pytest.fixture
-async def async_client(test_engine, db_session) -> AsyncGenerator[AsyncClient, None]:
+def setup_code_file(tmp_path, monkeypatch):
+    """Keep the operator-only code out of the application's data directory during tests."""
+    from backend.app.core import setup_credential
+
+    path = tmp_path / ".setup-code"
+    monkeypatch.setattr(setup_credential, "setup_code_path", lambda: path)
+    return path
+
+
+@pytest.fixture
+async def async_client(test_engine, db_session, setup_code_file) -> AsyncGenerator[AsyncClient, None]:
     """Create an async test client."""
     from backend.app.core.database import async_session, get_db
+    from backend.app.core.setup_credential import SETUP_CODE_HEADER, provision_setup_code
     from backend.app.main import app
+
+    class LocalSetupAuth(Auth):
+        def auth_flow(self, request):
+            if request.method == "POST" and request.url.path == "/api/v1/auth/setup":
+                if SETUP_CODE_HEADER not in request.headers:
+                    request.headers[SETUP_CODE_HEADER] = provision_setup_code().read_text(encoding="ascii").strip()
+            yield request
 
     # Create a new session maker for the test engine
     test_async_session = async_sessionmaker(test_engine, class_=AsyncSession, expire_on_commit=False)
@@ -302,12 +320,20 @@ async def async_client(test_engine, db_session) -> AsyncGenerator[AsyncClient, N
 
         await seed_default_groups()
 
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://test", auth=LocalSetupAuth()
+        ) as client:
             yield client
 
         await _release_app_engine()
 
     app.dependency_overrides.clear()
+
+
+@pytest.fixture
+async def setup_completed_without_auth(async_client):
+    response = await async_client.post("/api/v1/auth/setup", json={"auth_enabled": False})
+    assert response.status_code == 200
 
 
 # ============================================================================

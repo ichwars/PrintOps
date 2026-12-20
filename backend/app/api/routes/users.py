@@ -98,7 +98,7 @@ async def list_users(
 @router.post("/", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
 async def create_user(
     user_data: UserCreate,
-    _admin: User | None = RequireAdminIfAuthEnabled(),
+    _admin: User | None = RequireAdminIfAuthEnabled(allow_disabled=False),
     _: User | None = RequirePermissionIfAuthEnabled(Permission.USERS_CREATE),
     db: AsyncSession = DB_SESSION,
 ):
@@ -227,7 +227,7 @@ async def get_user(
 async def update_user(
     user_id: int,
     user_data: UserUpdate,
-    _admin: User | None = RequireAdminIfAuthEnabled(),
+    _admin: User | None = RequireAdminIfAuthEnabled(allow_disabled=False),
     _: User | None = RequirePermissionIfAuthEnabled(Permission.USERS_UPDATE),
     db: AsyncSession = DB_SESSION,
 ):
@@ -395,7 +395,7 @@ async def get_user_items_count(
 async def delete_user(
     user_id: int,
     delete_items: bool = Query(False, description="Delete all items created by this user"),
-    _admin: User | None = RequireAdminIfAuthEnabled(),
+    _admin: User | None = RequireAdminIfAuthEnabled(allow_disabled=False),
     current_user: User | None = RequirePermissionIfAuthEnabled(Permission.USERS_DELETE),
     db: AsyncSession = DB_SESSION,
 ):

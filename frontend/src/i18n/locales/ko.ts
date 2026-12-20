@@ -5946,6 +5946,8 @@ export default {
     }
   },
   setup: {
+    operatorCode: '설정 코드',
+    operatorCodeHelp: '설치 가이드에서 서버의 .setup-code 파일 위치를 확인하세요. 인증을 다시 활성화하려면 서버에서 새 코드를 생성하세요.',
     title: 'PrintOps 설정',
     subtitle: 'PrintOps 인스턴스의 인증을 설정하세요',
     enableAuth: '인증 활성화',

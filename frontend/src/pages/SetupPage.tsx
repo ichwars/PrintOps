@@ -13,19 +13,24 @@ export function SetupPage() {
   const navigate = useNavigate();
   const { t } = useTranslation();
   const { showToast } = useToast();
-  const { refreshAuth } = useAuth();
-  const [authEnabled, setAuthEnabled] = useState(false);
+  const { refreshAuth, requiresSetup } = useAuth();
+  const [enableOnFirstSetup, setEnableOnFirstSetup] = useState(false);
+  const authEnabled = !requiresSetup || enableOnFirstSetup;
+  const [setupCode, setSetupCode] = useState('');
   const [adminUsername, setAdminUsername] = useState('');
   const [adminPassword, setAdminPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
 
   const setupMutation = useMutation({
     mutationFn: () =>
-      api.setupAuth({
-        auth_enabled: authEnabled,
-        admin_username: authEnabled ? adminUsername : undefined,
-        admin_password: authEnabled ? adminPassword : undefined,
-      }),
+      api.setupAuth(
+        {
+          auth_enabled: authEnabled,
+          admin_username: authEnabled ? adminUsername : undefined,
+          admin_password: authEnabled ? adminPassword : undefined,
+        },
+        setupCode.trim(),
+      ),
     onSuccess: async (data) => {
       // Refresh auth status after setup
       await refreshAuth();
@@ -90,16 +95,35 @@ export function SetupPage() {
 
         <form className="mt-8 space-y-6" onSubmit={handleSubmit}>
           <div className="space-y-4">
-            <div className="flex items-center p-4 bg-bambu-dark-secondary/50 rounded-lg border border-bambu-dark-tertiary">
-              <Checkbox
-                id="auth-enabled"
-                checked={authEnabled}
-                onChange={(e) => setAuthEnabled(e.target.checked)}
-              />
-              <label htmlFor="auth-enabled" className="ml-3 block text-sm font-medium text-white">
-                {t('setup.enableAuth')}
+            <div>
+              <label htmlFor="setup-code" className="mb-2 block text-sm font-medium text-white">
+                {t('setup.operatorCode')}
               </label>
+              <TextField
+                id="setup-code"
+                type="password"
+                value={setupCode}
+                onChange={(e) => setSetupCode(e.target.value)}
+                autoComplete="off"
+                aria-describedby="setup-code-help"
+                required
+              />
+              <p id="setup-code-help" className="mt-2 text-sm text-bambu-gray">
+                {t('setup.operatorCodeHelp')}
+              </p>
             </div>
+            {requiresSetup && (
+              <div className="flex items-center p-4 bg-bambu-dark-secondary/50 rounded-lg border border-bambu-dark-tertiary">
+                <Checkbox
+                  id="auth-enabled"
+                  checked={enableOnFirstSetup}
+                  onChange={(e) => setEnableOnFirstSetup(e.target.checked)}
+                />
+                <label htmlFor="auth-enabled" className="ml-3 block text-sm font-medium text-white">
+                  {t('setup.enableAuth')}
+                </label>
+              </div>
+            )}
 
             {authEnabled && (
               <div className="space-y-4 mt-4">

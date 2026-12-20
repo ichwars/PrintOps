@@ -6145,6 +6145,8 @@ export default {
 
   // Setup page
   setup: {
+    operatorCode: 'Einrichtungscode',
+    operatorCodeHelp: 'Den Speicherort der Datei .setup-code auf dem Server findest du in der Installationsanleitung. Erzeuge auf dem Server einen neuen Code, wenn du die Anmeldung wieder einschalten möchtest.',
     title: 'PrintOps Einrichtung',
     subtitle: 'Konfigurieren Sie die Authentifizierung für Ihre PrintOps-Instanz',
     enableAuth: 'Authentifizierung aktivieren',

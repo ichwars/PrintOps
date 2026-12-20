@@ -1906,6 +1906,7 @@ class TestEncryptionRoundtrip:
 # ============================================================================
 
 
+@pytest.mark.usefixtures("setup_completed_without_auth")
 class TestBackupKeyFiles:
     @pytest.mark.asyncio
     @pytest.mark.integration

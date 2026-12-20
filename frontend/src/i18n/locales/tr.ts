@@ -6111,6 +6111,8 @@ export default {
 
   // Kurulum sayfası
   setup: {
+    operatorCode: 'Kurulum kodu',
+    operatorCodeHelp: 'Sunucudaki .setup-code dosyasının konumu için kurulum kılavuzuna bakın. Kimlik doğrulamayı yeniden etkinleştirmek için sunucuda yeni bir kod oluşturun.',
     title: 'PrintOps Kurulumu',
     subtitle: 'PrintOps örneğiniz için kimlik doğrulamayı yapılandırın',
     enableAuth: 'Kimlik Doğrulamayı Etkinleştir',

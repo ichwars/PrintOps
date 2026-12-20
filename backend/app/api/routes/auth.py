@@ -45,6 +45,12 @@ from backend.app.core.auth_sessions import drop_anonymous_live_tokens, drop_pend
 from backend.app.core.database import DB_SESSION, async_session
 from backend.app.core.oidc_env import env_bool
 from backend.app.core.permissions import ALL_PERMISSIONS
+from backend.app.core.setup_credential import (
+    SETUP_CODE_HEADER,
+    is_setup_completed,
+    provision_setup_code,
+    require_setup_credential,
+)
 from backend.app.core.websocket import ws_manager
 from backend.app.models.api_key import APIKey
 from backend.app.models.auth_ephemeral import AuthEphemeralToken, AuthRateLimitEvent, EventType, TokenType
@@ -210,13 +216,6 @@ async def set_auth_enabled(db: AsyncSession, enabled: bool) -> None:
     # Note: Don't commit here - let get_db handle it or commit explicitly in the route
 
 
-async def is_setup_completed(db: AsyncSession) -> bool:
-    """Check if setup has been completed."""
-    result = await db.execute(select(Settings).where(Settings.key == "setup_completed"))
-    setting = result.scalar_one_or_none()
-    return setting and setting.value.lower() == "true"
-
-
 async def set_setup_completed(db: AsyncSession, completed: bool) -> None:
     """Set setup completed status."""
     from backend.app.core.db_dialect import upsert_setting
@@ -226,7 +225,11 @@ async def set_setup_completed(db: AsyncSession, completed: bool) -> None:
 
 
 @router.post("/setup", response_model=SetupResponse)
-async def setup_auth(request: SetupRequest, db: AsyncSession = DB_SESSION):
+async def setup_auth(
+    request: SetupRequest,
+    setup_code: Annotated[str | None, Header(alias=SETUP_CODE_HEADER)] = None,
+    db: AsyncSession = DB_SESSION,
+):
     """First-time setup: enable/disable authentication and create admin user."""
     import logging
 
@@ -241,6 +244,7 @@ async def setup_auth(request: SetupRequest, db: AsyncSession = DB_SESSION):
                 detail="Authentication is already configured. Use the admin panel to modify auth settings.",
             )
 
+        await require_setup_credential(db, setup_code, enabling=request.auth_enabled)
         admin_created = False
 
         if request.auth_enabled:
@@ -374,6 +378,8 @@ async def get_auth_status(db: AsyncSession = DB_SESSION):
     setup_completed = await is_setup_completed(db)
     # Only require setup if it hasn't been completed yet
     requires_setup = not setup_completed
+    if requires_setup and not auth_enabled:
+        await asyncio.to_thread(provision_setup_code)
     return {"auth_enabled": auth_enabled, "requires_setup": requires_setup}
 
 

@@ -941,6 +941,7 @@ class TestOpenInSlicerOverride:
         assert get_resp.json()["open_in_slicer"] is None
 
 
+@pytest.mark.usefixtures("setup_completed_without_auth")
 class TestSimplifiedBackupRestore:
     """Integration tests for the simplified backup/restore endpoints (ZIP-based).
 
