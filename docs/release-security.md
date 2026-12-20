@@ -74,6 +74,13 @@ the event commit and that commit to belong to `main`. Stable promotion runs the
 readiness check from the verified `main` SHA and verifies the event commit
 before it promotes the image in the `release` environment.
 
+The manual stable, beta and daily-beta publishing scripts use a temporary
+bridge-network builder with a digest-pinned BuildKit image. For amd64 and
+arm64 builds they rely on the image's bundled emulators, so publication does
+not register emulators on the host. Review the BuildKit release and verify its
+multi-platform manifest digest when updating the pin. A failed architecture
+build stops manifest publication.
+
 The container builds FFmpeg and ffprobe from the official FFmpeg 9.1 source
 release. The Dockerfile checks the pinned SHA-256 and verifies the signature
 against the published FFmpeg release key fingerprint before extracting the
