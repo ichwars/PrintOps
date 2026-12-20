@@ -1,0 +1,43 @@
+name: Verify release source
+
+on:
+  workflow_call:
+    outputs:
+      main_sha:
+        value: ${{ jobs.verify.outputs.main_sha }}
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      main_sha: ${{ steps.source.outputs.main_sha }}
+    steps:
+      - name: Require the event tag to resolve to a commit on main
+        id: source
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?((a|alpha|b|beta|rc)[0-9]+)?(-daily\.[0-9]{8})?$ ]]
+          [[ "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ ]]
+
+          ref=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$GITHUB_REF_NAME" --jq '.object')
+          if [[ $(jq -er .type <<< "$ref") == tag ]]; then
+            tag_sha=$(jq -er '.sha | select(test("^[a-f0-9]{40}$"))' <<< "$ref")
+            ref=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$tag_sha" --jq '.object')
+          fi
+          [[ $(jq -er .type <<< "$ref") == commit && $(jq -er .sha <<< "$ref") == "$GITHUB_SHA" ]]
+
+          main_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
+          [[ "$main_sha" =~ ^[a-f0-9]{40}$ ]]
+          merge_base=$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...$main_sha" --jq '.merge_base_commit.sha')
+          if [[ "$merge_base" != "$GITHUB_SHA" ]]; then
+            echo 'Release tag must point to a commit in the history of main.' >&2
+            exit 1
+          fi
+          printf 'main_sha=%s\n' "$main_sha" >> "$GITHUB_OUTPUT"

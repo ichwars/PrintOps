@@ -1,5 +1,5 @@
 [Unit]
-Description=PrintOps weekly security fixes and verified security releases
+Description=PrintOps weekly security report
 After=network-online.target
 Wants=network-online.target
 
@@ -10,4 +10,4 @@ WorkingDirectory=%h/PrintOps
 ExecStart=/usr/bin/python3 tools/run_security_maintenance.py
 UMask=0077
 TimeoutStartSec=4h
-# Uses the current user's existing gh and Codex login; no credentials in this unit.
+# Uses the current user's GitHub CLI login for read-only API calls.
