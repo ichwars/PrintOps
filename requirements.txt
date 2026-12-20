@@ -160,7 +160,7 @@ certifi>=2026.10.19
 # commitment. Soft dependency — if it fails to import (rare platforms,
 # constrained installs), firmware_check degrades gracefully to wiki-only
 # version detection and logs a warning at startup.
-curl_cffi>=0.7.0
+curl_cffi>=0.15.0
 
 # 2.8.0 fixes unbounded chunk-size reads, trailing-deflate streaming loops,
 # and confusion between proxy and target TLS settings (PYSEC-2026-4175–4177).
