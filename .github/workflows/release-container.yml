@@ -16,8 +16,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-container-${{ github.ref }}
-  cancel-in-progress: false
+  group: ${{ github.event_name == 'pull_request' && format('release-container-{0}', github.ref) || 'ghcr-printops-writes' }}
+  queue: max
 
 jobs:
   release-source:
