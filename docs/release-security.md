@@ -74,6 +74,12 @@ the event commit and that commit to belong to `main`. Stable promotion runs the
 readiness check from the verified `main` SHA and verifies the event commit
 before it promotes the image in the `release` environment.
 
+The weekly GHCR cleanup and the automated container publication share a queue.
+Cleanup considers only untagged package versions last changed more than seven
+days ago. It checks the complete manifest tree and rechecks package metadata
+before deletion. Manifest or API errors stop cleanup. Manual dispatch defaults
+to a dry run.
+
 The manual stable, beta and daily-beta publishing scripts use a temporary
 bridge-network builder with a digest-pinned BuildKit image. For amd64 and
 arm64 builds they rely on the image's bundled emulators, so publication does
