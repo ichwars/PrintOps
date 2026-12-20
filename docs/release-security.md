@@ -3,23 +3,23 @@
 ## Automated security maintenance
 
 The local `printops-security-maintenance.timer` runs every Monday at 09:00
-Europe/Berlin (including catch-up after a missed run). It uses the installed
-Codex CLI and the current user's GitHub login, with automatic approval review.
-The service's working directory must point to the PrintOps checkout. Templates
-are in `install/security-maintenance/`; no credentials belong in the units.
+Europe/Berlin and catches up after a missed run. A fixed set of GitHub API GET
+requests collects open Dependabot alerts, code-scanning alerts, automated
+security issues, and CI results for the current `main` commit. The private
+report in `.cache/security-maintenance/` contains reference numbers and check
+statuses. It excludes text from alerts and issues. An API error fails the run.
 
-Each run uses an isolated worktree and checks security issues, Dependabot,
-code-scanning alerts and dependency audits. Confirmed fixes go through a PR,
-review and the applicable full tests. Failed/missing checks and required reviews
-block merging. Scanner reports must be inspected even when an upload job succeeds.
-Resolved issues are closed after verification on main. Incomplete work and private
-results remain under `.cache/security-maintenance/` for the next run.
+The report uses the configured GitHub CLI login. A separately managed `GH_TOKEN`
+with read access to these endpoints can provide narrower permissions. Keep
+credentials outside the checkout and systemd unit files. Templates are in
+`install/security-maintenance/`. Use
+`python3 tools/run_security_maintenance.py --check-config` to verify access to
+all report inputs without writing a report.
 
-The maintainer authorizes automatic patch releases for fixes to shipped software
-or artifacts, after release preparation, CI, builds and artifact verification.
-Development-only fixes do not create releases. The workflow does not deploy to
-running installations or issue printer commands. Read-only configuration check:
-`python3 tools/run_security_maintenance.py --check-config`.
+Review scanner results and verify each proposed fix in a Pull Request. The
+maintainer approves the exact changes before repository writes or a release.
+Follow the [release process](../.github/MAINTAINERS.md#release-process) for a
+reviewed patch to shipped software or artifacts.
 
 The Windows PDF renderer retains its pinned version. Its separately bundled
 native and Python Brotli decoders receive hash-verified security overlays from
@@ -36,6 +36,8 @@ The remaining release safeguards are:
 
 - GitHub Actions builds release artifacts from repository source;
 - release tags must match the supported `v...` version format;
+- the repository tag ruleset restricts creation, updates and deletion of `v*`
+  tags to the authorized release maintainer;
 - Windows installer assets include `SHA256SUMS.txt` and
   `WINDOWS_INSTALLER_UNSIGNED.txt`;
 - Windows installer and container workflows publish GitHub artifact
@@ -66,6 +68,11 @@ The container workflow validates the release tag and builds and tests
 `linux/amd64` and `linux/arm64` on separate native runners. It publishes each
 platform by digest with BuildKit provenance and SBOM metadata, then assembles
 and attests the combined image index.
+
+Container and installer publication require the triggering tag to resolve to
+the event commit and that commit to belong to `main`. Stable promotion runs the
+readiness check from the verified `main` SHA and verifies the event commit
+before it promotes the image in the `release` environment.
 
 The container builds FFmpeg and ffprobe from the official FFmpeg 9.1 source
 release. The Dockerfile checks the pinned SHA-256 and verifies the signature

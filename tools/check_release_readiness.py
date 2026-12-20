@@ -55,6 +55,7 @@ def api(path: str):
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("tag")
+    parser.add_argument("--expected-sha")
     parser.add_argument("--github-output", type=Path)
     args = parser.parse_args(argv)
     if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?", args.tag):
@@ -70,6 +71,8 @@ def main(argv: list[str] | None = None) -> int:
     if ref["type"] != "commit":
         raise ValueError("Release tag does not resolve to a commit")
     sha = ref["sha"]
+    if args.expected_sha is not None and sha != args.expected_sha:
+        raise ValueError("Release tag no longer matches the workflow commit")
     pages = api(f"actions/runs?head_sha={sha}&event=push&per_page=100")
     require_successful_runs([run for page in pages for run in page["workflow_runs"]], sha, args.tag)
     if args.github_output:

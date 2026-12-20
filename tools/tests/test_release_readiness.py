@@ -1,5 +1,7 @@
 import unittest
+from unittest.mock import patch
 
+from tools import check_release_readiness
 from tools.check_release_readiness import REQUIRED, require_successful_runs
 
 
@@ -45,6 +47,17 @@ class ReleaseReadinessTests(unittest.TestCase):
         runs.append({**runs[0], "run_attempt": 2, "conclusion": "failure"})
         with self.assertRaises(ValueError):
             require_successful_runs(runs, "abc", "v1.2.8.1")
+
+    def test_change_in_tag_target_blocks_promotion_before_workflow_lookup(self):
+        replies = [
+            [{"draft": False, "prerelease": False}],
+            [{"tag_name": "v1.2.8.1"}],
+            [{"object": {"type": "commit", "sha": "b" * 40}}],
+        ]
+        with patch.object(check_release_readiness, "api", side_effect=replies) as api:
+            with self.assertRaisesRegex(ValueError, "no longer matches the workflow commit"):
+                check_release_readiness.main(["v1.2.8.1", "--expected-sha", "a" * 40])
+            self.assertEqual(api.call_count, 3)
 
 
 if __name__ == "__main__":
