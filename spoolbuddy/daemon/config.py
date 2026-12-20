@@ -10,10 +10,12 @@ Required:
 Optional:
     SPOOLBUDDY_DEVICE_ID    — Unique device identifier (default: derived from MAC)
     SPOOLBUDDY_HOSTNAME     — Display name (default: system hostname)
+    SPOOLBUDDY_ALLOWED_BACKEND_URLS — Space-separated backend URLs approved for remote switching
 """
 
 import ipaddress
 import os
+import re
 import socket
 from dataclasses import dataclass
 from pathlib import Path
@@ -40,12 +42,21 @@ def validate_backend_url(value: str) -> str:
     return url
 
 
+def validate_switchable_backend_url(value: str) -> str:
+    """Validate a URL that can also be stored as a shell-readable env value."""
+    url = validate_backend_url(value)
+    if not re.fullmatch(r"[A-Za-z0-9._~:/%\[\]-]+", url):
+        raise ValueError("Remote backend URL must be a plain base URL")
+    return url
+
+
 @dataclass
 class Config:
     backend_url: str = ""
     api_key: str = ""
     device_id: str = ""
     hostname: str = ""
+    allowed_backend_urls: frozenset[str] = frozenset()
 
     nfc_poll_interval: float = 0.3
     scale_read_interval: float = 0.1
@@ -70,8 +81,12 @@ class Config:
             raise RuntimeError("SPOOLBUDDY_BACKEND_URL is required (e.g. https://printops.example)")
         try:
             cfg.backend_url = validate_backend_url(cfg.backend_url)
+            cfg.allowed_backend_urls = frozenset(
+                validate_switchable_backend_url(url)
+                for url in os.environ.get("SPOOLBUDDY_ALLOWED_BACKEND_URLS", "").split()
+            )
         except ValueError as exc:
-            raise RuntimeError(f"Invalid SPOOLBUDDY_BACKEND_URL: {exc}") from exc
+            raise RuntimeError(f"Invalid SpoolBuddy backend configuration: {exc}") from exc
         if not cfg.api_key:
             raise RuntimeError("SPOOLBUDDY_API_KEY is required (create one in PrintOps Settings → API Keys)")
 

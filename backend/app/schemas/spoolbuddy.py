@@ -68,6 +68,7 @@ class HeartbeatRequest(BaseModel):
     nfc_connection: str | None = Field(None, max_length=20)
     backend_url: str | None = Field(None, max_length=255)
     system_stats: dict | None = None
+    supports_connection_config: bool = False
 
     @field_validator("system_stats")
     @classmethod

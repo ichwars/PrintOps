@@ -2,17 +2,20 @@
 """SpoolBuddy daemon — reads NFC tags and scale, pushes events to PrintOps backend."""
 
 import asyncio
+import base64
 import logging
 import os
 import socket
+import stat
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
 from . import __version__, system_stats
 from .api_client import WRITE_RESULT_PATH, APIClient
-from .config import Config, validate_backend_url
+from .config import Config, validate_switchable_backend_url
 from .display_control import DisplayControl
 from .nfc_reader import NFCReader, NFCState
 from .scale_reader import ScaleReader
@@ -34,25 +37,35 @@ def _spoolbuddy_env_path() -> Path:
     return Path(__file__).resolve().parent.parent / ".env"
 
 
-def _set_env_value(path: Path, key: str, value: str):
-    lines: list[str] = []
-    if path.exists():
-        lines = path.read_text(encoding="utf-8").splitlines()
+def _set_backend_url(path: Path, value: str) -> None:
+    path = path.resolve(strict=True)
+    original = path.stat()
+    prefix = "SPOOLBUDDY_BACKEND_URL="
+    lines = [line for line in path.read_text(encoding="utf-8").splitlines() if not line.startswith(prefix)]
+    lines.append(prefix + value)
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as replacement:
+        temporary = Path(replacement.name)
+    try:
+        temporary.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        os.chown(temporary, -1, original.st_gid)
+        temporary.chmod(stat.S_IMODE(original.st_mode))
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
 
-    updated = False
-    new_lines: list[str] = []
-    for line in lines:
-        if line.startswith(f"{key}="):
-            new_lines.append(f"{key}={value}")
-            updated = True
-        else:
-            new_lines.append(line)
 
-    if not updated:
-        new_lines.append(f"{key}={value}")
-
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+def _approved_backend_url(payload: object, config: Config) -> str:
+    if (
+        not isinstance(payload, dict)
+        or set(payload) != {"connection_config_version", "backend_url"}
+        or payload["connection_config_version"] != 1
+        or not isinstance(payload["backend_url"], str)
+    ):
+        raise ValueError("Invalid backend address update")
+    backend_url = validate_switchable_backend_url(payload["backend_url"])
+    if backend_url != config.backend_url and backend_url not in config.allowed_backend_urls:
+        raise ValueError("Backend URL is not approved on this device")
+    return backend_url
 
 
 def _get_ip() -> str:
@@ -67,6 +80,7 @@ def _get_ip() -> str:
 
 
 SSH_KEY_TAG = "printops-spoolbuddy"
+ED25519_PUBLIC_KEY_PREFIX = b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20"
 
 
 def _deploy_ssh_key(public_key: str) -> None:
@@ -77,7 +91,20 @@ def _deploy_ssh_key(public_key: str) -> None:
     rotation (data dir wipe, container recreate, etc.) leaves a stale entry
     behind and the file grows unbounded.
     """
-    target = public_key.strip()
+    if not isinstance(public_key, str) or "\n" in public_key or "\r" in public_key:
+        logger.warning("Ignoring malformed PrintOps SSH public key")
+        return
+    fields = public_key.split(maxsplit=2)
+    try:
+        if len(fields) < 2 or fields[0] != "ssh-ed25519":
+            raise ValueError("Expected an Ed25519 public key")
+        decoded = base64.b64decode(fields[1], validate=True)
+        if not decoded.startswith(ED25519_PUBLIC_KEY_PREFIX) or len(decoded) != len(ED25519_PUBLIC_KEY_PREFIX) + 32:
+            raise ValueError("Invalid Ed25519 public key")
+    except ValueError:
+        logger.warning("Ignoring malformed PrintOps SSH public key")
+        return
+    target = f"ssh-ed25519 {fields[1]} {SSH_KEY_TAG}"
     home = Path.home()
     ssh_dir = home / ".ssh"
     auth_keys = ssh_dir / "authorized_keys"
@@ -89,7 +116,9 @@ def _deploy_ssh_key(public_key: str) -> None:
         if auth_keys.exists():
             existing_lines = auth_keys.read_text().splitlines()
 
-        kept = [line for line in existing_lines if SSH_KEY_TAG not in line]
+        kept = [
+            line for line in existing_lines if not (line.startswith("ssh-ed25519 ") and line.split()[-1] == SSH_KEY_TAG)
+        ]
         new_lines = kept + [target]
 
         # Already in sync — current key present and no stale PrintOps entries.
@@ -285,53 +314,19 @@ async def heartbeat_loop(config: Config, api: APIClient, start_time: float, shar
                 # Skip calibration sync — this heartbeat response predates the tare
                 continue
             elif cmd == "apply_system_config":
-                payload = result.get("pending_system_payload") or {}
-                backend_url = str(payload.get("backend_url", "")).strip()
-                api_key_value = payload.get("api_key")
-                api_key = str(api_key_value).strip() if api_key_value is not None else ""
-
-                if not backend_url:
-                    await api.system_command_result(
-                        config.device_id,
-                        "apply_system_config",
-                        False,
-                        "Missing backend_url payload",
-                    )
-                    continue
-
                 try:
-                    backend_url = validate_backend_url(backend_url)
-                except ValueError as e:
-                    await api.system_command_result(
-                        config.device_id,
-                        "apply_system_config",
-                        False,
-                        str(e),
-                    )
-                    continue
-
-                try:
-                    env_path = _spoolbuddy_env_path()
-                    await asyncio.to_thread(_set_env_value, env_path, "SPOOLBUDDY_BACKEND_URL", backend_url)
-                    if api_key:
-                        await asyncio.to_thread(_set_env_value, env_path, "SPOOLBUDDY_API_KEY", api_key)
-
-                    await api.system_command_result(
-                        config.device_id,
-                        "apply_system_config",
-                        True,
-                        f"Updated {env_path}",
-                    )
-
-                    logger.info("Applied system config update")
-                except Exception as e:
+                    backend_url = _approved_backend_url(result.get("pending_system_payload"), config)
+                    await asyncio.to_thread(_set_backend_url, _spoolbuddy_env_path(), backend_url)
+                except ValueError as exc:
+                    await api.system_command_result(config.device_id, cmd, False, str(exc))
+                except OSError:
                     logger.exception("Failed to apply system config")
                     await api.system_command_result(
-                        config.device_id,
-                        "apply_system_config",
-                        False,
-                        str(e),
+                        config.device_id, cmd, False, "Could not update device configuration"
                     )
+                else:
+                    await api.system_command_result(config.device_id, cmd, True, "Updated backend URL")
+                    logger.info("Applied system config update")
                 continue
             elif cmd in ("run_nfc_diag", "run_scale_diag", "run_read_tag_diag"):
                 if cmd == "run_scale_diag":

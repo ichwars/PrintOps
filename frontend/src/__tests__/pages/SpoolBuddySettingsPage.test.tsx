@@ -16,6 +16,10 @@ import { MemoryRouter, Route, Routes, Outlet } from 'react-router';
 import { SpoolBuddySettingsPage } from '../../pages/spoolbuddy/SpoolBuddySettingsPage';
 import { spoolbuddyApi } from '../../api/client';
 
+const auth = vi.hoisted(() => ({ authEnabled: true, user: { id: 1 }, hasPermission: vi.fn(() => true) }));
+
+vi.mock('../../contexts/AuthContext', () => ({ useAuth: () => auth }));
+
 vi.mock('../../api/client', () => ({
   spoolbuddyApi: {
     getDevices: vi.fn().mockResolvedValue([{
@@ -120,7 +124,7 @@ it('offers a restart after save and waits for the daemon to acknowledge the conf
     { ...device, pending_command: 'apply_system_config' },
   ]);
   const { queryClient } = renderPage();
-  const url = await screen.findByPlaceholderText('http://192.168.1.100:5000');
+  const url = await screen.findByRole('textbox', { name: 'Backend & Auth' });
   fireEvent.change(url, { target: { value: 'https://printops.example.test' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
   const restart = await screen.findByRole('button', { name: 'Restart Daemon' });
@@ -138,6 +142,16 @@ it('offers a restart after save and waits for the daemon to acknowledge the conf
 describe('SpoolBuddySettingsPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    auth.hasPermission.mockReturnValue(true);
+  });
+
+  it('shows the backend address read-only without settings permission', async () => {
+    auth.hasPermission.mockReturnValue(false);
+    renderPage();
+    const url = await screen.findByRole('textbox', { name: 'Backend & Auth' });
+    expect(url).toHaveAttribute('readonly');
+    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+    expect(spoolbuddyApi.updateSystemConfig).not.toHaveBeenCalled();
   });
 
   it('renders 5 tabs', async () => {

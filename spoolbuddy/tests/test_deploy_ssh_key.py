@@ -14,17 +14,28 @@ must drop the old entries and pick up the new one — otherwise:
 These tests pin the replace-not-append semantics of the deploy helper.
 """
 
+from base64 import b64encode
 from unittest.mock import patch
 
 from daemon.main import _deploy_ssh_key
 
-CURRENT_KEY = "ssh-ed25519 AAAACURRENT printops-spoolbuddy"
+CURRENT_KEY = f"ssh-ed25519 {b64encode(bytes.fromhex('0000000b') + b'ssh-ed25519' + bytes.fromhex('00000020') + bytes(32)).decode()} printops-spoolbuddy"
 STALE_KEY_1 = "ssh-ed25519 AAAASTALE1 printops-spoolbuddy"
 STALE_KEY_2 = "ssh-ed25519 AAAASTALE2 printops-spoolbuddy"
 USER_KEY = "ssh-ed25519 AAAAUSER alice@laptop"
 
 
 class TestDeploySshKey:
+    def test_invalid_key_leaves_authorized_keys_untouched(self, tmp_path):
+        ssh_dir = tmp_path / ".ssh"
+        ssh_dir.mkdir()
+        auth_keys = ssh_dir / "authorized_keys"
+        auth_keys.write_text(USER_KEY + "\n")
+        for invalid in ("ssh-ed25519 AAAA", {"key": CURRENT_KEY}, CURRENT_KEY + "\n" + USER_KEY):
+            with patch("daemon.main.Path.home", return_value=tmp_path):
+                _deploy_ssh_key(invalid)
+            assert auth_keys.read_text() == USER_KEY + "\n"
+
     def test_creates_authorized_keys_when_missing(self, tmp_path):
         with patch("daemon.main.Path.home", return_value=tmp_path):
             _deploy_ssh_key(CURRENT_KEY)
