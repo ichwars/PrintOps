@@ -50,7 +50,7 @@ pyopenssl>=26.4.0
 # SpoolBuddy remote SSH updates (pure-Python SSH client; avoids the
 # OpenSSH `ssh` binary which calls getpwuid() and fails in Docker when
 # the container UID isn't in /etc/passwd)
-asyncssh>=2.18.0
+asyncssh>=2.25.0
 
 # 3MF Processing (standard zipfile is sufficient for Bambu 3MF files)
 defusedxml>=0.7.0  # Safe XML parsing (prevents XXE attacks)
