@@ -25,7 +25,7 @@ import re
 from types import SimpleNamespace
 
 import pytest
-from fastapi.routing import APIRoute, APIWebSocketRoute
+from fastapi.routing import APIRoute, APIWebSocketRoute, iter_route_contexts
 
 from backend.app.main import app
 
@@ -228,17 +228,18 @@ def test_routes_have_explicit_auth_deps() -> None:
     """
     failures: list[str] = []
 
-    for route in app.routes:
-        if isinstance(route, APIRoute):
+    # Included routers contribute their prefixes and dependencies to the effective routes.
+    for route in iter_route_contexts(app.routes):
+        if isinstance(route.original_route, APIRoute):
             if _has_auth_dep(route.dependant):
                 continue
             for method in sorted(route.methods):
                 if (method, route.path) not in _PUBLIC_ROUTES:
                     failures.append(f"  {method:7} {route.path}  → no auth dep, not in _PUBLIC_ROUTES allowlist")
-        elif isinstance(route, APIWebSocketRoute):
+        elif isinstance(route.original_route, APIWebSocketRoute):
             if _has_auth_dep(route.dependant):
                 continue
-            if _ws_endpoint_does_inline_token_check(route):
+            if _ws_endpoint_does_inline_token_check(route.original_route):
                 continue
             if ("WS", route.path) in _PUBLIC_ROUTES:
                 continue
@@ -262,12 +263,13 @@ def test_public_routes_allowlist_matches_real_routes() -> None:
     flags those.
     """
     real_routes: set[tuple[str, str]] = set()
-    for route in app.routes:
-        if isinstance(route, APIRoute):
+    for route in iter_route_contexts(app.routes):
+        if isinstance(route.original_route, APIRoute):
             real_routes.update((method, route.path) for method in route.methods)
-        elif isinstance(route, APIWebSocketRoute):
+        elif isinstance(route.original_route, APIWebSocketRoute):
             real_routes.add(("WS", route.path))
 
+    assert ("WS", "/api/v1/ws") in real_routes
     stale = sorted(_PUBLIC_ROUTES - real_routes)
     assert not stale, (
         "_PUBLIC_ROUTES contains entries that no longer match any real route. "
@@ -288,8 +290,8 @@ def test_printer_bound_routes_do_not_use_unscoped_role_checks() -> None:
     }
     unscoped = [
         route.endpoint.__name__
-        for route in app.routes
-        if isinstance(route, APIRoute)
+        for route in iter_route_contexts(app.routes)
+        if isinstance(route.original_route, APIRoute)
         and "{printer_id}" in route.path
         and route.endpoint.__module__.rsplit(".", 1)[-1] in printer_modules
         and any(
