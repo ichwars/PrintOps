@@ -38,6 +38,8 @@ The remaining release safeguards are:
 - release tags must match the supported `v...` version format;
 - the repository tag ruleset restricts creation, updates and deletion of `v*`
   tags to the authorized release maintainer;
+- the GitHub `release` environment uses selected deployment branches with
+  exactly one branch rule named `main`;
 - Windows installer assets include `SHA256SUMS.txt` and
   `WINDOWS_INSTALLER_UNSIGNED.txt`;
 - Windows installer and container workflows publish GitHub artifact
@@ -49,9 +51,10 @@ The remaining release safeguards are:
 
 The Windows workflow builds the installer on `windows-latest`, renames every
 installer executable with an `-unsigned` suffix, writes `SIGNING_STATUS.txt`,
-computes SHA-256 checksums, and uploads all files to a draft release for `v*`
-tags. The upload action explicitly keeps the release as a draft; publication is
-a separate step after every required build, scan and attestation is verified.
+computes SHA-256 checksums, and uploads all files to a draft release for the
+verified tag supplied to a dispatch on `main`. Leave the tag field empty for a
+workflow artifact preview. Publish the draft after verifying the required
+builds, scans and attestations.
 
 The Windows build pins the FFmpeg archive by revision and SHA-256. It checks
 both fresh downloads and cached copies before staging FFmpeg and ffprobe.
@@ -69,10 +72,13 @@ The container workflow validates the release tag and builds and tests
 platform by digest with BuildKit provenance and SBOM metadata, then assembles
 and attests the combined image index.
 
-Container and installer publication require the triggering tag to resolve to
-the event commit and that commit to belong to `main`. Stable promotion runs the
-readiness check from the verified `main` SHA and verifies the event commit
-before it promotes the image in the `release` environment.
+Dispatch builds from the protected `main` branch using an existing release
+tag as input. The tag must resolve to the dispatch revision. Both workflows
+check out that exact commit, and GitHub authorizes publication jobs through
+the `release` environment. Stable promotion can run from a later `main`
+revision. It checks the tag against that revision's history, verifies the
+latest published stable release and successful builds for the exact tag and
+commit, and verifies the image attestation from `refs/heads/main`.
 
 The weekly GHCR cleanup and the automated container publication share a queue.
 Cleanup considers only untagged package versions last changed more than seven
@@ -107,9 +113,9 @@ version and applicable advisories against the
 
 Image tags are assigned by release type:
 
-- stable tags first publish `<version>`; publication of the verified GitHub
-  release promotes `latest` only after the exact commit's CI/security, container
-  attestation and Windows builds have succeeded;
+- stable builds first publish `<version>`. A separate dispatch promotes
+  `latest` after the verified GitHub release is published and the exact commit's
+  CI, security checks, container attestation and Windows build have succeeded;
 - release-candidate tags publish `<version>` and `rc`;
 - daily tags publish `<version>` and `daily`.
 
