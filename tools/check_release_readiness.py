@@ -9,22 +9,29 @@ import subprocess
 from pathlib import Path
 
 REPOSITORY = "ichwars/PrintOps"
-REQUIRED = {
+MAIN_CHECKS = {
     ".github/workflows/ci.yml",
     ".github/workflows/security.yml",
     ".github/workflows/codeql.yml",
+}
+RELEASE_BUILDS = {
     ".github/workflows/release-container.yml",
     ".github/workflows/windows-installer.yml",
 }
+REQUIRED = MAIN_CHECKS | RELEASE_BUILDS
 
 
 def require_successful_runs(runs: list[dict], sha: str, tag: str) -> None:
     selected = {}
     for run in runs:
         path = run.get("path")
-        if path not in REQUIRED or run.get("head_sha") != sha:
+        if path not in REQUIRED or run.get("head_sha") != sha or run.get("head_branch") != "main":
             continue
-        if run.get("event") != "push" or run.get("head_branch") not in ("main", tag):
+        if path in MAIN_CHECKS and run.get("event") != "push":
+            continue
+        if path in RELEASE_BUILDS and (
+            run.get("event") != "workflow_dispatch" or run.get("display_title") != f"build {tag}"
+        ):
             continue
         if path not in selected or (run["id"], run.get("run_attempt", 1)) > (
             selected[path]["id"],
@@ -73,7 +80,7 @@ def main(argv: list[str] | None = None) -> int:
     sha = ref["sha"]
     if args.expected_sha is not None and sha != args.expected_sha:
         raise ValueError("Release tag no longer matches the workflow commit")
-    pages = api(f"actions/runs?head_sha={sha}&event=push&per_page=100")
+    pages = api(f"actions/runs?head_sha={sha}&branch=main&per_page=100")
     require_successful_runs([run for page in pages for run in page["workflow_runs"]], sha, args.tag)
     if args.github_output:
         with args.github_output.open("a") as output:

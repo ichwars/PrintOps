@@ -494,27 +494,18 @@ def _read_app_version() -> str:
 def _resolve_installer_version() -> str:
     """Decide what version string the installer carries.
 
-    Priority:
-      1. ``GITHUB_REF`` env var when set to a tag (e.g.
-         ``refs/tags/v0.2.5b1-daily.20260610``) — the daily-beta and stable
-         publish scripts both push tags in the ``v<APP_VERSION>[-daily.<date>]``
-         shape, and we want the installer filename + Inno Setup AppVersion
-         to match the GitHub release exactly so dailies stay distinguishable
-         from each other and from the eventual stable.
-      2. ``APP_VERSION`` from config.py for manual workflow_dispatch runs
-         (no tag) and for local builds.
+    Release builds receive the verified tag from the workflow on main.
+    Tagged build previews can use the runner ref. Other builds use the app version.
 
     Strips the leading ``v`` from tags so the installer filename is
     ``printops-0.2.5b1-daily.20260610-windows-x64-setup.exe``, not
     ``printops-v0.2.5b1-...``.
     """
+    tag = os.environ.get("PRINTOPS_RELEASE_TAG", "")
     ref = os.environ.get("GITHUB_REF", "")
-    if ref.startswith("refs/tags/"):
+    if not tag and ref.startswith("refs/tags/"):
         tag = ref.removeprefix("refs/tags/")
-        if tag.startswith("v"):
-            tag = tag[1:]
-        return tag or _read_app_version()
-    return _read_app_version()
+    return tag.removeprefix("v") or _read_app_version()
 
 
 def write_version_file() -> None:
