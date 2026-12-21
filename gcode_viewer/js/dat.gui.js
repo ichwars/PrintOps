@@ -9,6 +9,8 @@
  * You may obtain a copy of the License at
  *
  * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * PrintOps renders labels as text and creates the settings dialog with DOM nodes.
  */
 
 (function (global, factory) {
@@ -28,7 +30,7 @@ function ___$insertStyle(css) {
   var style = document.createElement('style');
 
   style.setAttribute('type', 'text/css');
-  style.innerHTML = css;
+  style.textContent = css;
   document.head.appendChild(style);
 
   return css;
@@ -977,7 +979,7 @@ var OptionController = function (_Controller) {
     }
     Common.each(options, function (value, key) {
       var opt = document.createElement('option');
-      opt.innerHTML = key;
+      opt.textContent = key;
       opt.setAttribute('value', value);
       _this.__select.appendChild(opt);
     });
@@ -1260,7 +1262,7 @@ var FunctionController = function (_Controller) {
     var _this2 = possibleConstructorReturn(this, (FunctionController.__proto__ || Object.getPrototypeOf(FunctionController)).call(this, object, property));
     var _this = _this2;
     _this2.__button = document.createElement('div');
-    _this2.__button.innerHTML = text === undefined ? 'Fire' : text;
+    _this2.__button.textContent = text === undefined ? 'Fire' : text;
     dom.bind(_this2.__button, 'click', function (e) {
       e.preventDefault();
       _this.fire();
@@ -1550,7 +1552,7 @@ var css = {
     var doc = indoc || document;
     var injected = document.createElement('style');
     injected.type = 'text/css';
-    injected.innerHTML = cssContent;
+    injected.textContent = cssContent;
     var head = doc.getElementsByTagName('head')[0];
     try {
       head.appendChild(injected);
@@ -1559,7 +1561,36 @@ var css = {
   }
 };
 
-var saveDialogContents = "<div id=\"dg-save\" class=\"dg dialogue\">\n\n  Here's the new load parameter for your <code>GUI</code>'s constructor:\n\n  <textarea id=\"dg-new-constructor\"></textarea>\n\n  <div id=\"dg-save-locally\">\n\n    <input id=\"dg-local-storage\" type=\"checkbox\"/> Automatically save\n    values to <code>localStorage</code> on exit.\n\n    <div id=\"dg-local-explain\">The values saved to <code>localStorage</code> will\n      override those passed to <code>dat.GUI</code>'s constructor. This makes it\n      easier to work incrementally, but <code>localStorage</code> is fragile,\n      and your friends may not see the same values you do.\n\n    </div>\n\n  </div>\n\n</div>";
+function createSaveDialog() {
+  function codeLabel(value) {
+    var code = document.createElement('code');
+    code.textContent = value;
+    return code;
+  }
+
+  var dialog = document.createElement('div');
+  dialog.id = 'dg-save';
+  dialog.className = 'dg dialogue';
+  var details = document.createElement('textarea');
+  details.id = 'dg-new-constructor';
+  dialog.append("Here's the new load parameter for your ", codeLabel('GUI'), "'s constructor:", details);
+
+  var storage = document.createElement('div');
+  storage.id = 'dg-save-locally';
+  var checkbox = document.createElement('input');
+  checkbox.id = 'dg-local-storage';
+  checkbox.type = 'checkbox';
+  storage.append(checkbox, ' Automatically save values to ', codeLabel('localStorage'), ' on exit.');
+
+  var explanation = document.createElement('div');
+  explanation.id = 'dg-local-explain';
+  explanation.append('The values saved to ', codeLabel('localStorage'), ' will override those passed to ',
+    codeLabel('dat.GUI'), "'s constructor. This makes it easier to work incrementally, but ",
+    codeLabel('localStorage'), ' is fragile, and your friends may not see the same values you do.');
+  storage.appendChild(explanation);
+  dialog.appendChild(storage);
+  return dialog;
+}
 
 var ControllerFactory = function ControllerFactory(object, property) {
   var initialValue = object[property];
@@ -1782,7 +1813,7 @@ var GUI = function GUI(pars) {
       set: function set$$1(v) {
         params.name = v;
         if (titleRow) {
-          titleRow.innerHTML = params.name;
+          titleRow.textContent = params.name;
         }
       }
     },
@@ -1799,7 +1830,7 @@ var GUI = function GUI(pars) {
         }
         this.onResize();
         if (_this.__closeButton) {
-          _this.__closeButton.innerHTML = v ? GUI.TEXT_OPEN : GUI.TEXT_CLOSED;
+          _this.__closeButton.textContent = v ? GUI.TEXT_OPEN : GUI.TEXT_CLOSED;
         }
       }
     },
@@ -1839,7 +1870,7 @@ var GUI = function GUI(pars) {
       }
     }
     this.__closeButton = document.createElement('div');
-    this.__closeButton.innerHTML = GUI.TEXT_CLOSED;
+    this.__closeButton.textContent = GUI.TEXT_CLOSED;
     dom.addClass(this.__closeButton, GUI.CLASS_CLOSE_BUTTON);
     if (params.closeOnTop) {
       dom.addClass(this.__closeButton, GUI.CLASS_CLOSE_TOP);
@@ -2053,7 +2084,7 @@ Common.extend(GUI.prototype,
   remember: function remember() {
     if (Common.isUndefined(SAVE_DIALOGUE)) {
       SAVE_DIALOGUE = new CenteredDiv();
-      SAVE_DIALOGUE.domElement.innerHTML = saveDialogContents;
+      SAVE_DIALOGUE.domElement.appendChild(createSaveDialog());
     }
     if (this.parent) {
       throw new Error('You can only call remember on a top level GUI.');
@@ -2172,9 +2203,9 @@ function removeListeners(gui) {
 function markPresetModified(gui, modified) {
   var opt = gui.__preset_select[gui.__preset_select.selectedIndex];
   if (modified) {
-    opt.innerHTML = opt.value + '*';
+    opt.textContent = opt.value + '*';
   } else {
-    opt.innerHTML = opt.value;
+    opt.textContent = opt.value;
   }
 }
 function augmentController(gui, li, controller) {
@@ -2200,7 +2231,7 @@ function augmentController(gui, li, controller) {
       }
     },
     name: function name(_name) {
-      controller.__li.firstElementChild.firstElementChild.innerHTML = _name;
+      controller.__li.firstElementChild.firstElementChild.textContent = _name;
       return controller;
     },
     listen: function listen() {
@@ -2228,7 +2259,7 @@ function augmentController(gui, li, controller) {
   } else if (controller instanceof NumberControllerBox) {
     var r = function r(returned) {
       if (Common.isNumber(controller.__min) && Common.isNumber(controller.__max)) {
-        var oldName = controller.__li.firstElementChild.firstElementChild.innerHTML;
+        var oldName = controller.__li.firstElementChild.firstElementChild.textContent;
         var wasListening = controller.__gui.__listening.indexOf(controller) > -1;
         controller.remove();
         var newController = _add(gui, controller.object, controller.property, {
@@ -2321,7 +2352,7 @@ function _add(gui, object, property, params) {
   dom.addClass(controller.domElement, 'c');
   var name = document.createElement('span');
   dom.addClass(name, 'property-name');
-  name.innerHTML = controller.property;
+  name.textContent = controller.property;
   var container = document.createElement('div');
   container.appendChild(name);
   container.appendChild(controller.domElement);
@@ -2358,7 +2389,7 @@ function getLocalStorageHash(gui, key) {
   }
 function addPresetOption(gui, name, setSelected) {
   var opt = document.createElement('option');
-  opt.innerHTML = name;
+  opt.textContent = name;
   opt.value = name;
   gui.__preset_select.appendChild(opt);
   if (setSelected) {
@@ -2374,18 +2405,18 @@ function addSaveMenu(gui) {
   gui.__ul.insertBefore(div, gui.__ul.firstChild);
   dom.addClass(div, 'save-row');
   var gears = document.createElement('span');
-  gears.innerHTML = '&nbsp;';
+  gears.textContent = '\u00a0';
   dom.addClass(gears, 'button gears');
   var button = document.createElement('span');
-  button.innerHTML = 'Save';
+  button.textContent = 'Save';
   dom.addClass(button, 'button');
   dom.addClass(button, 'save');
   var button2 = document.createElement('span');
-  button2.innerHTML = 'New';
+  button2.textContent = 'New';
   dom.addClass(button2, 'button');
   dom.addClass(button2, 'save-as');
   var button3 = document.createElement('span');
-  button3.innerHTML = 'Revert';
+  button3.textContent = 'Revert';
   dom.addClass(button3, 'button');
   dom.addClass(button3, 'revert');
   var select = gui.__preset_select = document.createElement('select');
@@ -2398,7 +2429,7 @@ function addSaveMenu(gui) {
   }
   dom.bind(select, 'change', function () {
     for (var index = 0; index < gui.__preset_select.length; index++) {
-      gui.__preset_select[index].innerHTML = gui.__preset_select[index].value;
+      gui.__preset_select[index].textContent = gui.__preset_select[index].value;
     }
     gui.preset = this.value;
   });
@@ -2428,7 +2459,7 @@ function addSaveMenu(gui) {
     }
   });
   dom.bind(gears, 'click', function () {
-    newConstructorTextArea.innerHTML = JSON.stringify(gui.getSaveObject(), undefined, 2);
+    newConstructorTextArea.value = JSON.stringify(gui.getSaveObject(), undefined, 2);
     SAVE_DIALOGUE.show();
     newConstructorTextArea.focus();
     newConstructorTextArea.select();
