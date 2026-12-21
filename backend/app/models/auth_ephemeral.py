@@ -86,6 +86,7 @@ class AuthEphemeralToken(Base):
 
     # Protocol-specific values. For API-key streams, nonce holds the key fingerprint.
     nonce: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    # Pre-auth challenges use this field for the server-approved MFA methods.
     code_verifier: Mapped[str | None] = mapped_column(String(128), nullable=True)
     challenge_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
 
@@ -141,7 +142,9 @@ class AuthEphemeralToken(Base):
         token: str,
         username: str,
         expires_at: datetime,
-        challenge_id: str | None = None,
+        *,
+        challenge_id: str | None,
+        methods: list[str],
     ) -> AuthEphemeralToken:
         """Create a pre-auth token (issued after password check, before 2FA)."""
         return cls(
@@ -150,6 +153,7 @@ class AuthEphemeralToken(Base):
             username=username,
             expires_at=expires_at,
             challenge_id=challenge_id,
+            code_verifier=",".join(methods),
         )
 
     @classmethod

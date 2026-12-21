@@ -2830,30 +2830,22 @@ class TestTOTPDecryptionBroken:
     @pytest.mark.integration
     async def test_verify_2fa_returns_500_when_decryption_broken(self, async_client, db_session, monkeypatch):
         """C9: verify endpoint (TOTP method) → 500 when TOTP secret unreadable."""
-        from datetime import datetime, timedelta, timezone
-
         import backend.app.core.encryption as enc_mod
-        from backend.app.models.auth_ephemeral import AuthEphemeralToken
 
-        token, admin_username, user_id = await self._setup_admin_and_totp_user(async_client, db_session)
+        _, admin_username, _ = await self._setup_admin_and_totp_user(async_client, db_session)
 
         monkeypatch.setattr(enc_mod, "_load_or_generate_key", lambda: (None, "none"))
         enc_mod._fernet_instance = None
 
-        # Create a pre_auth token to simulate the post-login 2FA challenge step.
-        raw_token = secrets.token_urlsafe(32)
-        ephemeral = AuthEphemeralToken(
-            token=raw_token,
-            token_type="pre_auth",
-            username=admin_username,
-            expires_at=datetime.now(timezone.utc) + timedelta(minutes=5),
+        login = await async_client.post(
+            "/api/v1/auth/login", json={"username": admin_username, "password": "Admin_C9_Pass1!"}
         )
-        db_session.add(ephemeral)
-        await db_session.commit()
+        assert login.status_code == 200
+        assert login.json()["requires_2fa"] is True
 
         resp = await async_client.post(
             "/api/v1/auth/2fa/verify",
-            json={"pre_auth_token": raw_token, "method": "totp", "code": "123456"},
+            json={"pre_auth_token": login.json()["pre_auth_token"], "method": "totp", "code": "123456"},
         )
         assert resp.status_code == 500
         assert "unavailable" in resp.json().get("detail", "").lower()
