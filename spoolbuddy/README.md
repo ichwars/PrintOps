@@ -15,6 +15,11 @@ On existing installations, rerun the updated installer to replace the
 SpoolBuddy sudoers rules and install the launcher with a fresh browser profile
 on each start.
 
+For a custom installation path, use directory names containing letters,
+digits, or the characters `._+,=@:-`. The installer resolves relative paths
+before writing the service configuration. The full-mode port must be an
+integer from 1 through 65535.
+
 ## Materialdaten aus NFC-Tags / Filament details from NFC tags
 
 Bei einer unbekannten Spule kann ein SpoolBuddy-Client die NTAG-Nutzdaten ab Seite 4 als `ndef_hex` an den bestehenden Scan-Endpunkt `/api/v1/spoolbuddy/nfc/tag-scanned` senden. **Zum Inventar hinzufügen** zeigt bei OpenSpool, FilaMan System und OpenTag3D die gelesenen Materialangaben. Erst die Bestätigung legt die Spule im ausgewählten Inventar an. Bereits verknüpfte Spulen werden anhand der bisherigen Kennungen gefunden. Leere und unbekannte Tags behalten den Standardablauf. Der Raspberry-Pi-Daemon liest die NTAG-Nutzdaten anhand der gemeldeten Kapazität bis maximal 888 Byte und prüft beim Lesen die Tag-Kennung. Mit aktivierter Anmeldung benötigen Empfänger der Vorschau die Berechtigung **Inventar lesen**. Spoolman speichert Material, Marke, Farbe und Gewicht. Das native Inventar kann zusätzlich Temperaturbereich, weitere Farben und Farbeffekte übernehmen.
