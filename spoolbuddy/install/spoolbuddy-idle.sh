@@ -26,8 +26,8 @@ echo "XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-<unset>}"
 echo "PATH=$PATH"
 
 DEFAULT_TIMEOUT=300
-ENV_FILE="${SPOOLBUDDY_ENV_FILE:-/opt/printops/spoolbuddy/.env}"
-OUTPUT="${SPOOLBUDDY_DISPLAY_OUTPUT:-HDMI-A-1}"
+ENV_FILE="${SPOOLBUDDY_ENV_FILE:-$(dirname -- "${BASH_SOURCE[0]}")/../.env}"
+export SPOOLBUDDY_DISPLAY_OUTPUT="${SPOOLBUDDY_DISPLAY_OUTPUT:-HDMI-A-1}"
 
 # Wait for labwc to actually bring up its Wayland socket. Autostart fires
 # before labwc finishes exporting WAYLAND_DISPLAY on some systems, which
@@ -51,13 +51,26 @@ if [ -z "${XDG_RUNTIME_DIR:-}" ]; then
 fi
 
 if [ -r "$ENV_FILE" ]; then
-    set -a
-    # shellcheck disable=SC1090
-    . "$ENV_FILE"
-    set +a
+    # Read only the values needed for the initial display request. The
+    # configuration file is shared with the daemon and can change at runtime.
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        line="${line%$'\r'}"
+        [[ "$line" =~ ^[[:blank:]]*([A-Z_]+)[[:blank:]]*=[[:blank:]]*(.*[^[:blank:]])?[[:blank:]]*$ ]] || continue
+        key="${BASH_REMATCH[1]}"
+        value="${BASH_REMATCH[2]}"
+        case "$key" in
+            SPOOLBUDDY_BACKEND_URL|SPOOLBUDDY_API_KEY|SPOOLBUDDY_DEVICE_ID)
+                case "$value" in
+                    \"*\"|\'*\') value="${value:1:-1}" ;;
+                esac
+                printf -v "$key" '%s' "$value"
+                ;;
+        esac
+    done < "$ENV_FILE"
 fi
 
 BACKEND_URL="${SPOOLBUDDY_BACKEND_URL:-}"
+BACKEND_URL="${BACKEND_URL%/}"
 API_KEY="${SPOOLBUDDY_API_KEY:-}"
 DEVICE_ID="${SPOOLBUDDY_DEVICE_ID:-}"
 
@@ -77,14 +90,18 @@ if [ -z "$DEVICE_ID" ]; then
     done
 fi
 
+is_timeout() {
+    [[ "$1" =~ ^[0-9]+$ ]] && [ "$1" -ge 0 ] 2>/dev/null
+}
+
 TIMEOUT="$DEFAULT_TIMEOUT"
 if [ -n "$BACKEND_URL" ] && [ -n "$API_KEY" ] && [ -n "$DEVICE_ID" ]; then
-    response=$(curl -fsS --max-time 10 \
+    response=$(curl --disable -fsS --proto '=https,http' --globoff --max-time 10 \
         -H "Authorization: Bearer $API_KEY" \
-        "$BACKEND_URL/api/v1/spoolbuddy/devices/$DEVICE_ID/display" 2>/dev/null || true)
+        -- "$BACKEND_URL/api/v1/spoolbuddy/devices/$DEVICE_ID/display" 2>/dev/null || true)
     if [ -n "$response" ]; then
         fetched=$(printf '%s' "$response" | jq -r '.blank_timeout // empty' 2>/dev/null || true)
-        if [ -n "$fetched" ] && [ "$fetched" -eq "$fetched" ] 2>/dev/null; then
+        if is_timeout "$fetched"; then
             TIMEOUT="$fetched"
         fi
     fi
@@ -106,11 +123,13 @@ REBLANK_PID=""
 
 start_swayidle() {
     [ "$TIMEOUT" -gt 0 ] || return 0
+    # swayidle runs these commands in a shell. Let that shell read the output
+    # name as one quoted argument from the environment.
     swayidle -w \
-        timeout "$TIMEOUT" "wlopm --off $OUTPUT" \
-        resume "wlopm --on $OUTPUT" &
+        timeout "$TIMEOUT" 'wlopm --off "$SPOOLBUDDY_DISPLAY_OUTPUT"' \
+        resume 'wlopm --on "$SPOOLBUDDY_DISPLAY_OUTPUT"' &
     SWAYIDLE_PID=$!
-    echo "swayidle started (pid=$SWAYIDLE_PID, timeout=$TIMEOUT, output=$OUTPUT)"
+    echo "swayidle started (pid=$SWAYIDLE_PID, timeout=$TIMEOUT, output=$SPOOLBUDDY_DISPLAY_OUTPUT)"
 }
 
 stop_swayidle() {
@@ -143,21 +162,21 @@ exec 3<>"$WAKE_FIFO"
 while IFS= read -r line <&3; do
     case "$line" in
         wake)
-            wlopm --on "$OUTPUT" 2>/dev/null || true
+            wlopm --on "$SPOOLBUDDY_DISPLAY_OUTPUT" 2>/dev/null || true
             # Cancel any pending re-blank timer, then start a new one
             # at the *current* timeout (swayidle doesn't know about
             # FIFO wakes so it won't re-blank on its own).
             [ -n "$REBLANK_PID" ] && kill "$REBLANK_PID" 2>/dev/null || true
             REBLANK_PID=""
             if [ "$TIMEOUT" -gt 0 ]; then
-                (sleep "$TIMEOUT" && wlopm --off "$OUTPUT" 2>/dev/null) &
+                (sleep "$TIMEOUT" && wlopm --off "$SPOOLBUDDY_DISPLAY_OUTPUT" 2>/dev/null) &
                 REBLANK_PID=$!
             fi
             ;;
         reload-timeout\ *)
             new_timeout="${line#reload-timeout }"
             # Validate: must be a non-negative integer.
-            if [ "$new_timeout" -eq "$new_timeout" ] 2>/dev/null && [ "$new_timeout" -ge 0 ]; then
+            if is_timeout "$new_timeout"; then
                 if [ "$new_timeout" != "$TIMEOUT" ]; then
                     echo "reload-timeout: $TIMEOUT -> $new_timeout"
                     stop_swayidle
@@ -167,7 +186,7 @@ while IFS= read -r line <&3; do
                     # change took effect (a setting saved while the
                     # screen was already blanked would otherwise look
                     # ignored until the next touch).
-                    wlopm --on "$OUTPUT" 2>/dev/null || true
+                    wlopm --on "$SPOOLBUDDY_DISPLAY_OUTPUT" 2>/dev/null || true
                 fi
             else
                 echo "ignoring invalid reload-timeout payload: $new_timeout"
