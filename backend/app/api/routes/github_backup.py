@@ -4,7 +4,7 @@ import logging
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, HTTPException, Query
-from sqlalchemy import delete, desc, select
+from sqlalchemy import delete, desc, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.api.routes._url_safety import assert_safe_lan_service_url
@@ -30,6 +30,7 @@ from backend.app.schemas.github_backup import (
     GitHubTestConnectionResponse,
     RestoreCategory,
 )
+from backend.app.services.git_providers import get_provider_backend
 from backend.app.services.github_backup import github_backup_service
 from backend.app.services.github_restore import github_restore_service
 
@@ -120,6 +121,18 @@ async def _enforce_private_repo(repo_url: str, token: str, provider: str) -> Non
         raise HTTPException(status_code=400, detail=_PUBLIC_REPO_ERROR)
 
 
+def _credential_scope(repo_url: str, provider: str) -> tuple[str, str, str, int, str] | None:
+    """Use the provider's actual API origin and mount path as the token scope."""
+    try:
+        api_base = urlsplit(get_provider_backend(provider).get_api_base(repo_url))
+        if api_base.scheme not in {"http", "https"} or not api_base.hostname or api_base.username is not None:
+            return None
+        port = api_base.port if api_base.port is not None else (443 if api_base.scheme == "https" else 80)
+    except ValueError:
+        return None
+    return provider, api_base.scheme, api_base.hostname, port, api_base.path.rstrip("/")
+
+
 async def _count_cloud_accounts(db: AsyncSession) -> tuple[int, int]:
     try:
         bambu, orca = await github_backup_service.cloud_accounts(db)
@@ -200,59 +213,31 @@ async def save_config(
         config_data.provider.value,
     )
 
-    # Check for existing config
-    result = await db.execute(select(GitHubBackupConfig).limit(1))
-    config = result.scalar_one_or_none()
+    values = config_data.model_dump(mode="json")
+    values["next_scheduled_run"] = (
+        github_backup_service.calculate_next_run(config_data.schedule_type.value)
+        if config_data.schedule_enabled
+        else None
+    )
+    config = await db.scalar(select(GitHubBackupConfig).limit(1))
 
     if config:
-        # Update existing
-        config.repository_url = config_data.repository_url
-        config.access_token = config_data.access_token
-        config.branch = config_data.branch
-        config.provider = config_data.provider.value
-        config.schedule_enabled = config_data.schedule_enabled
-        config.schedule_type = config_data.schedule_type.value
-        config.backup_kprofiles = config_data.backup_kprofiles
-        config.backup_cloud_profiles = config_data.backup_cloud_profiles
-        config.backup_settings = config_data.backup_settings
-        config.backup_spools = config_data.backup_spools
-        config.backup_archives = config_data.backup_archives
-        config.allow_insecure_http = config_data.allow_insecure_http
-        config.enabled = config_data.enabled
-
-        # Calculate next scheduled run if enabled
-        if config.schedule_enabled:
-            config.next_scheduled_run = github_backup_service.calculate_next_run(config.schedule_type)
-        else:
-            config.next_scheduled_run = None
-
-        logger.info("Updated GitHub backup config: %s", config.repository_url)
-    else:
-        # Create new
-        config = GitHubBackupConfig(
-            repository_url=config_data.repository_url,
-            access_token=config_data.access_token,
-            branch=config_data.branch,
-            provider=config_data.provider.value,
-            schedule_enabled=config_data.schedule_enabled,
-            schedule_type=config_data.schedule_type.value,
-            backup_kprofiles=config_data.backup_kprofiles,
-            backup_cloud_profiles=config_data.backup_cloud_profiles,
-            backup_settings=config_data.backup_settings,
-            backup_spools=config_data.backup_spools,
-            backup_archives=config_data.backup_archives,
-            allow_insecure_http=config_data.allow_insecure_http,
-            enabled=config_data.enabled,
+        # A full save writes the verified target and supplied credential together.
+        saved = await db.scalar(
+            update(GitHubBackupConfig)
+            .where(GitHubBackupConfig.id == config.id)
+            .values(**values)
+            .returning(GitHubBackupConfig.id)
         )
-
-        if config.schedule_enabled:
-            config.next_scheduled_run = github_backup_service.calculate_next_run(config.schedule_type)
-
+        if saved is None:
+            raise HTTPException(409, "Backup configuration changed. Reload and retry.")
+    else:
+        config = GitHubBackupConfig(**values)
         db.add(config)
-        logger.info("Created GitHub backup config: %s", config.repository_url)
 
     await db.commit()
     await db.refresh(config)
+    logger.info("Saved Git backup config: %s", config.repository_url)
 
     return _config_to_response(config)
 
@@ -270,7 +255,9 @@ async def update_config(
     if not config:
         raise HTTPException(status_code=404, detail="No configuration found")
 
-    update_dict = update_data.model_dump(exclude_unset=True)
+    update_dict = update_data.model_dump(mode="json", exclude_unset=True)
+    if not update_dict:
+        return _config_to_response(config)
 
     # Validate HTTP URL restriction when the URL policy is being changed. This avoids blocking unrelated autosaves
     # for legacy configs that already contain an HTTP URL.
@@ -283,34 +270,39 @@ async def update_config(
                 detail="This URL uses HTTP instead of HTTPS. Enable 'Allow insecure HTTP' if your instance does not use TLS.",
             )
 
-    # Re-verify the repo is private whenever the target changes — new URL,
-    # new token, or new provider. We DON'T re-test on every unrelated PATCH
-    # (e.g. toggling backup_archives) so flipping schedule settings doesn't
-    # round-trip a live API call.
-    target_changed = "repository_url" in update_dict or "access_token" in update_dict or "provider" in update_dict
-    if target_changed:
-        provider_value = update_dict.get("provider", config.provider)
-        if hasattr(provider_value, "value"):
-            provider_value = provider_value.value
-        await _enforce_private_repo(
-            update_dict.get("repository_url", config.repository_url),
-            update_dict.get("access_token", config.access_token),
-            provider_value,
+    query = update(GitHubBackupConfig).where(GitHubBackupConfig.id == config.id)
+    if {"repository_url", "access_token", "provider"} & update_dict.keys():
+        repo_url = update_dict.get("repository_url", config.repository_url)
+        provider = update_dict.get("provider", config.provider)
+        token = update_dict.get("access_token")
+        if token is None:
+            old_scope = _credential_scope(config.repository_url, config.provider)
+            if old_scope is None or old_scope != _credential_scope(repo_url, provider):
+                raise HTTPException(422, "Enter an access token for the new backup provider or server.")
+            token = config.access_token
+        if not token.strip():
+            raise HTTPException(422, "An access token is required to verify the backup repository.")
+        await _enforce_private_repo(repo_url, token, provider)
+        # A concurrent save must not pair this target with a different token.
+        query = query.where(
+            GitHubBackupConfig.repository_url == config.repository_url,
+            GitHubBackupConfig.provider == config.provider,
+            GitHubBackupConfig.access_token == config.access_token,
+            GitHubBackupConfig.allow_insecure_http == config.allow_insecure_http,
+        )
+    elif "allow_insecure_http" in update_dict:
+        query = query.where(GitHubBackupConfig.repository_url == config.repository_url)
+
+    if "schedule_enabled" in update_dict or "schedule_type" in update_dict:
+        schedule_enabled = update_dict.get("schedule_enabled", config.schedule_enabled)
+        schedule_type = update_dict.get("schedule_type", config.schedule_type)
+        update_dict["next_scheduled_run"] = (
+            github_backup_service.calculate_next_run(schedule_type) if schedule_enabled else None
         )
 
-    for key, value in update_dict.items():
-        if key in ("schedule_type", "provider") and value is not None:
-            setattr(config, key, value.value)
-        else:
-            setattr(config, key, value)
-
-    # Recalculate next scheduled run if schedule settings changed
-    if "schedule_enabled" in update_dict or "schedule_type" in update_dict:
-        if config.schedule_enabled:
-            config.next_scheduled_run = github_backup_service.calculate_next_run(config.schedule_type)
-        else:
-            config.next_scheduled_run = None
-
+    saved = await db.scalar(query.values(**update_dict).returning(GitHubBackupConfig.id))
+    if saved is None:
+        raise HTTPException(409, "Backup configuration changed. Reload and retry.")
     await db.commit()
     await db.refresh(config)
 
