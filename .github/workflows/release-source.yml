@@ -2,9 +2,18 @@ name: Verify release source
 
 on:
   workflow_call:
+    inputs:
+      release_tag:
+        required: true
+        type: string
+      require_current:
+        type: boolean
+        default: true
     outputs:
-      main_sha:
-        value: ${{ jobs.verify.outputs.main_sha }}
+      source_sha:
+        value: ${{ jobs.verify.outputs.source_sha }}
+      release_tag:
+        value: ${{ jobs.verify.outputs.release_tag }}
 
 permissions:
   contents: read
@@ -14,30 +23,35 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      main_sha: ${{ steps.source.outputs.main_sha }}
+      source_sha: ${{ steps.source.outputs.source_sha }}
+      release_tag: ${{ steps.source.outputs.release_tag }}
     steps:
-      - name: Require the event tag to resolve to a commit on main
+      - name: Verify the release tag against the workflow revision on main
         id: source
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          REQUIRE_CURRENT: ${{ inputs.require_current }}
         run: |
           set -euo pipefail
-          [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?((a|alpha|b|beta|rc)[0-9]+)?(-daily\.[0-9]{8})?$ ]]
+          [[ "$GITHUB_REF" == refs/heads/main && "$GITHUB_EVENT_NAME" == workflow_dispatch ]]
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?((a|alpha|b|beta|rc)[0-9]+)?(-daily\.[0-9]{8})?$ ]]
           [[ "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ ]]
 
-          ref=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$GITHUB_REF_NAME" --jq '.object')
+          ref=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" --jq '.object')
           if [[ $(jq -er .type <<< "$ref") == tag ]]; then
             tag_sha=$(jq -er '.sha | select(test("^[a-f0-9]{40}$"))' <<< "$ref")
             ref=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$tag_sha" --jq '.object')
           fi
-          [[ $(jq -er .type <<< "$ref") == commit && $(jq -er .sha <<< "$ref") == "$GITHUB_SHA" ]]
-
-          main_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
-          [[ "$main_sha" =~ ^[a-f0-9]{40}$ ]]
-          merge_base=$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...$main_sha" --jq '.merge_base_commit.sha')
-          if [[ "$merge_base" != "$GITHUB_SHA" ]]; then
-            echo 'Release tag must point to a commit in the history of main.' >&2
-            exit 1
+          [[ $(jq -er .type <<< "$ref") == commit ]]
+          source_sha=$(jq -er '.sha | select(test("^[a-f0-9]{40}$"))' <<< "$ref")
+          if [[ "$source_sha" != "$GITHUB_SHA" ]]; then
+            if [[ "$REQUIRE_CURRENT" == true ]]; then
+              echo 'Release builds require the tag to point to this workflow revision on main.' >&2
+              exit 1
+            fi
+            merge_base=$(gh api "repos/$GITHUB_REPOSITORY/compare/$source_sha...$GITHUB_SHA" --jq '.merge_base_commit.sha')
+            [[ "$merge_base" == "$source_sha" ]]
           fi
-          printf 'main_sha=%s\n' "$main_sha" >> "$GITHUB_OUTPUT"
+          printf 'source_sha=%s\nrelease_tag=%s\n' "$source_sha" "$RELEASE_TAG" >> "$GITHUB_OUTPUT"

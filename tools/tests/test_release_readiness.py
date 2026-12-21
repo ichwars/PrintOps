@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import patch
 
 from tools import check_release_readiness
-from tools.check_release_readiness import REQUIRED, require_successful_runs
+from tools.check_release_readiness import RELEASE_BUILDS, REQUIRED, require_successful_runs
 
 
 class ReleaseReadinessTests(unittest.TestCase):
@@ -12,8 +12,9 @@ class ReleaseReadinessTests(unittest.TestCase):
                 "id": index + 1,
                 "path": path,
                 "head_sha": "abc",
-                "head_branch": "v1.2.8.1",
-                "event": "push",
+                "head_branch": "main",
+                "event": "workflow_dispatch" if path in RELEASE_BUILDS else "push",
+                "display_title": "build v1.2.8.1" if path in RELEASE_BUILDS else "Main checks",
                 "status": "completed",
                 "conclusion": "success",
             }
@@ -47,6 +48,26 @@ class ReleaseReadinessTests(unittest.TestCase):
         runs.append({**runs[0], "run_attempt": 2, "conclusion": "failure"})
         with self.assertRaises(ValueError):
             require_successful_runs(runs, "abc", "v1.2.8.1")
+
+    def test_preview_other_tag_or_non_main_runs_cannot_authorize_promotion(self):
+        for change in (
+            {"event": "push", "head_branch": "v1.2.8.1"},
+            {"head_branch": "feature"},
+            {"display_title": "build v1.2.8.2"},
+            {"display_title": "promote v1.2.8.1"},
+            {"display_title": "Windows installer preview"},
+        ):
+            for path in RELEASE_BUILDS:
+                runs = self.runs()
+                next(run for run in runs if run["path"] == path).update(change)
+                with self.subTest(path=path, change=change), self.assertRaises(ValueError):
+                    require_successful_runs(runs, "abc", "v1.2.8.1")
+
+    def test_promotion_run_does_not_replace_build_evidence(self):
+        runs = self.runs()
+        build = next(run for run in runs if run["path"] == ".github/workflows/release-container.yml")
+        runs.append({**build, "id": 50, "display_title": "promote v1.2.8.1", "status": "in_progress"})
+        require_successful_runs(runs, "abc", "v1.2.8.1")
 
     def test_change_in_tag_target_blocks_promotion_before_workflow_lookup(self):
         replies = [
