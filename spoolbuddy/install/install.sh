@@ -143,24 +143,30 @@ prompt() {
     local prompt_text="$1"
     local default_value="$2"
     local var_name="$3"
+    local input
 
     if [[ "$NON_INTERACTIVE" == "true" ]]; then
-        eval "$var_name=\"$default_value\""
+        printf -v "$var_name" '%s' "$default_value"
         return
     fi
 
     if [[ -n "$default_value" ]]; then
-        echo -en "${BOLD}$prompt_text${NC} [${CYAN}$default_value${NC}]: "
+        printf '%b%s%b [%b%s%b]: ' "$BOLD" "$prompt_text" "$NC" "$CYAN" "$default_value" "$NC"
     else
-        echo -en "${BOLD}$prompt_text${NC}: "
+        printf '%b%s%b: ' "$BOLD" "$prompt_text" "$NC"
     fi
 
     read -r input
-    if [[ -z "$input" ]]; then
-        eval "$var_name=\"$default_value\""
-    else
-        eval "$var_name=\"$input\""
-    fi
+    printf -v "$var_name" '%s' "${input:-$default_value}"
+}
+
+resolve_install_path() {
+    local path="$1"
+    local path_pattern='^[[:alnum:]_./+,=@:-]+$'
+    [[ "$path" =~ $path_pattern ]] || return 1
+    path=$(realpath -m -- "$path") || return 1
+    [[ "$path" != / && "$path" =~ $path_pattern ]] || return 1
+    printf '%s\n' "$path"
 }
 
 prompt_yes_no() {
@@ -607,7 +613,7 @@ ensure_kiosk_env_access() {
     chgrp "$SPOOLBUDDY_SERVICE_USER" "$env_file"
     chmod 640 "$env_file"
 
-    if ! su -s /bin/sh -c "test -r '$env_file'" "$KIOSK_USER"; then
+    if ! sudo -u "$KIOSK_USER" -- test -r "$env_file"; then
         error "Kiosk user '$KIOSK_USER' cannot read $env_file (required for dynamic kiosk URL). Check groups/permissions."
     fi
 
@@ -969,8 +975,10 @@ setup_kiosk() {
     # Detect kiosk user (the human user who ran sudo)
     KIOSK_USER="${SUDO_USER:-$(logname 2>/dev/null || echo pi)}"
     KIOSK_URL="${PRINTOPS_URL}/spoolbuddy?token=${API_KEY}"
-    local KIOSK_HOME
-    KIOSK_HOME=$(eval echo "~$KIOSK_USER")
+    local KIOSK_HOME kiosk_account
+    kiosk_account=$(getent -- passwd "$KIOSK_USER") || error "Kiosk user '$KIOSK_USER' does not exist"
+    IFS=: read -r _ _ _ _ _ KIOSK_HOME _ <<< "$kiosk_account"
+    [[ "$KIOSK_HOME" == /* && -d "$KIOSK_HOME" ]] || error "Kiosk user '$KIOSK_USER' needs an existing home directory"
 
     info "Kiosk user: $KIOSK_USER (home: $KIOSK_HOME)"
     info "Kiosk URL:  $KIOSK_URL"
@@ -1180,8 +1188,8 @@ CHROMIUM_EOF
 #!/usr/bin/env bash
 set -euo pipefail
 
-ENV_FILE="$INSTALL_PATH/spoolbuddy/.env"
-FALLBACK_URL="$KIOSK_URL"
+ENV_FILE=$(printf '%q' "$INSTALL_PATH/spoolbuddy/.env")
+FALLBACK_URL=$(printf '%q' "$KIOSK_URL")
 
 backend_url=""
 api_key=""
@@ -1396,6 +1404,8 @@ gather_config() {
         fi
     fi
     prompt "Installation directory" "$INSTALL_PATH" INSTALL_PATH
+    INSTALL_PATH=$(resolve_install_path "$INSTALL_PATH") || \
+        error "Use an installation path such as /opt/printops with letters, digits, or ./_+,=@:-"
 
     if [[ -z "$INSTALL_REPO" ]]; then
         INSTALL_REPO="$GITHUB_REPO"
@@ -1461,6 +1471,10 @@ gather_config() {
     else
         # Full mode — PrintOps runs locally
         prompt "PrintOps port" "$PRINTOPS_PORT" PRINTOPS_PORT
+        if [[ ! "$PRINTOPS_PORT" =~ ^[0-9]{1,5}$ ]] || (( 10#$PRINTOPS_PORT < 1 || 10#$PRINTOPS_PORT > 65535 )); then
+            error "PrintOps port must be an integer from 1 through 65535"
+        fi
+        PRINTOPS_PORT=$((10#$PRINTOPS_PORT))
         PRINTOPS_URL="http://localhost:$PRINTOPS_PORT"
 
         echo ""
