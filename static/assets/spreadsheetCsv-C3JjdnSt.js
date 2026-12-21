@@ -1,0 +1,1 @@
+function e(e){return`"${(typeof e==`string`&&/^[=+@\t\r-]/.test(e)?`'${e}`:String(e)).replace(/"/g,`""`)}"`}export{e as t};
