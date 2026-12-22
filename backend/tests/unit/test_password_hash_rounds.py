@@ -127,3 +127,77 @@ async def test_wrong_password_returns_none_and_leaves_hash_alone(db_session):
     assert await authenticate_user(db_session, "rehash_wrong_pw", "wrong") is None
     row = (await db_session.execute(select(User).where(User.username == "rehash_wrong_pw"))).scalar_one()
     assert row.password_hash == original_hash
+
+
+# ---------------------------------------------------------------------------
+# #614: timing oracle on login — unknown users must burn the same PBKDF2 cost
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_unknown_username_returns_none_after_dummy_verify(db_session, monkeypatch):
+    """Unknown-user login runs a dummy PBKDF2 verify so timing matches (#614)."""
+    from unittest.mock import patch
+
+    from backend.app.core import auth as auth_core
+
+    calls: list[tuple[str, str]] = []
+
+    real_verify = auth_core.verify_password
+
+    def spy(plain: str, hashed: str) -> bool:
+        calls.append((plain, hashed))
+        return real_verify(plain, hashed)
+
+    with patch.object(auth_core, "verify_password", side_effect=spy):
+        result = await authenticate_user(db_session, "no_such_user_614", "whatever")
+    assert result is None
+    assert calls == [("whatever", dummy_hash())], "unknown user must verify against the cached dummy hash"
+
+
+@pytest.mark.asyncio
+async def test_unknown_email_returns_none_after_dummy_verify(db_session, monkeypatch):
+    from unittest.mock import patch
+
+    from backend.app.core import auth as auth_core
+
+    calls: list[tuple[str, str]] = []
+    real_verify = auth_core.verify_password
+
+    def spy(plain: str, hashed: str) -> bool:
+        calls.append((plain, hashed))
+        return real_verify(plain, hashed)
+
+    with patch.object(auth_core, "verify_password", side_effect=spy):
+        result = await authenticate_user_by_email(db_session, "ghost_614@example.com", "whatever")
+    assert result is None
+    assert calls == [("whatever", dummy_hash())]
+
+
+@pytest.mark.asyncio
+async def test_user_without_local_hash_matches_verify_cost(db_session):
+    """A known user with no local password also runs the dummy verify (#614)."""
+    from unittest.mock import patch
+
+    from backend.app.core import auth as auth_core
+
+    user = User(
+        username="no_hash_user_614",
+        email="no_hash_614@example.com",
+        password_hash=None,
+        role="user",
+        is_active=True,
+    )
+    db_session.add(user)
+    await db_session.commit()
+
+    calls: list[tuple[str, str]] = []
+    real_verify = auth_core.verify_password
+
+    def spy(plain: str, hashed: str) -> bool:
+        calls.append((plain, hashed))
+        return real_verify(plain, hashed)
+
+    with patch.object(auth_core, "verify_password", side_effect=spy):
+        assert await authenticate_user(db_session, "no_hash_user_614", "whatever") is None
+    assert calls == [("whatever", dummy_hash())]

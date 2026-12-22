@@ -53,3 +53,23 @@ class TestRehashOnLoginApi:
 
         assert _rounds_of(row.password_hash) >= settings.password_hash_rounds
         assert verify_password("Rehash_pw1", row.password_hash)
+
+
+class TestLoginTimingOracle:
+    """#614: unknown usernames must get a generic 401 like wrong passwords."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_unknown_user_login_returns_401(self, async_client: AsyncClient):
+        await async_client.post(
+            AUTH_SETUP_URL,
+            json={"auth_enabled": True, "admin_username": "timing_admin", "admin_password": "Timing_pw1"},
+        )
+
+        resp = await async_client.post(
+            LOGIN_URL, json={"username": "definitely_missing_user_614", "password": "wrong"}
+        )
+        assert resp.status_code == 401
+        body = resp.json()
+        assert body["detail"] == "Incorrect username or password"
+        assert "access_token" not in body

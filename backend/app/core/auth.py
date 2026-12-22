@@ -870,10 +870,17 @@ async def authenticate_user(db: AsyncSession, username: str, password: str) -> U
     """
     user = await get_user_by_username(db, username)
     if not user:
+        # #614: burn the same PBKDF2 cost as a real verification (cached dummy
+        # hash) so login timing does not reveal whether the username exists.
+        verify_password(password, dummy_hash())
         return None
     if getattr(user, "auth_source", "local") in ("ldap", "oidc"):
         return None  # LDAP/OIDC users must authenticate via their provider
     if not user.password_hash or not verify_password(password, user.password_hash):
+        if not user.password_hash:
+            # #614: user row without a local password — same verify cost as a
+            # normal login so this branch is timing-indistinguishable too.
+            verify_password(password, dummy_hash())
         return None
     # #601: hash was strong enough to verify — upgrade it if the stored work
     # factor is below the configured rounds (rehash-on-login).
@@ -891,10 +898,16 @@ async def authenticate_user_by_email(db: AsyncSession, email: str, password: str
     """
     user = await get_user_by_email(db, email)
     if not user:
+        # #614: timing-equal dummy verification for unknown emails.
+        verify_password(password, dummy_hash())
         return None
     if getattr(user, "auth_source", "local") in ("ldap", "oidc"):
         return None  # LDAP/OIDC users must authenticate via their provider
     if not user.password_hash or not verify_password(password, user.password_hash):
+        if not user.password_hash:
+            # #614: user row without a local password — same verify cost as a
+            # normal login so this branch is timing-indistinguishable too.
+            verify_password(password, dummy_hash())
         return None
     # #601: hash was strong enough to verify — upgrade it if the stored work
     # factor is below the configured rounds (rehash-on-login).
