@@ -151,6 +151,19 @@ describe('StreamOverlayPage', () => {
       expect(screen.queryByText('H2D')).not.toBeInTheDocument();
       expect(screen.queryByText(/°C/)).not.toBeInTheDocument();
     });
+    it('accepts the camera token from the #token= URL fragment (#609)', async () => {
+      // Overlay share links now carry the token in the fragment, which is
+      // never sent to servers. MemoryRouter drives useSearchParams, so put
+      // the fragment on the real window location like a browser load would.
+      window.history.replaceState({}, '', '/overlay/1#token=bblt_fixture');
+      try {
+        renderOverlayPage(1, '?show=model');
+        expect(await screen.findByText('H2D')).toBeInTheDocument();
+        expect(screen.getByAltText('Camera stream').getAttribute('src')).toContain('token=bblt_fixture');
+      } finally {
+        window.history.replaceState({}, '', '/');
+      }
+    });
     it('omits absent chamber capability and supports independent model/temperature toggles', async () => {
       server.use(http.get('/api/v1/printers/:id/overlay-status', () => HttpResponse.json({ ...narrow, supports_chamber_sensor: false })));
       renderOverlayPage(1, '?token=bblt_fixture&show=temperatures');

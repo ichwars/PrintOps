@@ -126,22 +126,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setVerifiedAuthMode(null);
     setPreferenceIdentity(null);
     try {
-      // Bootstrap: if URL has ?token= param, store it session-only first and
-      // strip it from the URL. Allows SpoolBuddy kiosk to pass an API key via
-      // URL on first load. Persistence to localStorage is deferred until the
-      // token has been verified by the server (L-4: prevents session fixation
-      // where an attacker-crafted URL immediately persists a forged/stolen token).
-      const urlParams = new URLSearchParams(window.location.search);
+      // Bootstrap: if the URL carries a kiosk API key, store it session-only
+      // first and strip it from the URL. The fragment form (#token=…) is
+      // preferred — fragments are never sent to servers, so the key cannot
+      // leak into server/proxy access logs on the first request (the same
+      // pattern the backend uses for magic links). The legacy ?token= query
+      // form is still accepted for a transition period. Allows the SpoolBuddy
+      // kiosk to pass an API key via URL on first load. Persistence to
+      // localStorage is deferred until the token has been verified by the
+      // server (L-4: prevents session fixation where an attacker-crafted URL
+      // immediately persists a forged/stolen token).
       const streamingRoute = /^\/(?:overlay\/\d+|camera\/\d+|camwall)\/?$/.test(window.location.pathname);
-      const urlToken = streamingRoute ? null : urlParams.get('token');
+      const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+      const urlParams = new URLSearchParams(window.location.search);
+      const urlToken = streamingRoute ? null : (hashParams.get('token') || urlParams.get('token'));
       if (urlToken) {
         pendingKioskTokenRef.current = urlToken;
         setAuthToken(urlToken, 'session'); // session-only until server confirms it's valid
+        hashParams.delete('token');
         urlParams.delete('token');
         const cleanSearch = urlParams.toString();
+        const cleanHash = hashParams.toString();
         const cleanUrl = window.location.pathname
           + (cleanSearch ? `?${cleanSearch}` : '')
-          + window.location.hash;
+          + (cleanHash ? `#${cleanHash}` : '');
         window.history.replaceState({}, '', cleanUrl);
       }
 

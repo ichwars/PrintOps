@@ -69,6 +69,48 @@ describe('AuthContext', () => {
     }
   });
 
+  it('bootstraps a kiosk key from the #token= URL fragment and strips it', async () => {
+    setAuthToken(null);
+    window.history.replaceState({}, '', '/spoolbuddy#token=bb_fragment_kiosk');
+    server.use(
+      http.get('/api/v1/auth/status', () => HttpResponse.json({ auth_enabled: true, requires_setup: false })),
+      http.get('/api/v1/auth/me', () => HttpResponse.json({
+        id: 0, username: 'api-key', is_active: true, permissions: [], groups: [],
+      })),
+    );
+    try {
+      const { result } = renderHook(() => useAuth(), { wrapper: createWrapper() });
+      await waitFor(() => expect(result.current.user?.username).toBe('api-key'));
+      expect(getAuthToken()).toBe('bb_fragment_kiosk');
+      // The token must be gone from the address bar (fragment stripped).
+      expect(window.location.hash).toBe('');
+      expect(window.location.search).toBe('');
+    } finally {
+      window.history.replaceState({}, '', '/');
+      setAuthToken(null);
+    }
+  });
+
+  it('bootstraps a kiosk key from the #token= fragment while preserving other fragment params', async () => {
+    setAuthToken(null);
+    window.history.replaceState({}, '', '/spoolbuddy#token=bb_frag&view=kiosk');
+    server.use(
+      http.get('/api/v1/auth/status', () => HttpResponse.json({ auth_enabled: true, requires_setup: false })),
+      http.get('/api/v1/auth/me', () => HttpResponse.json({
+        id: 0, username: 'api-key', is_active: true, permissions: [], groups: [],
+      })),
+    );
+    try {
+      const { result } = renderHook(() => useAuth(), { wrapper: createWrapper() });
+      await waitFor(() => expect(result.current.user?.username).toBe('api-key'));
+      expect(getAuthToken()).toBe('bb_frag');
+      expect(window.location.hash).toBe('#view=kiosk');
+    } finally {
+      window.history.replaceState({}, '', '/');
+      setAuthToken(null);
+    }
+  });
+
   describe('when auth is disabled', () => {
     beforeEach(() => {
       server.use(

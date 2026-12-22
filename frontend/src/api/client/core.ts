@@ -36,10 +36,11 @@ export interface ApiValidationIssue {
 
 // Auth token storage
 // By default tokens are stored in sessionStorage (tab-scoped, cleared on close).
-// When the token originates from the ?token= URL param (kiosk bootstrap), it is
-// additionally persisted in localStorage so the kiosk survives page reloads.
+// When the token originates from the #token= URL fragment (kiosk bootstrap;
+// the legacy ?token= query form is also accepted), it is additionally
+// persisted in localStorage so the kiosk survives page reloads.
 // 'persistent' also writes to localStorage so the token survives tab close
-// (used by Remember Me and the ?token= kiosk bootstrap).
+// (used by Remember Me and the kiosk bootstrap).
 export let authToken: string | null =
   sessionStorage.getItem('auth_token') ?? localStorage.getItem('auth_token');
 

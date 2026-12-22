@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Layers, Clock, Timer, Printer } from 'lucide-react';
 import { api, ApiError, type PrinterStatus } from '../api/client';
-import { parseOverlayConfig, overlayReadings, type OverlaySize } from '../utils/streamOverlay';
+import { parseOverlayConfig, overlayReadings, readOverlayToken, type OverlaySize } from '../utils/streamOverlay';
 import { useCameraFeedRecovery } from '../hooks/useCameraFeedRecovery';
 import { useCameraFeedAccess } from '../hooks/useCameraStreamToken';
 import { useStreamImgRef } from '../hooks/useStreamImgRef';
@@ -82,7 +82,9 @@ export function StreamOverlayPage() {
   const config = useMemo(() => parseOverlayConfig(searchParams), [searchParams]);
   const sizes = getSizeClasses(config.size);
 
-  const token = searchParams.get('token');
+  // The shared camera token arrives in the URL fragment (#token=…), which is
+  // never sent to servers; the ?token= query form remains a legacy fallback.
+  const token = readOverlayToken(searchParams.get('token'));
   const kiosk = token != null && token !== '';
   const access = useCameraFeedAccess(token);
   const recovery = useCameraFeedRecovery(
