@@ -2,13 +2,6 @@ name: Pillow backport wheels
 
 on:
   workflow_dispatch:
-  push:
-    branches: [codex/pillow-backport-595]
-    paths:
-      - .github/workflows/pillow-backport.yml
-      - packaging/pillow/prepare.py
-      - packaging/pillow/smoke.py
-      - packaging/pillow/upstream-fix.patch
 
 permissions:
   contents: read
@@ -44,7 +37,7 @@ jobs:
             build: "cp3{11,12,13,14,15}-macosx*"
             deployment: "10.15"
           - target: macos-arm64
-            runner: macos-latest
+            runner: macos-15
             arch: arm64
             build: "cp3{11,12,13,14,15}-macosx*"
             deployment: "11.0"
