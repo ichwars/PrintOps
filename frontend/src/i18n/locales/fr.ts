@@ -10116,6 +10116,8 @@ useEmbeddedHint: 'Découpe comme le concepteur l\'a configuré (parois, rempliss
       writing: 'Écriture du tag...',
       waiting: 'En attente de SpoolBuddy...',
       writeSuccess: 'Tag écrit avec succès !',
+      timedOut: "Aucune étiquette n’a été posée à temps",
+      cancelFailed: "Impossible d’annuler l’écriture de l’étiquette",
       writeFailed: 'Échec de l\'écriture',
       queueFailed: 'Impossible de mettre en file la commande d\'écriture',
       tryAgain: 'Réessayer',

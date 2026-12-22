@@ -197,7 +197,7 @@ scan_pip_audit() {
         echo "SKIP: 'pip-audit' not found. Install: pip install pip-audit"
         return 2
     fi
-    pip-audit --desc on \
+    python3 -m tools.audit_python_dependencies --output "$WORK_DIR/pip-audit.json" \
         --ignore-vuln CVE-2026-4539 \
         --ignore-vuln CVE-2025-45768 \
         --ignore-vuln CVE-2026-69247 2>&1

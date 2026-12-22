@@ -120,7 +120,7 @@ FUNCTION_ALLOWLIST = {
     "backend/app/api/routes/printers_ams.py::configure_ams_slot": 343,
     "backend/app/api/routes/print_queue.py::add_to_queue": 7,
     "backend/app/api/routes/support.py::_collect_support_info": 446,
-    "backend/app/api/routes/updates.py::_perform_update": 274,
+    "backend/app/api/routes/updates.py::_perform_update": 250,
     "backend/app/core/database.py::run_migrations": 2511,
     "backend/app/core/database.py::seed_default_groups": 263,
     "backend/app/main.py::lifespan": 343,

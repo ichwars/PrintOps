@@ -10115,6 +10115,8 @@ useEmbeddedHint: 'Esegue lo slicing come impostato dal designer (pareti, riempim
       writing: 'Scrittura tag...',
       waiting: 'In attesa di SpoolBuddy...',
       writeSuccess: 'Tag scritto con successo!',
+      timedOut: "Non è stato posizionato alcun tag in tempo",
+      cancelFailed: "Impossibile annullare la scrittura del tag",
       writeFailed: 'Scrittura fallita',
       queueFailed: 'Impossibile accodare il comando di scrittura',
       tryAgain: 'Riprova',
