@@ -316,6 +316,11 @@ export function useWebSocket() {
       case 'archive_updated':
         debouncedInvalidate('archives');
         debouncedInvalidate('project');
+        debouncedInvalidate('archive-runs');
+        debouncedInvalidate('print-log');
+        if (typeof message.data?.status === 'string' && message.data.status !== 'printing') {
+          debouncedInvalidate('archiveStats');
+        }
         break;
 
       case 'pong':
