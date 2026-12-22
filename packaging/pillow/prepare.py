@@ -17,7 +17,9 @@ def prepare(source: Path) -> None:
         raise ValueError("Pillow source checkout is not clean")
 
     patch = Path(__file__).with_name("upstream-fix.patch").resolve()
-    subprocess.run(["git", "apply", "--index", str(patch)], cwd=source, check=True)
+    # Apply to the canonical Git blob, even when Windows checks it out as CRLF.
+    subprocess.run(["git", "apply", "--cached", str(patch)], cwd=source, check=True)
+    subprocess.run(["git", "checkout-index", "-f", "--", "src/_imagingmath.c"], cwd=source, check=True)
 
     version_file = source / "src/PIL/_version.py"
     version = version_file.read_bytes()
