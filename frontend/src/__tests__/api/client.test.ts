@@ -108,6 +108,63 @@ describe('Auth Token Management', () => {
   });
 });
 
+describe('Stored-token expiry at module load (#610)', () => {
+  // The guard runs when core.ts is first evaluated, so each case re-imports
+  // the module with a pre-populated storage.
+  const makeJwt = (expSeconds: number) => {
+    const payload = btoa(JSON.stringify({ sub: 'u', exp: expSeconds }))
+      .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    return `eyJhbGciOiJIUzI1NiJ9.${payload}.test-signature`;
+  };
+
+  const importFreshCore = async () => {
+    vi.resetModules();
+    return import('../../api/client/core');
+  };
+
+  afterEach(() => {
+    vi.resetModules();
+    sessionStorageMock.clear();
+    vi.mocked(localStorage.getItem).mockReset();
+  });
+
+  beforeEach(() => {
+    // The file-level mocks accumulate calls from earlier describes; clear
+    // them so the "not called" assertions only see this test's activity.
+    sessionStorageMock.removeItem.mockClear();
+    vi.mocked(localStorage.removeItem).mockClear();
+  });
+
+  it('treats an expired JWT in sessionStorage as absent and removes it from both storages', async () => {
+    sessionStorageMock.store['auth_token'] = makeJwt(Math.floor(Date.now() / 1000) - 3600);
+    const core = await importFreshCore();
+    expect(core.getAuthToken()).toBeNull();
+    expect(sessionStorageMock.removeItem).toHaveBeenCalledWith('auth_token');
+    expect(vi.mocked(localStorage.removeItem)).toHaveBeenCalledWith('auth_token');
+  });
+
+  it('treats an expired JWT persisted in localStorage as absent too', async () => {
+    vi.mocked(localStorage.getItem).mockReturnValueOnce(makeJwt(Math.floor(Date.now() / 1000) - 60));
+    const core = await importFreshCore();
+    expect(core.getAuthToken()).toBeNull();
+    expect(vi.mocked(localStorage.removeItem)).toHaveBeenCalledWith('auth_token');
+  });
+
+  it('keeps a JWT whose exp is still in the future', async () => {
+    sessionStorageMock.store['auth_token'] = makeJwt(Math.floor(Date.now() / 1000) + 3600);
+    const core = await importFreshCore();
+    expect(core.getAuthToken()).toBe(sessionStorageMock.store['auth_token']);
+    expect(sessionStorageMock.removeItem).not.toHaveBeenCalledWith('auth_token');
+  });
+
+  it('keeps non-JWT tokens such as long-lived API keys (no client-visible expiry)', async () => {
+    sessionStorageMock.store['auth_token'] = 'bb_long_lived_kiosk_key';
+    const core = await importFreshCore();
+    expect(core.getAuthToken()).toBe('bb_long_lived_kiosk_key');
+    expect(sessionStorageMock.removeItem).not.toHaveBeenCalledWith('auth_token');
+  });
+});
+
 describe('API Client Auth Header', () => {
   it('includes Authorization header when token is set', async () => {
     let capturedHeaders: Headers | null = null;
