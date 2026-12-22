@@ -208,9 +208,7 @@ class TestAbsoluteSessionCap:
         claims = self._decode(token)
         assert claims["orig_iat"] == claims["iat"]
 
-        resp = await async_client.post(
-            "/api/v1/auth/refresh", headers={"Authorization": f"Bearer {token}"}
-        )
+        resp = await async_client.post("/api/v1/auth/refresh", headers={"Authorization": f"Bearer {token}"})
         assert resp.status_code == 200, resp.text
         new_token = resp.json()["access_token"]
         new_claims = pyjwt.decode(new_token, SECRET_KEY, algorithms=[ALGORITHM], options={"verify_exp": False})
@@ -218,9 +216,7 @@ class TestAbsoluteSessionCap:
         assert new_claims["orig_iat"] == claims["orig_iat"], "chain origin must be preserved, not bumped"
 
         # The rotated (presented) jti is revoked — single use still holds.
-        replay = await async_client.post(
-            "/api/v1/auth/refresh", headers={"Authorization": f"Bearer {token}"}
-        )
+        replay = await async_client.post("/api/v1/auth/refresh", headers={"Authorization": f"Bearer {token}"})
         assert replay.status_code == 401
 
     @pytest.mark.asyncio
@@ -242,9 +238,7 @@ class TestAbsoluteSessionCap:
             expires_delta=timedelta(hours=24),
             orig_iat=stale_origin.timestamp(),
         )
-        resp = await async_client.post(
-            "/api/v1/auth/refresh", headers={"Authorization": f"Bearer {token}"}
-        )
+        resp = await async_client.post("/api/v1/auth/refresh", headers={"Authorization": f"Bearer {token}"})
         assert resp.status_code == 401, "refresh must be refused past the absolute cap"
         assert resp.json()["detail"] == "Session expired. Please sign in again."
 
@@ -258,7 +252,5 @@ class TestAbsoluteSessionCap:
         token = await self._login_token(async_client, "cap_admin3", "Cap_pw3")
         monkeypatch.setattr(settings, "session_absolute_max_hours", 0)
         # A zero-hour cap rejects even a brand-new session's refresh.
-        resp = await async_client.post(
-            "/api/v1/auth/refresh", headers={"Authorization": f"Bearer {token}"}
-        )
+        resp = await async_client.post("/api/v1/auth/refresh", headers={"Authorization": f"Bearer {token}"})
         assert resp.status_code == 401

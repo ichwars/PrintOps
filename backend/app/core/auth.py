@@ -792,9 +792,7 @@ async def _rehash_password_if_needed(db: AsyncSession, user: User, password: str
         user.password_hash = get_password_hash(password)
 
 
-def create_access_token(
-    data: dict, expires_delta: timedelta | None = None, *, orig_iat: float | None = None
-) -> str:
+def create_access_token(data: dict, expires_delta: timedelta | None = None, *, orig_iat: float | None = None) -> str:
     """Create a JWT access token with jti (revocation), iat (freshness) claims.
 
     orig_iat (#616) records the origin of the session chain: login-issued

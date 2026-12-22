@@ -5932,13 +5932,13 @@ PUBLIC_API_PREFIXES = [
 # Public media routes (loaded via <img>/<video>) are exempted from the JWT
 # check via segment-based route-table regexes (#612; utils.public_media_routes).
 _PUBLIC_MEDIA_ROUTE_REGEXES: tuple[re.Pattern[str], ...] | None = None
+
+
 def _public_media_route_regexes() -> tuple[re.Pattern[str], ...]:
-    """Lazily derive and cache the public media route matchers from app.routes."""
     global _PUBLIC_MEDIA_ROUTE_REGEXES
     if _PUBLIC_MEDIA_ROUTE_REGEXES is None:
         _PUBLIC_MEDIA_ROUTE_REGEXES = public_media_route_regexes(app.routes)
     return _PUBLIC_MEDIA_ROUTE_REGEXES
-
 
 
 _security_headers_logger = logging.getLogger("backend.app.main.security_headers")
