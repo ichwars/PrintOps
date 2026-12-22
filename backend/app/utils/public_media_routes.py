@@ -12,7 +12,9 @@ match.
 
 import logging
 import re
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterator, Sequence
+
+from starlette.routing import BaseRoute
 
 try:  # fastapi >= 0.163 wraps included routers lazily; this flattens them
     from fastapi.routing import iter_route_contexts
@@ -92,7 +94,7 @@ def template_contains_pattern_segments(template: str, pattern: str) -> bool:
     return False
 
 
-def iter_route_paths(routes: Iterable[object]) -> Iterator[str]:
+def iter_route_paths(routes: Sequence[BaseRoute]) -> Iterator[str]:
     """Yield the full request paths of a FastAPI route table.
 
     fastapi 0.163+ wraps included routers in ``_IncludedRouter`` objects that
@@ -112,7 +114,7 @@ def iter_route_paths(routes: Iterable[object]) -> Iterator[str]:
             yield path
 
 
-def public_media_route_regexes(routes: Iterable[object]) -> tuple[re.Pattern[str], ...]:
+def public_media_route_regexes(routes: Sequence[BaseRoute]) -> tuple[re.Pattern[str], ...]:
     """Derive the public media route matchers from a route table (#612).
 
     Walk the given routes and select every ``/api/`` route whose path template

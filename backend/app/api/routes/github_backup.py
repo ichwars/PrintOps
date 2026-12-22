@@ -222,7 +222,7 @@ async def save_config(
     )
     # update().values() and the constructor bypass the encrypting property
     # differently — route the token through the encrypted column explicitly.
-    token_enc = encrypt_secret(values.pop("access_token"))
+    token_enc = encrypt_secret(values.pop("access_token")) or ""
     config = await db.scalar(select(GitHubBackupConfig).limit(1))
 
     if config:

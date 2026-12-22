@@ -766,32 +766,6 @@ async def _rehash_password_if_needed(db: AsyncSession, user: User, password: str
         user.password_hash = get_password_hash(password)
 
 
-async def _rehash_password_if_needed(db: AsyncSession, user: User, password: str) -> None:
-    """Rehash-on-login (#601): upgrade a weak-round hash after a successful verify.
-
-    passlib records the work factor inside every hash, so
-    ``pwd_context.needs_update`` detects hashes minted with fewer rounds than
-    the currently configured ``password_hash_rounds``. The fresh hash is
-    written on the already-loaded ORM instance; the login route commits the
-    session shortly after (failure-counter reset), persisting it.
-    """
-    if pwd_context.needs_update(user.password_hash):
-        user.password_hash = get_password_hash(password)
-
-
-async def _rehash_password_if_needed(db: AsyncSession, user: User, password: str) -> None:
-    """Rehash-on-login (#601): upgrade a weak-round hash after a successful verify.
-
-    passlib records the work factor inside every hash, so
-    ``pwd_context.needs_update`` detects hashes minted with fewer rounds than
-    the currently configured ``password_hash_rounds``. The fresh hash is
-    written on the already-loaded ORM instance; the login route commits the
-    session shortly after (failure-counter reset), persisting it.
-    """
-    if pwd_context.needs_update(user.password_hash):
-        user.password_hash = get_password_hash(password)
-
-
 def create_access_token(data: dict, expires_delta: timedelta | None = None, *, orig_iat: float | None = None) -> str:
     """Create a JWT access token with jti (revocation), iat (freshness) claims.
 

@@ -4,7 +4,7 @@ import json
 from datetime import datetime
 
 from sqlalchemy import JSON, Boolean, Column, DateTime, ForeignKey, Integer, String, Text, false, true
-from sqlalchemy.orm import relationship
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.app.core.database import Base
 from backend.app.services.secret_fields import decrypt_notification_config, encrypt_notification_config
@@ -70,7 +70,7 @@ class NotificationProvider(Base):
     # masked by secret_fields.mask_notification_config) are encrypted at rest
     # with the fernet: prefix; legacy plaintext rows read back transparently.
     # Use the config property, not _config_enc.
-    _config_enc = Column("config", Text, nullable=False)
+    _config_enc: Mapped[str] = mapped_column("config", Text, nullable=False)
 
     on_app_message = Column(Boolean, nullable=False, default=False, server_default=false())
 

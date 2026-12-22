@@ -774,7 +774,7 @@ async def refresh_token(
     # refresh chain and is preserved (never bumped) across rotations, so a
     # token kept alive by refreshing still dies at the cap (admin sessions
     # included; legacy tokens fall back to their own iat as chain origin).
-    orig_iat = payload.get("orig_iat") or iat
+    orig_iat = payload.get("orig_iat") or iat or 0.0
     absolute_cap = timedelta(hours=settings.session_absolute_max_hours)
     if datetime.now(timezone.utc) - datetime.fromtimestamp(float(orig_iat), tz=timezone.utc) > absolute_cap:
         raise HTTPException(
