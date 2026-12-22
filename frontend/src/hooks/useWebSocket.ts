@@ -316,6 +316,11 @@ export function useWebSocket() {
       case 'archive_updated':
         debouncedInvalidate('archives');
         debouncedInvalidate('project');
+        debouncedInvalidate('archive-runs');
+        debouncedInvalidate('print-log');
+        if (typeof message.data?.status === 'string' && message.data.status !== 'printing') {
+          debouncedInvalidate('archiveStats');
+        }
         break;
 
       case 'pong':
@@ -445,6 +450,7 @@ export function useWebSocket() {
         break;
 
       case 'spoolbuddy_tag_write_failed':
+      case 'spoolbuddy_tag_link_failed':
         window.dispatchEvent(new CustomEvent('spoolbuddy-tag-write-failed', { detail: message }));
         break;
 
