@@ -1,7 +1,6 @@
 import asyncio
 import hashlib
 import logging
-import os
 import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Annotated
@@ -17,11 +16,13 @@ from sqlalchemy.orm import selectinload
 
 from backend.app.api.routes.settings import get_external_login_url
 from backend.app.core.auth import (
+    _TRUSTED_PROXY_IPS,
     ALGORITHM,
     SECRET_KEY,
     Permission,
     RequireAdminIfAuthEnabled,
     RequirePermissionIfAuthEnabled,
+    _cookie_secure,
     _is_token_fresh,
     _validate_api_key,
     authenticate_user,
@@ -124,14 +125,6 @@ def _api_key_to_user_response(api_key) -> UserResponse:
         permissions=sorted(ALL_PERMISSIONS),
         created_at=api_key.created_at.isoformat(),
     )
-
-
-# M-R9-A: Real client IP resolution for rate limiting behind reverse proxies.
-# Set TRUSTED_PROXY_IPS (comma-separated) to enable X-Forwarded-For trust.
-# Without this env var client.host is used directly (safe default).
-_TRUSTED_PROXY_IPS: frozenset[str] = frozenset(
-    ip.strip() for ip in os.environ.get("TRUSTED_PROXY_IPS", "").split(",") if ip.strip()
-)
 
 
 # #1589: read at call time, not import time, so tests can monkeypatch os.environ
@@ -583,7 +576,9 @@ async def login(raw_request: Request, request: LoginRequest, response: Response,
             # H-1: only transmit over HTTPS so the binding cookie can't be intercepted
             # on mixed-content deployments.  Falls back to False on plain HTTP so tests
             # and local development still work (the client wouldn't send it otherwise).
-            secure=raw_request.url.scheme == "https",
+            # #615: FORCE_SECURE_COOKIES (or a trusted X-Forwarded-Proto) forces it on
+            # for proxied deployments where the ASGI scheme is not authoritative.
+            secure=_cookie_secure(raw_request),
             samesite="lax",
             max_age=300,
             path="/api/v1/auth/2fa",

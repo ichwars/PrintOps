@@ -48,6 +48,7 @@ from backend.app.core.account_retirement import capture_account, require_current
 from backend.app.core.auth import (
     RequireAdminIfAuthEnabled,
     RequirePermissionIfAuthEnabled,
+    _cookie_secure,
     create_access_token,
     get_current_active_user,
     get_user_by_email,
@@ -2020,15 +2021,14 @@ async def oidc_exchange(
 
     two_fa_methods = await login_mfa_methods(db, user.id)
     if two_fa_methods:
-        # User has 2FA — issue a pre_auth_token bound to this browser session via
-        # an HttpOnly cookie (H-A: mirrors the cookie-binding done in auth.py:login).
+        # User has 2FA — issue a pre_auth_token bound via an HttpOnly cookie (H-A).
         challenge_id = secrets.token_urlsafe(32)
         pre_auth_token = await create_pre_auth_token(db, user, challenge_id=challenge_id, methods=two_fa_methods)
         response.set_cookie(
             key="2fa_challenge",
             value=challenge_id,
             httponly=True,
-            secure=raw_request.url.scheme == "https",
+            secure=_cookie_secure(raw_request),  # #615
             samesite="lax",
             max_age=300,
             path="/api/v1/auth/2fa",

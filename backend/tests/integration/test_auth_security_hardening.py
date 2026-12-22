@@ -99,3 +99,79 @@ class TestLoginLockoutDosMitigation:
         # The legitimate user from their own IP is NOT locked out (the fix).
         resp = await async_client.post(LOGIN_URL, json={"username": "dos_admin", "password": "Dos_pw1"})
         assert resp.status_code == 200, f"Victim locked out by third party: {resp.status_code}"
+
+
+class TestSecureCookieFlag:
+    """#615: the 2fa_challenge cookie must honour FORCE_SECURE_COOKIES."""
+
+    async def _login_requiring_2fa(self, async_client: AsyncClient, db_session, monkeypatch):
+        """Enable auth, give the admin TOTP, and return the login response."""
+        import pyotp
+
+        from backend.app.models.user_totp import UserTOTP
+
+        await async_client.post(
+            AUTH_SETUP_URL,
+            json={"auth_enabled": True, "admin_username": "secure_admin", "admin_password": "Secure_pw1"},
+        )
+        result = await db_session.execute(select(User).where(User.username == "secure_admin"))
+        user = result.scalar_one()
+        db_session.add(UserTOTP(user_id=user.id, secret=pyotp.random_base32(), is_enabled=True))
+        await db_session.commit()
+        return await async_client.post(LOGIN_URL, json={"username": "secure_admin", "password": "Secure_pw1"})
+
+    @staticmethod
+    def _cookie_is_secure(response) -> bool:
+        return "secure" in response.headers.get("set-cookie", "").lower()
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_default_http_transport_has_no_secure_flag(self, async_client, db_session, monkeypatch):
+        from backend.app.core.config import settings
+
+        monkeypatch.setattr(settings, "force_secure_cookies", False)
+        resp = await self._login_requiring_2fa(async_client, db_session, monkeypatch)
+        assert resp.status_code == 200
+        assert resp.json()["requires_2fa"] is True
+        assert not self._cookie_is_secure(resp), "plain-HTTP test transport must not set Secure"
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_force_secure_cookies_sets_secure_flag(self, async_client, db_session, monkeypatch):
+        from backend.app.core.config import settings
+
+        monkeypatch.setattr(settings, "force_secure_cookies", True)
+        resp = await self._login_requiring_2fa(async_client, db_session, monkeypatch)
+        assert resp.status_code == 200
+        assert self._cookie_is_secure(resp), "FORCE_SECURE_COOKIES must force the Secure flag"
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_forwarded_proto_honoured_only_for_trusted_proxy(self, async_client, db_session, monkeypatch):
+        from unittest.mock import patch as _patch
+
+        from backend.app.core import auth as auth_core
+        from backend.app.core.config import settings
+
+        monkeypatch.setattr(settings, "force_secure_cookies", False)
+        await self._login_requiring_2fa(async_client, db_session, monkeypatch)  # setup + warm-up
+
+        # Untrusted peer sends X-Forwarded-Proto — must be ignored.
+        with _patch.object(auth_core, "_TRUSTED_PROXY_IPS", frozenset({"10.5.5.5"})):
+            resp = await async_client.post(
+                LOGIN_URL,
+                json={"username": "secure_admin", "password": "Secure_pw1"},
+                headers={"X-Forwarded-Proto": "https"},
+            )
+        assert resp.status_code == 200
+        assert not self._cookie_is_secure(resp), "untrusted X-Forwarded-Proto must be ignored"
+
+        # Trusted proxy (the test transport peer 127.0.0.1) sends https — honoured.
+        with _patch.object(auth_core, "_TRUSTED_PROXY_IPS", frozenset({"127.0.0.1"})):
+            resp = await async_client.post(
+                LOGIN_URL,
+                json={"username": "secure_admin", "password": "Secure_pw1"},
+                headers={"X-Forwarded-Proto": "https"},
+            )
+        assert resp.status_code == 200
+        assert self._cookie_is_secure(resp), "trusted proxy X-Forwarded-Proto=https must set Secure"

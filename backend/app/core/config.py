@@ -203,6 +203,11 @@ class Settings(BaseSettings):
     # transparently re-hashed on the next successful login.
     password_hash_rounds: int = Field(default=600_000, ge=1)
 
+    # #615: set true on deployments behind a TLS-terminating proxy that does
+    # NOT pass proxy headers through — auth cookies then always carry the
+    # Secure flag even though the app itself only sees plain HTTP.
+    force_secure_cookies: bool = False
+
     class Config:
         env_file = ".env"
         env_file_encoding = "utf-8"

@@ -11,7 +11,7 @@ from typing import Annotated, NamedTuple
 import jwt
 from anyio import CapacityLimiter
 from anyio.to_thread import run_sync
-from fastapi import Depends, Header, HTTPException, status
+from fastapi import Depends, Header, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jwt.exceptions import PyJWTError as JWTError
 from passlib.context import CryptContext
@@ -516,6 +516,29 @@ def dummy_hash() -> str:
     rounds, mirroring the pattern in backend/app/api/routes/connected_apps.py.
     """
     return get_password_hash(secrets.token_urlsafe(32))
+
+
+# M-R9-A: proxies trusted to supply X-Forwarded-For / X-Forwarded-Proto
+# (comma-separated TRUSTED_PROXY_IPS env var; empty = trust nobody).
+_TRUSTED_PROXY_IPS: frozenset[str] = frozenset(
+    ip.strip() for ip in os.environ.get("TRUSTED_PROXY_IPS", "").split(",") if ip.strip()
+)
+
+
+def _cookie_secure(request: Request) -> bool:
+    """Secure flag for auth cookies (#615).
+
+    FORCE_SECURE_COOKIES forces Secure on for proxied deployments where the
+    ASGI scheme is not authoritative; X-Forwarded-Proto is honoured only when
+    the direct peer is a trusted proxy (TRUSTED_PROXY_IPS).
+    """
+    if settings.force_secure_cookies:
+        return True
+    if _TRUSTED_PROXY_IPS and request.client and request.client.host in _TRUSTED_PROXY_IPS:
+        proto = request.headers.get("X-Forwarded-Proto", "").split(",")[0].strip().lower()
+        if proto:
+            return proto == "https"
+    return request.url.scheme == "https"
 
 
 def _get_jwt_secret() -> str:
