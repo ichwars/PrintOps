@@ -49,7 +49,7 @@ jobs:
             build: "cp3{11,12,13,14,15}-macosx*"
             deployment: "11.0"
           - target: windows-amd64
-            runner: windows-latest
+            runner: windows-2022
             arch: AMD64
             build: "cp3{11,12,13,14,15}-win_amd64"
     env:
