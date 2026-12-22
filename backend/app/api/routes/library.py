@@ -106,14 +106,14 @@ from backend.app.services.slice_formats import (
     unsliceable_detail,
 )
 from backend.app.services.slice_output_check import imported_high_flow_profile, slicer_output_error
-from backend.app.services.slicer_3mf_convert import (
-    PROJECT_SETTINGS_INHERIT_KEYS,
-    sanitize_project_settings_sentinels as _sanitize_project_settings_sentinels,
+from backend.app.services.slicer_3mf_convert import PROJECT_SETTINGS_INHERIT_KEYS
+from backend.app.services.slicer_mixed_recipes import (
+    MixedRecipeError,
+    mixed_recipe_metadata,
+    prepare_mixed_recipe_slice,
+    verify_mixed_recipe_slice,
 )
-from backend.app.services.slicer_profile_patch import (
-    patch_process_support_settings as _patch_process_support_settings,
-    patch_requested_filament_profiles,
-)
+from backend.app.services.slicer_profile_patch import patch_requested_filament_profiles, prepare_3mf_slice
 from backend.app.services.slicer_support_interface import (
     SupportInterfaceSliceError,
     output_uses_support_interface,
@@ -144,6 +144,7 @@ from backend.app.utils.threemf_tools import (
     extract_project_filaments_from_3mf,
     extract_source_filament_slots,
     extract_support_filament_slots_from_3mf,
+    model_plate_names_and_objects,
     preview_metadata_from_3mf,
     slice_filament_is_used,
 )
@@ -2437,6 +2438,7 @@ async def get_library_file_plates(
             Permission.LIBRARY_READ_OWN,
         )
     ),
+    for_slice: bool = False,
 ):
     """Get available plates from a multi-plate 3MF library file.
 
@@ -2461,11 +2463,14 @@ async def get_library_file_plates(
     plates = []
     embedded_presets: dict[str, str | None] = {"printer": None, "process": None}
     preview_metadata = {}
+    recipe_metadata = {}
     try:
         with zipfile.ZipFile(file_path, "r") as zf:
             namelist = zf.namelist()
             embedded_presets = extract_embedded_presets_from_3mf(zf)
             preview_metadata = preview_metadata_from_3mf(zf)
+            if for_slice:
+                recipe_metadata = mixed_recipe_metadata(zf)
 
             # Find all plate gcode files to determine available plates
             gcode_files = [n for n in namelist if n.startswith("Metadata/plate_") and n.endswith(".gcode")]
@@ -2506,7 +2511,7 @@ async def get_library_file_plates(
                         plate_indices.append(index)
 
             if not plate_indices:
-                return {**summary, **preview_metadata}
+                return {**summary, **preview_metadata, **recipe_metadata}
 
             plate_indices.sort()
 
@@ -2517,41 +2522,7 @@ async def get_library_file_plates(
             if "Metadata/model_settings.config" in namelist:
                 try:
                     model_root = read_xml_member(zf, "Metadata/model_settings.config")
-                    for obj_elem in model_root.findall(".//object"):
-                        obj_id = obj_elem.get("id")
-                        if not obj_id:
-                            continue
-                        name_meta = obj_elem.find("metadata[@key='name']")
-                        obj_name = name_meta.get("value") if name_meta is not None else None
-                        if obj_name:
-                            object_names_by_id[obj_id] = obj_name
-
-                    for plate_elem in model_root.findall(".//plate"):
-                        plater_id = None
-                        plater_name = None
-                        for meta in plate_elem.findall("metadata"):
-                            key = meta.get("key")
-                            value = meta.get("value")
-                            if key == "plater_id" and value:
-                                try:
-                                    plater_id = int(value)
-                                except ValueError:
-                                    pass  # Ignore plate with non-numeric plater_id
-                            elif key == "plater_name" and value:
-                                plater_name = value.strip()
-                        if plater_id is not None and plater_name:
-                            plate_names[plater_id] = plater_name
-
-                        if plater_id is not None:
-                            for instance_elem in plate_elem.findall("model_instance"):
-                                for inst_meta in instance_elem.findall("metadata"):
-                                    if inst_meta.get("key") == "object_id":
-                                        obj_id = inst_meta.get("value")
-                                        if not obj_id:
-                                            continue
-                                        plate_object_ids.setdefault(plater_id, [])
-                                        if obj_id not in plate_object_ids[plater_id]:
-                                            plate_object_ids[plater_id].append(obj_id)
+                    plate_names, plate_object_ids, object_names_by_id = model_plate_names_and_objects(model_root)
                 except Exception:
                     pass  # model_settings.config is optional; skip if missing or malformed
 
@@ -2691,6 +2662,7 @@ async def get_library_file_plates(
         "embedded_printer": embedded_presets["printer"],
         "embedded_process": embedded_presets["process"],
         **preview_metadata,
+        **recipe_metadata,
     }
 
 
@@ -3118,6 +3090,16 @@ async def _run_slicer_with_fallback(
         raise HTTPException(status_code=400, detail="Embedded settings can only be used with 3MF files")
     embedded_mode = bool(request.use_embedded_settings and is_3mf)
     preferred = (await get_setting(db, "preferred_slicer")) or "bambu_studio"
+    expected_recipes = None
+    if request.mixed_recipe_edits is not None:
+        if not embedded_mode or not request.export_3mf or preferred != "bambu_studio":
+            raise HTTPException(400, "Mixing recipes require a 3MF export using the embedded profiles in Bambu Studio.")
+        try:
+            model_bytes, expected_recipes = await asyncio.to_thread(
+                prepare_mixed_recipe_slice, model_bytes, request.mixed_recipe_edits
+            )
+        except MixedRecipeError as exc:
+            raise HTTPException(400, str(exc)) from exc
     if not embedded_mode and preferred == "bambu_studio" and request.bed_type in ORCA_ONLY_BED_TYPES:
         raise HTTPException(400, f"{request.bed_type} requires OrcaSlicer. Select a Bambu Studio build plate.")
     user: User | None = None
@@ -3154,29 +3136,11 @@ async def _run_slicer_with_fallback(
     high_flow = preferred == "orcaslicer" and imported_high_flow_profile(request.printer_preset, presets.get("printer"))
     api_url = await require_slicer_api_url(db, preferred)
 
-    # Keep plate definitions and embedded defaults in the source 3MF. Stripping
-    # model_settings, project_settings or slice_info can make the CLI exit without
-    # a result and trigger a fallback to the wrong printer. --load-settings
-    # overrides the selected profiles while retaining the rest of the model.
     primary_bytes = model_bytes
     if is_3mf:
-        # Strip known inherit/active-filament index markers from
-        # Metadata/project_settings.config so the CLI's StaticPrintConfig
-        # range validator accepts the file (#1201). Surgical — keeps the
-        # config present, just removes the offending keys; the supplied
-        # --load-settings (and the fallback's embedded values for keys we
-        # didn't touch) still drive the slice.
-        primary_bytes = _sanitize_project_settings_sentinels(primary_bytes)
-
-        # #1881: preserve the source 3MF's support configuration on top of
-        # the picked process preset. Bambu's shipped process presets set
-        # `enable_support: 0` by default (supports are a per-print, not
-        # per-quality, decision); `--load-settings` is authoritative so
-        # without patching, the source's `enable_support: 1` + support-slot
-        # assignments get discarded and the slice comes out single-material
-        # with a PVA slot loaded but never used.
-        if not embedded_mode:
-            presets["process"] = _patch_process_support_settings(presets["process"], primary_bytes)
+        primary_bytes, process_profile = prepare_3mf_slice(model_bytes, presets.get("process"))
+        if process_profile is not None:
+            presets["process"] = process_profile
 
     # #1493: cross-nozzle-class re-slice (single <-> dual). Without
     # intervention the slicer rejects with either "G-code in unprintable
@@ -3442,6 +3406,11 @@ async def _run_slicer_with_fallback(
         await service.close()
 
     _raise_for_unsafe_slicer_output(result.content, request, used_embedded_settings, require_high_flow=high_flow)
+    if expected_recipes is not None:
+        try:
+            await asyncio.to_thread(verify_mixed_recipe_slice, result.content, expected_recipes)
+        except MixedRecipeError as exc:
+            raise HTTPException(422, str(exc)) from exc
     if (
         request.add_support_interface_filament
         and request.export_3mf

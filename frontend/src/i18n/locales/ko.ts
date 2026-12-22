@@ -7205,6 +7205,17 @@ export default {
     },
   },
   slice: {
+    mixedRecipes: {
+      title: "혼합 레시피",
+      hint: "Bambu Studio의 서버 슬라이싱은 내장 프로필을 사용합니다. 수정한 비율은 새 3MF에 저장됩니다.",
+      recipe: "혼합 슬롯 {{slot}}",
+      component: "필라멘트 슬롯 {{slot}} (%)",
+      start: "슬롯 {{slot}}의 시작 비율 (%)",
+      end: "슬롯 {{slot}}의 끝 비율 (%)",
+      invalidGradient: "시작과 끝에 각각 0~100% 값을 입력하세요.",
+      invalidShares: "각 비율은 0보다 커야 하며 합계는 100%여야 합니다.",
+      unreadable: "프로젝트의 혼합 레시피를 읽을 수 없습니다.",
+    },
     addSupportInterfaceFilament: '서포트 접촉면용 필라멘트 추가',
     supportInterfaceFilament: '서포트 접촉면용 필라멘트 (슬롯 2)',
     searchPresets: "프로필 검색",

@@ -7401,6 +7401,17 @@ export default {
 
   // Slice (slicer-API integration via SliceModal)
   slice: {
+    mixedRecipes: {
+      title: "混合配方",
+      hint: "伺服器使用 Bambu Studio 和內嵌設定進行切片。修改後的比例會儲存於新的 3MF 檔案。",
+      recipe: "混合槽位 {{slot}}",
+      component: "線材槽位 {{slot}} (%)",
+      start: "槽位 {{slot}} 的起始比例 (%)",
+      end: "槽位 {{slot}} 的結束比例 (%)",
+      invalidGradient: "請輸入介於 0 與 100% 之間的起始和結束比例。",
+      invalidShares: "各項比例都必須大於零，總和必須為 100%。",
+      unreadable: "無法讀取此專案中的混合配方。",
+    },
     addSupportInterfaceFilament: '新增支撐接觸面線材',
     supportInterfaceFilament: '支撐接觸面線材（槽位 2）',
     searchPresets: "搜尋設定檔",

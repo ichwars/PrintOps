@@ -880,6 +880,52 @@ def extract_print_time_from_3mf(file_path: Path, plate_id: int | None = None) ->
     return None
 
 
+def model_plate_names_and_objects(
+    root: XmlElement,
+) -> tuple[dict[int, str], dict[int, list[str]], dict[str, str]]:
+    """Read custom plate names and assignments to named objects."""
+    plate_names: dict[int, str] = {}
+    plate_object_ids: dict[int, list[str]] = {}
+    object_names_by_id: dict[str, str] = {}
+    # Build object ID -> name map
+    for obj_elem in root.findall(".//object"):
+        obj_id = obj_elem.get("id")
+        if not obj_id:
+            continue
+        name_meta = obj_elem.find("metadata[@key='name']")
+        obj_name = name_meta.get("value") if name_meta is not None else None
+        if obj_name:
+            object_names_by_id[obj_id] = obj_name
+
+    for plate_elem in root.findall(".//plate"):
+        plater_id = None
+        plater_name = None
+        for meta in plate_elem.findall("metadata"):
+            key = meta.get("key")
+            value = meta.get("value")
+            if key == "plater_id" and value:
+                try:
+                    plater_id = int(value)
+                except ValueError:
+                    pass  # Skip plate with non-numeric plater_id
+            elif key == "plater_name" and value:
+                plater_name = value.strip()
+        if plater_id is not None and plater_name:
+            plate_names[plater_id] = plater_name
+
+        if plater_id is not None:
+            for instance_elem in plate_elem.findall("model_instance"):
+                for inst_meta in instance_elem.findall("metadata"):
+                    if inst_meta.get("key") == "object_id":
+                        obj_id = inst_meta.get("value")
+                        if not obj_id:
+                            continue
+                        plate_object_ids.setdefault(plater_id, [])
+                        if obj_id not in plate_object_ids[plater_id]:
+                            plate_object_ids[plater_id].append(obj_id)
+    return plate_names, plate_object_ids, object_names_by_id
+
+
 def _model_settings_bed_type(zf: zipfile.ZipFile, plate_id: int) -> str | None:
     member = "Metadata/model_settings.config"
     if member not in zf.namelist():

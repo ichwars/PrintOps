@@ -7422,6 +7422,17 @@ export default {
 
   // Slice (slicer-API integration via SliceModal)
   slice: {
+    mixedRecipes: {
+      title: "Recetas de mezcla",
+      hint: "El laminado en el servidor con Bambu Studio usa los perfiles integrados. Las proporciones editadas se guardan en un nuevo 3MF.",
+      recipe: "Ranura de mezcla {{slot}}",
+      component: "Ranura de filamento {{slot}} (%)",
+      start: "Proporción inicial de la ranura {{slot}} (%)",
+      end: "Proporción final de la ranura {{slot}} (%)",
+      invalidGradient: "Introduce un valor de 0 a 100 % para cada extremo.",
+      invalidShares: "Cada proporción debe ser mayor que cero y la suma debe ser del 100 %.",
+      unreadable: "No se pudieron leer las recetas de mezcla del proyecto.",
+    },
     addSupportInterfaceFilament: 'Añadir filamento para la interfaz de soporte',
     supportInterfaceFilament: 'Filamento de interfaz de soporte (ranura 2)',
     searchPresets: "Buscar perfiles",

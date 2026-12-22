@@ -7450,6 +7450,17 @@ export default {
 
   // Slice (slicer-API integration via SliceModal)
   slice: {
+    mixedRecipes: {
+      title: "Mischrezepte",
+      hint: "Der serverseitige Schnitt in Bambu Studio verwendet die eingebetteten Profile. Die geänderten Anteile werden in einer neuen 3MF gespeichert.",
+      recipe: "Mischslot {{slot}}",
+      component: "Filamentslot {{slot}} (%)",
+      start: "Startanteil von Slot {{slot}} (%)",
+      end: "Endanteil von Slot {{slot}} (%)",
+      invalidGradient: "Gib für Start und Ende Werte zwischen 0 und 100 % ein.",
+      invalidShares: "Jeder Anteil muss größer als 0 sein. Zusammen müssen die Anteile 100 % ergeben.",
+      unreadable: "Die Mischrezepte dieses Projekts konnten nicht gelesen werden.",
+    },
     addSupportInterfaceFilament: 'Filament für die Stützschnittstelle hinzufügen',
     supportInterfaceFilament: 'Filament für die Stützschnittstelle (Slot 2)',
     searchPresets: "Profile durchsuchen",
