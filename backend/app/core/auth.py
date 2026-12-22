@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import functools
 import logging
 import os
 import secrets
@@ -41,6 +42,7 @@ from backend.app.core.auth_websocket import (
     create_websocket_token as create_websocket_token,
     verify_websocket_token as verify_websocket_token,
 )
+from backend.app.core.config import settings
 from backend.app.core.database import DB_SESSION
 from backend.app.core.permissions import Permission
 from backend.app.models.api_key import APIKey
@@ -491,7 +493,29 @@ def require_energy_cost_update():
 # Password hashing
 # Use pbkdf2_sha256 instead of bcrypt to avoid 72-byte limit and passlib initialization issues
 # pbkdf2_sha256 is a secure password hashing algorithm without bcrypt's limitations
-pwd_context = CryptContext(schemes=["pbkdf2_sha256"], deprecated="auto")
+#
+# #601: explicit work factor — passlib's built-in default (~29k rounds) is far
+# below the OWASP recommendation of 600k for PBKDF2-HMAC-SHA256. The value is
+# configurable via the PASSWORD_HASH_ROUNDS setting (see config.py) so the test
+# suite can run cheaply; hashes minted with weaker rounds are upgraded
+# transparently on the next successful login (_rehash_password_if_needed).
+pwd_context = CryptContext(
+    schemes=["pbkdf2_sha256"],
+    deprecated="auto",
+    pbkdf2_sha256__rounds=max(1, settings.password_hash_rounds),
+)
+
+
+@functools.cache
+def dummy_hash() -> str:
+    """Cached PBKDF2 hash of random material for timing-equal failure paths.
+
+    Used by login's unknown-username branch (#614) and shared with the
+    connected-apps client-secret check so failed verifications burn the same
+    PBKDF2 cost as real ones. Created once per process with the configured
+    rounds, mirroring the pattern in backend/app/api/routes/connected_apps.py.
+    """
+    return get_password_hash(secrets.token_urlsafe(32))
 
 
 def _get_jwt_secret() -> str:
@@ -706,6 +730,45 @@ def get_password_hash(password: str) -> str:
     return pwd_context.hash(password)
 
 
+async def _rehash_password_if_needed(db: AsyncSession, user: User, password: str) -> None:
+    """Rehash-on-login (#601): upgrade a weak-round hash after a successful verify.
+
+    passlib records the work factor inside every hash, so
+    ``pwd_context.needs_update`` detects hashes minted with fewer rounds than
+    the currently configured ``password_hash_rounds``. The fresh hash is
+    written on the already-loaded ORM instance; the login route commits the
+    session shortly after (failure-counter reset), persisting it.
+    """
+    if pwd_context.needs_update(user.password_hash):
+        user.password_hash = get_password_hash(password)
+
+
+async def _rehash_password_if_needed(db: AsyncSession, user: User, password: str) -> None:
+    """Rehash-on-login (#601): upgrade a weak-round hash after a successful verify.
+
+    passlib records the work factor inside every hash, so
+    ``pwd_context.needs_update`` detects hashes minted with fewer rounds than
+    the currently configured ``password_hash_rounds``. The fresh hash is
+    written on the already-loaded ORM instance; the login route commits the
+    session shortly after (failure-counter reset), persisting it.
+    """
+    if pwd_context.needs_update(user.password_hash):
+        user.password_hash = get_password_hash(password)
+
+
+async def _rehash_password_if_needed(db: AsyncSession, user: User, password: str) -> None:
+    """Rehash-on-login (#601): upgrade a weak-round hash after a successful verify.
+
+    passlib records the work factor inside every hash, so
+    ``pwd_context.needs_update`` detects hashes minted with fewer rounds than
+    the currently configured ``password_hash_rounds``. The fresh hash is
+    written on the already-loaded ORM instance; the login route commits the
+    session shortly after (failure-counter reset), persisting it.
+    """
+    if pwd_context.needs_update(user.password_hash):
+        user.password_hash = get_password_hash(password)
+
+
 def create_access_token(data: dict, expires_delta: timedelta | None = None) -> str:
     """Create a JWT access token with jti (revocation) and iat (freshness) claims."""
     to_encode = data.copy()
@@ -812,6 +875,9 @@ async def authenticate_user(db: AsyncSession, username: str, password: str) -> U
         return None  # LDAP/OIDC users must authenticate via their provider
     if not user.password_hash or not verify_password(password, user.password_hash):
         return None
+    # #601: hash was strong enough to verify — upgrade it if the stored work
+    # factor is below the configured rounds (rehash-on-login).
+    await _rehash_password_if_needed(db, user, password)
     if not user.is_active:
         return None
     return user
@@ -830,6 +896,9 @@ async def authenticate_user_by_email(db: AsyncSession, email: str, password: str
         return None  # LDAP/OIDC users must authenticate via their provider
     if not user.password_hash or not verify_password(password, user.password_hash):
         return None
+    # #601: hash was strong enough to verify — upgrade it if the stored work
+    # factor is below the configured rounds (rehash-on-login).
+    await _rehash_password_if_needed(db, user, password)
     if not user.is_active:
         return None
     return user

@@ -33,7 +33,6 @@ import pyotp
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query, Request, Response, status
 from fastapi.responses import RedirectResponse
 from jwt import PyJWKClient
-from passlib.context import CryptContext
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload, undefer
@@ -54,6 +53,7 @@ from backend.app.core.auth import (
     get_user_by_email,
     get_user_by_username,
     is_auth_enabled,
+    pwd_context,
     resolve_session_max_minutes,
     verify_password,
 )
@@ -177,9 +177,8 @@ def _as_utc(dt: datetime) -> datetime:
     return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
 
 
-# Passlib context (same scheme as auth.py)
-pwd_context = CryptContext(schemes=["pbkdf2_sha256"], deprecated="auto")
-
+# Passlib context shared with core.auth (#601): one configured work factor
+# (PASSWORD_HASH_ROUNDS) governs password, email-OTP and backup-code hashes.
 # TTL / rate-limit constants
 MAX_2FA_ATTEMPTS = 5
 MAX_LOGIN_ATTEMPTS = 10
