@@ -7401,6 +7401,17 @@ export default {
 
   // Slice (slicer-API integration via SliceModal)
   slice: {
+    mixedRecipes: {
+      title: "Ricette di miscelazione",
+      hint: "Lo slicing sul server con Bambu Studio usa i profili incorporati. Le percentuali modificate vengono salvate in un nuovo 3MF.",
+      recipe: "Slot miscela {{slot}}",
+      component: "Slot filamento {{slot}} (%)",
+      start: "Percentuale iniziale dello slot {{slot}} (%)",
+      end: "Percentuale finale dello slot {{slot}} (%)",
+      invalidGradient: "Inserisci un valore tra 0 e 100% per ogni estremo.",
+      invalidShares: "Ogni percentuale deve essere maggiore di zero e il totale deve essere 100%.",
+      unreadable: "Impossibile leggere le ricette di miscelazione del progetto.",
+    },
     addSupportInterfaceFilament: 'Aggiungi filamento per l’interfaccia di supporto',
     supportInterfaceFilament: 'Filamento per l’interfaccia di supporto (slot 2)',
     searchPresets: "Cerca profili",

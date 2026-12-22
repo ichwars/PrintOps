@@ -7402,6 +7402,17 @@ export default {
 
   // Slice (slicer-API integration via SliceModal)
   slice: {
+    mixedRecipes: {
+      title: "Recettes de mélange",
+      hint: "Le tranchage sur le serveur avec Bambu Studio utilise les profils intégrés. Les proportions modifiées sont enregistrées dans un nouveau 3MF.",
+      recipe: "Emplacement de mélange {{slot}}",
+      component: "Emplacement du filament {{slot}} (%)",
+      start: "Proportion initiale de l’emplacement {{slot}} (%)",
+      end: "Proportion finale de l’emplacement {{slot}} (%)",
+      invalidGradient: "Saisissez une valeur de 0 à 100 % pour chaque extrémité.",
+      invalidShares: "Chaque proportion doit être positive et leur somme doit atteindre 100 %.",
+      unreadable: "Les recettes de mélange du projet n’ont pas pu être lues.",
+    },
     addSupportInterfaceFilament: 'Ajouter un filament pour l’interface de support',
     supportInterfaceFilament: 'Filament d’interface de support (emplacement 2)',
     searchPresets: "Rechercher des profils",

@@ -7413,6 +7413,17 @@ export default {
 
   // Slice (slicer-API integration via SliceModal)
   slice: {
+    mixedRecipes: {
+      title: "混合レシピ",
+      hint: "Bambu Studio でのサーバー側スライスでは、埋め込みプロファイルを使用します。変更した混合比率は新しい 3MF に保存されます。",
+      recipe: "混合スロット {{slot}}",
+      component: "フィラメントスロット {{slot}} (%)",
+      start: "スロット {{slot}} の開始比率 (%)",
+      end: "スロット {{slot}} の終了比率 (%)",
+      invalidGradient: "開始と終了には 0～100% の値を入力してください。",
+      invalidShares: "各比率は 0 より大きく、合計は 100% である必要があります。",
+      unreadable: "プロジェクトの混合レシピを読み取れませんでした。",
+    },
     addSupportInterfaceFilament: 'サポート接触面用のフィラメントを追加',
     supportInterfaceFilament: 'サポート接触面用フィラメント（スロット2）',
     searchPresets: "プロファイルを検索",

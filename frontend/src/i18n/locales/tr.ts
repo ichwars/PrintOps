@@ -7402,6 +7402,17 @@ export default {
 
   // Dilimle (SliceModal ile slicer-API entegrasyonu)
   slice: {
+    mixedRecipes: {
+      title: "Karışım tarifleri",
+      hint: "Bambu Studio ile sunucuda dilimleme, gömülü profilleri kullanır. Düzenlenen oranlar yeni bir 3MF dosyasına kaydedilir.",
+      recipe: "Karışım yuvası {{slot}}",
+      component: "Filament yuvası {{slot}} (%)",
+      start: "{{slot}} yuvasının başlangıç oranı (%)",
+      end: "{{slot}} yuvasının bitiş oranı (%)",
+      invalidGradient: "Her uç için %0 ile %100 arasında bir değer girin.",
+      invalidShares: "Her oran sıfırdan büyük olmalı ve toplam %100 olmalıdır.",
+      unreadable: "Bu projenin karışım tarifleri okunamadı.",
+    },
     addSupportInterfaceFilament: 'Destek arayüzü için filament ekle',
     supportInterfaceFilament: 'Destek arayüzü filamenti (yuva 2)',
     searchPresets: "Profilleri ara",

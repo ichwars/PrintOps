@@ -7484,6 +7484,17 @@ export default {
 
   // Slice (slicer-API integration via SliceModal)
   slice: {
+    mixedRecipes: {
+      title: "Mixing recipes",
+      hint: "Server-side slicing in Bambu Studio uses the embedded profiles. Edited shares are saved in a new 3MF.",
+      recipe: "Mix slot {{slot}}",
+      component: "Filament slot {{slot}} (%)",
+      start: "Starting share of slot {{slot}} (%)",
+      end: "Ending share of slot {{slot}} (%)",
+      invalidGradient: "Enter a value between 0 and 100% for each endpoint.",
+      invalidShares: "Each share must be greater than zero and the total must be 100%.",
+      unreadable: "The mixing recipes in this project could not be read.",
+    },
     addSupportInterfaceFilament: 'Add filament for the support interface',
     supportInterfaceFilament: 'Support interface filament (slot 2)',
     searchPresets: "Search profiles",

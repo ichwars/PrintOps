@@ -7401,6 +7401,17 @@ export default {
 
   // Slice (slicer-API integration via SliceModal)
   slice: {
+    mixedRecipes: {
+      title: "Receitas de mistura",
+      hint: "O fatiamento no servidor com o Bambu Studio usa os perfis incorporados. As proporções editadas são salvas em um novo 3MF.",
+      recipe: "Slot de mistura {{slot}}",
+      component: "Slot de filamento {{slot}} (%)",
+      start: "Proporção inicial do slot {{slot}} (%)",
+      end: "Proporção final do slot {{slot}} (%)",
+      invalidGradient: "Digite um valor entre 0 e 100% para cada extremo.",
+      invalidShares: "Cada proporção deve ser maior que zero e o total deve ser 100%.",
+      unreadable: "Não foi possível ler as receitas de mistura do projeto.",
+    },
     addSupportInterfaceFilament: 'Adicionar filamento para a interface de suporte',
     supportInterfaceFilament: 'Filamento da interface de suporte (slot 2)',
     searchPresets: "Buscar perfis",

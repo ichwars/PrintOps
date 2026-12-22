@@ -7486,6 +7486,17 @@ export default {
 
   // Slice (slicer-API integration via SliceModal)
   slice: {
+    mixedRecipes: {
+      title: "Mengrecepten",
+      hint: "Slicen op de server met Bambu Studio gebruikt de ingebedde profielen. De gewijzigde verhoudingen worden opgeslagen in een nieuw 3MF-bestand.",
+      recipe: "Mengslot {{slot}}",
+      component: "Filamentslot {{slot}} (%)",
+      start: "Beginaandeel van slot {{slot}} (%)",
+      end: "Eindaandeel van slot {{slot}} (%)",
+      invalidGradient: "Voer voor elk eindpunt een waarde tussen 0 en 100% in.",
+      invalidShares: "Elk aandeel moet groter zijn dan nul en samen moeten ze 100% zijn.",
+      unreadable: "De mengrecepten van dit project konden niet worden gelezen.",
+    },
     addSupportInterfaceFilament: 'Filament voor het steuncontactvlak toevoegen',
     supportInterfaceFilament: 'Filament voor het steuncontactvlak (slot 2)',
     searchPresets: "Profielen zoeken",
