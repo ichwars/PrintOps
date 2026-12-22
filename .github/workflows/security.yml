@@ -75,10 +75,11 @@ jobs:
         run: pip install bandit[sarif]
 
       - name: Run Bandit
+        # Gating: medium+ findings fail the build (no `|| true`).
         run: |
           # Test fixtures intentionally use temporary paths and other patterns
           # that are irrelevant to the security posture of production code.
-          bandit -r backend/ -x backend/tests/ -f sarif -o bandit-results.sarif --severity-level medium || true
+          bandit -r backend/ -x backend/tests/ -f sarif -o bandit-results.sarif --severity-level medium
 
       - name: Upload Bandit results to GitHub Security
         uses: github/codeql-action/upload-sarif@v4
@@ -102,12 +103,17 @@ jobs:
         run: docker build -t printops:security-scan .
 
       - name: Run Trivy vulnerability scanner
-        uses: aquasecurity/trivy-action@v0.36.0
+        # aquasecurity/trivy-action v0.36.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
         with:
           image-ref: 'printops:security-scan'
           format: 'sarif'
           output: 'trivy-results.sarif'
-          severity: 'CRITICAL,HIGH,MEDIUM'
+          # Gating: HIGH/CRITICAL findings fail the build. MEDIUM findings
+          # stay visible via the local full scans (test_security.sh) and
+          # explicit runs, but no longer gate.
+          severity: 'CRITICAL,HIGH'
+          exit-code: '1'
           # GitHub code scanning should remain an actionable queue. Debian
           # vulnerabilities without an upstream fix remain visible in Trivy's
           # database and explicit full scans, but cannot be resolved here.
@@ -123,13 +129,16 @@ jobs:
           category: trivy
 
       - name: Run Trivy for Dockerfile/IaC
-        uses: aquasecurity/trivy-action@v0.36.0
+        # aquasecurity/trivy-action v0.36.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
         with:
           scan-type: 'config'
           scan-ref: '.'
           format: 'sarif'
           output: 'trivy-config-results.sarif'
-          severity: 'CRITICAL,HIGH,MEDIUM'
+          # Gating: HIGH/CRITICAL misconfigurations fail the build.
+          severity: 'CRITICAL,HIGH'
+          exit-code: '1'
           trivyignores: '.trivyignore.yaml'
           version: 'v0.74.0'
 
