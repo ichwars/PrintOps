@@ -2500,16 +2500,6 @@
                 }
             }
         ],
-        "./backend/app/core/text_normalization.py": [
-            {
-                "code": "reportMissingImports",
-                "range": {
-                    "startColumn": 11,
-                    "endColumn": 23,
-                    "lineCount": 1
-                }
-            }
-        ],
         "./backend/app/main.py": [
             {
                 "code": "reportAttributeAccessIssue",

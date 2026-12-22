@@ -17,7 +17,7 @@ from backend.app.schemas.procurement import (
     WarehousePurchaseOrderReceiptRead,
     WarehouseShoppingItemRead,
 )
-from backend.app.services import procurement, small_parts
+from backend.app.services import procurement, small_parts, warehouse_demand
 from backend.app.services.warehouse_articles import (
     MAX_QUANTITY,
     WarehouseError,
@@ -28,18 +28,9 @@ from backend.app.services.warehouse_number_sequence import reserve_number
 PURCHASE_ORDER_REFERENCE = "warehouse_purchase_order"
 
 
-def read_item(item: WarehouseShoppingListItem) -> WarehouseShoppingItemRead:
-    assert item.small_part_id is not None
-    return WarehouseShoppingItemRead(
-        id=item.id,
-        resource_kind="material",
-        resource_id=item.small_part_id,
-        sku=item.sku,
-        name=item.name,
-        quantity=item.quantity,
-        unit_code=item.unit_code,
-        unit_label=item.unit_label,
-    )
+async def read_item(db: AsyncSession, item: WarehouseShoppingListItem) -> WarehouseShoppingItemRead:
+    """Read a shopping list item together with its handed-off demand origins."""
+    return await warehouse_demand.read_item(db, item)
 
 
 async def add_item(db: AsyncSession, material_id: int) -> WarehouseShoppingListItem:
@@ -110,6 +101,7 @@ async def create_purchase_order(db: AsyncSession, item_id: int) -> WarehousePurc
         quantity=item.quantity,
         unit_code=item.unit_code,
         unit_label=item.unit_label,
+        origin_label=await warehouse_demand.origin_label(db, item.id),
     )
     db.add(order)
     await db.flush()

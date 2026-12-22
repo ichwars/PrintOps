@@ -1731,6 +1731,20 @@ export default {
         "offersNotReady": "Procurement sources are not fully loaded yet.",
         "saveOffersFailed": "Procurement sources could not be saved."
       },
+      "materialDemand": {
+        "title": "Besoin matériel",
+        "originOffer": "Offre",
+        "originOrder": "Commande",
+        "position": "Poste",
+        "required": "Besoin",
+        "covered": "Couvert",
+        "shortage": "Manque",
+        "handoff": "Ajouter le manque à la liste d'achat",
+        "handoffSuccess": "Le manque a été ajouté à la liste d'achat.",
+        "openShoppingList": "Ouvrir la liste d'achat",
+        "noShortage": "Aucun manque transférable.",
+        "loadError": "Le besoin matériel n'a pas pu être chargé."
+      },
       "warehouseReorder": {
         "preparePurchaseOrder": "Créer un brouillon de commande",
         "purchaseOrders": "Commandes fournisseurs",

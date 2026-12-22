@@ -78,6 +78,7 @@ async def test_only_material_can_be_added_and_uses_its_own_minimum(async_client,
         "quantity": "2.250001",
         "unit_code": "MTR",
         "unit_label": "Metre",
+        "demands": [],
     }
     assert (await async_client.get(SHOPPING_LIST)).json() == [result.json()]
 

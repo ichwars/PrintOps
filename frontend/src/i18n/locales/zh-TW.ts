@@ -1731,6 +1731,20 @@ export default {
         "offersNotReady": "Procurement sources are not fully loaded yet.",
         "saveOffersFailed": "Procurement sources could not be saved."
       },
+      "materialDemand": {
+        "title": "材料需求",
+        "originOffer": "報價",
+        "originOrder": "訂單",
+        "position": "品項",
+        "required": "需求",
+        "covered": "已覆蓋",
+        "shortage": "缺口",
+        "handoff": "將缺口加入採購清單",
+        "handoffSuccess": "缺口已加入採購清單。",
+        "openShoppingList": "開啟採購清單",
+        "noShortage": "沒有可轉移的缺口。",
+        "loadError": "無法載入材料需求。"
+      },
       "warehouseReorder": {
         "preparePurchaseOrder": "建立採購訂單草稿",
         "purchaseOrders": "採購訂單",
