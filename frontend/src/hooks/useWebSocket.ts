@@ -445,6 +445,7 @@ export function useWebSocket() {
         break;
 
       case 'spoolbuddy_tag_write_failed':
+      case 'spoolbuddy_tag_link_failed':
         window.dispatchEvent(new CustomEvent('spoolbuddy-tag-write-failed', { detail: message }));
         break;
 
