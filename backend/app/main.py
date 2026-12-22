@@ -5866,12 +5866,23 @@ async def lifespan(app: FastAPI):
     await engine.dispose()
 
 
+# Interactive API docs (Swagger UI, ReDoc, raw OpenAPI schema) are served by
+# FastAPI without authentication and enumerate the complete API surface
+# (#607). They remain available for development (DEBUG=true) and are
+# disabled otherwise — the backend default is production (debug=False).
+API_DOCS_URL: str | None = "/docs" if app_settings.debug else None
+API_REDOC_URL: str | None = "/redoc" if app_settings.debug else None
+API_OPENAPI_URL: str | None = "/openapi.json" if app_settings.debug else None
+
 app = FastAPI(
     title=app_settings.app_name,
     description="Operate and manage local 3D printing workflows",
     version=APP_VERSION,
     lifespan=lifespan,
     exception_handlers={RequestValidationError: request_validation_error},
+    docs_url=API_DOCS_URL,
+    redoc_url=API_REDOC_URL,
+    openapi_url=API_OPENAPI_URL,
 )
 
 app.add_middleware(RefusedHeaderResponseMask)  # Keep masking inside the response-streaming middleware.
@@ -6071,10 +6082,13 @@ async def security_headers_middleware(request, call_next):
             "base-uri 'self'; "
             "frame-src 'self' http: https:; " + _frame_ancestors("'self'")
         )
-    elif request.url.path in ("/docs", "/redoc", "/docs/oauth2-redirect"):
+    elif API_DOCS_URL is not None and request.url.path in ("/docs", "/redoc", "/docs/oauth2-redirect"):
         # FastAPI's built-in Swagger UI / ReDoc pages load assets from
         # cdn.jsdelivr.net and bootstrap with an inline <script>, so the
-        # default CSP would render a blank page.
+        # default CSP would render a blank page. Docs are only registered
+        # when DEBUG=true (API_DOCS_URL is None in production), so this
+        # branch is dead in production and must not special-case the
+        # (then non-existent) /docs and /redoc paths (#607).
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; "
             "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "

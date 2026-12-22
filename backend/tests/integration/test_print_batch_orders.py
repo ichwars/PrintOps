@@ -10,7 +10,10 @@ from datetime import datetime
 from unittest.mock import AsyncMock, Mock
 
 import pytest
+from fastapi.openapi.utils import get_openapi
 from httpx import AsyncClient
+
+from backend.app.main import app
 
 
 @pytest.fixture
@@ -115,7 +118,10 @@ class TestBatchCancellation:
         assert unchanged["pending_count"] == 1
 
     async def test_batch_status_is_read_only_in_openapi(self, async_client):
-        schemas = (await async_client.get("/openapi.json")).json()["components"]["schemas"]
+        # /openapi.json is disabled in production (#607) — derive the schema
+        # the same way the endpoint would (FastAPI's get_openapi).
+        schema = get_openapi(title=app.title, version=app.version, routes=app.routes)
+        schemas = schema["components"]["schemas"]
         assert "status" not in schemas["PrintBatchUpdate"]["properties"]
         assert "status" in schemas["PrintBatchResponse"]["properties"]
 
