@@ -149,15 +149,15 @@ jobs:
           # secrets.token_urlsafe(64) (~86 chars of entropy) for auto-generated secrets and
           # rejects file-loaded secrets shorter than 32 chars at :177. Keep ignored permanently.
           # CVE-2026-4539 has no patched Pygments release yet.
-          pip-audit --desc on --format json --output pip-audit-results.json \
+          status=0
+          python -m tools.audit_python_dependencies --output pip-audit-results.json \
             --ignore-vuln CVE-2026-4539 \
-            --ignore-vuln CVE-2025-45768 \
-            || echo "vulnerabilities_found=true" >> $GITHUB_OUTPUT
-          python tools/check_security_audit.py pip pip-audit-results.json --validate-only
-          pip-audit --desc on \
-            --ignore-vuln CVE-2026-4539 \
-            --ignore-vuln CVE-2025-45768 \
-            || true
+            --ignore-vuln CVE-2025-45768 || status=$?
+          case "$status" in
+            0) ;;
+            1) echo "vulnerabilities_found=true" >> "$GITHUB_OUTPUT" ;;
+            *) exit "$status" ;;
+          esac
 
       - name: Upload audit results
         if: always()
