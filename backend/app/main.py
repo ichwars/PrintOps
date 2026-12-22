@@ -181,6 +181,7 @@ from backend.app.services.tasmota import tasmota_service
 from backend.app.services.wled import wled_manager
 from backend.app.utils.filament_types import printer_filament_type
 from backend.app.utils.local_time import to_naive_utc, utcnow_naive
+from backend.app.utils.public_media_routes import public_media_route_regexes
 from backend.app.utils.tray_ids import AmsType, external_tray_id, unit_ams_type, unit_label
 
 
@@ -5866,10 +5867,8 @@ async def lifespan(app: FastAPI):
     await engine.dispose()
 
 
-# Interactive API docs (Swagger UI, ReDoc, raw OpenAPI schema) are served by
-# FastAPI without authentication and enumerate the complete API surface
-# (#607). They remain available for development (DEBUG=true) and are
-# disabled otherwise — the backend default is production (debug=False).
+# Interactive API docs enumerate the whole API surface unauthenticated (#607):
+# only served in development (DEBUG=true); production keeps them off.
 API_DOCS_URL: str | None = "/docs" if app_settings.debug else None
 API_REDOC_URL: str | None = "/redoc" if app_settings.debug else None
 API_OPENAPI_URL: str | None = "/openapi.json" if app_settings.debug else None
@@ -5930,116 +5929,14 @@ PUBLIC_API_PREFIXES = [
     "/api/v1/auth/oidc/authorize/",
 ]
 
-# Route patterns that are public (read-only display data). Needed because
-# browsers load images/videos via <img src> and <video src>, which don't
-# include Authorization headers.
-#
-# Matching is SEGMENT-based against the app's real route templates
-# (see ``_public_media_route_regexes``): a pattern only exempts a route whose
-# path template contains the pattern's segments verbatim (a trailing slash
-# in a pattern requires at least one further segment). A request whose
-# *parameter value* merely contains e.g. "thumbnail" does NOT match, and a
-# future route has to explicitly contain the pattern segment to be exempt.
-PUBLIC_API_PATTERNS = [
-    # Thumbnails
-    "/thumbnail",  # /archives/{id}/thumbnail, /library/files/{id}/thumbnail
-    "/plate-thumbnail/",  # /archives/{id}/plate-thumbnail/{plate_id}
-    # Images and media
-    "/photos/",  # /archives/{id}/photos/{filename}
-    "/project-image/",  # /archives/{id}/project-image/{path}
-    "/qrcode",  # /archives/{id}/qrcode
-    "/timelapse",  # /archives/{id}/timelapse (video)
-    "/cover",  # /printers/{id}/cover
-    "/cover-image",  # /projects/{id}/cover-image — loaded via <img> with a ?token= media credential (previously matched by the "/cover" substring)
-    "/icon",  # /external-links/{id}/icon
-    # Camera (streams loaded via <img> tag)
-    "/camera/stream",  # /printers/{id}/camera/stream
-    "/camera/snapshot",  # /printers/{id}/camera/snapshot
-    "/overlay-status",  # /printers/{id}/overlay-status
-    # Slicer token-authenticated downloads — protocol handlers (bambustudioopen://,
-    # orcaslicer://) cannot send auth headers. These endpoints validate a short-lived
-    # download token in the URL path instead.
-    "/dl/",  # /archives/{id}/dl/{token}/{filename}, /library/files/{id}/dl/{token}/{filename}
-    # Obico ML API fetches JPEG frames by one-shot nonce (issue #172 follow-up).
-    # The nonce itself is the credential: 32-byte random, single-use, ~30s TTL.
-    "/obico/cached-frame/",  # /obico/cached-frame/{nonce}
-]
-
-
-def _compile_route_template_regex(template: str) -> re.Pattern[str]:
-    """Compile a route template into an anchored request-path regex.
-
-    Mirrors Starlette's path conversion: ``{param}`` matches a single
-    segment (``[^/]+``), ``{param:path}`` matches the rest of the path
-    (``.+``), literal segments are escaped.
-    """
-    parts: list[str] = []
-    for segment in template.strip("/").split("/"):
-        if re.fullmatch(r"\{[A-Za-z_][A-Za-z0-9_]*(?::[^}]+)?\}", segment) is None:
-            parts.append(re.escape(segment))
-        elif segment.endswith(":path}"):
-            parts.append(".+")
-        else:
-            parts.append("[^/]+")
-    return re.compile("^/" + "/".join(parts) + "$")
-
-
-def _template_contains_pattern_segments(template: str, pattern: str) -> bool:
-    """True when the pattern's segments appear contiguously in the template.
-
-    A trailing slash in the pattern (e.g. ``/dl/``) additionally requires at
-    least one further template segment after the matched window, mirroring
-    the old substring semantics where ``/dl/`` only matched paths with
-    something after it. Segments are compared verbatim, so a *parameter
-    value* containing e.g. "thumbnail" can never satisfy a pattern.
-    """
-    template_segments = [segment for segment in template.split("/") if segment]
-    pattern_segments = [segment for segment in pattern.split("/") if segment]
-    if not pattern_segments:
-        return False
-    requires_tail = pattern.endswith("/")
-    for index in range(len(template_segments) - len(pattern_segments) + 1):
-        window = template_segments[index : index + len(pattern_segments)]
-        if window != pattern_segments:
-            continue
-        if requires_tail and index + len(pattern_segments) >= len(template_segments):
-            continue
-        return True
-    return False
-
-
+# Public media routes (loaded via <img>/<video>) are exempted from the JWT
+# check via segment-based route-table regexes (#612; utils.public_media_routes).
 _PUBLIC_MEDIA_ROUTE_REGEXES: tuple[re.Pattern[str], ...] | None = None
-
-
 def _public_media_route_regexes() -> tuple[re.Pattern[str], ...]:
-    """Derive the public media route matchers from the live route table (#612).
-
-    At first use, walk ``app.routes`` and select every ``/api/`` route whose
-    path template contains a :data:`PUBLIC_API_PATTERNS` entry as whole path
-    segments. Each selected template is compiled to an anchored regex and the
-    middleware matches request paths against those — the public surface is
-    an explicit, auditable list derived from real routes instead of
-    substring luck.
-    """
+    """Lazily derive and cache the public media route matchers from app.routes."""
     global _PUBLIC_MEDIA_ROUTE_REGEXES
     if _PUBLIC_MEDIA_ROUTE_REGEXES is None:
-        compiled: list[re.Pattern[str]] = []
-        seen: set[str] = set()
-        for route in app.routes:
-            template = getattr(route, "path", None)
-            if not isinstance(template, str) or not template.startswith("/api/"):
-                continue
-            if template in seen:
-                continue
-            if not any(_template_contains_pattern_segments(template, pattern) for pattern in PUBLIC_API_PATTERNS):
-                continue
-            seen.add(template)
-            compiled.append(_compile_route_template_regex(template))
-        _PUBLIC_MEDIA_ROUTE_REGEXES = tuple(compiled)
-        logging.getLogger(__name__).info(
-            "auth_middleware: %d public media route templates exempt from the JWT check",
-            len(compiled),
-        )
+        _PUBLIC_MEDIA_ROUTE_REGEXES = public_media_route_regexes(app.routes)
     return _PUBLIC_MEDIA_ROUTE_REGEXES
 
 
@@ -6266,11 +6163,9 @@ async def auth_middleware(request, call_next):
     ):
         return await call_next(request)
 
-    # Allow public media routes (read-only display data like thumbnails).
-    # The matchers are derived from the route table — see
-    # _public_media_route_regexes (#612). Requests whose path merely
-    # CONTAINS a pattern (e.g. a parameter value with "thumbnail") do not
-    # match and stay behind the JWT check.
+    # Allow public media routes (read-only display data). The matchers are
+    # derived segment-based from the route table (#612): a path that merely
+    # CONTAINS a pattern stays behind the JWT check.
     for route_regex in _public_media_route_regexes():
         if route_regex.match(path):
             return await call_next(request)

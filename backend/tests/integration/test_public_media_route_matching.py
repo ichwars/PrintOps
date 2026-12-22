@@ -19,11 +19,13 @@ import pytest
 from httpx import AsyncClient
 
 from backend.app.main import (
-    PUBLIC_API_PATTERNS,
-    _compile_route_template_regex,
     _public_media_route_regexes,
-    _template_contains_pattern_segments,
     app,
+)
+from backend.app.utils.public_media_routes import (
+    PUBLIC_API_PATTERNS,
+    compile_route_template_regex,
+    template_contains_pattern_segments,
 )
 
 # ---------------------------------------------------------------------------
@@ -57,8 +59,8 @@ from backend.app.main import (
         ("/api/v1/printers/{printer_id}", "/camera/stream", False),
     ],
 )
-def test_template_contains_pattern_segments(template: str, pattern: str, expected: bool):
-    assert _template_contains_pattern_segments(template, pattern) is expected
+def testtemplate_contains_pattern_segments(template: str, pattern: str, expected: bool):
+    assert template_contains_pattern_segments(template, pattern) is expected
 
 
 @pytest.mark.unit
@@ -75,7 +77,7 @@ def test_template_contains_pattern_segments(template: str, pattern: str, expecte
     ],
 )
 def test_compile_route_template_regex(template: str, path: str, should_match: bool):
-    matched = _compile_route_template_regex(template).match(path) is not None
+    matched = compile_route_template_regex(template).match(path) is not None
     assert matched is should_match
 
 
@@ -90,7 +92,7 @@ def _public_templates() -> set[str]:
         for route in app.routes
         if isinstance(getattr(route, "path", None), str)
         and route.path.startswith("/api/")
-        and any(_template_contains_pattern_segments(route.path, pattern) for pattern in PUBLIC_API_PATTERNS)
+        and any(template_contains_pattern_segments(route.path, pattern) for pattern in PUBLIC_API_PATTERNS)
     }
 
 
@@ -102,7 +104,7 @@ def test_every_pattern_exempts_at_least_one_real_route():
     templates = _public_templates()
     for pattern in PUBLIC_API_PATTERNS:
         assert any(
-            _template_contains_pattern_segments(template, pattern) for template in templates
+            template_contains_pattern_segments(template, pattern) for template in templates
         ), f"PUBLIC_API_PATTERNS entry {pattern!r} matches no route — remove it or fix the renamed route"
 
 
