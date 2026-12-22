@@ -10065,6 +10065,8 @@ useEmbeddedHint: 'Yukarıdaki profiller yerine tasarımcının ayarlarıyla (duv
       writing: 'Etiket yazılıyor...',
       waiting: 'SpoolBuddy bekleniyor...',
       writeSuccess: 'Etiket başarıyla yazıldı!',
+      timedOut: "Zamanında bir etiket yerleştirilmedi",
+      cancelFailed: "Etiket yazma işlemi iptal edilemedi",
       writeFailed: 'Yazma başarısız',
       queueFailed: 'Yazma komutu kuyruğa alınamadı',
       tryAgain: 'Tekrar Dene',

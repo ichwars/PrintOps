@@ -10213,6 +10213,8 @@ export default {
       writing: 'Writing tag...',
       waiting: 'Waiting for SpoolBuddy...',
       writeSuccess: 'Tag written successfully!',
+      timedOut: "No tag was placed in time",
+      cancelFailed: "Could not cancel the tag write",
       writeFailed: 'Write failed',
       queueFailed: 'Failed to queue write command',
       tryAgain: 'Try Again',

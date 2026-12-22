@@ -10215,6 +10215,8 @@ export default {
       writing: "Tag schrijven...",
       waiting: "Wachten op SpoolBuddy...",
       writeSuccess: "Tag succesvol geschreven!",
+      timedOut: "Er is niet op tijd een tag geplaatst",
+      cancelFailed: "Het schrijven van de tag kon niet worden geannuleerd",
       writeFailed: "Schrijven mislukt",
       queueFailed: "Schrijfopdracht in wachtrij plaatsen mislukt",
       tryAgain: "Opnieuw proberen",
