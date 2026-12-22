@@ -46,6 +46,8 @@ from backend.app.services.secret_fields import (
     SETTINGS_CREDENTIAL_FIELDS,
     SETTINGS_SECRETS,
     SecretConfigError,
+    decrypt_setting_value,
+    encrypt_setting_value,
     lock_settings_credentials,
     merge_secret_update,
     same_value,
@@ -101,10 +103,16 @@ def _sqlalchemy_type_to_sqlite_type(type_repr: str) -> str:
 
 
 async def get_setting(db: AsyncSession, key: str) -> str | None:
-    """Get a single setting value by key."""
+    """Get a single setting value by key.
+
+    Secret setting keys (see ``ENCRYPTED_SETTING_KEYS``) are decrypted —
+    legacy plaintext rows pass through unchanged.
+    """
     result = await db.execute(select(Settings).where(Settings.key == key))
     setting = result.scalar_one_or_none()
-    return setting.value if setting else None
+    if setting is None:
+        return None
+    return decrypt_setting_value(key, setting.value)
 
 
 async def get_external_login_url(db: AsyncSession) -> str:
@@ -129,10 +137,10 @@ async def get_external_login_url(db: AsyncSession) -> str:
 
 
 async def set_setting(db: AsyncSession, key: str, value: str) -> None:
-    """Set a single setting value."""
+    """Set a single setting value. Secret keys are encrypted at rest."""
     from backend.app.core.db_dialect import upsert_setting
 
-    await upsert_setting(db, Settings, key, value)
+    await upsert_setting(db, Settings, key, encrypt_setting_value(key, value))
 
 
 async def _build_settings_response(
@@ -166,7 +174,7 @@ async def _build_settings_response(
             # the frontend sees a true null and falls back as intended.
             settings_dict[setting.key] = setting.value if setting.value and setting.value != "None" else None
         else:
-            settings_dict[setting.key] = setting.value
+            settings_dict[setting.key] = decrypt_setting_value(setting.key, setting.value)
 
     if validate_stored_values or fields is not None:
         return AppSettings(**settings_dict)
@@ -385,7 +393,7 @@ async def update_settings(
             from backend.app.services.mqtt_relay import mqtt_relay
 
             rows = await db.execute(select(Settings.key, Settings.value).where(Settings.key.in_(mqtt_keys)))
-            mqtt = dict(rows.tuples().all())
+            mqtt = {key: decrypt_setting_value(key, value) for key, value in rows.tuples().all()}
             mqtt_settings = {
                 "mqtt_enabled": mqtt.get("mqtt_enabled") == "true",
                 "mqtt_broker": mqtt.get("mqtt_broker") or "",
@@ -715,7 +723,7 @@ async def get_homeassistant_settings(db: AsyncSession) -> dict:
     ha_token_env = os.environ.get("HA_TOKEN")
     keys = ("ha_url", "ha_token", "ha_enabled")
     rows = await db.execute(select(Settings.key, Settings.value).where(Settings.key.in_(keys)))
-    stored = dict(rows.all())
+    stored = {key: decrypt_setting_value(key, value) for key, value in rows.all()}
     ha_url = ha_url_env or stored.get("ha_url") or ""
     ha_token = ha_token_env or stored.get("ha_token") or ""
     ha_enabled_db = stored.get("ha_enabled") or "false"

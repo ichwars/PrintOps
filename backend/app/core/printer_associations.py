@@ -166,6 +166,12 @@ async def migrate_legacy_virtual_printer(conn: AsyncConnection) -> None:
     if "virtual_printer_enabled" not in stored:
         return
 
+    # The access code is stored encrypted at rest; the imported virtual
+    # printer needs the plaintext code for slicer MQTT/FTP authentication.
+    from backend.app.core.encryption import decrypt_secret
+
+    stored["virtual_printer_access_code"] = decrypt_secret(stored.get("virtual_printer_access_code"))
+
     try:
         target = int(stored[_LEGACY_TARGET_KEY]) if stored.get(_LEGACY_TARGET_KEY) else None
     except ValueError:
