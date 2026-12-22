@@ -52,7 +52,25 @@ def redact_camera_test_query(text: str) -> str:
 
 _QUERY_PARAMETER = re.compile(r"[?&](?P<name>[A-Za-z0-9_.%~-]+)=")
 _QUERY_VALUE = re.compile(r"""[^&"'\s]+""")
-_QUERY_TOKEN_NAMES = frozenset({"token", "access_token", "access-token", "accesstoken", "api_key", "api-key", "apikey"})
+_QUERY_TOKEN_NAMES = frozenset(
+    {
+        "token",
+        "access_token",
+        "access-token",
+        "accesstoken",
+        "api_key",
+        "api-key",
+        "apikey",
+        # Camera URLs routinely carry basic credentials in the query string.
+        "password",
+        "passwd",
+        "pass",
+        "pwd",
+        "auth",
+        "signature",
+        "sig",
+    }
+)
 
 
 def redact_query_tokens(text: str) -> str:

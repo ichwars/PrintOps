@@ -8,11 +8,15 @@ from backend.app.core.database import Base
 from backend.app.services.equipment_costs import calculate_hourly_rate, calculate_residual_value
 
 
-class Printer(Base):
+class PrinterIdentity(Base):
+    """Shared printer registry. Operational callers select a concrete provider."""
+
     __tablename__ = "printers"
     __table_args__ = {"sqlite_autoincrement": True}
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    provider: Mapped[str] = mapped_column(String(20), server_default="bambu")
+    __mapper_args__ = {"polymorphic_on": provider, "polymorphic_abstract": True}
     name: Mapped[str] = mapped_column(String(100))
     serial_number: Mapped[str] = mapped_column(String(50), unique=True)
     ip_address: Mapped[str] = mapped_column(String(253))
@@ -96,6 +100,24 @@ class Printer(Base):
         return calculate_hourly_rate(
             self.acquisition_value, self.service_years, self.annual_hours, self.maintenance_rate or Decimal("0")
         )
+
+
+class Printer(PrinterIdentity):
+    """Bambu device used by existing MQTT, FTPS and dispatch paths."""
+
+    __mapper_args__ = {"polymorphic_identity": "bambu"}
+
+
+class MoonrakerPrinter(PrinterIdentity):
+    __mapper_args__ = {"polymorphic_identity": "moonraker"}
+
+
+class PrusaLinkPrinter(PrinterIdentity):
+    __mapper_args__ = {"polymorphic_identity": "prusalink"}
+
+
+class OctoPrintPrinter(PrinterIdentity):
+    __mapper_args__ = {"polymorphic_identity": "octoprint"}
 
 
 from backend.app.models.ams_history import AMSSensorHistory  # noqa: E402

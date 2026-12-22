@@ -249,7 +249,16 @@ async def _capture_usb_frame(device: str, timeout: int) -> bytes | None:
         await reap_ffmpeg(process)
 
 
-async def _capture_mjpeg_frame(url: str, timeout: int) -> bytes | None:
+async def capture_local_http_frame(url: str, kind: str) -> bytes | None:
+    """Return a frame from a viewer's manually assigned local HTTP source."""
+    if kind == "snapshot":
+        return await _capture_snapshot(url, 5, local_only=True)
+    if kind == "mjpeg":
+        return await _capture_mjpeg_frame(url, 5, local_only=True)
+    return None
+
+
+async def _capture_mjpeg_frame(url: str, timeout: int, *, local_only: bool = False) -> bytes | None:
     """Extract a single representative frame from an MJPEG stream.
 
     Many MJPEG sources — go2rtc most notably (#1177), and several IP cameras —
@@ -266,7 +275,8 @@ async def _capture_mjpeg_frame(url: str, timeout: int) -> bytes | None:
     External camera support requires connecting to user-specified camera
     endpoints. URL is sanitized and dangerous destinations are blocked.
     """
-    prepared = await prepare_external_camera_url(url, ("http", "https"))
+    options = {"local_only": True} if local_only else {}
+    prepared = await prepare_external_camera_url(url, ("http", "https"), **options)
     if prepared is None:
         logger.error("Invalid MJPEG URL: %s...", _url_preview(url))
         return None
@@ -431,14 +441,15 @@ def _transcode_to_jpeg(data: bytes) -> bytes | None:
         return None
 
 
-async def _capture_snapshot(url: str, timeout: int) -> bytes | None:
+async def _capture_snapshot(url: str, timeout: int, *, local_only: bool = False) -> bytes | None:
     """Fetch snapshot from HTTP URL.
 
     Note: This function intentionally makes requests to user-configured URLs.
     External camera support requires connecting to user-specified camera endpoints.
     URL is sanitized and dangerous destinations are blocked.
     """
-    prepared = await prepare_external_camera_url(url, ("http", "https"))
+    options = {"local_only": True} if local_only else {}
+    prepared = await prepare_external_camera_url(url, ("http", "https"), **options)
     if prepared is None:
         logger.error("Invalid snapshot URL: %s...", _url_preview(url))
         return None

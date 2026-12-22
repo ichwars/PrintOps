@@ -11,6 +11,8 @@ from sqlalchemy import select
 from backend.app.models.settings import Settings
 from backend.app.models.user import User
 
+pytestmark = pytest.mark.usefixtures("signed_in_setup_operator")
+
 
 async def _user(db_session, email: str | None = "mia@example.invalid") -> User:
     from backend.app.core.auth import get_password_hash

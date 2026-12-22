@@ -2,18 +2,22 @@
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 import ipaddress
 import ssl
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
+import anyio
 import httpx
 import pytest
 from fastapi import HTTPException
 from pydantic import ValidationError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.api.routes import _oidc_helpers, api_keys as api_key_routes, mfa
+from backend.app.core import auth
 from backend.app.core.auth import _validate_api_key, generate_api_key, get_api_key as get_webhook_api_key
 from backend.app.models.api_key import APIKey
 from backend.app.models.user import User
@@ -307,3 +311,42 @@ async def test_inactive_owner_invalidates_standard_and_webhook_api_key(db_sessio
     with pytest.raises(HTTPException) as exc_info:
         await get_webhook_api_key(authorization=None, x_api_key=plaintext, db=db_session)
     assert exc_info.value.status_code == 401
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("test_engine", ["file"], indirect=True)
+@pytest.mark.parametrize("change", ["disable", "narrow_scope"])
+async def test_api_key_reloads_authorization_after_hash_verification(db_session, test_engine, monkeypatch, change):
+    plaintext, key_hash, prefix = generate_api_key()
+    key = APIKey(
+        name="key-changed-during-verification", key_hash=key_hash, key_prefix=prefix, enabled=True, printer_ids=[7]
+    )
+    db_session.add(key)
+    await db_session.commit()
+
+    started = asyncio.Event()
+    resume = asyncio.Event()
+    verify_password = auth.verify_password
+
+    def wait_then_verify(candidate, digest):
+        anyio.from_thread.run_sync(started.set)
+        anyio.from_thread.run(resume.wait)
+        return verify_password(candidate, digest)
+
+    monkeypatch.setattr(auth, "verify_password", wait_then_verify)
+    async with AsyncSession(test_engine, expire_on_commit=False) as reader:
+        verification = asyncio.create_task(_validate_api_key(reader, plaintext))
+        try:
+            await asyncio.wait_for(started.wait(), timeout=3)
+            if change == "disable":
+                key.enabled = False
+            else:
+                key.printer_ids = []
+            await db_session.commit()
+        finally:
+            resume.set()
+            result = await verification
+        if change == "disable":
+            assert result is None
+        else:
+            assert result is not None and result.printer_ids == []

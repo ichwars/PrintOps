@@ -195,11 +195,18 @@ already members or collaborators with review authority.
    git push origin v1.2.8.0
    ```
    Signed-tag trust is optional as described in the release-integrity guide.
-   Pushing a supported release tag starts publication; preparing a version PR
-   alone does not publish a release.
-5. The protected GitHub Actions release workflows publish the explicitly unsigned
-   Windows installer with checksums and the attested multi-architecture container
-   image. Verify their actual artifacts and workflow results.
+5. Dispatch both build workflows on `main` while the release tag points at its
+   tip. Replace the tag in the commands with the approved release tag.
+   ```bash
+   gh workflow run release-container.yml --ref main -f release_tag=v1.2.8.0 -f operation=build
+   gh workflow run windows-installer.yml --ref main -f release_tag=v1.2.8.0
+   ```
+   Verify the versioned container and the unsigned Windows installer before
+   publishing the draft GitHub release. When the stable release is published,
+   dispatch promotion from `main`:
+   ```bash
+   gh workflow run release-container.yml --ref main -f release_tag=v1.2.8.0 -f operation=promote
+   ```
 
 The complete one-time setup, trust-anchor rotation, required GitHub
 environment variables, and verification commands are documented in

@@ -8,6 +8,8 @@ from datetime import datetime, timedelta, timezone
 from typing import Annotated, NamedTuple
 
 import jwt
+from anyio import CapacityLimiter
+from anyio.to_thread import run_sync
 from fastapi import Depends, Header, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jwt.exceptions import PyJWTError as JWTError
@@ -900,6 +902,7 @@ async def _user_from_api_key(db: AsyncSession, api_key: APIKey) -> User | None:
 
 
 _api_key_usage = CredentialUsageThrottle()
+_api_key_hash_workers = CapacityLimiter(2)
 
 
 def _api_key_expired(key: APIKey, now: datetime) -> bool:
@@ -940,7 +943,7 @@ async def _validate_api_key(db: AsyncSession, api_key_value: str, *, report_expi
 
     for key in candidates:
         try:
-            if verify_password(api_key_value, key.key_hash):
+            if await run_sync(verify_password, api_key_value, key.key_hash, limiter=_api_key_hash_workers):
                 break
         except PasswordSizeError:
             return None
@@ -951,13 +954,25 @@ async def _validate_api_key(db: AsyncSession, api_key_value: str, *, report_expi
     else:
         return None
 
+    # Hashing can overlap a revocation, key rotation, or scope change. Read
+    # the current row after the worker finishes, using the verified hash.
+    verified_key = candidates_query.where(APIKey.id == key.id, APIKey.key_hash == key.key_hash).execution_options(
+        populate_existing=True
+    )
+    try:
+        key = await db.scalar(verified_key)
+    except Exception as error:  # SEC-AUTH-EXC: failed recheck refuses the request with a 503
+        raise _api_key_check_unavailable(error) from error
+    if key is None:
+        return None
+
     now = datetime.now(timezone.utc)
     if _api_key_expired(key, now):
         if report_expired:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="API key has expired")
         return None
-    key_id, key_hash = key.id, key.key_hash
-    if _api_key_usage.due(key_hash, key.last_used, now):
+    key_id = key.id
+    if _api_key_usage.due(key.key_hash, key.last_used, now):
         key.last_used = now
         try:
             await db.commit()
@@ -966,7 +981,7 @@ async def _validate_api_key(db: AsyncSession, api_key_value: str, *, report_expi
             try:
                 await db.rollback()
                 # Authorization still requires the same enabled key and active owner.
-                key = await db.scalar(candidates_query.where(APIKey.id == key_id, APIKey.key_hash == key_hash))
+                key = await db.scalar(verified_key)
             except Exception as read_error:  # SEC-AUTH-EXC: failed recheck refuses the request with a 503
                 raise _api_key_check_unavailable(read_error) from read_error
             if key is None or _api_key_expired(key, datetime.now(timezone.utc)):
@@ -1159,7 +1174,7 @@ def require_role(required_role: str):
     return role_checker
 
 
-def require_admin_if_auth_enabled():
+def require_admin_if_auth_enabled(*, allow_disabled: bool = True):
     """Dependency factory that requires admin role if auth is enabled.
 
     GHSA-r2qv follow-up (audit pattern P3): explicitly fail-closed for API
@@ -1187,6 +1202,8 @@ def require_admin_if_auth_enabled():
     ) -> User | None:
         async with async_session() as db:
             if not await is_auth_enabled(db):
+                if not allow_disabled:
+                    raise HTTPException(status.HTTP_403_FORBIDDEN, "Enable authentication to manage accounts")
                 return None  # Auth disabled — no role to check.
 
             # Reject API-keyed requests up front: admin is a user-role
@@ -1389,9 +1406,9 @@ def RequireAdmin():
     return Depends(require_role("admin"))
 
 
-def RequireAdminIfAuthEnabled():
-    """Dependency that requires admin role if auth is enabled."""
-    return Depends(require_admin_if_auth_enabled())
+def RequireAdminIfAuthEnabled(*, allow_disabled: bool = True):
+    """Require an administrator, optionally denying access when auth is off."""
+    return Depends(require_admin_if_auth_enabled(allow_disabled=allow_disabled))
 
 
 def require_permission(*permissions: str | Permission):

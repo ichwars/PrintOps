@@ -31,7 +31,7 @@ class APIClient:
     def __init__(self, backend_url: str, api_key: str):
         self._base = validate_backend_url(backend_url) + "/api/v1/spoolbuddy"
         self._headers = {"X-API-Key": api_key} if api_key else {}
-        self._client = httpx.AsyncClient(timeout=10.0, headers=self._headers)
+        self._client = httpx.AsyncClient(timeout=10.0, headers=self._headers, follow_redirects=False)
         self._backoff = 1.0
         self._max_backoff = 30.0
         self._buffer: deque[dict] = deque(maxlen=MAX_BUFFER_SIZE)
@@ -150,6 +150,7 @@ class APIClient:
             "nfc_reader_type": nfc_reader_type,
             "nfc_connection": nfc_connection,
             "backend_url": backend_url,
+            "supports_connection_config": True,
         }
         if system_stats is not None:
             payload["system_stats"] = system_stats

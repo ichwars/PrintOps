@@ -6,11 +6,13 @@ import { SensorHistoryRetentionFields } from '../components/SensorHistoryRetenti
 import { AppNotificationKeyToggle } from '../components/AppNotificationKeyToggle';
 import { HaDiscoverySettings } from '../components/HaDiscoverySettings';
 import { APIKeyScopeControl } from '../components/APIKeyScopeControl';
+import { PrinterProviderBetaSettings } from '../components/settings/PrinterProviderBetaSettings';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Loader2, Plus, Plug, AlertTriangle, RotateCcw, Bell, Download, RefreshCw, ExternalLink, Globe, Droplets, Thermometer, FileText, Edit2, Send, CheckCircle, XCircle, History, Trash2, Zap, TrendingUp, Calendar, DollarSign, Power, PowerOff, Key, Copy, Database, X, Shield, Printer, Wifi, Home, Video, Users, Lock, Unlock, Save, Mail, Flame, Layers, ListOrdered, Code, Search, Cog, QrCode, Workflow, Info } from 'lucide-react';
 import { Trans, useTranslation } from 'react-i18next';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { api } from '../api/client';
+import { getAuthSessionId } from '../api/client/core';
 import { useAuth } from '../contexts/AuthContext';
 import { supportsNozzleOffsetCali } from '../utils/printer';
 import { formatDateOnly } from '../utils/date';
@@ -622,6 +624,14 @@ export function SettingsPage() {
     queryKey: ['printers'],
     queryFn: api.getPrinters,
   });
+
+  const { data: printerScopeOptions } = useQuery({
+    queryKey: ['printer-scope-options', getAuthSessionId()],
+    queryFn: api.getPrinterScopeOptions,
+    enabled: (showCreateUserModal || showEditUserModal) && hasPermission('printers:read'),
+    retry: false,
+  });
+  const grantPrinters = printerScopeOptions ?? printers ?? [];
 
   const { data: haSensors } = useQuery({
     queryKey: ['haSensors'],
@@ -4213,6 +4223,9 @@ export function SettingsPage() {
             >
               <DryerManagementCard locale={i18n.resolvedLanguage ?? 'en'} />
             </div>
+            {authEnabled && isAdmin && hasPermission('settings:update') && (
+              <div className="order-5 space-y-4 xl:order-none"><PrinterProviderBetaSettings /><PrinterProviderBetaSettings provider="prusalink" /><PrinterProviderBetaSettings provider="octoprint" /></div>
+            )}
 
           </div>
         </div>
@@ -5642,7 +5655,7 @@ export function SettingsPage() {
                   />
                   <span className="text-sm text-white">{t('users.form.allPrinters', 'All printers')}</span>
                 </label>
-                {(printers ?? []).map(printer => (
+                {grantPrinters.map(printer => (
                   <label
                     key={printer.id}
                     className="flex items-center gap-3 px-2 py-1.5 rounded hover:bg-bambu-dark-tertiary cursor-pointer"
@@ -5668,7 +5681,7 @@ export function SettingsPage() {
           formData={userFormData}
           setFormData={setUserFormData}
           groups={groupsData}
-          printers={printers ?? []}
+          printers={grantPrinters}
           onClose={() => {
             setShowCreateUserModal(false);
             setUserFormData({ username: '', password: '', email: '', confirmPassword: '', role: 'user', group_ids: [] });
@@ -5851,7 +5864,7 @@ export function SettingsPage() {
                   />
                   <span className="text-sm text-white">{t('users.form.allPrinters', 'All printers')}</span>
                 </label>
-                {(printers ?? []).map(printer => (
+                {grantPrinters.map(printer => (
                   <label
                     key={printer.id}
                     className="flex items-center gap-3 px-2 py-1.5 rounded hover:bg-bambu-dark-tertiary cursor-pointer"

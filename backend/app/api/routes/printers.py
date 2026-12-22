@@ -22,9 +22,12 @@ from backend.app.core.config import settings
 from backend.app.core.database import DB_SESSION
 from backend.app.core.permissions import Permission
 from backend.app.core.user_printer_scope import printer_scope_delete_db
-from backend.app.models.printer import Printer
+from backend.app.models.printer import Printer, PrinterIdentity
 from backend.app.models.user import User
 from backend.app.schemas.printer import (
+    PrinterCostEntry,
+    PrinterCostInventory,
+    PrinterCostUpdate,
     PrinterCreate,
     PrinterResponse,
     PrinterResponseWithSecret,
@@ -50,6 +53,7 @@ from backend.app.services.printer_manager import (
     printer_manager,
     resolve_plate_id,
 )
+from backend.app.services.printer_providers.beta import enabled_beta_providers, provider_beta_enabled
 from backend.app.services.wled import WLEDResponseError, wled_manager
 from backend.app.utils.printer_models import supports_nozzle_flow_type
 from backend.app.utils.safe_path import safe_join_under
@@ -110,6 +114,58 @@ async def list_printers(
     printers = list(result.scalars().all())
     include_secret = await _caller_can_view_printer_secrets(access.user, db)
     return [_serialize_printer(p, include_secret=include_secret) for p in printers]
+
+
+@router.get("/costs", response_model=PrinterCostInventory)
+async def list_printer_costs(
+    access: OwnershipAccess = Depends(require_permission_with_key(Permission.PRINTERS_READ)),
+    db: AsyncSession = DB_SESSION,
+):
+    beta_providers = (
+        await enabled_beta_providers(db) if access.user is not None or access.api_key is not None else set()
+    )
+    query = (
+        select(PrinterIdentity)
+        .where(PrinterIdentity.provider.in_({"bambu", *beta_providers}))
+        .order_by(PrinterIdentity.name, PrinterIdentity.id)
+    )
+    if (scope := access.printer_ids) is not None:
+        query = query.where(PrinterIdentity.id.in_(scope))
+    printers = [PrinterCostEntry.model_validate(printer) for printer in await db.scalars(query)]
+    return PrinterCostInventory(printers=printers, beta_providers=beta_providers)
+
+
+@router.patch("/{printer_id}/costs", response_model=PrinterCostEntry)
+async def update_printer_costs(
+    printer_id: int,
+    costs: PrinterCostUpdate,
+    actor: User | None = RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_UPDATE),
+    db: AsyncSession = DB_SESSION,
+):
+    printer = await db.get(PrinterIdentity, printer_id)
+    if printer is None or (
+        printer.provider != "bambu" and (actor is None or not await provider_beta_enabled(db, printer.provider))
+    ):
+        raise HTTPException(404, "Printer not found")
+    for field, value in costs.model_dump(exclude_unset=True).items():
+        setattr(printer, field, value)
+    await db.commit()
+    await db.refresh(printer)
+    return printer
+
+
+@router.get("/scope-options")
+async def list_printer_scope_options(
+    access: OwnershipAccess = Depends(require_permission_with_key(Permission.PRINTERS_READ)),
+    db: AsyncSession = DB_SESSION,
+):
+    """Offer shared identities for grants without adding them to legacy printer selectors."""
+    query = select(PrinterIdentity.id, PrinterIdentity.name).order_by(PrinterIdentity.name, PrinterIdentity.id)
+    if access.user is None and access.api_key is None:
+        query = query.where(PrinterIdentity.provider == "bambu")
+    if (scope := access.printer_ids) is not None:
+        query = query.where(PrinterIdentity.id.in_(scope))
+    return [{"id": printer_id, "name": name} for printer_id, name in await db.execute(query)]
 
 
 @router.post("/", response_model=PrinterResponse)
@@ -411,117 +467,29 @@ async def delete_printer(
         delete_archives: If True (default), delete all print archives for this printer.
                         If False, keep archives but remove their printer association.
     """
-    from sqlalchemy import delete as sql_delete, update
-
     from backend.app.api.routes.smart_plugs import forget_deleted_smart_plug
-    from backend.app.api.routes.virtual_printers import finish_virtual_printer_deletions, stage_virtual_printer_deletion
-    from backend.app.core.printer_associations import (
-        clear_legacy_virtual_printer_target,
-        delete_notification_provider_rows,
-        delete_smart_plug_rows,
-        prune_printer_lists,
-    )
-    from backend.app.core.user_printer_scope import remove_printer_grants
+    from backend.app.api.routes.virtual_printers import finish_virtual_printer_deletions
     from backend.app.core.websocket import ws_manager
-    from backend.app.models.active_print_session import ActivePrintSession
-    from backend.app.models.active_print_spoolman import ActivePrintSpoolman
-    from backend.app.models.archive import PrintArchive
-    from backend.app.models.maintenance import MaintenanceHistory, PrinterMaintenance, PrinterMaintenancePrint
-    from backend.app.models.notification import NotificationProvider
-    from backend.app.models.pipeline_run import PipelineJob
-    from backend.app.models.slicer_pipeline import SlicerPipeline
-    from backend.app.models.smart_plug import SmartPlug
-    from backend.app.models.spool_assignment import SpoolAssignment
-    from backend.app.models.spoolman_slot_assignment import SpoolmanSlotAssignment
-    from backend.app.models.virtual_printer import VirtualPrinter
-    from backend.app.services.archive import lock_archive_queue_for_deletion
-    from backend.app.services.printer_deletion import (
-        archive_deletion_guard_on_printer,
-        detach_printers_archives,
-        exclusive_archives_on_printer,
-        forget_deleted_printer,
-    )
+    from backend.app.services.printer_deletion import delete_printer_identity_rows, forget_deleted_printer
 
     result = await db.execute(select(Printer).where(Printer.id == printer_id).with_for_update())
     printer = result.scalar_one_or_none()
     if not printer:
         raise HTTPException(404, "Printer not found")
 
-    exclusive_archives = exclusive_archives_on_printer(printer_id)
-    if delete_archives and await lock_archive_queue_for_deletion(db, archive_deletion_guard_on_printer(printer_id)):
-        raise HTTPException(409, "A print is using this printer's archives. Keep the archives or stop the print first.")
-
-    # Remove bound providers before archives, including Telegram reaction grants.
-    provider_ids = await db.scalars(
-        select(NotificationProvider.id).where(NotificationProvider.printer_id == printer_id).with_for_update()
-    )
-    for provider_id in provider_ids.all():
-        await delete_notification_provider_rows(db, provider_id)
-
-    plugs = (
-        await db.execute(
-            select(SmartPlug.id, SmartPlug.plug_type).where(SmartPlug.printer_id == printer_id).with_for_update()
-        )
-    ).all()
-    for plug_id, _plug_type in plugs:
-        await delete_smart_plug_rows(db, plug_id)
-
-    virtual_printer_ids = await db.scalars(
-        select(VirtualPrinter.id).where(VirtualPrinter.target_printer_id == printer_id).with_for_update()
-    )
-    upload_dirs = {vp_id: await stage_virtual_printer_deletion(db, vp_id) for vp_id in virtual_printer_ids.all()}
-
-    # SQLite does not enforce these printer foreign keys.
-    await db.execute(sql_delete(ActivePrintSession).where(ActivePrintSession.printer_id == printer_id))
-    await db.execute(sql_delete(ActivePrintSpoolman).where(ActivePrintSpoolman.printer_id == printer_id))
-    await db.execute(
-        update(PipelineJob).where(PipelineJob.assigned_printer_id == printer_id).values(assigned_printer_id=None)
-    )
-    await db.execute(
-        update(SlicerPipeline).where(SlicerPipeline.target_printer_id == printer_id).values(target_printer_id=None)
-    )
-
-    if delete_archives:
-        await db.execute(sql_delete(PrintArchive).where(exclusive_archives))
-    await detach_printers_archives(db, printer_id)
-
-    await db.execute(sql_delete(SpoolAssignment).where(SpoolAssignment.printer_id == printer_id))
-
-    from backend.app.models.hms_notified_fault import HmsNotifiedFault
-
-    await db.execute(sql_delete(HmsNotifiedFault).where(HmsNotifiedFault.printer_id == printer_id))
-    # Delete slot assignments for this printer (SQLite doesn't enforce FK cascades)
-    await db.execute(sql_delete(SpoolmanSlotAssignment).where(SpoolmanSlotAssignment.printer_id == printer_id))
-
-    # SQLite does not enforce FK cascades for maintenance.
-    await db.execute(sql_delete(PrinterMaintenancePrint).where(PrinterMaintenancePrint.printer_id == printer_id))
-    maintenance_ids = (
-        (await db.execute(select(PrinterMaintenance.id).where(PrinterMaintenance.printer_id == printer_id)))
-        .scalars()
-        .all()
-    )
-    if maintenance_ids:
-        await db.execute(
-            sql_delete(MaintenanceHistory).where(MaintenanceHistory.printer_maintenance_id.in_(maintenance_ids))
-        )
-        await db.execute(sql_delete(PrinterMaintenance).where(PrinterMaintenance.printer_id == printer_id))
-
-    await remove_printer_grants(db, printer_id)
-    await prune_printer_lists(db, deleting=printer_id)
-    await clear_legacy_virtual_printer_target(db, deleting=printer_id)
-    await db.delete(printer)
-    await db.commit()
+    # The model-scoped lookup above keeps non-Bambu providers out of this route.
+    deletion = await delete_printer_identity_rows(db, printer, delete_archives=delete_archives)
     plate_clear.set_override(printer_id, None)
 
-    for plug_id, plug_type in plugs:
+    for plug_id, plug_type in deletion.plugs:
         forget_deleted_smart_plug(plug_id, plug_type)
     printer_manager.disconnect_printer(printer_id)
 
     from backend.app.services.mqtt_relay import mqtt_relay
 
-    mqtt_relay.discovery.remove_printer(printer.serial_number)
+    mqtt_relay.discovery.remove_printer(deletion.serial_number)
     await ws_manager.refresh_live_access()
-    await finish_virtual_printer_deletions(upload_dirs)
+    await finish_virtual_printer_deletions(deletion.upload_dirs)
     await forget_deleted_printer(printer_id)
     return {"status": "deleted", "archives_deleted": delete_archives}
 

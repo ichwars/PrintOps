@@ -11,11 +11,15 @@ from backend.app.core.config import APP_VERSION
 from backend.app.core.database import DB_SESSION
 from backend.app.models.print_log import PrintLogEntry
 from backend.app.models.print_queue import PrintQueueItem
-from backend.app.models.printer import Printer
+from backend.app.models.printer import Printer, PrinterIdentity
 from backend.app.models.settings import Settings
 from backend.app.services.printer_manager import printer_manager, supports_chamber_temp
 
 router = APIRouter(tags=["metrics"])
+
+# Every configured device, not only the Bambu fleet that drives the per-printer
+# gauges. Built once: the statement is immutable and safe to share.
+_ACTIVE_DEVICES = select(func.count(PrinterIdentity.id)).where(PrinterIdentity.is_active.is_(True))
 
 
 async def get_prometheus_settings(db: AsyncSession) -> tuple[bool, str]:
@@ -95,11 +99,11 @@ async def get_metrics(
     )
     lines.append(f"printops_build_info{build_labels} 1")
 
-    # Printer metrics
+    # Printer metrics. Per-printer gauges are Bambu-only (printer_manager); the total below counts every device.
 
-    # Get all printers from DB
     result = await db.execute(select(Printer).where(Printer.is_active == True))  # noqa: E712
     printers = list(result.scalars().all())
+    configured_printers = await db.scalar(_ACTIVE_DEVICES) or 0
 
     # Build lookup for printer info
     printer_info = {p.id: p for p in printers}
@@ -415,7 +419,7 @@ async def get_metrics(
     lines.append("")
     lines.append("# HELP printops_printers_total Total number of configured printers")
     lines.append("# TYPE printops_printers_total gauge")
-    lines.append(f"printops_printers_total {len(printers)}")
+    lines.append(f"printops_printers_total {int(configured_printers)}")
 
     # Add trailing newline
     lines.append("")

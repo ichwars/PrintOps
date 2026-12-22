@@ -26,16 +26,18 @@
 #   - linux/amd64 (x86_64, most servers/desktops)
 #   - linux/arm64 (Raspberry Pi 4/5, Apple Silicon via emulation)
 
-set -e
+set -eo pipefail
+
+# shellcheck source=scripts/docker-publish-builder.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/scripts/docker-publish-builder.sh"
 
 # Configuration
 GHCR_REGISTRY="ghcr.io"
 DOCKERHUB_REGISTRY="docker.io"
-IMAGE_NAME="ichwars/PrintOps"
+IMAGE_NAME="ichwars/printops"
 GHCR_IMAGE="${GHCR_REGISTRY}/${IMAGE_NAME}"
 DOCKERHUB_IMAGE="${DOCKERHUB_REGISTRY}/${IMAGE_NAME}"
 PLATFORMS="linux/amd64,linux/arm64"
-BUILDER_NAME="printops-builder"
 
 # Colors for output
 RED='\033[0;31m'
@@ -80,6 +82,7 @@ if [ -z "$VERSION" ]; then
     echo "         $0 0.1.9b --dockerhub-only # Only push to Docker Hub"
     exit 1
 fi
+validate_publish_tag "$VERSION"
 
 # Get CPU count
 CPU_COUNT=$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)
@@ -122,30 +125,13 @@ if [ "$PUSH_DOCKERHUB" = true ]; then
     fi
 fi
 
-# Setup buildx builder if not exists
+# Create a dedicated Buildx builder for this invocation
 echo -e "${BLUE}[1/4] Setting up Docker Buildx...${NC}"
-if ! docker buildx inspect "$BUILDER_NAME" >/dev/null 2>&1; then
-    echo "Creating new buildx builder: $BUILDER_NAME (optimized for ${CPU_COUNT} cores)"
-    docker buildx create \
-        --name "$BUILDER_NAME" \
-        --driver docker-container \
-        --driver-opt network=host \
-        --driver-opt "env.BUILDKIT_STEP_LOG_MAX_SIZE=10000000" \
-        --buildkitd-flags "--allow-insecure-entitlement network.host --oci-worker-gc=false" \
-        --config /dev/stdin <<EOF
-[worker.oci]
-  max-parallelism = ${CPU_COUNT}
-EOF
-    docker buildx inspect --bootstrap "$BUILDER_NAME"
-fi
-docker buildx use "$BUILDER_NAME"
-
-# Verify builder supports multi-platform
-echo -e "${BLUE}[2/4] Verifying multi-platform support...${NC}"
-if ! docker buildx inspect --bootstrap | grep -q "linux/arm64"; then
-    echo -e "${YELLOW}Installing QEMU for cross-platform builds...${NC}"
-    docker run --privileged --rm tonistiigi/binfmt --install all
-fi
+trap cleanup_publish_builder EXIT
+create_publish_builder "$CPU_COUNT"
+echo -e "${BLUE}[2/4] Starting Docker Buildx...${NC}"
+# Use BuildKit's bundled emulators for the requested platforms.
+docker buildx inspect --bootstrap "$BUILDER_NAME"
 
 # Only tag as 'latest' for stable releases (not beta versions ending in 'b')
 TAG_LATEST=true
@@ -189,7 +175,7 @@ if [ "$PARALLEL" = true ]; then
     # Build amd64 in background
     (
         echo -e "${BLUE}[amd64] Starting build...${NC}"
-        docker buildx build \
+        docker buildx build --builder "$BUILDER_NAME" \
             --platform linux/amd64 \
             ${ARCH_TAGS_AMD64} \
             ${BUILD_ARGS} \
@@ -202,7 +188,7 @@ if [ "$PARALLEL" = true ]; then
     # Build arm64 in background
     (
         echo -e "${BLUE}[arm64] Starting build...${NC}"
-        docker buildx build \
+        docker buildx build --builder "$BUILDER_NAME" \
             --platform linux/arm64 \
             ${ARCH_TAGS_ARM64} \
             ${BUILD_ARGS} \
@@ -214,8 +200,7 @@ if [ "$PARALLEL" = true ]; then
 
     # Wait for both builds
     echo "Waiting for parallel builds to complete..."
-    wait $PID_AMD64
-    wait $PID_ARM64
+    wait_for_publish_builds "$PID_AMD64" "$PID_ARM64"
 
     # Create multi-arch manifests per registry (no cross-registry blob copies)
     echo -e "${BLUE}Creating multi-arch manifests...${NC}"
@@ -241,7 +226,7 @@ if [ "$PARALLEL" = true ]; then
 else
     # Sequential build (default): Build both platforms in one command
     echo -e "${YELLOW}Building sequentially with ${CPU_COUNT} cores (no cache)...${NC}"
-    DOCKER_BUILDKIT=1 docker buildx build \
+    DOCKER_BUILDKIT=1 docker buildx build --builder "$BUILDER_NAME" \
         --platform "$PLATFORMS" \
         ${BUILD_ARGS} \
         $TAGS \
@@ -306,5 +291,5 @@ else
     [ "$PARALLEL" = true ]        && SIDECAR_ARGS="$SIDECAR_ARGS --parallel"
     [ "$PUSH_GHCR" = false ]      && SIDECAR_ARGS="$SIDECAR_ARGS --dockerhub-only"
     [ "$PUSH_DOCKERHUB" = false ] && SIDECAR_ARGS="$SIDECAR_ARGS --ghcr-only"
-    "$SIDECAR_SCRIPT" $SIDECAR_ARGS
+    BUILDX_BUILDER="$BUILDER_NAME" "$SIDECAR_SCRIPT" $SIDECAR_ARGS
 fi

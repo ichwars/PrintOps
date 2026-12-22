@@ -46,6 +46,10 @@ async def test_changed_security_epoch_rejects_every_login_step(
         expires_at=datetime.now(timezone.utc) + timedelta(minutes=2),
         created_at=earlier.replace(microsecond=200_000),
     )
+    if token_type == TokenType.PRE_AUTH:
+        issued.challenge_id = "fixture-challenge"
+        issued.code_verifier = "email"
+        async_client.cookies.set("2fa_challenge", issued.challenge_id)
     if bound:
         bind_login_step(issued, user)
         # Simulate saving the token after the account changed, using an older
@@ -71,8 +75,11 @@ async def test_pre_auth_proof_cannot_rebind_after_account_identity_changes(async
     step = AuthEphemeralToken(
         token="fixture-pre-auth",
         token_type=TokenType.PRE_AUTH,
+        challenge_id="fixture-challenge",
+        code_verifier="totp,backup",
         expires_at=datetime.now(timezone.utc) + timedelta(minutes=2),
     )
+    async_client.cookies.set("2fa_challenge", step.challenge_id)
     bind_login_step(step, user)
     db_session.add(step)
     user.connected_identity = "a" * 32

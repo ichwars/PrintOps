@@ -12,6 +12,7 @@ from backend.app.core.app_message_migration import migrate_notification_options
 from backend.app.core.archive_metadata_migration import repair_archive_metadata
 from backend.app.core.archived_spool_migration import release_slots_of_archived_spools
 from backend.app.core.auth_ephemeral_migration import migrate_auth_ephemeral_columns
+from backend.app.core.batch_migrations import migrate_print_batch_schema
 from backend.app.core.commerce_schema_migrations import (
     migrate_commercial_settings,
     migrate_production_quality,
@@ -301,11 +302,13 @@ def load_all_models():
         print_queue,
         printer,
         printer_ha_sensor,
+        printer_preview,
         printer_sensor_history,
         procurement,
         project,
         project_bom,
         project_production,
+        provider_dispatch,
         settings,
         shopping_list,
         slicer_pipeline,
@@ -354,6 +357,7 @@ async def init_db():
         from backend.app.core.postgres_column_types import migrate_postgres_column_types
         from backend.app.core.printer_associations import repair_deleted_printer_associations
         from backend.app.core.printer_maintenance_migration import migrate_printer_maintenance
+        from backend.app.core.printer_provider_migration import backfill_preview_printer_ids
         from backend.app.core.spool_usage_migration import migrate_spool_usage_history
         from backend.app.services.project_lifecycle import repair_project_choices
 
@@ -367,6 +371,7 @@ async def init_db():
         await repair_project_choices(conn)
         await migrate_account_templates(conn)
         await migrate_identity_sequences(conn, Base.metadata)
+        await backfill_preview_printer_ids(conn)
         await migrate_spool_usage_history(conn)
         await migrate_archive_relations(conn, Base.metadata)
         await migrate_auth_timestamps(conn)
@@ -763,6 +768,9 @@ async def run_migrations(conn):
     """
     from sqlalchemy import text
 
+    from backend.app.core.printer_provider_migration import migrate_printer_provider_columns
+
+    await migrate_printer_provider_columns(conn, _safe_execute)
     await _safe_execute(conn, "ALTER TABLE groups ADD COLUMN filament_type_allowlist JSON")
     async with conn.begin_nested():
         await conn.execute(text("DELETE FROM settings WHERE id NOT IN (SELECT MIN(id) FROM settings GROUP BY key)"))
@@ -1044,7 +1052,13 @@ async def run_migrations(conn):
     # Migration: Add quantity column to print_archives for tracking item count
     await _safe_execute(conn, "ALTER TABLE print_archives ADD COLUMN quantity INTEGER DEFAULT 1")
 
-    # Migration: Add manual_start column to print_queue for staged prints
+    # Migration: staged raw jobs bind to their verified provider attempt; manual_start gates them
+    await _safe_execute(conn, "ALTER TABLE print_queue ADD COLUMN raw_gcode_binding JSON")
+    await _safe_execute(conn, "ALTER TABLE print_log_entries ADD COLUMN provider_attempt_id VARCHAR(32)")
+    await _safe_execute(
+        conn,
+        "CREATE UNIQUE INDEX IF NOT EXISTS ux_print_log_provider_attempt ON print_log_entries (provider_attempt_id)",
+    )
     await _safe_execute(conn, "ALTER TABLE print_queue ADD COLUMN manual_start BOOLEAN DEFAULT 0")
 
     await _safe_execute(conn, "ALTER TABLE maintenance_types ADD COLUMN wiki_url VARCHAR(500)")
@@ -1965,7 +1979,7 @@ async def run_migrations(conn):
             "SELECT vp.id AS vp_id, vp.name AS vp_name, p.name AS target_name "
             "FROM virtual_printers vp "
             "JOIN printers p ON vp.target_printer_id = p.id "
-            "WHERE vp.mode != 'proxy' "
+            "WHERE p.provider = 'bambu' AND vp.mode != 'proxy' "
             "  AND (vp.access_code IS NULL OR vp.access_code != p.access_code)"
         )
     )
@@ -1983,6 +1997,7 @@ async def run_migrations(conn):
             "    SELECT access_code FROM printers WHERE printers.id = virtual_printers.target_printer_id"
             ") "
             "WHERE virtual_printers.target_printer_id IS NOT NULL "
+            "  AND virtual_printers.target_printer_id IN (SELECT id FROM printers WHERE provider = 'bambu') "
             "  AND virtual_printers.mode != 'proxy' "
             "  AND (virtual_printers.access_code IS NULL OR virtual_printers.access_code != ("
             "      SELECT access_code FROM printers WHERE printers.id = virtual_printers.target_printer_id"
@@ -2140,39 +2155,7 @@ async def run_migrations(conn):
         else "ALTER TABLE smart_plugs ADD COLUMN rest_energy_total_multiplier DOUBLE PRECISION DEFAULT 1.0",
     )
 
-    # Migration: Add batch_id column to print_queue for batch grouping
-    try:
-        async with conn.begin_nested():
-            await conn.execute(
-                text(
-                    "ALTER TABLE print_queue ADD COLUMN batch_id INTEGER REFERENCES print_batches(id) ON DELETE SET NULL"
-                )
-            )
-    except (OperationalError, ProgrammingError):
-        pass
-
-    # Migration (#342): batch orders — planning metadata on print_batches. The
-    # per-plate target rows live in their own table, created by create_all().
-    await _safe_execute(
-        conn, "ALTER TABLE print_batches ADD COLUMN project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL"
-    )
-    await _safe_execute(conn, "ALTER TABLE print_batches ADD COLUMN notes TEXT")
-    if is_sqlite():
-        await _safe_execute(conn, "ALTER TABLE print_batches ADD COLUMN due_date DATETIME")
-        await _safe_execute(conn, "ALTER TABLE print_batches ADD COLUMN completed_at DATETIME")
-    else:
-        await _safe_execute(conn, "ALTER TABLE print_batches ADD COLUMN due_date TIMESTAMP")
-        await _safe_execute(conn, "ALTER TABLE print_batches ADD COLUMN completed_at TIMESTAMP")
-
-    # Migration (#342): attribute a logged run to the queue item that produced
-    # it, so batch cost/energy can be summed without guessing from archive_id.
-    await _safe_execute(
-        conn,
-        "ALTER TABLE print_log_entries ADD COLUMN queue_item_id INTEGER REFERENCES print_queue(id) ON DELETE SET NULL",
-    )
-    await _safe_execute(
-        conn, "CREATE INDEX IF NOT EXISTS ix_print_log_entries_queue_item_id ON print_log_entries (queue_item_id)"
-    )
+    await migrate_print_batch_schema(conn, _safe_execute, sqlite=is_sqlite())
 
     # Migration: Shortest-job-first scheduling columns on print_queue
     await _safe_execute(conn, "ALTER TABLE printers ADD COLUMN wled_config JSON")

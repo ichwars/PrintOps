@@ -43,6 +43,7 @@ from backend.app.services.bambu_ftp import (
     with_ftp_retry,
 )
 from backend.app.services.bambu_print_identity import print_start_rejection
+from backend.app.services.batch_sequence import batch_dispatch_candidates
 from backend.app.services.drying_ownership import claim_queue_item, reserved_printers
 from backend.app.services.filament_deficit import compute_deficit_for_queue_item, describe_filament_shortage
 from backend.app.services.filament_low_monitor import FilamentLowMonitor
@@ -497,6 +498,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
             )
             .where(
                 PrintQueueItem.status == "pending",
+                PrintQueueItem.raw_gcode_binding.is_(None),
                 PrintQueueItem.dispatching_at.is_(None),
                 ~PrintQueueItem.batch.has(PrintBatch.status == "cancelled"),
             )
@@ -615,7 +617,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
             )
 
             model_wake_attempted = False
-            for item in items:
+            for item in await batch_dispatch_candidates(db, items):
                 if item.printer_id in inactive_pinned:
                     skip_reasons["maintenance"] = skip_reasons.get("maintenance", 0) + 1
                     continue
@@ -2295,6 +2297,9 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
 
             file_path = settings.base_dir / archive.file_path
             filename = archive.filename
+            if filename.lower().endswith(".gcode") or file_path.suffix.lower() == ".gcode":
+                await self._fail_dispatch(db, item, "Raw G-code cannot use Bambu dispatch.")
+                return
 
         elif item.library_file_id:
             # Print from library file (file manager)
@@ -2308,6 +2313,9 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
             lib_path = Path(library_file.file_path)
             file_path = lib_path if lib_path.is_absolute() else settings.base_dir / library_file.file_path
             filename = library_file.filename
+            if filename.lower().endswith(".gcode") or file_path.suffix.lower() == ".gcode":
+                await self._fail_dispatch(db, item, "Raw G-code cannot use Bambu dispatch.")
+                return
 
             # Create archive from library file so usage tracking has access to the 3MF
             queue_item_id = item.id

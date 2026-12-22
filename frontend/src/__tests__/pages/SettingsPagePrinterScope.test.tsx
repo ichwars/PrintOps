@@ -56,6 +56,22 @@ describe('explicit printer scope in user forms', () => {
     fireEvent.click(save);
     await waitFor(() => expect(saved).toMatchObject({ allowed_printer_ids: [] }));
   });
+  it('assigns a Moonraker printer by its shared ID from scope options', async () => {
+    let saved: unknown;
+    server.use(
+      http.get('/api/v1/printers/scope-options', () => HttpResponse.json([printer, { id: 52, name: 'Klipper printer' }])),
+      http.patch('/api/v1/users/2', async ({ request }) => {
+        saved = await request.json();
+        return HttpResponse.json({ ...viewer, allowed_printer_ids: [52] });
+      }),
+    );
+
+    const save = await editViewer();
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Klipper printer' }));
+    expect(screen.getByRole('checkbox', { name: 'Studio printer' })).not.toBeChecked();
+    fireEvent.click(save);
+    await waitFor(() => expect(saved).toMatchObject({ allowed_printer_ids: [52] }));
+  });
   it('saves unrestricted access only after an explicit All printers choice', async () => {
     let saved: unknown;
     server.use(http.patch('/api/v1/users/2', async ({ request }) => { saved = await request.json(); return HttpResponse.json({ ...viewer, allowed_printer_ids: null }); }));

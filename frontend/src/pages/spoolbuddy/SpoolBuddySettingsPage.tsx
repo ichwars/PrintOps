@@ -9,6 +9,7 @@ import { FileText, Wand2, Zap } from 'lucide-react';
 import { parseUTCDate } from '../../utils/date';
 import { Slider, TextField } from '../../components/ui';
 import { useKioskDevice } from '../../hooks/useKioskDevice';
+import { useAuth } from '../../contexts/AuthContext';
 
 
 function formatUptime(seconds: number): string {
@@ -40,10 +41,11 @@ const BLANK_OPTIONS = [
 
 function DeviceTab({ device }: { device: SpoolBuddyDevice }) {
   const { t } = useTranslation();
+  const { authEnabled, user, hasPermission } = useAuth();
+  const canConfigureBackend = authEnabled && user !== null && hasPermission('settings:update');
   const queryClient = useQueryClient();
   const [diagnosticOpen, setDiagnosticOpen] = useState<'nfc' | 'scale' | 'read_tag' | null>(null);
   const [backendUrl, setBackendUrl] = useState('');
-  const [apiToken, setApiToken] = useState('');
   const [systemBusy, setSystemBusy] = useState(false);
   const [systemMsg, setSystemMsg] = useState<{ type: 'ok' | 'error'; text: string } | null>(null);
   const [restartOffered, setRestartOffered] = useState(false);
@@ -56,6 +58,7 @@ function DeviceTab({ device }: { device: SpoolBuddyDevice }) {
   }, [device.backend_url, backendUrl]);
 
   const saveConfig = async () => {
+    if (!canConfigureBackend) return;
     if (!backendUrl.trim()) {
       setSystemMsg({ type: 'error', text: t('spoolbuddy.settings.systemFieldsRequired', 'Backend URL is required.') });
       return;
@@ -64,11 +67,7 @@ function DeviceTab({ device }: { device: SpoolBuddyDevice }) {
     setSystemBusy(true);
     setSystemMsg(null);
     try {
-      await spoolbuddyApi.updateSystemConfig(
-        device.device_id,
-        backendUrl.trim(),
-        apiToken.trim() || undefined
-      );
+      await spoolbuddyApi.updateSystemConfig(device.device_id, backendUrl.trim());
       const devicesKey = ['spoolbuddy-devices'];
       await queryClient.cancelQueries({ queryKey: devicesKey });
       queryClient.setQueryData<SpoolBuddyDevice[]>(devicesKey, (devices) => devices?.map((row) =>
@@ -174,19 +173,14 @@ function DeviceTab({ device }: { device: SpoolBuddyDevice }) {
             {t('spoolbuddy.settings.systemConfig', 'Backend & Auth')}
           </h3>
           <TextField
-            value={backendUrl}
+            aria-label={t('spoolbuddy.settings.systemConfig', 'Backend & Auth')}
+            value={canConfigureBackend ? backendUrl : device.backend_url ?? ''}
+            readOnly={!canConfigureBackend}
             onChange={(e) => setBackendUrl(e.target.value)}
-            placeholder="http://192.168.1.100:5000"
+            placeholder="https://printops.example"
             className="w-full px-2 py-1.5 rounded bg-bambu-dark border border-bambu-dark-tertiary text-white text-xs"
           />
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <TextField
-              type="password"
-              value={apiToken}
-              onChange={(e) => setApiToken(e.target.value)}
-              placeholder={t('spoolbuddy.settings.apiTokenPlaceholder', 'API token')}
-              className="min-w-0 flex-1 px-2 py-1.5 rounded bg-bambu-dark border border-bambu-dark-tertiary text-white text-xs"
-            />
+          {canConfigureBackend && (
             <button
               onClick={saveConfig}
               disabled={systemBusy}
@@ -194,13 +188,13 @@ function DeviceTab({ device }: { device: SpoolBuddyDevice }) {
             >
               {t('spoolbuddy.settings.saveConfig', 'Save')}
             </button>
-          </div>
-          {systemMsg && (
+          )}
+          {canConfigureBackend && systemMsg && (
             <div className={`text-xs ${systemMsg.type === 'ok' ? 'text-green-400' : 'text-red-400'}`}>
               {systemMsg.text}
             </div>
           )}
-          {restartOffered && (
+          {canConfigureBackend && restartOffered && (
             <button
               onClick={restartDaemon}
               disabled={systemBusy || configPending}

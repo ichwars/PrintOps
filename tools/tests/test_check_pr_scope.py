@@ -100,7 +100,7 @@ class PRScopeTests(unittest.TestCase):
             "requirements.lock.txt",
             "Dockerfile",
             ".github/workflows/ci.yml",
-            "tools/security-maintenance-prompt.md",
+            "tools/run_security_maintenance.py",
             "docs/release-security.md",
         ):
             with self.subTest(path=path):

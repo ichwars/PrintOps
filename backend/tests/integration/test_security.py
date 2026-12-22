@@ -23,7 +23,8 @@ import jwt as pyjwt
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
-from httpx import AsyncClient
+from httpx import URL, AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.models.auth_ephemeral import AuthEphemeralToken
@@ -702,17 +703,28 @@ class TestEmailOTPMaxAttempts:
 
 
 # ===========================================================================
-# Gap 6: OIDC callback SSRF protection — invalid authorization_endpoint scheme
+# Gap 6: OIDC authorization endpoint transport
 # ===========================================================================
 
 
-class TestOIDCSSRFProtection:
-    """authorization_endpoint with non-http(s) scheme must be rejected."""
+class TestOIDCAuthorizationEndpoint:
+    """Only a valid HTTPS authorization endpoint can start an OIDC session."""
 
     @pytest.mark.asyncio
     @pytest.mark.integration
-    async def test_invalid_authorization_endpoint_scheme_rejected(
-        self, async_client: AsyncClient, db_session: AsyncSession
+    @pytest.mark.parametrize(
+        ("endpoint", "expected_status"),
+        [
+            ("https://authorization.example.com/auth?prompt=login&client_id=metadata", 200),
+            ("http://idp.example.com/auth", 502),
+            ("javascript:alert(1)", 502),
+            ("https:///auth", 502),
+            ("https://idp.example.com/auth#fragment", 502),
+            (42, 502),
+        ],
+    )
+    async def test_authorize_validates_discovered_endpoint(
+        self, async_client: AsyncClient, db_session: AsyncSession, endpoint: str | int, expected_status: int
     ):
         issuer = "https://idp.ssrf.example.com"
         client_id = "ssrf-client"
@@ -734,10 +746,9 @@ class TestOIDCSSRFProtection:
         assert create_resp.status_code == 201
         provider_id = create_resp.json()["id"]
 
-        # Discovery doc returns a javascript: authorization_endpoint
-        malicious_discovery = {
+        discovery = {
             "issuer": issuer,
-            "authorization_endpoint": "javascript:alert(1)",  # <-- malicious
+            "authorization_endpoint": endpoint,
             "token_endpoint": f"{issuer}/token",
             "jwks_uri": f"{issuer}/.well-known/jwks.json",
         }
@@ -755,7 +766,7 @@ class TestOIDCSSRFProtection:
             def raise_for_status(self):
                 pass
 
-        class _MockHttpxClientSSRF:
+        class _MockDiscoveryClient:
             def __init__(self, *args, **kwargs):
                 pass
 
@@ -766,22 +777,31 @@ class TestOIDCSSRFProtection:
                 pass
 
             async def get(self, url, **kwargs):
-                return _MockResp(malicious_discovery)
+                return _MockResp(discovery)
 
             async def post(self, url, **kwargs):
                 return _MockResp({})
 
-        with patch("backend.app.api.routes.mfa.httpx.AsyncClient", _MockHttpxClientSSRF):
+        with patch("backend.app.api.routes.mfa.httpx.AsyncClient", _MockDiscoveryClient):
             # oidc_authorize uses a path parameter, not query param
             authorize_resp = await async_client.get(
                 f"/api/v1/auth/oidc/authorize/{provider_id}",
                 follow_redirects=False,
             )
 
-        # Must be rejected with 502 — B2 guard rejects invalid authorization_endpoint scheme
-        assert authorize_resp.status_code == 502, authorize_resp.json()
-        detail = authorize_resp.json().get("detail", "").lower()
-        assert "authorization_endpoint" in detail or "invalid" in detail
+        assert authorize_resp.status_code == expected_status, authorize_resp.json()
+        state = await db_session.scalar(select(AuthEphemeralToken).where(AuthEphemeralToken.provider_id == provider_id))
+        if expected_status == 502:
+            assert "authorization_endpoint" in authorize_resp.json()["detail"]
+            assert state is None
+            return
+
+        auth_url = URL(authorize_resp.json()["auth_url"])
+        assert auth_url.scheme == "https"
+        assert auth_url.params["prompt"] == "login"
+        assert auth_url.params.get_list("client_id") == [client_id]
+        assert state is not None
+        assert auth_url.params["state"] == state.token
 
 
 # ===========================================================================
@@ -1906,6 +1926,7 @@ class TestEncryptionRoundtrip:
 # ============================================================================
 
 
+@pytest.mark.usefixtures("setup_completed_without_auth")
 class TestBackupKeyFiles:
     @pytest.mark.asyncio
     @pytest.mark.integration
@@ -2809,30 +2830,22 @@ class TestTOTPDecryptionBroken:
     @pytest.mark.integration
     async def test_verify_2fa_returns_500_when_decryption_broken(self, async_client, db_session, monkeypatch):
         """C9: verify endpoint (TOTP method) → 500 when TOTP secret unreadable."""
-        from datetime import datetime, timedelta, timezone
-
         import backend.app.core.encryption as enc_mod
-        from backend.app.models.auth_ephemeral import AuthEphemeralToken
 
-        token, admin_username, user_id = await self._setup_admin_and_totp_user(async_client, db_session)
+        _, admin_username, _ = await self._setup_admin_and_totp_user(async_client, db_session)
 
         monkeypatch.setattr(enc_mod, "_load_or_generate_key", lambda: (None, "none"))
         enc_mod._fernet_instance = None
 
-        # Create a pre_auth token to simulate the post-login 2FA challenge step.
-        raw_token = secrets.token_urlsafe(32)
-        ephemeral = AuthEphemeralToken(
-            token=raw_token,
-            token_type="pre_auth",
-            username=admin_username,
-            expires_at=datetime.now(timezone.utc) + timedelta(minutes=5),
+        login = await async_client.post(
+            "/api/v1/auth/login", json={"username": admin_username, "password": "Admin_C9_Pass1!"}
         )
-        db_session.add(ephemeral)
-        await db_session.commit()
+        assert login.status_code == 200
+        assert login.json()["requires_2fa"] is True
 
         resp = await async_client.post(
             "/api/v1/auth/2fa/verify",
-            json={"pre_auth_token": raw_token, "method": "totp", "code": "123456"},
+            json={"pre_auth_token": login.json()["pre_auth_token"], "method": "totp", "code": "123456"},
         )
         assert resp.status_code == 500
         assert "unavailable" in resp.json().get("detail", "").lower()

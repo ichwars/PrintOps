@@ -194,7 +194,8 @@ export const historyLibraryMethods = {
   uploadLibraryFile: async (
     file: File,
     folderId?: number | null,
-    generateStlThumbnails: boolean = true
+    generateStlThumbnails: boolean = true,
+    betaRawGcode = false,
   ): Promise<LibraryFileUploadResponse> => {
     const formData = new FormData();
     formData.append('file', file);
@@ -205,6 +206,7 @@ export const historyLibraryMethods = {
     if (authToken) {
       headers['Authorization'] = `Bearer ${authToken}`;
     }
+    if (betaRawGcode) params.set('beta_raw_gcode', 'true');
     const response = await fetch(`${API_BASE}/library/files?${params}`, {
       method: 'POST',
       headers,

@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import JSON, Boolean, CheckConstraint, DateTime, Float, ForeignKey, Integer, String, event, func
+from sqlalchemy import JSON, Boolean, CheckConstraint, DateTime, Float, ForeignKey, Index, Integer, String, event, func
 from sqlalchemy.orm import Mapped, ORMExecuteState, Session, mapped_column, with_loader_criteria
 
 from backend.app.core.database import Base
@@ -24,6 +24,7 @@ class PrintLogEntry(Base):
 
     __tablename__ = "print_log_entries"
     __table_args__ = (
+        Index("ux_print_log_provider_attempt", "provider_attempt_id", unique=True),
         CheckConstraint(
             "quantity >= 1 AND ((good_quantity IS NULL AND reject_quantity IS NULL) OR "
             "(good_quantity IS NOT NULL AND reject_quantity IS NOT NULL AND "
@@ -33,6 +34,7 @@ class PrintLogEntry(Base):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    provider_attempt_id: Mapped[str | None] = mapped_column(String(32))
     archive_id: Mapped[int | None] = mapped_column(
         ForeignKey("print_archives.id", ondelete="SET NULL"), nullable=True, index=True
     )

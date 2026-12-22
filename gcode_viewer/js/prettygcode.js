@@ -3,6 +3,7 @@ $(function () {
     console.log("Create PrettyGCode View Model");
     function PrettyGCodeViewModel(parameters) {
         var self = this;
+        var viewerParams = new URLSearchParams(window.location.search);
         self.printerProfiles = parameters[2];
         self.controlViewModel = parameters[3];
 
@@ -484,28 +485,24 @@ $(function () {
             }
         };
 
-        self.updateCss = function (newCss) {
-            //alert(this)
-            var newCss = $("#pg_add_css").val();
-            console.log(["Update css:", newCss]);
-            localStorage.setItem('pg_add_css_val', newCss)
-            $("#pgcss").html(newCss);
+        self.updateCss = function () {
+            var cssInput = document.getElementById("pg_add_css");
+            var stylesheet = document.getElementById("pgcss");
+            if (!cssInput || !stylesheet) return;
 
-        }
+            localStorage.setItem("pg_add_css_val", cssInput.value);
+            stylesheet.textContent = cssInput.value;
+        };
         self.onAfterBinding = function () {
-            console.log("onAfterBinding")
+            console.log("onAfterBinding");
 
-            //var addCss=$("#add_css").val();
-            $("<style id='pgcss'>")
-                .prop("type", "text/css")
-                .html("")
-                .appendTo("head");
+            var stylesheet = document.createElement("style");
+            stylesheet.id = "pgcss";
+            var css = localStorage.getItem("pg_add_css_val");
+            stylesheet.textContent = css || "";
+            document.head.appendChild(stylesheet);
 
-            var css = localStorage.getItem('pg_add_css_val')
-            if (css) {
-                $("#pgcss").html(css);
-                $("#pg_add_css").val(css);
-            }
+            if (css) $("#pg_add_css").val(css);
         };
         self.onEventFileSelected = function (payload) {
             //console.log(["onEventFileSelected ",payload])
@@ -735,7 +732,9 @@ $(function () {
                     }
 
                     //note this is an octoprint version of a bootstrap slider. not a jquery ui slider. 
-                    $('.gwin').append($('<div id="myslider-vertical" style=""></div>'));
+                    var sliderElement = document.createElement("div");
+                    sliderElement.id = "myslider-vertical";
+                    $(".gwin").append(sliderElement);
                     $("#myslider-vertical").slider({
                         id: "myslider",
                         orientation: "vertical",
@@ -765,7 +764,7 @@ $(function () {
                     $(".gwin").append(camView)
 
                     //check url for fullscreen mode
-                    if (urlParam("fullscreen"))
+                    if (viewerParams.get("fullscreen"))
                         $(".page-container").addClass("pgfullscreen");
 
                     //setup window toggle buttons
@@ -841,25 +840,17 @@ $(function () {
             return hash;
         };
 
-        //util function
-        urlParam = function (name) {
-            var results = new RegExp('[?&]' + name + '=([^&#]*)').exec(window.location.href);
-            if (results == null) {
-                return null;
+        // Focus an existing viewer element by ID or class.
+        var focus = viewerParams.get("focus");
+        if (focus) {
+            var target = focus.startsWith(".")
+                ? document.getElementsByClassName(focus.slice(1))[0]
+                : document.getElementById(focus);
+            if (target && target !== document.body && document.body.contains(target)) {
+                $(document.body).children().hide();
+                $("#webcam_container").hide();
+                document.body.prepend(target);
             }
-            return decodeURI(results[1]) || 0;
-        }
-
-        //Handle "focus" url param. Not used anymore.
-        var focus = urlParam("focus");
-        if (focus != null) {
-            console.log("Focusing on:" + focus);
-            $("body").children().hide();
-            $("#webcam_container").hide();
-            if (!focus.startsWith("."))
-                focus = "#" + focus;
-            var el = $(focus)[0];
-            $("body").prepend(el);
         }
 
         function updateBedVolume() {

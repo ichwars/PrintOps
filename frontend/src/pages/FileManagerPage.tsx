@@ -47,6 +47,8 @@ import {
   Eye,
 } from 'lucide-react';
 import { api } from '../api/client';
+import { getAuthSessionId } from '../api/client/core';
+import { printerPreviews, rawGcodeConfigurationKey } from '../api/client/printer-previews';
 import type {
   LibraryFolderTree,
   LibraryFileListItem,
@@ -1215,6 +1217,15 @@ export function FileManagerPage() {
     };
     return findFolder(folders);
   }, [selectedFolderId, folders]);
+  const { data: betaConfiguration } = useQuery({
+    queryKey: [...rawGcodeConfigurationKey, getAuthSessionId()],
+    queryFn: printerPreviews.rawGcodeConfiguration,
+    enabled: authEnabled && hasPermission('printers:read') && (
+      (showUploadModal && canUpload && !selectedFolder?.is_external)
+      || (detailsFile?.file_type === 'gcode' && !detailsFile.is_external && hasPermission('queue:create'))
+    ),
+    retry: false,
+  });
 
   return (
     <div
@@ -2286,6 +2297,8 @@ export function FileManagerPage() {
           }}
           onUploadComplete={handleUploadComplete}
           initialFiles={droppedFiles.length > 0 ? droppedFiles : undefined}
+          allowBetaRawGcode={authEnabled && hasPermission('printers:read')
+            && !selectedFolder?.is_external && betaConfiguration?.enabled === true}
         />
       )}
 
@@ -2422,6 +2435,8 @@ export function FileManagerPage() {
       {detailsFile && (
         <LibraryFileDetailsModal file={detailsFile}
           canEdit={canModify('library', 'update', detailsFile.created_by_id)}
+          canStageRawGcode={!!betaConfiguration?.enabled && hasPermission('queue:create') && hasPermission('printers:read')}
+          canAttestRawGcode={hasPermission('printers:update')}
           onClose={() => setDetailsFile(null)} />
       )}
 

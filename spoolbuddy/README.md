@@ -1,9 +1,24 @@
 # SpoolBuddy Hardware Setup
 
-On the **Device** settings tab, saving the backend URL or API token queues
-the new configuration. The **Restart Daemon** action becomes available when
-the device acknowledges the configuration command. Use it to load the new
-settings into the running daemon.
+## Backend connection settings
+
+Set the backend URL and API key in the device's `spoolbuddy/.env` file. An
+operator who wants to switch the URL remotely can first add the exact base URLs
+to `SPOOLBUDDY_ALLOWED_BACKEND_URLS` in that file as a quoted, space-separated
+list, then restart the daemon. A signed-in user with **Update Settings**
+permission can queue an approved URL in the **Device** tab. Both the backend
+and daemon need the updated software. The device uses its locally configured
+API key for approved URLs and requires HTTPS for a remote backend. After the
+device acknowledges a change, **Restart Daemon** loads it.
+
+On existing installations, rerun the updated installer to replace the
+SpoolBuddy sudoers rules and install the launcher with a fresh browser profile
+on each start.
+
+For a custom installation path, use directory names containing letters,
+digits, or the characters `._+,=@:-`. The installer resolves relative paths
+before writing the service configuration. The full-mode port must be an
+integer from 1 through 65535.
 
 ## Materialdaten aus NFC-Tags / Filament details from NFC tags
 

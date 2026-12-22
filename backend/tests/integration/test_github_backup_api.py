@@ -4,6 +4,11 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import update
+
+from backend.app.models.github_backup import GitHubBackupConfig
+
+BACKUP_CONFIG_URL = "/api/v1/github-backup/config"
 
 
 @pytest.fixture(autouse=True)
@@ -41,6 +46,105 @@ class TestGitHubBackupConfigAPI:
         response = await async_client.get("/api/v1/github-backup/config")
         assert response.status_code == 200
         assert response.json() is None
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    @pytest.mark.parametrize(
+        ("provider", "changes"),
+        [
+            ("gitlab", {"repository_url": "https://other.example.test/group/backup"}),
+            ("gitlab", {"repository_url": "https://git.example.test:8443/group/backup"}),
+            ("gitlab", {"repository_url": "http://git.example.test/group/backup", "allow_insecure_http": True}),
+            ("gitlab", {"provider": "gitea"}),
+            ("gitea", {"repository_url": "https://git.example.test/other-instance/group/backup"}),
+        ],
+    )
+    async def test_target_changes_require_an_explicit_token(
+        self, async_client, _mock_private_repo_check, provider, changes
+    ):
+        original = "https://git.example.test/group/backup"
+        created = await async_client.post(
+            BACKUP_CONFIG_URL,
+            json={"repository_url": original, "access_token": "fixture-current", "provider": provider},
+        )
+        assert created.status_code == 200
+        _mock_private_repo_check.reset_mock()
+
+        rejected = await async_client.patch(BACKUP_CONFIG_URL, json=changes)
+
+        assert rejected.status_code == 422
+        _mock_private_repo_check.assert_not_awaited()
+        saved = (await async_client.get(BACKUP_CONFIG_URL)).json()
+        assert saved["repository_url"] == original
+        assert saved["provider"] == provider
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_same_api_endpoint_preserves_access_token(self, async_client, _mock_private_repo_check):
+        current = "https://git.example.test/group/backup"
+        destination = "https://git.example.test:443/group/other-backup"
+        created = await async_client.post(
+            BACKUP_CONFIG_URL,
+            json={"repository_url": current, "access_token": "fixture-current", "provider": "gitlab"},
+        )
+        assert created.status_code == 200
+        _mock_private_repo_check.reset_mock()
+
+        saved = await async_client.patch(BACKUP_CONFIG_URL, json={"repository_url": destination})
+
+        assert saved.status_code == 200
+        assert saved.json()["repository_url"] == destination
+        _mock_private_repo_check.assert_awaited_once_with(destination, "fixture-current", provider="gitlab")
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_cross_endpoint_update_uses_the_supplied_credential(self, async_client, _mock_private_repo_check):
+        current = "https://git.example.test/group/backup"
+        destination = "https://other.example.test/group/backup"
+        created = await async_client.post(
+            BACKUP_CONFIG_URL,
+            json={"repository_url": current, "access_token": "fixture-current", "provider": "gitlab"},
+        )
+        assert created.status_code == 200
+        _mock_private_repo_check.reset_mock()
+
+        saved = await async_client.patch(
+            BACKUP_CONFIG_URL, json={"repository_url": destination, "access_token": "fixture-replacement"}
+        )
+
+        assert saved.status_code == 200
+        assert saved.json()["repository_url"] == destination
+        _mock_private_repo_check.assert_awaited_once_with(destination, "fixture-replacement", provider="gitlab")
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_interleaved_target_change_preserves_verified_pair(
+        self, async_client, db_session, _mock_private_repo_check
+    ):
+        original = "https://git.example.test/group/backup"
+        other_destination = "https://other.example.test/group/backup"
+        created = await async_client.post(
+            BACKUP_CONFIG_URL,
+            json={"repository_url": original, "access_token": "fixture-current", "provider": "gitlab"},
+        )
+        assert created.status_code == 200
+
+        async def change_configuration_during_check(*_args, **_kwargs):
+            await db_session.execute(
+                update(GitHubBackupConfig)
+                .where(GitHubBackupConfig.id == created.json()["id"])
+                .values(repository_url=other_destination, access_token="fixture-replacement")
+            )
+            await db_session.commit()
+            return {"success": True, "is_private": True}
+
+        _mock_private_repo_check.side_effect = change_configuration_during_check
+        response = await async_client.patch(
+            BACKUP_CONFIG_URL, json={"repository_url": "https://git.example.test/group/new-backup"}
+        )
+
+        assert response.status_code == 409
+        assert (await async_client.get(BACKUP_CONFIG_URL)).json()["repository_url"] == other_destination
 
     @pytest.mark.asyncio
     @pytest.mark.integration

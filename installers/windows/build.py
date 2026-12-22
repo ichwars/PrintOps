@@ -31,6 +31,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -60,9 +61,10 @@ PYTHON_EMBED_URL = f"https://www.python.org/ftp/python/{PYTHON_VERSION}/python-{
 #   f689ee9af94b00e9e3f0bb072b34caaf207f32dcb4f5782fc9ca351df9a06c97
 NSSM_VERSION = "2.24"
 
-# ffmpeg static build. BtbN's gyan-equivalent build is the most reliable
-# automated source. Pin to a release tag so builds are reproducible.
-FFMPEG_URL = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip"
+# Pin the static Windows build and verify it before staging the executables.
+FFMPEG_BUILD = "ffmpeg-2026-12-17-git-56e11dfd4e-full_build"
+FFMPEG_URL = f"https://github.com/GyanD/codexffmpeg/releases/download/2026-12-17-git-56e11dfd4e/{FFMPEG_BUILD}.zip"
+FFMPEG_SHA256 = "1c4852425c5d41fa956638ae2b3098f8b430b65742463c59a24183495ba9b08c"
 
 # get-pip.py for bootstrapping pip into the embedded distribution
 GET_PIP_URL = "https://bootstrap.pypa.io/get-pip.py"
@@ -334,17 +336,66 @@ def stage_nssm() -> None:
 def stage_ffmpeg() -> None:
     target = STAGING / "bin"
     target.mkdir(parents=True, exist_ok=True)
-    zip_path = download(FFMPEG_URL, DOWNLOADS / "ffmpeg-win64-gpl.zip")
-    extract = DOWNLOADS / "ffmpeg-extracted"
-    if not extract.exists():
-        unzip(zip_path, extract)
-    src = next(extract.rglob("bin/ffmpeg.exe"))
-    log(f"staging ffmpeg.exe from {src}")
-    shutil.copy(src, target / "ffmpeg.exe")
-    # ffprobe is used by some camera/timelapse paths
-    ffprobe = next(extract.rglob("bin/ffprobe.exe"), None)
-    if ffprobe is not None:
-        shutil.copy(ffprobe, target / "ffprobe.exe")
+    zip_path = download_verified(FFMPEG_URL, DOWNLOADS / f"{FFMPEG_BUILD}.zip", FFMPEG_SHA256)
+    executables = ("ffmpeg.exe", "ffprobe.exe")
+    with zipfile.ZipFile(zip_path) as archive:
+        members = [archive.getinfo(f"{FFMPEG_BUILD}/bin/{name}") for name in executables]
+        for name, member in zip(executables, members, strict=True):
+            log(f"staging {name} from {zip_path.name}")
+            with archive.open(member) as source, (target / name).open("wb") as destination:
+                shutil.copyfileobj(source, destination)
+
+
+def verify_ffmpeg_runtime() -> None:
+    """Smoke-test encoding, probing and frame conversion on the build host."""
+    log("verifying bundled media tools")
+    binaries = STAGING / "bin"
+    ffmpeg = [str(binaries / "ffmpeg.exe"), "-v", "error", "-y"]
+    ffprobe = str(binaries / "ffprobe.exe")
+    with tempfile.TemporaryDirectory(prefix="printops-media-") as temp_dir:
+        video = str(Path(temp_dir) / "test.mp4")
+        frame = Path(temp_dir) / "test.jpg"
+        subprocess.run(
+            [
+                *ffmpeg,
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc2=size=128x72:rate=10",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine",
+                "-t",
+                "1",
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "aac",
+                video,
+            ],
+            check=True,
+            timeout=30,
+        )
+        streams = subprocess.run(
+            [ffprobe, "-v", "error", "-show_entries", "stream=codec_name", "-of", "csv=p=0", video],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=30,
+        ).stdout.splitlines()
+        if set(streams) != {"h264", "aac"}:
+            raise RuntimeError(f"Expected H.264 and AAC from the bundled media tools, got {streams}")
+        subprocess.run(
+            [*ffmpeg, "-i", video, "-vf", "scale=64:36", "-frames:v", "1", "-c:v", "mjpeg", "-update", "1", str(frame)],
+            check=True,
+            timeout=30,
+        )
+        if not frame.is_file() or frame.stat().st_size == 0:
+            raise RuntimeError("The bundled media encoder did not produce the scaled JPEG frame")
+    log("bundled media tools verified")
 
 
 def stage_document_runtimes(python_dir: Path, *, verify_only: bool = False) -> None:
@@ -443,27 +494,18 @@ def _read_app_version() -> str:
 def _resolve_installer_version() -> str:
     """Decide what version string the installer carries.
 
-    Priority:
-      1. ``GITHUB_REF`` env var when set to a tag (e.g.
-         ``refs/tags/v0.2.5b1-daily.20260610``) — the daily-beta and stable
-         publish scripts both push tags in the ``v<APP_VERSION>[-daily.<date>]``
-         shape, and we want the installer filename + Inno Setup AppVersion
-         to match the GitHub release exactly so dailies stay distinguishable
-         from each other and from the eventual stable.
-      2. ``APP_VERSION`` from config.py for manual workflow_dispatch runs
-         (no tag) and for local builds.
+    Release builds receive the verified tag from the workflow on main.
+    Tagged build previews can use the runner ref. Other builds use the app version.
 
     Strips the leading ``v`` from tags so the installer filename is
     ``printops-0.2.5b1-daily.20260610-windows-x64-setup.exe``, not
     ``printops-v0.2.5b1-...``.
     """
+    tag = os.environ.get("PRINTOPS_RELEASE_TAG", "")
     ref = os.environ.get("GITHUB_REF", "")
-    if ref.startswith("refs/tags/"):
+    if not tag and ref.startswith("refs/tags/"):
         tag = ref.removeprefix("refs/tags/")
-        if tag.startswith("v"):
-            tag = tag[1:]
-        return tag or _read_app_version()
-    return _read_app_version()
+    return tag.removeprefix("v") or _read_app_version()
 
 
 def write_version_file() -> None:
@@ -553,6 +595,8 @@ def main() -> int:
     stage_backend(frontend_dist)
     stage_nssm()
     stage_ffmpeg()
+    if sys.platform == "win32":
+        verify_ffmpeg_runtime()
     stage_service_scripts()
     write_version_file()
 

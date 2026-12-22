@@ -43,8 +43,15 @@ from backend.app.core.auth import (
 from backend.app.core.auth_issuers import bind_login_step, load_login_step_user
 from backend.app.core.auth_sessions import drop_anonymous_live_tokens, drop_pending_user_tokens
 from backend.app.core.database import DB_SESSION, async_session
+from backend.app.core.mfa_challenges import create_pre_auth_token, login_mfa_methods
 from backend.app.core.oidc_env import env_bool
 from backend.app.core.permissions import ALL_PERMISSIONS
+from backend.app.core.setup_credential import (
+    SETUP_CODE_HEADER,
+    is_setup_completed,
+    provision_setup_code,
+    require_setup_credential,
+)
 from backend.app.core.websocket import ws_manager
 from backend.app.models.api_key import APIKey
 from backend.app.models.auth_ephemeral import AuthEphemeralToken, AuthRateLimitEvent, EventType, TokenType
@@ -210,13 +217,6 @@ async def set_auth_enabled(db: AsyncSession, enabled: bool) -> None:
     # Note: Don't commit here - let get_db handle it or commit explicitly in the route
 
 
-async def is_setup_completed(db: AsyncSession) -> bool:
-    """Check if setup has been completed."""
-    result = await db.execute(select(Settings).where(Settings.key == "setup_completed"))
-    setting = result.scalar_one_or_none()
-    return setting and setting.value.lower() == "true"
-
-
 async def set_setup_completed(db: AsyncSession, completed: bool) -> None:
     """Set setup completed status."""
     from backend.app.core.db_dialect import upsert_setting
@@ -226,7 +226,11 @@ async def set_setup_completed(db: AsyncSession, completed: bool) -> None:
 
 
 @router.post("/setup", response_model=SetupResponse)
-async def setup_auth(request: SetupRequest, db: AsyncSession = DB_SESSION):
+async def setup_auth(
+    request: SetupRequest,
+    setup_code: Annotated[str | None, Header(alias=SETUP_CODE_HEADER)] = None,
+    db: AsyncSession = DB_SESSION,
+):
     """First-time setup: enable/disable authentication and create admin user."""
     import logging
 
@@ -241,6 +245,7 @@ async def setup_auth(request: SetupRequest, db: AsyncSession = DB_SESSION):
                 detail="Authentication is already configured. Use the admin panel to modify auth settings.",
             )
 
+        await require_setup_credential(db, setup_code, enabling=request.auth_enabled)
         admin_created = False
 
         if request.auth_enabled:
@@ -374,6 +379,8 @@ async def get_auth_status(db: AsyncSession = DB_SESSION):
     setup_completed = await is_setup_completed(db)
     # Only require setup if it hasn't been completed yet
     requires_setup = not setup_completed
+    if requires_setup and not auth_enabled:
+        await asyncio.to_thread(provision_setup_code)
     return {"auth_enabled": auth_enabled, "requires_setup": requires_setup}
 
 
@@ -543,30 +550,12 @@ async def login(raw_request: Request, request: LoginRequest, response: Response,
     await clear_failed_attempts(db, user.username, event_type=EventType.LOGIN_ATTEMPT)
     await clear_failed_attempts(db, client_ip, event_type=EventType.LOGIN_IP)
 
-    # --- 2FA check ---
-    # Determine which 2FA methods are active for this user.
-
-    from backend.app.models.settings import Settings as _Settings
-    from backend.app.models.user_totp import UserTOTP
-
-    totp_result = await db.execute(select(UserTOTP).where(UserTOTP.user_id == user.id))
-    user_totp = totp_result.scalar_one_or_none()
-    totp_enabled = user_totp is not None and user_totp.is_enabled
-
-    email_2fa_result = await db.execute(select(_Settings).where(_Settings.key == f"user_{user.id}_email_2fa_enabled"))
-    email_2fa_setting = email_2fa_result.scalar_one_or_none()
-    email_otp_enabled = (
-        email_2fa_setting is not None and email_2fa_setting.value.lower() == "true" and user.email is not None
-    )
-
-    if totp_enabled or email_otp_enabled:
-        # Import here to avoid circular imports
-        from backend.app.api.routes.mfa import create_pre_auth_token
-
+    methods = await login_mfa_methods(db, user.id)
+    if methods:
         # Bind the pre_auth_token to an HttpOnly cookie so XSS cannot steal the
         # token from JS memory and complete 2FA from a different client.
         challenge_id = secrets.token_urlsafe(32)
-        pre_auth_token = await create_pre_auth_token(db, user, challenge_id=challenge_id)
+        pre_auth_token = await create_pre_auth_token(db, user, challenge_id=challenge_id, methods=methods)
         response.set_cookie(
             key="2fa_challenge",
             value=challenge_id,
@@ -579,15 +568,6 @@ async def login(raw_request: Request, request: LoginRequest, response: Response,
             max_age=300,
             path="/api/v1/auth/2fa",
         )
-        methods: list[str] = []
-        if totp_enabled:
-            methods.append("totp")
-        if email_otp_enabled:
-            methods.append("email")
-        # Backup codes are always available when TOTP is set up
-        if totp_enabled:
-            methods.append("backup")
-
         return LoginResponse(
             requires_2fa=True,
             pre_auth_token=pre_auth_token,

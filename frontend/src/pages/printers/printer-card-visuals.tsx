@@ -6,10 +6,11 @@ import { useTheme } from '../../contexts/ThemeContext';
 import { Box, Link, Loader2, Pause, Repeat, Unlink } from 'lucide-react';
 import { withMediaToken } from '../../api/client';
 import { formatDuration } from '../../utils/date';
-import type { Printer, HMSError, PrinterStatus } from '../../api/client';
+import type { HMSError, PrinterStatus } from '../../api/client';
 import { filterKnownHMSErrors, isSevereHMSError } from '../../components/HMSErrorModal';
 import { parseFilamentColor, isLightColor } from '../../utils/colors';
 import { nozzleFlowName, nozzleTypeName } from './printer-card-utils';
+import { isPreviewPrinter, previewStatusGroup, type GridPrinter } from './printer-status';
 
 export function PrinterConnectionIndicator({ connected, failed, errors, compact = false }: {
   connected: boolean | undefined;
@@ -853,7 +854,7 @@ export function CoverImage({
 }
 
 // Status summary bar component - uses queryClient to read cached statuses
-export function StatusSummaryBar({ printers }: { printers: Printer[] | undefined }) {
+export function StatusSummaryBar({ printers }: { printers: GridPrinter[] | undefined }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
 
@@ -887,6 +888,20 @@ export function StatusSummaryBar({ printers }: { printers: Printer[] | undefined
     let nextProgress: number = 0;
 
     printers?.forEach((printer) => {
+      if (isPreviewPrinter(printer)) {
+        if (printer.status.freshness === 'connecting') loading++;
+        else {
+          switch (previewStatusGroup(printer)) {
+            case 'printing': printing++; break;
+            case 'paused': paused++; break;
+            case 'finished': finished++; break;
+            case 'error': error++; break;
+            case 'offline': offline++; break;
+            default: idle++; break;
+          }
+        }
+        return;
+      }
       const status = queryClient.getQueryData<{ connected: boolean; state: string | null; remaining_time: number | null; progress: number | null; hms_errors?: HMSError[] }>(['printerStatus', printer.id]);
       if (status === undefined) {
         // Status not yet loaded - don't count as offline yet

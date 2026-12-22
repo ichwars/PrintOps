@@ -3,23 +3,23 @@
 ## Automated security maintenance
 
 The local `printops-security-maintenance.timer` runs every Monday at 09:00
-Europe/Berlin (including catch-up after a missed run). It uses the installed
-Codex CLI and the current user's GitHub login, with automatic approval review.
-The service's working directory must point to the PrintOps checkout. Templates
-are in `install/security-maintenance/`; no credentials belong in the units.
+Europe/Berlin and catches up after a missed run. A fixed set of GitHub API GET
+requests collects open Dependabot alerts, code-scanning alerts, automated
+security issues, and CI results for the current `main` commit. The private
+report in `.cache/security-maintenance/` contains reference numbers and check
+statuses. It excludes text from alerts and issues. An API error fails the run.
 
-Each run uses an isolated worktree and checks security issues, Dependabot,
-code-scanning alerts and dependency audits. Confirmed fixes go through a PR,
-review and the applicable full tests. Failed/missing checks and required reviews
-block merging. Scanner reports must be inspected even when an upload job succeeds.
-Resolved issues are closed after verification on main. Incomplete work and private
-results remain under `.cache/security-maintenance/` for the next run.
+The report uses the configured GitHub CLI login. A separately managed `GH_TOKEN`
+with read access to these endpoints can provide narrower permissions. Keep
+credentials outside the checkout and systemd unit files. Templates are in
+`install/security-maintenance/`. Use
+`python3 tools/run_security_maintenance.py --check-config` to verify access to
+all report inputs without writing a report.
 
-The maintainer authorizes automatic patch releases for fixes to shipped software
-or artifacts, after release preparation, CI, builds and artifact verification.
-Development-only fixes do not create releases. The workflow does not deploy to
-running installations or issue printer commands. Read-only configuration check:
-`python3 tools/run_security_maintenance.py --check-config`.
+Review scanner results and verify each proposed fix in a Pull Request. The
+maintainer approves the exact changes before repository writes or a release.
+Follow the [release process](../.github/MAINTAINERS.md#release-process) for a
+reviewed patch to shipped software or artifacts.
 
 The Windows PDF renderer retains its pinned version. Its separately bundled
 native and Python Brotli decoders receive hash-verified security overlays from
@@ -36,6 +36,10 @@ The remaining release safeguards are:
 
 - GitHub Actions builds release artifacts from repository source;
 - release tags must match the supported `v...` version format;
+- the repository tag ruleset restricts creation, updates and deletion of `v*`
+  tags to the authorized release maintainer;
+- the GitHub `release` environment uses selected deployment branches with
+  exactly one branch rule named `main`;
 - Windows installer assets include `SHA256SUMS.txt` and
   `WINDOWS_INSTALLER_UNSIGNED.txt`;
 - Windows installer and container workflows publish GitHub artifact
@@ -47,9 +51,15 @@ The remaining release safeguards are:
 
 The Windows workflow builds the installer on `windows-latest`, renames every
 installer executable with an `-unsigned` suffix, writes `SIGNING_STATUS.txt`,
-computes SHA-256 checksums, and uploads all files to a draft release for `v*`
-tags. The upload action explicitly keeps the release as a draft; publication is
-a separate step after every required build, scan and attestation is verified.
+computes SHA-256 checksums, and uploads all files to a draft release for the
+verified tag supplied to a dispatch on `main`. Leave the tag field empty for a
+workflow artifact preview. Publish the draft after verifying the required
+builds, scans and attestations.
+
+The Windows build pins the FFmpeg archive by revision and SHA-256. It checks
+both fresh downloads and cached copies before staging FFmpeg and ffprobe.
+The workflow verifies MP4 encoding, stream probing and scaled JPEG output
+with the staged binaries before compiling the installer.
 
 Users should expect Windows SmartScreen to show an unknown-publisher warning.
 Before installing, compare the downloaded installer against `SHA256SUMS.txt`
@@ -61,6 +71,27 @@ The container workflow validates the release tag and builds and tests
 `linux/amd64` and `linux/arm64` on separate native runners. It publishes each
 platform by digest with BuildKit provenance and SBOM metadata, then assembles
 and attests the combined image index.
+
+Dispatch builds from the protected `main` branch using an existing release
+tag as input. The tag must resolve to the dispatch revision. Both workflows
+check out that exact commit, and GitHub authorizes publication jobs through
+the `release` environment. Stable promotion can run from a later `main`
+revision. It checks the tag against that revision's history, verifies the
+latest published stable release and successful builds for the exact tag and
+commit, and verifies the image attestation from `refs/heads/main`.
+
+The weekly GHCR cleanup and the automated container publication share a queue.
+Cleanup considers only untagged package versions last changed more than seven
+days ago. It checks the complete manifest tree and rechecks package metadata
+before deletion. Manifest or API errors stop cleanup. Manual dispatch defaults
+to a dry run.
+
+The manual stable, beta and daily-beta publishing scripts use a temporary
+bridge-network builder with a digest-pinned BuildKit image. For amd64 and
+arm64 builds they rely on the image's bundled emulators, so publication does
+not register emulators on the host. Review the BuildKit release and verify its
+multi-platform manifest digest when updating the pin. A failed architecture
+build stops manifest publication.
 
 The container builds FFmpeg and ffprobe from the official FFmpeg 9.1 source
 release. The Dockerfile checks the pinned SHA-256 and verifies the signature
@@ -82,9 +113,9 @@ version and applicable advisories against the
 
 Image tags are assigned by release type:
 
-- stable tags first publish `<version>`; publication of the verified GitHub
-  release promotes `latest` only after the exact commit's CI/security, container
-  attestation and Windows builds have succeeded;
+- stable builds first publish `<version>`. A separate dispatch promotes
+  `latest` after the verified GitHub release is published and the exact commit's
+  CI, security checks, container attestation and Windows build have succeeded;
 - release-candidate tags publish `<version>` and `rc`;
 - daily tags publish `<version>` and `daily`.
 

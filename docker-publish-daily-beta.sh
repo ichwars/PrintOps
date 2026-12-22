@@ -11,7 +11,7 @@
 #   ./docker-publish-daily-beta.sh --dockerhub-only # Only push to Docker Hub
 #   ./docker-publish-daily-beta.sh --skip-release   # Build+push without GitHub release
 #
-# Reads APP_VERSION from backend/app/core/config.py (must be a beta version like 0.2.2b1).
+# Uses APP_VERSION or the checked-in development version (must be a beta version like 0.2.2b1).
 # Builds and pushes a multi-arch Docker image tagged as 'daily'. Each push overwrites the
 # previous 'daily' image. A GitHub prerelease is created with a date-stamped tag for history.
 #
@@ -32,16 +32,18 @@
 #   - linux/amd64 (x86_64, most servers/desktops)
 #   - linux/arm64 (Raspberry Pi 4/5, Apple Silicon via emulation)
 
-set -e
+set -eo pipefail
+
+# shellcheck source=scripts/docker-publish-builder.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/scripts/docker-publish-builder.sh"
 
 # Configuration
 GHCR_REGISTRY="ghcr.io"
 DOCKERHUB_REGISTRY="docker.io"
-IMAGE_NAME="ichwars/PrintOps"
+IMAGE_NAME="ichwars/printops"
 GHCR_IMAGE="${GHCR_REGISTRY}/${IMAGE_NAME}"
 DOCKERHUB_IMAGE="${DOCKERHUB_REGISTRY}/${IMAGE_NAME}"
 PLATFORMS="linux/amd64,linux/arm64"
-BUILDER_NAME="printops-builder"
 CONFIG_FILE="backend/app/core/config.py"
 CHANGELOG_FILE="CHANGELOG.md"
 
@@ -78,7 +80,7 @@ for arg in "$@"; do
         --help|-h)
             echo "Usage: $0 [--parallel] [--ghcr-only] [--dockerhub-only] [--skip-release] [--include-sidecars]"
             echo ""
-            echo "Build and publish a daily beta Docker image using the APP_VERSION from config.py."
+            echo "Build and publish a daily beta Docker image using APP_VERSION or the checked-in development version."
             echo ""
             echo "Options:"
             echo "  --parallel          Build both architectures simultaneously"
@@ -103,10 +105,13 @@ done
 # ============================================================
 echo -e "${BLUE}[1/4] Validating APP_VERSION...${NC}"
 
-VERSION=$(grep -oP 'APP_VERSION = "\K[^"]+' "$CONFIG_FILE")
+VERSION=${APP_VERSION:-}
+if [ -z "$VERSION" ]; then
+    VERSION=$(sed -nE 's/^(_DEFAULT_)?APP_VERSION = "([^"]+)"$/\2/p' "$CONFIG_FILE")
+fi
 
 if [ -z "$VERSION" ]; then
-    echo -e "${RED}Error: Could not read APP_VERSION from ${CONFIG_FILE}${NC}"
+    echo -e "${RED}Error: Set APP_VERSION to the beta version to publish.${NC}"
     exit 1
 fi
 
@@ -170,29 +175,12 @@ if [ "$PUSH_DOCKERHUB" = true ]; then
     fi
 fi
 
-# Setup buildx builder if not exists
+# Create a dedicated Buildx builder for this invocation
 echo -e "${BLUE}[2/4] Setting up Docker Buildx and building...${NC}"
-if ! docker buildx inspect "$BUILDER_NAME" >/dev/null 2>&1; then
-    echo "Creating new buildx builder: $BUILDER_NAME (optimized for ${CPU_COUNT} cores)"
-    docker buildx create \
-        --name "$BUILDER_NAME" \
-        --driver docker-container \
-        --driver-opt network=host \
-        --driver-opt "env.BUILDKIT_STEP_LOG_MAX_SIZE=10000000" \
-        --buildkitd-flags "--allow-insecure-entitlement network.host --oci-worker-gc=false" \
-        --config /dev/stdin <<EOF
-[worker.oci]
-  max-parallelism = ${CPU_COUNT}
-EOF
-    docker buildx inspect --bootstrap "$BUILDER_NAME"
-fi
-docker buildx use "$BUILDER_NAME"
-
-# Verify builder supports multi-platform
-if ! docker buildx inspect --bootstrap | grep -q "linux/arm64"; then
-    echo -e "${YELLOW}Installing QEMU for cross-platform builds...${NC}"
-    docker run --privileged --rm tonistiigi/binfmt --install all
-fi
+trap cleanup_publish_builder EXIT
+create_publish_builder "$CPU_COUNT"
+# Use BuildKit's bundled emulators for the requested platforms.
+docker buildx inspect --bootstrap "$BUILDER_NAME"
 
 # Beta versions get 'daily' tag (never 'latest')
 echo -e "${YELLOW}Beta version — tagging as 'daily' (not 'latest')${NC}"
@@ -228,8 +216,9 @@ if [ "$PARALLEL" = true ]; then
     # Build amd64 in background
     (
         echo -e "${BLUE}[amd64] Starting build...${NC}"
-        docker buildx build \
+        docker buildx build --builder "$BUILDER_NAME" \
             --platform linux/amd64 \
+            --build-arg "APP_VERSION=$VERSION" \
             ${ARCH_TAGS_AMD64} \
             ${BUILD_ARGS} \
             --push \
@@ -241,8 +230,9 @@ if [ "$PARALLEL" = true ]; then
     # Build arm64 in background
     (
         echo -e "${BLUE}[arm64] Starting build...${NC}"
-        docker buildx build \
+        docker buildx build --builder "$BUILDER_NAME" \
             --platform linux/arm64 \
+            --build-arg "APP_VERSION=$VERSION" \
             ${ARCH_TAGS_ARM64} \
             ${BUILD_ARGS} \
             --push \
@@ -253,8 +243,7 @@ if [ "$PARALLEL" = true ]; then
 
     # Wait for both builds
     echo "Waiting for parallel builds to complete..."
-    wait $PID_AMD64
-    wait $PID_ARM64
+    wait_for_publish_builds "$PID_AMD64" "$PID_ARM64"
 
     # Create multi-arch manifests per registry (no cross-registry blob copies)
     echo -e "${BLUE}Creating multi-arch manifests...${NC}"
@@ -276,8 +265,9 @@ if [ "$PARALLEL" = true ]; then
 else
     # Sequential build (default): Build both platforms in one command
     echo -e "${YELLOW}Building sequentially with ${CPU_COUNT} cores (no cache)...${NC}"
-    DOCKER_BUILDKIT=1 docker buildx build \
+    DOCKER_BUILDKIT=1 docker buildx build --builder "$BUILDER_NAME" \
         --platform "$PLATFORMS" \
+        --build-arg "APP_VERSION=$VERSION" \
         ${BUILD_ARGS} \
         $TAGS \
         --push \
@@ -324,9 +314,9 @@ _Changelog truncated — see the full [CHANGELOG.md](https://github.com/ichwars/
         if [ -n "$PULL_COMMANDS" ]; then
             PULL_COMMANDS="${PULL_COMMANDS}
 # or
-docker pull ichwars/PrintOps:daily"
+docker pull ${DOCKERHUB_IMAGE}:daily"
         else
-            PULL_COMMANDS="docker pull ichwars/PrintOps:daily"
+            PULL_COMMANDS="docker pull ${DOCKERHUB_IMAGE}:daily"
         fi
     fi
 
@@ -369,7 +359,7 @@ EOF
 
     echo "  Creating release v${DAILY_TAG}..."
     NOTES_FILE=$(mktemp)
-    trap 'rm -f "$NOTES_FILE"' EXIT
+    trap 'cleanup_publish_builder; rm -f -- "$NOTES_FILE"' EXIT
     printf '%s\n' "$RELEASE_BODY" > "$NOTES_FILE"
     gh release create "v${DAILY_TAG}" \
         --title "Daily Beta Build v${DAILY_TAG}" \
@@ -450,5 +440,5 @@ else
     [ "$PARALLEL" = true ]        && SIDECAR_ARGS="$SIDECAR_ARGS --parallel"
     [ "$PUSH_GHCR" = false ]      && SIDECAR_ARGS="$SIDECAR_ARGS --dockerhub-only"
     [ "$PUSH_DOCKERHUB" = false ] && SIDECAR_ARGS="$SIDECAR_ARGS --ghcr-only"
-    "$SIDECAR_SCRIPT" $SIDECAR_ARGS
+    BUILDX_BUILDER="$BUILDER_NAME" "$SIDECAR_SCRIPT" $SIDECAR_ARGS
 fi

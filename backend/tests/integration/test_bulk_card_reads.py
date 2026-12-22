@@ -5,6 +5,8 @@ from unittest.mock import AsyncMock
 import pytest
 from sqlalchemy import update
 
+from backend.app.api.routes import printers_status
+from backend.app.core import auth
 from backend.app.core.auth import generate_api_key
 from backend.app.core.permissions import Permission
 from backend.app.models.api_key import APIKey
@@ -45,6 +47,53 @@ async def test_card_reads_match_single_routes_and_keep_order(
         for printer in (a, b):
             row = await async_client.get(f"/api/v1{single(printer.id)}")
             assert row.status_code == 200 and response.json()[str(printer.id)] == row.json()
+
+
+async def test_status_checks_the_key_once_and_keeps_cloud_scope(async_client, db_session, printer_factory, monkeypatch):
+    printer = await printer_factory()
+    admin = await _admin_token(async_client, "_status_cloud")
+    _, owner_id = await _make_user(
+        async_client, admin, username="status_cloud_owner", permissions=[Permission.PRINTERS_READ.value]
+    )
+    key, digest, prefix = generate_api_key()
+    row = APIKey(
+        name="Status cloud scope",
+        key_hash=digest,
+        key_prefix=prefix,
+        user_id=owner_id,
+        can_read_status=True,
+        printer_ids=[printer.id],
+    )
+    db_session.add(row)
+    await db_session.commit()
+    validate = AsyncMock(wraps=auth._validate_api_key)
+    monkeypatch.setattr(auth, "_validate_api_key", validate)
+    stored_token = AsyncMock(return_value=("fixture", None, None))
+    monkeypatch.setattr(printers_status, "get_stored_token", stored_token)
+    urls = (f"/api/v1/printers/{printer.id}/status", f"/api/v1/bulk/printer-statuses?ids={printer.id}")
+    headers = {"X-API-Key": key}
+
+    for cloud_scope in (False, True):
+        row.can_access_cloud = cloud_scope
+        await db_session.commit()
+        for path in urls:
+            validate.reset_mock()
+            stored_token.reset_mock()
+            result = await async_client.get(path, headers=headers)
+            assert result.status_code == 200, result.text
+            body = result.json()
+            status = body[0] if isinstance(body, list) else body
+            assert status["control_connection"]["cloud_configured"] is cloud_scope
+            assert validate.await_count == 1
+            if cloud_scope:
+                assert stored_token.await_count == 1
+                assert stored_token.await_args.args[1].id == owner_id
+            else:
+                stored_token.assert_not_awaited()
+
+    row.enabled = False
+    await db_session.commit()
+    assert (await async_client.get(urls[0], headers=headers)).status_code == 401
 
 
 async def test_key_intersection_and_secret_redaction_match_single_routes(

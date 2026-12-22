@@ -41,7 +41,10 @@ wiki. See [Contributing](../CONTRIBUTING.md#documentation-requirements).
 ### Operations and hardware acceptance
 
 - [H2C nozzle-mapping dispatch audit](h2c-nozzle-mapping-dispatch-audit.md)
-- [Geräteabnahme und Telemetrie-Nachweise](hardware-acceptance.md)
+- [Geräteabnahme (Bambu) und Softwarenachweise der Mehrdrucker-Beta](hardware-acceptance.md)
+- [Moonraker-Beta](moonraker-beta.md)
+- [PrusaLink-Beta](prusalink-beta.md)
+- [OctoPrint-Beta](octoprint-beta.md)
 - [PDF-Runtime bei nativen Updates](pdf-runtime-updates.md)
 - [Queue preheat ownership and rollback](preheat-ownership.md)
 - [Spool printer profiles](spool-printer-profiles.md)

@@ -1401,6 +1401,81 @@ class TestUpdateEndpoints:
 
 class TestSystemCommandEndpoints:
     @pytest.mark.asyncio
+    async def test_only_settings_users_can_queue_backend_changes(self, async_client, device_factory, db_session):
+        from backend.app.core.auth import create_access_token, generate_api_key
+        from backend.app.core.permissions import Permission
+        from backend.app.models.api_key import APIKey
+        from backend.app.models.group import Group
+        from backend.app.models.user import User
+
+        device = await device_factory(device_id="sb-settings")
+        full_key, key_hash, key_prefix = generate_api_key()
+        db_session.add_all(
+            [
+                User(username="connection-admin", role="admin"),
+                User(
+                    username="inventory-user",
+                    groups=[Group(name="Inventory", permissions=[Permission.INVENTORY_UPDATE.value])],
+                ),
+                APIKey(name="Inventory key", key_hash=key_hash, key_prefix=key_prefix, can_manage_inventory=True),
+            ]
+        )
+        await db_session.commit()
+        path = f"{API}/devices/sb-settings/system/config"
+        body = {"backend_url": "https://printops.example"}
+
+        def auth(username, expires_delta=None):
+            token = create_access_token({"sub": username}, expires_delta=expires_delta)
+            return {"Authorization": f"Bearer {token}"}
+
+        for headers, status in (
+            ({}, 401),
+            ({"X-API-Key": "invalid-key"}, 401),
+            ({"X-API-Key": full_key}, 403),
+            (auth("inventory-user"), 403),
+            (auth("connection-admin", timedelta(seconds=-60)), 401),
+        ):
+            response = await async_client.post(path, headers=headers, json=body)
+            assert response.status_code == status, response.text
+
+        await db_session.refresh(device)
+        assert device.pending_command is None
+
+        response = await async_client.post(path, headers=auth("connection-admin"), json={**body, "api_key": "test-key"})
+        assert response.status_code == 400
+        await db_session.refresh(device)
+        assert device.pending_system_payload is None
+
+        response = await async_client.post(path, headers=auth("connection-admin"), json=body)
+        assert response.status_code == 200, response.text
+        heartbeat = f"{API}/devices/sb-settings/heartbeat"
+        response = await async_client.post(heartbeat, json={})
+        assert response.json()["pending_command"] is None
+        assert response.json()["pending_system_payload"] is None
+        response = await async_client.post(heartbeat, json={"supports_connection_config": True})
+        assert response.json()["pending_command"] == "apply_system_config"
+        assert response.json()["pending_system_payload"] == {**body, "connection_config_version": 1}
+
+    @pytest.mark.asyncio
+    async def test_discards_old_backend_config_before_delivering_commands(
+        self, async_client, device_factory, db_session
+    ):
+        device = await device_factory(
+            device_id="sb-old-config",
+            pending_command="apply_system_config",
+            pending_system_payload='{"backend_url":"https://printops.example","api_key":"test-key"}',
+        )
+        response = await async_client.post(
+            f"{API}/devices/sb-old-config/heartbeat", json={"supports_connection_config": True}
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["pending_command"] is None
+        assert response.json()["pending_system_payload"] is None
+        await db_session.refresh(device)
+        assert device.pending_command is None
+        assert device.pending_system_payload is None
+
+    @pytest.mark.asyncio
     @pytest.mark.integration
     async def test_queue_reboot(self, async_client: AsyncClient, device_factory):
         await device_factory(device_id="sb-reboot")

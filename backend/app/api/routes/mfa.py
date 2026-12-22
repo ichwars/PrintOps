@@ -38,7 +38,12 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload, undefer
 
-from backend.app.api.routes._oidc_helpers import OIDCPinnedTransport, assert_safe_public_https_url
+from backend.app.api.routes._oidc_helpers import (
+    OIDCEndpointPolicyError,
+    OIDCPinnedTransport,
+    assert_safe_public_https_url,
+    validate_oidc_endpoint_url,
+)
 from backend.app.api.routes.settings import get_setting, set_setting
 from backend.app.core.account_retirement import capture_account, require_current_account
 from backend.app.core.auth import (
@@ -55,6 +60,13 @@ from backend.app.core.auth import (
 from backend.app.core.auth_issuers import bind_login_step, bind_user_issuer, load_login_step_user, user_issuer_valid
 from backend.app.core.auth_sessions import drop_pending_user_tokens
 from backend.app.core.database import DB_SESSION
+from backend.app.core.mfa_challenges import (
+    consume_pre_auth_token,
+    create_pre_auth_token,
+    email_factor_enabled,
+    login_mfa_methods,
+    peek_pre_auth_token,
+)
 from backend.app.core.permissions import Permission
 from backend.app.core.websocket import ws_manager
 from backend.app.models.auth_ephemeral import AuthEphemeralToken, AuthRateLimitEvent, EventType, TokenType
@@ -174,7 +186,6 @@ MAX_LOGIN_ATTEMPTS = 10
 LOCKOUT_WINDOW = timedelta(minutes=15)
 MAX_EMAIL_OTP_SENDS = 3
 EMAIL_OTP_SEND_WINDOW = timedelta(minutes=10)
-PRE_AUTH_TOKEN_TTL = timedelta(minutes=5)
 OIDC_STATE_TTL = timedelta(minutes=10)
 OIDC_EXCHANGE_TTL = timedelta(minutes=2)
 
@@ -209,63 +220,6 @@ def _generate_backup_codes() -> tuple[list[str], list[str]]:
     plain = ["".join(secrets.choice(alphabet) for _ in range(8)) for _ in range(10)]
     hashed = [pwd_context.hash(c) for c in plain]
     return plain, hashed
-
-
-async def create_pre_auth_token(db: AsyncSession, user: User, challenge_id: str | None = None) -> str:
-    """Create a short-lived step for the account that passed the initial credential check."""
-    now = datetime.now(timezone.utc)
-    await db.execute(
-        delete(AuthEphemeralToken).where(
-            AuthEphemeralToken.token_type == TokenType.PRE_AUTH,
-            AuthEphemeralToken.expires_at <= now,
-        )
-    )
-    token = secrets.token_urlsafe(32)
-    issued = AuthEphemeralToken(
-        token=token,
-        token_type=TokenType.PRE_AUTH,
-        challenge_id=challenge_id,
-        expires_at=now + PRE_AUTH_TOKEN_TTL,
-    )
-    bind_login_step(issued, user)
-    db.add(issued)
-    await db.commit()
-    return token
-
-
-async def consume_pre_auth_token(db: AsyncSession, token: str, challenge_id: str | None = None) -> User | None:
-    """Claim the step once, leaving the caller's successful update in the same transaction."""
-    result = await db.execute(
-        delete(AuthEphemeralToken)
-        .where(
-            AuthEphemeralToken.token == token,
-            AuthEphemeralToken.token_type == TokenType.PRE_AUTH,
-            AuthEphemeralToken.expires_at > datetime.now(timezone.utc),
-        )
-        .returning(AuthEphemeralToken)
-    )
-    row = result.scalar_one_or_none()
-    if row is None or (row.challenge_id is not None and row.challenge_id != challenge_id):
-        await db.rollback()
-        return None
-    user = await load_login_step_user(db, row, for_update=True)
-    if user is None:
-        await db.rollback()
-    return user
-
-
-async def peek_pre_auth_token(db: AsyncSession, token: str, challenge_id: str | None = None) -> User | None:
-    """Validate a pre-auth token and its browser binding without consuming it."""
-    row = await db.scalar(
-        select(AuthEphemeralToken).where(
-            AuthEphemeralToken.token == token,
-            AuthEphemeralToken.token_type == TokenType.PRE_AUTH,
-            AuthEphemeralToken.expires_at > datetime.now(timezone.utc),
-        )
-    )
-    if row is None or (row.challenge_id is not None and row.challenge_id != challenge_id):
-        return None
-    return await load_login_step_user(db, row)
 
 
 # DB-backed rate-limiting helpers
@@ -327,9 +281,8 @@ async def clear_failed_attempts(db: AsyncSession, username: str, event_type: str
 async def check_email_otp_send_rate(db: AsyncSession, username: str) -> None:
     """Raise HTTP 429 if the user has requested too many OTP emails recently.
 
-    I1: This function only *checks* the limit.  The caller is responsible for
-    recording the slot via ``record_email_otp_send`` **after** the email has
-    been sent successfully.  This prevents failed sends from consuming a slot
+    The caller records a slot after the email has been sent successfully.
+    This prevents failed sends from consuming a slot
     (wasting the user's quota) and makes it impossible to farm rate-limit events
     without actually triggering a send.
     """
@@ -351,14 +304,8 @@ async def check_email_otp_send_rate(db: AsyncSession, username: str) -> None:
         )
 
 
-async def record_email_otp_send(db: AsyncSession, username: str) -> None:
-    """Record a successful OTP email send for rate-limiting purposes (I1).
-
-    Must be called *after* the email has been sent successfully so that failed
-    sends do not consume a slot from the user's quota.
-    """
+def record_email_otp_send(db: AsyncSession, username: str) -> None:
     db.add(AuthRateLimitEvent(username=username.lower(), event_type=EventType.EMAIL_SEND))
-    await db.commit()
 
 
 # TOTP replay-protection helper
@@ -556,11 +503,6 @@ def _resolve_standard_email_for_user_record(provider: OIDCProvider, claims: dict
 
 
 # Settings helpers (email 2FA flag)
-async def _get_email_2fa_enabled(db: AsyncSession, user_id: int) -> bool:
-    val = await get_setting(db, f"user_{user_id}_email_2fa_enabled")
-    return val == "true"
-
-
 async def _set_email_2fa_enabled(db: AsyncSession, user_id: int, enabled: bool) -> None:
     await set_setting(db, f"user_{user_id}_email_2fa_enabled", "true" if enabled else "false")
 
@@ -579,7 +521,7 @@ async def get_2fa_status(
 
     totp_enabled = totp_record is not None and totp_record.is_enabled
     backup_codes_remaining = len(totp_record.backup_code_hashes) if totp_record else 0
-    email_otp_enabled = await _get_email_2fa_enabled(db, current_user.id)
+    email_otp_enabled = await email_factor_enabled(db, current_user.id)
 
     return TwoFAStatusResponse(
         totp_enabled=totp_enabled,
@@ -884,7 +826,8 @@ async def enable_email_otp(
                 "If you did not request this, you can safely ignore this email.</p>"
             ),
         )
-        await record_email_otp_send(db, current_user.username)
+        record_email_otp_send(db, current_user.username)
+        await db.commit()
     except Exception as exc:
         logger.error("Failed to send email OTP setup code to user_id=%d: %s", current_user.id, exc)
         raise HTTPException(
@@ -987,15 +930,13 @@ async def send_email_otp(
 
     Requires a valid pre_auth_token obtained during the login flow.
     """
-    # Peek (validate without consuming) first so a rate-limit rejection does not
-    # permanently burn the caller's pre-auth token.
     challenge_id = request.cookies.get("2fa_challenge")
-    user = await peek_pre_auth_token(db, body.pre_auth_token, challenge_id=challenge_id)
-    if user is None:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired pre-auth token")
+    user, methods = await consume_pre_auth_token(db, body.pre_auth_token, challenge_id=challenge_id, method="email")
     username = user.username
 
-    # Enforce rate limit BEFORE consuming the token to prevent OTP email flooding.
+    # Commit the challenge replacement only on success so failed sends can be retried.
+    if not await email_factor_enabled(db, user.id, for_update=True):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Email verification is unavailable")
     await check_email_otp_send_rate(db, username)
 
     if not user.email:
@@ -1027,9 +968,6 @@ async def send_email_otp(
     )
     db.add(otp_record)
 
-    # M2: Send the email BEFORE consuming the pre-auth token.
-    # If the send fails we raise an exception here; the session is uncommitted so
-    # the OTP record is discarded and the original token remains valid for retry.
     try:
         send_email(
             smtp_settings=smtp_settings,
@@ -1047,19 +985,8 @@ async def send_email_otp(
         logger.error("Failed to send OTP email to user_id=%d: %s", user.id, exc)
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to send OTP email")
 
-    # After sending, validate the account again before committing the OTP
-    # and replacing the consumed pre-auth token.
-    consumed = await consume_pre_auth_token(db, body.pre_auth_token, challenge_id=challenge_id)
-    if consumed is None:
-        # The message was sent, so it counts toward the rate limit even when
-        # a concurrent request consumed the step first.
-        await record_email_otp_send(db, username)
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired pre-auth token")
-
-    # Re-issue a fresh pre-auth token bound to the same cookie so the binding
-    # carries forward through the email → verify step.
-    await record_email_otp_send(db, consumed.username)
-    fresh_token = await create_pre_auth_token(db, consumed, challenge_id=challenge_id)
+    record_email_otp_send(db, username)
+    fresh_token = await create_pre_auth_token(db, user, challenge_id=challenge_id, methods=methods)
 
     return {"message": "Code sent to your email address", "pre_auth_token": fresh_token}
 
@@ -1081,15 +1008,11 @@ async def verify_2fa(
     # Peek without consuming — bad codes must not burn the session token.
     # Pass the HttpOnly challenge cookie so the binding check is enforced.
     challenge_id = request.cookies.get("2fa_challenge")
-    user = await peek_pre_auth_token(db, body.pre_auth_token, challenge_id=challenge_id)
-    if user is None:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired pre-auth token")
+    method = body.method
+    user = await peek_pre_auth_token(db, body.pre_auth_token, challenge_id=challenge_id, method=method)
     username = user.username
 
     await check_rate_limit(db, username)
-
-    method = body.method
-    consumed_user: User | None = None
 
     if method == "totp":
         result = await db.execute(select(UserTOTP).where(UserTOTP.user_id == user.id))
@@ -1107,12 +1030,14 @@ async def verify_2fa(
             await record_failed_attempt(db, username)
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid TOTP code")
         # Claim the challenge and lock its account before writing MFA state.
-        consumed_user = await consume_pre_auth_token(db, body.pre_auth_token, challenge_id=challenge_id)
-        if consumed_user is None:
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired pre-auth token")
+        consumed_user, _ = await consume_pre_auth_token(
+            db, body.pre_auth_token, challenge_id=challenge_id, method=method
+        )
         await totp_record.accept_counter(db, counter)
 
     elif method == "email":
+        if not user.email or not await email_factor_enabled(db, user.id):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Email verification is unavailable")
         now = datetime.now(timezone.utc)
         result = await db.execute(
             select(UserOTPCode)
@@ -1142,8 +1067,25 @@ async def verify_2fa(
             await record_failed_attempt(db, username)
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid OTP code")
 
-        otp_record.consume()
-        await db.commit()
+        consumed_user, _ = await consume_pre_auth_token(
+            db, body.pre_auth_token, challenge_id=challenge_id, method=method
+        )
+        if not consumed_user.email or not await email_factor_enabled(db, consumed_user.id, for_update=True):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Email verification is unavailable")
+        used_id = await db.scalar(
+            update(UserOTPCode)
+            .where(
+                UserOTPCode.id == otp_record.id,
+                UserOTPCode.used.is_(False),
+                UserOTPCode.attempts < UserOTPCode.MAX_ATTEMPTS,
+                UserOTPCode.expires_at > datetime.now(timezone.utc),
+            )
+            .values(used=True)
+            .returning(UserOTPCode.id)
+            .execution_options(synchronize_session=False)
+        )
+        if used_id is None:
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or expired OTP code")
 
     else:  # method == "backup"
         result = await db.execute(select(UserTOTP).where(UserTOTP.user_id == user.id))
@@ -1164,9 +1106,9 @@ async def verify_2fa(
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid backup code")
 
         # Claim the pre-auth token before removing the backup code.
-        consumed_user = await consume_pre_auth_token(db, body.pre_auth_token, challenge_id=challenge_id)
-        if consumed_user is None:
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired pre-auth token")
+        consumed_user, _ = await consume_pre_auth_token(
+            db, body.pre_auth_token, challenge_id=challenge_id, method=method
+        )
 
         updated_codes = [c for i, c in enumerate(totp_record.backup_code_hashes) if i != matched_index]
         totp_record.backup_code_hashes = updated_codes
@@ -1179,10 +1121,6 @@ async def verify_2fa(
         user = result.scalar_one()
         return TwoFAVerifyResponse(access_token=access_token, token_type="bearer", user=_user_to_response(user))
 
-    if consumed_user is None:
-        consumed_user = await consume_pre_auth_token(db, body.pre_auth_token, challenge_id=challenge_id)
-        if consumed_user is None:
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired pre-auth token")
     access_token = create_access_token(
         data={"sub": consumed_user.username},
         expires_delta=timedelta(minutes=await resolve_session_max_minutes(db)),
@@ -1226,7 +1164,7 @@ async def admin_disable_2fa(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
 
     totp_enabled = await db.scalar(select(UserTOTP.is_enabled).where(UserTOTP.user_id == user_id))
-    had_2fa = bool(totp_enabled) or await _get_email_2fa_enabled(db, user_id)
+    had_2fa = bool(totp_enabled) or await email_factor_enabled(db, user_id)
     await db.execute(delete(UserTOTP).where(UserTOTP.user_id == user_id))
 
     await _set_email_2fa_enabled(db, user_id, False)
@@ -1583,18 +1521,21 @@ async def oidc_authorize(
         logger.error("Failed to fetch OIDC discovery for provider %d: %s", provider_id, exc)
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Failed to fetch OIDC discovery document")
 
-    authorization_endpoint = discovery.get("authorization_endpoint")
-    if not authorization_endpoint:
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY, detail="OIDC discovery document missing authorization_endpoint"
-        )
-    # B2: SSRF guard — reject non-HTTP(S) schemes in the authorization endpoint
-    if not authorization_endpoint.startswith(("https://", "http://")):
-        logger.warning("OIDC discovery authorization_endpoint has invalid scheme: %s", authorization_endpoint)
+    raw_endpoint = discovery.get("authorization_endpoint") if isinstance(discovery, dict) else None
+    if not isinstance(raw_endpoint, str) or not raw_endpoint:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="OIDC discovery document contains invalid authorization_endpoint",
+            detail="OIDC discovery document requires a string authorization_endpoint",
         )
+    try:
+        authorization_endpoint = httpx.URL(raw_endpoint)
+        validate_oidc_endpoint_url(authorization_endpoint)
+    except (httpx.InvalidURL, OIDCEndpointPolicyError) as exc:
+        logger.warning("OIDC discovery returned an invalid authorization endpoint for provider %d", provider_id)
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="OIDC discovery authorization_endpoint must be a valid HTTPS URL",
+        ) from exc
 
     external_url = await _get_base_external_url(db)
     redirect_uri = f"{external_url}/api/v1/auth/oidc/callback"
@@ -1626,19 +1567,17 @@ async def oidc_authorize(
     )
     await db.commit()
 
-    params = urllib.parse.urlencode(
-        {
-            "response_type": "code",
-            "client_id": provider.client_id,
-            "redirect_uri": redirect_uri,
-            "scope": provider.scopes,
-            "state": state,
-            "nonce": nonce,
-            "code_challenge": code_challenge,
-            "code_challenge_method": "S256",
-        }
-    )
-    auth_url = f"{authorization_endpoint}?{params}"
+    params = {
+        "response_type": "code",
+        "client_id": provider.client_id,
+        "redirect_uri": redirect_uri,
+        "scope": provider.scopes,
+        "state": state,
+        "nonce": nonce,
+        "code_challenge": code_challenge,
+        "code_challenge_method": "S256",
+    }
+    auth_url = str(authorization_endpoint.copy_merge_params(params))
     return OIDCAuthorizeResponse(auth_url=auth_url)
 
 
@@ -2079,24 +2018,12 @@ async def oidc_exchange(
         await db.commit()
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired OIDC exchange token")
 
-    # C4: Check whether the user has any 2FA method enabled.
-    totp_result = await db.execute(select(UserTOTP).where(UserTOTP.user_id == user.id))
-    totp_record = totp_result.scalar_one_or_none()
-    totp_enabled = totp_record is not None and totp_record.is_enabled
-    email_2fa_enabled = await _get_email_2fa_enabled(db, user.id)
-
-    if totp_enabled or email_2fa_enabled:
+    two_fa_methods = await login_mfa_methods(db, user.id)
+    if two_fa_methods:
         # User has 2FA — issue a pre_auth_token bound to this browser session via
         # an HttpOnly cookie (H-A: mirrors the cookie-binding done in auth.py:login).
-        two_fa_methods: list[str] = []
-        if totp_enabled:
-            two_fa_methods.append("totp")
-        if email_2fa_enabled:
-            two_fa_methods.append("email")
-        if totp_enabled:
-            two_fa_methods.append("backup")
         challenge_id = secrets.token_urlsafe(32)
-        pre_auth_token = await create_pre_auth_token(db, user, challenge_id=challenge_id)
+        pre_auth_token = await create_pre_auth_token(db, user, challenge_id=challenge_id, methods=two_fa_methods)
         response.set_cookie(
             key="2fa_challenge",
             value=challenge_id,

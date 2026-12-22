@@ -26,7 +26,7 @@ from backend.app.api.routes._url_safety import (
 
 
 class OIDCEndpointPolicyError(ValueError):
-    """An OIDC server-side endpoint violates the outbound network policy."""
+    """An OIDC endpoint violates the endpoint URL or outbound network policy."""
 
 
 async def _resolve_oidc_host(hostname: str) -> tuple[ipaddress.IPv4Address | ipaddress.IPv6Address, ...]:
@@ -67,7 +67,7 @@ def _oidc_address_scope(
     return scopes.pop()
 
 
-def _validated_oidc_url(url: httpx.URL) -> None:
+def validate_oidc_endpoint_url(url: httpx.URL) -> None:
     if url.scheme != "https" or not url.host:
         raise OIDCEndpointPolicyError("OIDC server endpoints must use https://")
     if url.username or url.password:
@@ -97,13 +97,13 @@ class OIDCPinnedTransport(httpx.AsyncBaseTransport):
         inner: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self._issuer_url = httpx.URL(issuer_url)
-        _validated_oidc_url(self._issuer_url)
+        validate_oidc_endpoint_url(self._issuer_url)
         self._allow_private_network = allow_private_network
         self._inner = inner or httpx.AsyncHTTPTransport(retries=0)
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         original_url = request.url
-        _validated_oidc_url(original_url)
+        validate_oidc_endpoint_url(original_url)
 
         issuer_addresses = await _resolve_oidc_host(self._issuer_url.host)
         issuer_scope = _oidc_address_scope(issuer_addresses)

@@ -44,9 +44,10 @@ export const authUsersMethods = {
   // Authentication
   getAuthStatus: () => request<AuthStatus>('/auth/status'),
 
-  setupAuth: (data: SetupRequest) =>
+  setupAuth: (data: SetupRequest, setupCode: string) =>
     request<SetupResponse>('/auth/setup', {
       method: 'POST',
+      headers: { 'X-PrintOps-Setup-Code': setupCode },
       body: JSON.stringify(data),
     }),
 
