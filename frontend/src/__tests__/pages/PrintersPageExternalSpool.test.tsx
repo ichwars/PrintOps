@@ -114,7 +114,7 @@ describe('external spool display on rendered printer cards', () => {
       http.post('/api/v1/printers/:id/ams/unload', () => { unloaded++; return HttpResponse.json({ success: true }); }),
     );
     const view = render(<PrintersPage />);
-    const hide = await screen.findByRole('button', { name: 'Hide external spool' }, { timeout: 3000 });
+    const hide = await screen.findByRole('button', { name: 'Hide external spool' });
     expect(screen.getAllByTestId('filament-slot')).toHaveLength(5);
     expect(screen.getByText('ASA')).toBeVisible();
     const scale = screen.getByRole('combobox', { name: 'Card text and icons' });
@@ -128,7 +128,7 @@ describe('external spool display on rendered printer cards', () => {
     expect(unloaded).toBe(0);
     view.unmount();
     render(<PrintersPage />);
-    const show = await screen.findByRole('button', { name: 'Show external spool' }, { timeout: 3000 });
+    const show = await screen.findByRole('button', { name: 'Show external spool' });
     expect(screen.queryByText('ASA')).not.toBeInTheDocument();
     fireEvent.click(show);
     expect(storage.has(prefix + mockPrinter.serial_number)).toBe(false);

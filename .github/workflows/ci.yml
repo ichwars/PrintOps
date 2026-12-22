@@ -390,11 +390,11 @@ jobs:
 
       - name: Run tests
         # Allow the full coverage suite to finish on shared runners.
-        timeout-minutes: 15
+        timeout-minutes: 20
         working-directory: frontend
         # V8 coverage instrumentation makes the largest jsdom integration
         # tests slower on shared runners; keep the normal 10s limit unchanged.
-        run: npm run test:coverage -- --testTimeout=20000 && npm run check:i18n && npm run check:mocker-security
+        run: npm run test:coverage -- --testTimeout=35000 && npm run check:i18n && npm run check:mocker-security
 
   frontend-build:
     name: Frontend Build
