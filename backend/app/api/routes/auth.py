@@ -44,6 +44,7 @@ from backend.app.core.auth import (
 )
 from backend.app.core.auth_issuers import bind_login_step, load_login_step_user
 from backend.app.core.auth_sessions import drop_anonymous_live_tokens, drop_pending_user_tokens
+from backend.app.core.config import settings
 from backend.app.core.database import DB_SESSION, async_session
 from backend.app.core.mfa_challenges import create_pre_auth_token, login_mfa_methods
 from backend.app.core.oidc_env import env_bool
@@ -769,10 +770,23 @@ async def refresh_token(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
+    # #616: absolute session cap — orig_iat marks the login that started this
+    # refresh chain and is preserved (never bumped) across rotations, so a
+    # token kept alive by refreshing still dies at the cap (admin sessions
+    # included; legacy tokens fall back to their own iat as chain origin).
+    orig_iat = payload.get("orig_iat") or iat
+    absolute_cap = timedelta(hours=settings.session_absolute_max_hours)
+    if datetime.now(timezone.utc) - datetime.fromtimestamp(float(orig_iat), tz=timezone.utc) > absolute_cap:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Session expired. Please sign in again.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
     await revoke_jti(jti, datetime.fromtimestamp(exp, tz=timezone.utc), username=username)
 
     access_token_expires = timedelta(minutes=await resolve_session_max_minutes(db))
-    access_token = create_access_token(data={"sub": username}, expires_delta=access_token_expires)
+    access_token = create_access_token(data={"sub": username}, expires_delta=access_token_expires, orig_iat=orig_iat)
 
     return LoginResponse(
         access_token=access_token,

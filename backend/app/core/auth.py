@@ -792,8 +792,15 @@ async def _rehash_password_if_needed(db: AsyncSession, user: User, password: str
         user.password_hash = get_password_hash(password)
 
 
-def create_access_token(data: dict, expires_delta: timedelta | None = None) -> str:
-    """Create a JWT access token with jti (revocation) and iat (freshness) claims."""
+def create_access_token(
+    data: dict, expires_delta: timedelta | None = None, *, orig_iat: float | None = None
+) -> str:
+    """Create a JWT access token with jti (revocation), iat (freshness) claims.
+
+    orig_iat (#616) records the origin of the session chain: login-issued
+    tokens default it to now and /auth/refresh preserves it verbatim, so the
+    absolute session cap cannot be pushed forward by refreshing.
+    """
     to_encode = data.copy()
     now = datetime.now(timezone.utc)
     if expires_delta:
@@ -801,7 +808,8 @@ def create_access_token(data: dict, expires_delta: timedelta | None = None) -> s
     else:
         expire = now + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
     jti = secrets.token_hex(16)
-    to_encode.update({"exp": expire, "jti": jti, "iat": now.timestamp()})
+    chain_origin = float(orig_iat) if orig_iat is not None else now.timestamp()
+    to_encode.update({"exp": expire, "jti": jti, "iat": now.timestamp(), "orig_iat": chain_origin})
     encoded_jwt = jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
     return encoded_jwt
 

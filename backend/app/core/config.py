@@ -208,6 +208,11 @@ class Settings(BaseSettings):
     # Secure flag even though the app itself only sees plain HTTP.
     force_secure_cookies: bool = False
 
+    # #616: absolute session lifetime enforced across JWT refresh rotations
+    # (sliding renewal alone would let a stolen token live forever). Default
+    # 30 days, admin-configured session lifetimes included.
+    session_absolute_max_hours: int = Field(default=24 * 30, ge=1)
+
     class Config:
         env_file = ".env"
         env_file_encoding = "utf-8"

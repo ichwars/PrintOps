@@ -175,3 +175,90 @@ class TestSecureCookieFlag:
             )
         assert resp.status_code == 200
         assert self._cookie_is_secure(resp), "trusted proxy X-Forwarded-Proto=https must set Secure"
+
+
+class TestAbsoluteSessionCap:
+    """#616: refresh rotations cannot push a session past the absolute cap."""
+
+    async def _login_token(self, async_client: AsyncClient, username: str, password: str) -> str:
+        await async_client.post(
+            AUTH_SETUP_URL,
+            json={"auth_enabled": True, "admin_username": username, "admin_password": password},
+        )
+        resp = await async_client.post(LOGIN_URL, json={"username": username, "password": password})
+        assert resp.status_code == 200
+        return resp.json()["access_token"]
+
+    @staticmethod
+    def _decode(token: str) -> dict:
+        import jwt as pyjwt
+
+        from backend.app.core.auth import ALGORITHM, SECRET_KEY
+
+        return pyjwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM], options={"verify_exp": False})
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_refresh_within_cap_rotates_and_preserves_orig_iat(self, async_client: AsyncClient):
+        import jwt as pyjwt
+
+        from backend.app.core.auth import ALGORITHM, SECRET_KEY
+
+        token = await self._login_token(async_client, "cap_admin", "Cap_pw1")
+        claims = self._decode(token)
+        assert claims["orig_iat"] == claims["iat"]
+
+        resp = await async_client.post(
+            "/api/v1/auth/refresh", headers={"Authorization": f"Bearer {token}"}
+        )
+        assert resp.status_code == 200, resp.text
+        new_token = resp.json()["access_token"]
+        new_claims = pyjwt.decode(new_token, SECRET_KEY, algorithms=[ALGORITHM], options={"verify_exp": False})
+        assert new_claims["jti"] != claims["jti"], "refresh must rotate the jti (single use)"
+        assert new_claims["orig_iat"] == claims["orig_iat"], "chain origin must be preserved, not bumped"
+
+        # The rotated (presented) jti is revoked — single use still holds.
+        replay = await async_client.post(
+            "/api/v1/auth/refresh", headers={"Authorization": f"Bearer {token}"}
+        )
+        assert replay.status_code == 401
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_refresh_rejected_when_orig_iat_beyond_cap(self, async_client: AsyncClient):
+        from datetime import datetime as dt, timedelta, timezone
+
+        from backend.app.core.auth import create_access_token
+        from backend.app.core.config import settings
+
+        await async_client.post(
+            AUTH_SETUP_URL,
+            json={"auth_enabled": True, "admin_username": "cap_admin2", "admin_password": "Cap_pw2"},
+        )
+        # A token whose chain started 1 hour past the default 30-day cap.
+        stale_origin = dt.now(timezone.utc) - timedelta(hours=settings.session_absolute_max_hours + 1)
+        token = create_access_token(
+            data={"sub": "cap_admin2"},
+            expires_delta=timedelta(hours=24),
+            orig_iat=stale_origin.timestamp(),
+        )
+        resp = await async_client.post(
+            "/api/v1/auth/refresh", headers={"Authorization": f"Bearer {token}"}
+        )
+        assert resp.status_code == 401, "refresh must be refused past the absolute cap"
+        assert resp.json()["detail"] == "Session expired. Please sign in again."
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_refresh_rejected_with_short_cap_setting(self, async_client: AsyncClient, monkeypatch):
+        from datetime import datetime as dt, timedelta, timezone
+
+        from backend.app.core.config import settings
+
+        token = await self._login_token(async_client, "cap_admin3", "Cap_pw3")
+        monkeypatch.setattr(settings, "session_absolute_max_hours", 0)
+        # A zero-hour cap rejects even a brand-new session's refresh.
+        resp = await async_client.post(
+            "/api/v1/auth/refresh", headers={"Authorization": f"Bearer {token}"}
+        )
+        assert resp.status_code == 401
