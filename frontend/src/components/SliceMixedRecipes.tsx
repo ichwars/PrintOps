@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import type { MixedRecipe } from '../types/plates';
 import { mixedRecipeEdits } from '../utils/sliceMixedRecipes';
+import { NumberField } from './ui';
 
 interface SliceMixedRecipesProps {
   recipes: MixedRecipe[];
@@ -28,24 +29,24 @@ export function SliceMixedRecipes({ recipes, drafts, disabled, onChange }: Slice
             </legend>
             <div className="grid gap-3 sm:grid-cols-2">
               {fields.map((label, index) => (
-                <label key={label} className="flex min-w-0 flex-col gap-1 text-sm text-bambu-gray">
-                  {label}
-                  <input
-                    type="number"
-                    inputMode="decimal"
-                    min={recipe.gradient_range ? 0 : 0.01}
-                    max={100}
-                    step={0.01}
-                    value={values[index]}
-                    aria-invalid={invalid || undefined}
-                    onChange={event => {
-                      const next = [...values];
-                      next[index] = event.target.value;
-                      onChange(recipe.slot_id, next);
-                    }}
-                    className="min-h-11 w-full rounded-md border border-bambu-dark-tertiary bg-bambu-dark px-3 text-white focus:outline-none focus:ring-2 focus:ring-bambu-green disabled:opacity-50"
-                  />
-                </label>
+                <NumberField
+                  key={label}
+                  label={label}
+                  inputMode="decimal"
+                  min={recipe.gradient_range ? 0 : 0.01}
+                  max={100}
+                  step={0.01}
+                  stepperTabIndex={-1}
+                  value={values[index]}
+                  disabled={disabled}
+                  aria-invalid={invalid || undefined}
+                  onValueChange={value => {
+                    const next = [...values];
+                    next[index] = value;
+                    onChange(recipe.slot_id, next);
+                  }}
+                  className="max-[768px]:min-h-[44px]!"
+                />
               ))}
             </div>
             {invalid && (
