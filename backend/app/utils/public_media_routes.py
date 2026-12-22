@@ -12,7 +12,12 @@ match.
 
 import logging
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+
+try:  # fastapi >= 0.163 wraps included routers lazily; this flattens them
+    from fastapi.routing import iter_route_contexts
+except ImportError:  # fastapi < 0.163: routes are already flat APIRoute objects
+    iter_route_contexts = None  # type: ignore[assignment]
 
 logger = logging.getLogger(__name__)
 
@@ -87,6 +92,26 @@ def template_contains_pattern_segments(template: str, pattern: str) -> bool:
     return False
 
 
+def iter_route_paths(routes: Iterable[object]) -> Iterator[str]:
+    """Yield the full request paths of a FastAPI route table.
+
+    fastapi 0.163+ wraps included routers in ``_IncludedRouter`` objects that
+    carry no ``path`` attribute — ``iter_route_contexts`` flattens them and its
+    ``RouteContext.path`` carries the mounted (prefixed) path. Older fastapi
+    exposes flat ``APIRoute`` objects with a ``path`` attribute directly.
+    """
+    if iter_route_contexts is not None:
+        for context in iter_route_contexts(routes):
+            path = context.path
+            if isinstance(path, str):
+                yield path
+        return
+    for route in routes:
+        path = getattr(route, "path", None)
+        if isinstance(path, str):
+            yield path
+
+
 def public_media_route_regexes(routes: Iterable[object]) -> tuple[re.Pattern[str], ...]:
     """Derive the public media route matchers from a route table (#612).
 
@@ -98,9 +123,8 @@ def public_media_route_regexes(routes: Iterable[object]) -> tuple[re.Pattern[str
     """
     compiled: list[re.Pattern[str]] = []
     seen: set[str] = set()
-    for route in routes:
-        template = getattr(route, "path", None)
-        if not isinstance(template, str) or not template.startswith("/api/"):
+    for template in iter_route_paths(routes):
+        if not template.startswith("/api/"):
             continue
         if template in seen:
             continue

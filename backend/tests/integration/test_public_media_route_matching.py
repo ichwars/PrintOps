@@ -25,6 +25,7 @@ from backend.app.main import (
 from backend.app.utils.public_media_routes import (
     PUBLIC_API_PATTERNS,
     compile_route_template_regex,
+    iter_route_paths,
     template_contains_pattern_segments,
 )
 
@@ -68,7 +69,11 @@ def testtemplate_contains_pattern_segments(template: str, pattern: str, expected
     ("template", "path", "should_match"),
     [
         ("/api/v1/archives/{archive_id}/thumbnail", "/api/v1/archives/12/thumbnail", True),
-        ("/api/v1/archives/{archive_id}/project-image/{image_path:path}", "/api/v1/archives/1/project-image/sub/dir/img.png", True),
+        (
+            "/api/v1/archives/{archive_id}/project-image/{image_path:path}",
+            "/api/v1/archives/1/project-image/sub/dir/img.png",
+            True,
+        ),
         ("/api/v1/archives/{archive_id}/dl/{token}/{filename}", "/api/v1/archives/1/dl/tok/file.gcode", True),
         # Anchored — no extra segments.
         ("/api/v1/printers/{printer_id}/cover", "/api/v1/printers/1/cover/extra", False),
@@ -88,11 +93,10 @@ def test_compile_route_template_regex(template: str, path: str, should_match: bo
 
 def _public_templates() -> set[str]:
     return {
-        route.path
-        for route in app.routes
-        if isinstance(getattr(route, "path", None), str)
-        and route.path.startswith("/api/")
-        and any(template_contains_pattern_segments(route.path, pattern) for pattern in PUBLIC_API_PATTERNS)
+        template
+        for template in iter_route_paths(app.routes)
+        if template.startswith("/api/")
+        and any(template_contains_pattern_segments(template, pattern) for pattern in PUBLIC_API_PATTERNS)
     }
 
 
@@ -103,9 +107,9 @@ def test_every_pattern_exempts_at_least_one_real_route():
     JWT check, breaking <img>-loaded media)."""
     templates = _public_templates()
     for pattern in PUBLIC_API_PATTERNS:
-        assert any(
-            template_contains_pattern_segments(template, pattern) for template in templates
-        ), f"PUBLIC_API_PATTERNS entry {pattern!r} matches no route — remove it or fix the renamed route"
+        assert any(template_contains_pattern_segments(template, pattern) for template in templates), (
+            f"PUBLIC_API_PATTERNS entry {pattern!r} matches no route — remove it or fix the renamed route"
+        )
 
 
 @pytest.mark.unit
@@ -188,9 +192,7 @@ async def enabled_auth(async_client: AsyncClient):
 
 @pytest.mark.asyncio
 @pytest.mark.integration
-async def test_path_param_containing_pattern_substring_stays_authenticated(
-    async_client: AsyncClient, enabled_auth
-):
+async def test_path_param_containing_pattern_substring_stays_authenticated(async_client: AsyncClient, enabled_auth):
     """/api/v1/projects/thumbnail-42 CONTAINS the substring "/thumbnail" but
     is not a public media route — the old substring matcher let it through;
     the route-table matcher must keep it behind the JWT check."""
@@ -205,9 +207,7 @@ async def test_path_param_containing_pattern_substring_stays_authenticated(
 
 @pytest.mark.asyncio
 @pytest.mark.integration
-async def test_public_media_route_bypasses_middleware_without_token(
-    async_client: AsyncClient, enabled_auth
-):
+async def test_public_media_route_bypasses_middleware_without_token(async_client: AsyncClient, enabled_auth):
     """Genuinely public media routes must still reach their handler without an
     Authorization header (browsers load them via <img src>). Proof that the
     request passes the MIDDLEWARE (not just the route's own dependency):
@@ -222,18 +222,14 @@ async def test_public_media_route_bypasses_middleware_without_token(
     response = await async_client.get("/api/v1/makerworld/thumbnail")
     assert response.status_code == 422, response.text
 
-    response = await async_client.get(
-        "/api/v1/archives/1/thumbnail", headers={"Authorization": "Bearer not-a-jwt"}
-    )
+    response = await async_client.get("/api/v1/archives/1/thumbnail", headers={"Authorization": "Bearer not-a-jwt"})
     assert response.status_code == 401, response.text
     assert response.json()["detail"] == "Could not validate credentials", response.text
 
 
 @pytest.mark.asyncio
 @pytest.mark.integration
-async def test_camera_stream_token_route_now_requires_middleware_auth(
-    async_client: AsyncClient, enabled_auth
-):
+async def test_camera_stream_token_route_now_requires_middleware_auth(async_client: AsyncClient, enabled_auth):
     """POST /api/v1/printers/camera/stream-token only matched "/camera/stream"
     by substring before (#612); the frontend fetches it with an
     Authorization header, so it must be behind the JWT check now."""
