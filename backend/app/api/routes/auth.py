@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import logging
 import os
 import secrets
@@ -178,6 +179,21 @@ def _get_client_ip(request: Request) -> str:
         if ips:
             return ips[0]
     return direct_ip
+
+
+def _login_attempt_key(username: str, client_ip: str) -> str:
+    """Composite pre-auth rate-limit bucket: username AND client IP (#613).
+
+    Keying the LOGIN_ATTEMPT bucket on the pair (rather than the username
+    alone) means a third party spraying bad passwords can only exhaust their
+    own source's bucket — the legitimate user logging in from their own
+    address keeps a clean bucket and cannot be locked out of their account.
+    The key is hashed (sha256, ``login:``-prefixed) so a 150-char username
+    combined with an IPv6 literal still fits the AuthRateLimitEvent.username
+    String(150) column and cannot collide with a real username or IP bucket.
+    """
+    raw = f"{username.lower()}|{client_ip.lower()}"
+    return "login:" + hashlib.sha256(raw.encode()).hexdigest()
 
 
 router = APIRouter(prefix="/auth", tags=["authentication"])
@@ -444,14 +460,18 @@ async def login(raw_request: Request, request: LoginRequest, response: Response,
             detail="Authentication is not enabled",
         )
 
-    # Rate-limit repeated login failures — two independent buckets (M-R5-B / M-R6-A):
-    #   1. Per-username (10/15 min): prevents password brute-force on a known account.
-    #   2. Per-IP     (20/15 min): prevents an attacker from locking out arbitrary accounts
-    #      (DoS) by sending failures for many usernames from a single address.
+    # Rate-limit repeated login failures — two buckets (M-R5-B / M-R6-A, #613):
+    #   1. Per (username, client-IP) (10/15 min): slows password brute-force
+    #      from one source without letting a third party lock the legitimate
+    #      user out of their own account — only the failing source's bucket
+    #      fills (targeted lockout DoS fix).
+    #   2. Per-IP (20/15 min): still caps the breadth of a single-address
+    #      username spray across many different accounts.
     from backend.app.api.routes.mfa import MAX_LOGIN_ATTEMPTS, check_rate_limit, record_failed_attempt
 
-    await check_rate_limit(db, request.username, event_type=EventType.LOGIN_ATTEMPT, max_attempts=MAX_LOGIN_ATTEMPTS)
     client_ip = _get_client_ip(raw_request)
+    login_bucket = _login_attempt_key(request.username, client_ip)
+    await check_rate_limit(db, login_bucket, event_type=EventType.LOGIN_ATTEMPT, max_attempts=MAX_LOGIN_ATTEMPTS)
     await check_rate_limit(db, client_ip, event_type=EventType.LOGIN_IP, max_attempts=20)
 
     # Initialize `user` up front so every downstream branch can read/write
@@ -527,7 +547,7 @@ async def login(raw_request: Request, request: LoginRequest, response: Response,
             user = await authenticate_user_by_email(db, request.username, request.password)
 
     if not user:
-        await record_failed_attempt(db, request.username, event_type=EventType.LOGIN_ATTEMPT)
+        await record_failed_attempt(db, login_bucket, event_type=EventType.LOGIN_ATTEMPT)
         await record_failed_attempt(db, client_ip, event_type=EventType.LOGIN_IP)
         # Same generic 401 either way — never tell the client whether the
         # username exists or whether local login was disabled. The Settings
@@ -547,7 +567,7 @@ async def login(raw_request: Request, request: LoginRequest, response: Response,
     # L-R6-A: Password was correct — reset login failure counters for both buckets
     from backend.app.api.routes.mfa import clear_failed_attempts
 
-    await clear_failed_attempts(db, user.username, event_type=EventType.LOGIN_ATTEMPT)
+    await clear_failed_attempts(db, login_bucket, event_type=EventType.LOGIN_ATTEMPT)
     await clear_failed_attempts(db, client_ip, event_type=EventType.LOGIN_IP)
 
     methods = await login_mfa_methods(db, user.id)

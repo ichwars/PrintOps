@@ -179,6 +179,7 @@ def _as_utc(dt: datetime) -> datetime:
 
 # Passlib context shared with core.auth (#601): one configured work factor
 # (PASSWORD_HASH_ROUNDS) governs password, email-OTP and backup-code hashes.
+# Importing it keeps every hash site on the single configured context.
 # TTL / rate-limit constants
 MAX_2FA_ATTEMPTS = 5
 MAX_LOGIN_ATTEMPTS = 10
@@ -230,8 +231,8 @@ async def check_rate_limit(
 ) -> None:
     """Raise HTTP 429 if the user has exceeded the failed attempt limit.
 
-    The username is normalised to lower-case so case-variant attempts
-    (which all resolve to the same user) share the same rate-limit bucket.
+    The key is lower-cased so case-variant attempts share one bucket.
+    #613: /auth/login passes a username|client-IP key (source, not account).
 
     L-2: Known TOCTOU — the SELECT (count) and the subsequent INSERT
     (record_failed_attempt) are not atomic.  Two concurrent requests can both

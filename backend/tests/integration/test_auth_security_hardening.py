@@ -66,10 +66,36 @@ class TestLoginTimingOracle:
             json={"auth_enabled": True, "admin_username": "timing_admin", "admin_password": "Timing_pw1"},
         )
 
-        resp = await async_client.post(
-            LOGIN_URL, json={"username": "definitely_missing_user_614", "password": "wrong"}
-        )
+        resp = await async_client.post(LOGIN_URL, json={"username": "definitely_missing_user_614", "password": "wrong"})
         assert resp.status_code == 401
         body = resp.json()
         assert body["detail"] == "Incorrect username or password"
         assert "access_token" not in body
+
+
+class TestLoginLockoutDosMitigation:
+    """#613: the pre-auth failure bucket keys on username AND client IP."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_attacker_bucket_does_not_lock_out_user_from_other_ip(self, async_client: AsyncClient):
+        from unittest.mock import patch as _patch
+
+        from backend.app.api.routes.mfa import MAX_LOGIN_ATTEMPTS
+
+        await async_client.post(
+            AUTH_SETUP_URL,
+            json={"auth_enabled": True, "admin_username": "dos_admin", "admin_password": "Dos_pw1"},
+        )
+
+        # An attacker floods the (victim, attacker-IP) bucket past the limit.
+        codes: list[int] = []
+        with _patch("backend.app.api.routes.auth._get_client_ip", return_value="10.77.0.9"):
+            for _ in range(MAX_LOGIN_ATTEMPTS + 2):
+                r = await async_client.post(LOGIN_URL, json={"username": "dos_admin", "password": "wrong"})
+                codes.append(r.status_code)
+        assert codes[-1] == 429, f"Attacker source must eventually be limited: {codes}"
+
+        # The legitimate user from their own IP is NOT locked out (the fix).
+        resp = await async_client.post(LOGIN_URL, json={"username": "dos_admin", "password": "Dos_pw1"})
+        assert resp.status_code == 200, f"Victim locked out by third party: {resp.status_code}"
