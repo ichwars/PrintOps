@@ -35,6 +35,26 @@ jobs:
   change-profile:
     uses: ./.github/workflows/change-profile.yml
 
+  gitleaks:
+    name: Secret Scanning (Gitleaks)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          # Full history so gitleaks can scan all reachable commits; the
+          # repo-root .gitleaks.toml (with its allowlist for the rotated
+          # historical credentials) is picked up automatically.
+          fetch-depth: 0
+
+      # gitleaks/gitleaks-action v3.0.0
+      - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # GITLEAKS_LICENSE is only required for organization accounts;
+          # user-account repos run without a license.
+
   bandit:
     name: Python Security Analysis (Bandit)
     needs: change-profile
