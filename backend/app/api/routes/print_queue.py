@@ -251,6 +251,7 @@ def _enrich_response(item: PrintQueueItem, shortest_first: bool | None = None) -
             pass
     item_dict = {
         "id": item.id,
+        "label": item.label,
         "printer_id": item.printer_id,
         "raw_gcode_staged": item.raw_gcode_binding is not None,
         "target_model": item.target_model,
@@ -807,22 +808,16 @@ async def create_queue_items(
     # The UI reorders one list, so every producer shares its sequence.
     queue_scope = (PrintQueueItem.status == "pending",)
 
-    insert_position = max(1, data.insert_position or 1)
+    last_position = await db.scalar(select(func.max(PrintQueueItem.position)).where(*queue_scope)) or 0
+    start_position = last_position + 1
     if data.insert_at_top or data.insert_position is not None:
-        result = await db.execute(select(func.max(PrintQueueItem.position)).where(*queue_scope))
-        max_pos = result.scalar() or 0
-        insert_position = min(insert_position, max_pos + 1)
+        start_position = min(max(1, data.insert_position or 1), start_position)
         await db.execute(
             update(PrintQueueItem)
             .where(*queue_scope)
-            .where(PrintQueueItem.position >= insert_position)
+            .where(PrintQueueItem.position >= start_position)
             .values(position=PrintQueueItem.position + quantity)
         )
-        start_position = insert_position
-    else:
-        result = await db.execute(select(func.max(PrintQueueItem.position)).where(*queue_scope))
-        max_pos = result.scalar() or 0
-        start_position = max_pos + 1
 
     cached_print_time, _ = queue_source_estimate(archive, library_file, plate_id, settings.base_dir)
 
@@ -842,6 +837,7 @@ async def create_queue_items(
     for i in range(quantity):
         item = PrintQueueItem(
             printer_id=data.printer_id,
+            label=data.label,
             target_model=target_model_norm,
             target_location=data.target_location,
             required_filament_types=required_filament_types,

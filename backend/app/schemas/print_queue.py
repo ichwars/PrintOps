@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, BaseModel, Field, PlainSerializer, model_validator
+from pydantic import AfterValidator, BaseModel, Field, PlainSerializer, StringConstraints, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
 from backend.app.schemas.not_null import IgnoresNullForRequiredColumns
@@ -18,6 +18,11 @@ def serialize_utc_datetime(dt: datetime | None) -> str | None:
 
 
 UTCDatetime = Annotated[datetime | None, PlainSerializer(serialize_utc_datetime)]
+QueueLabel = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, max_length=100, pattern=r"^[^\x00\r\n]*$"),
+    AfterValidator(lambda value: value or None),
+]
 
 
 class QueueVariantCreate(BaseModel):
@@ -40,6 +45,7 @@ class QueueVariantCreate(BaseModel):
 
 
 class PrintQueueItemCreate(BaseModel):
+    label: QueueLabel | None = None
     printer_id: int | None = None  # None = unassigned, user assigns later
     target_model: str | None = None  # Target printer model (mutually exclusive with printer_id)
     target_location: str | None = None  # Target location filter (only used with target_model)
@@ -105,6 +111,7 @@ class PrintQueueItemCreate(BaseModel):
 class PrintQueueItemUpdate(IgnoresNullForRequiredColumns):
     __orm_table__ = "print_queue"
 
+    label: QueueLabel | None = None
     printer_id: int | None = None
     target_model: str | None = None  # Target printer model (mutually exclusive with printer_id)
     target_location: str | None = None  # Target location filter (only used with target_model)
@@ -161,6 +168,7 @@ class ColorSubstitution(BaseModel):
 
 class PrintQueueItemResponse(BaseModel):
     id: int
+    label: str | None = None
     raw_gcode_staged: bool = False
     raw_gcode_phase: str | None = None
     raw_gcode_dispatch_available: bool = False
@@ -299,6 +307,7 @@ class PrintQueueBulkUpdate(IgnoresNullForRequiredColumns):
 
     item_ids: list[int]
     # Fields to update (all optional - only set fields are applied)
+    label: QueueLabel | None = None
     printer_id: int | None = None
     scheduled_time: datetime | None = None
     require_previous_success: bool | None = None

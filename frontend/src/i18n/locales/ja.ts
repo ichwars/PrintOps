@@ -3784,6 +3784,10 @@ export default {
 
   // Queue page
   queue: {
+    orderLabel: '注文番号',
+    filterOrderLabel: '注文番号で絞り込む',
+    changeOrderLabel: '注文番号を変更',
+    clearOrderLabelHint: '注文番号を削除するには空欄にしてください。',
     preheatProgress: {
       preheating: '予熱中',
       heatSoak: 'ヒートソーク',

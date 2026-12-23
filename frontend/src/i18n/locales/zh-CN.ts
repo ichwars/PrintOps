@@ -3785,6 +3785,10 @@ export default {
 
   // Queue page
   queue: {
+    orderLabel: '订单编号',
+    filterOrderLabel: '按订单编号筛选',
+    changeOrderLabel: '修改订单编号',
+    clearOrderLabelHint: '留空可移除订单编号。',
     preheatProgress: {
       preheating: '预热中',
       heatSoak: '热浸',
