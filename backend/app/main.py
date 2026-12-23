@@ -3777,8 +3777,14 @@ async def on_print_complete(printer_id: int, data: dict):
             data = {**data, "status": "cancelled"}
         _user_stopped_printers.discard(printer_id)
         if data.get("status", "completed") in ("completed", "failed", "aborted", "cancelled"):
-            # Material may be left behind (#961), unless the job cleared it itself (#630).
-            await mark_plate_clear_after_print(printer_id, archive_id)
+            # Material may be left behind (#961), unless the job cleared it itself
+            # (#630) — and only a finished run may claim that.
+            await mark_plate_clear_after_print(
+                printer_id,
+                archive_id,
+                active_run.queue_item_id if active_run is not None else None,
+                completed=data.get("status", "completed") == "completed",
+            )
 
     # MQTT relay - publish print complete
     try:

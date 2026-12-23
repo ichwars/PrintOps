@@ -151,10 +151,14 @@ class PrintQueueItem(Base):
     skip_filament_check: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
     # This job clears its own build plate (#630). Taken from the source file when
-    # the client says nothing, written onto the archive at dispatch, and read by
-    # the completion handler to decide whether the printer waits for a
-    # confirmation before the next job.
+    # the client says nothing, and read by the completion handler — through the
+    # run it belongs to — to decide whether the printer waits for a confirmation
+    # before the next job.
     clears_plate: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # Whether ``clears_plate`` above is the client's own decision instead of the
+    # source file's declaration. Only an inherited value may be replaced by the
+    # candidate that actually runs.
+    clears_plate_explicit: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
     # Tracking
     started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

@@ -30,10 +30,19 @@ async def require_clear_plate_permission(db, actor) -> None:
     Confirming a plate and declaring that a file clears it are the same claim
     about the machine, so they share one permission. Turning the flag *off* needs
     nothing: it only ever adds a confirmation.
+
+    ``actor`` is a :class:`RowVisibility` wherever an API key can reach the route,
+    because a key's scopes narrow its owner's permissions and the queue create
+    path resolves the owner into ``visibility.user``. Checking the owner alone
+    would let a ``can_queue``-only key declare plate clearances.
     """
     if not await is_auth_enabled(db):
         return
-    if actor is None or not actor.has_permission(Permission.PRINTERS_CLEAR_PLATE.value):
+    if isinstance(actor, RowVisibility):
+        allowed = actor.has_permission(Permission.PRINTERS_CLEAR_PLATE)
+    else:
+        allowed = actor is not None and actor.has_permission(Permission.PRINTERS_CLEAR_PLATE.value)
+    if not allowed:
         raise HTTPException(403, f"Missing permission: {Permission.PRINTERS_CLEAR_PLATE.value}")
 
 

@@ -3377,6 +3377,12 @@ async def _migrate_document_payments(conn) -> None:
             conn,
             f"ALTER TABLE {plate_clear_table} ADD COLUMN clears_plate BOOLEAN DEFAULT FALSE NOT NULL",
         )
+    # Only the job remembers who decided: an inherited declaration may follow the
+    # variant that ends up running, a client's own value may not (#630).
+    await _safe_execute(
+        conn,
+        "ALTER TABLE print_queue ADD COLUMN clears_plate_explicit BOOLEAN DEFAULT FALSE NOT NULL",
+    )
 
 
 async def _migrate_slot_preset_identity(conn) -> None:

@@ -4,7 +4,7 @@ The plate-clear gate used to be a printer property only, so a file whose own
 end G-code empties the plate still waited for a human confirmation, and a job
 that never clears anything started on an occupied plate once the printer
 setting was off. The declaration now lives on the file and on the job, and the
-completion handler reads it from the archive the run left behind.
+completion handler reads it from the queue item the finished run belongs to.
 """
 
 from __future__ import annotations
@@ -17,7 +17,9 @@ from httpx import AsyncClient
 
 from backend.app.core.config import settings
 from backend.app.models.library import LibraryFile
-from backend.app.services import plate_clear
+from backend.app.models.print_queue import PrintQueueItem
+from backend.app.models.settings import Settings
+from backend.app.services import plate_clear, plate_clear_finish
 
 pytestmark = pytest.mark.integration
 
@@ -179,3 +181,79 @@ def test_an_unset_printer_follows_the_app_and_the_file():
     # With the app setting off, the file cannot conjure a confirmation.
     assert plate_clear.finish_requires_confirmation(1, False, job_clears_plate=False) is False
     plate_clear.load_overrides({})
+
+
+@pytest.mark.asyncio
+async def test_a_job_that_was_corrected_decides_for_itself(
+    async_client: AsyncClient, db_session, printer_factory, tmp_path, monkeypatch
+):
+    """The client's own value must survive the candidate swap at dispatch (#630)."""
+    printer = await printer_factory()
+    file = await _library_file(db_session, _sliced_file(tmp_path), clears_plate=True)
+    monkeypatch.setattr(settings, "base_dir", tmp_path)
+    created = await async_client.post("/api/v1/queue/", json={"library_file_id": file.id, "printer_id": printer.id})
+    assert created.status_code == 200, created.text
+    db_session.expire_all()
+    inherited = await db_session.get(PrintQueueItem, created.json()["id"])
+    assert (inherited.clears_plate, inherited.clears_plate_explicit) == (True, False)
+
+    patched = await async_client.patch(f"/api/v1/queue/{created.json()['id']}", json={"clears_plate": False})
+
+    assert patched.status_code == 200, patched.text
+    db_session.expire_all()
+    corrected = await db_session.get(PrintQueueItem, created.json()["id"])
+    assert (corrected.clears_plate, corrected.clears_plate_explicit) == (False, True)
+
+
+@pytest.mark.asyncio
+async def test_a_copied_job_keeps_its_plate_declaration(db_session, printer_factory):
+    from backend.app.services.print_batch import add_queue_item_clone
+
+    printer = await printer_factory()
+    source = PrintQueueItem(
+        printer_id=printer.id, status="pending", position=1, clears_plate=True, clears_plate_explicit=True
+    )
+    db_session.add(source)
+    await db_session.commit()
+    await db_session.refresh(source, ["variants"])
+
+    clone = await add_queue_item_clone(db_session, source, position=2, created_by_id=None)
+
+    assert (clone.clears_plate, clone.clears_plate_explicit) == (True, True)
+
+
+@pytest.mark.asyncio
+async def test_the_library_listing_reports_the_declaration(async_client: AsyncClient, db_session, tmp_path):
+    file = await _library_file(db_session, _sliced_file(tmp_path), clears_plate=True)
+
+    response = await async_client.get("/api/v1/library/files")
+
+    assert response.status_code == 200, response.text
+    listed = next(row for row in response.json() if row["id"] == file.id)
+    assert listed["clears_plate"] is True
+
+
+@pytest.mark.asyncio
+async def test_only_a_finished_run_skips_the_plate_confirmation(
+    async_client: AsyncClient, db_session, printer_factory, monkeypatch
+):
+    """A job that stopped before its clearing G-code still leaves material behind."""
+    printer = await printer_factory()
+    db_session.add(Settings(key="require_plate_clear", value="true"))
+    item = PrintQueueItem(printer_id=printer.id, status="pending", position=1, clears_plate=True)
+    db_session.add(item)
+    await db_session.commit()
+    await db_session.refresh(item)
+    plate_clear.load_overrides({})
+    asked: list[tuple[int, bool]] = []
+    monkeypatch.setattr(
+        plate_clear_finish.printer_manager,
+        "set_awaiting_plate_clear",
+        lambda printer_id, value: asked.append((printer_id, value)),
+    )
+
+    await plate_clear_finish.mark_plate_clear_after_print(printer.id, None, item.id, completed=True)
+    assert asked == []
+
+    await plate_clear_finish.mark_plate_clear_after_print(printer.id, None, item.id, completed=False)
+    assert asked == [(printer.id, True)]

@@ -118,6 +118,8 @@ CLONED_SETTING_COLUMNS = (
     "preheat_override",
     "preheat_chamber_target_override",
     "skip_filament_check",
+    "clears_plate",
+    "clears_plate_explicit",
 )
 
 CLONED_VARIANT_COLUMNS = (
@@ -130,6 +132,7 @@ CLONED_VARIANT_COLUMNS = (
     "filament_overrides",
     "required_filament_types",
     "print_time_seconds",
+    "clears_plate",
 )
 
 

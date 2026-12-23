@@ -1724,8 +1724,9 @@ async def update_archive(
     # when switching it on (#630).
     if update_data.clears_plate is True and not archive.clears_plate:
         from backend.app.api.queue_validation import require_clear_plate_permission
+        from backend.app.core.row_visibility import RowVisibility
 
-        await require_clear_plate_permission(db, user)
+        await require_clear_plate_permission(db, RowVisibility(user, api_key, False))
 
     previous_grams, previous_cost = archive.filament_used_grams, archive.cost
     update_payload = update_data.model_dump(exclude_unset=True)
