@@ -79,8 +79,11 @@ def test_an_unowned_job_may_be_claimed_by_starting_it():
 
 
 @pytest.mark.asyncio
-async def test_an_existing_group_keeps_printing_without_review(db_session):
+async def test_an_existing_group_keeps_printing_without_review(async_client, db_session):
     """The upgrade must not silently stage every job of an existing installation."""
+    # ``async_client`` is what points ``async_session`` at the test database and
+    # seeds the default groups; without it ``seed_default_groups()`` would write
+    # into the real data directory.
     await db_session.execute(delete(Settings).where(Settings.key == "_backfill_625_start_unreviewed_permission_done"))
     custom = Group(name="Custom workshop", permissions=[Permission.QUEUE_CREATE.value])
     db_session.add(custom)
@@ -99,7 +102,7 @@ async def test_an_existing_group_keeps_printing_without_review(db_session):
 
 
 @pytest.mark.asyncio
-async def test_the_operators_group_may_start_what_it_queues(db_session):
+async def test_the_operators_group_may_start_what_it_queues(async_client, db_session):
     operators = await db_session.scalar(select(Group).where(Group.name == "Operators"))
 
     assert operators is not None
