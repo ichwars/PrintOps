@@ -82,9 +82,9 @@ FILE_ALLOWLIST = {
     "backend/app/api/routes/library.py": 4750,
     "backend/app/api/routes/print_queue.py": 1524,
     "backend/app/api/routes/projects.py": 1981,
-    "backend/app/api/routes/mfa.py": 2116,
+    "backend/app/api/routes/mfa.py": 2106,
     "backend/app/core/database.py": 3807,
-    "backend/app/main.py": 6515,
+    "backend/app/main.py": 6514,
     "backend/app/services/bambu_mqtt.py": 5368,
     "backend/app/services/notification_service.py": 1898,
     "backend/app/services/print_scheduler.py": 3206,
@@ -109,7 +109,7 @@ FILE_ALLOWLIST = {
     "frontend/src/pages/QueuePage.tsx": 2786,
     "frontend/src/pages/SettingsPage.tsx": 6140,
     "install/install.sh": 1044,
-    "spoolbuddy/install/install.sh": 1667,
+    "spoolbuddy/install/install.sh": 1666,
 }
 
 FUNCTION_ALLOWLIST = {

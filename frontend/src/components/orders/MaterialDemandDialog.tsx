@@ -11,6 +11,7 @@ import {
   type MaterialDemandOrigin,
 } from '../../api/procurement';
 import { warehouseQuantity } from '../warehouse/warehouseGoodsCopy';
+import { warehouseUnit } from '../warehouse/warehouseTableValues';
 import { Button, Checkbox, Modal } from '../ui';
 
 const COPY_KEY = 'orders.runtimeDomain.materialDemand';
@@ -46,7 +47,7 @@ export function MaterialDemandDialog({
   });
 
   const lines = report.data?.lines ?? [];
-  const transferable = lines.filter((line) => line.transferable);
+  const transferable = lines.filter((line) => line.transferable && Number(line.shortage_quantity) > 0);
   const isSelected = (line: MaterialDemandLine) => selected[line.source_key] ?? true;
   const chosen = transferable.filter(isSelected).map((line) => line.source_key);
   const amount = (value: string) => warehouseQuantity(value, locale);
@@ -113,7 +114,9 @@ export function MaterialDemandDialog({
                   <tr key={line.source_key} className="border-t border-bambu-dark-tertiary">
                     <td className="py-2 pr-3">
                       <span className="wrap-break-word text-white">{line.description || line.source_key}</span>
-                      <span className="ml-2 font-mono text-xs text-table-secondary">{line.resource_kind}</span>
+                      <span className="ml-2 text-xs text-table-secondary">
+                        {warehouseUnit(line.unit_code, t('common.unitShortPiece'))}
+                      </span>
                     </td>
                     <td className="py-2 text-right tabular-nums">{amount(line.required_quantity)}</td>
                     <td className="py-2 text-right tabular-nums">{amount(line.covered_quantity)}</td>

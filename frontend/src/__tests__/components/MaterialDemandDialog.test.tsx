@@ -78,7 +78,7 @@ describe('MaterialDemandDialog', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Material demand · OFFER-4' });
     expect(await within(dialog).findByText('M3 screw')).toBeInTheDocument();
     expect(within(dialog).getByText('Plate 1')).toBeInTheDocument();
-    expect(within(dialog).getByText('filament')).toBeInTheDocument();
+    expect(within(dialog).getByText('g')).toBeInTheDocument();
     expect(within(dialog).getByText('12')).toBeInTheDocument();
     expect(within(dialog).getByText('10')).toBeInTheDocument();
     expect(demand).toHaveBeenCalledWith(4);

@@ -6,7 +6,9 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.models.procurement import (
+    PURCHASE_ORDER_REFERENCE,
     WarehousePurchaseOrder,
+    WarehouseShoppingListDemand,
     WarehouseShoppingListItem,
 )
 from backend.app.models.small_part import SmallPart, SmallPartLedgerEntry, SmallPartUnit
@@ -24,8 +26,6 @@ from backend.app.services.warehouse_articles import (
     check_precision,
 )
 from backend.app.services.warehouse_number_sequence import reserve_number
-
-PURCHASE_ORDER_REFERENCE = "warehouse_purchase_order"
 
 
 async def read_item(db: AsyncSession, item: WarehouseShoppingListItem) -> WarehouseShoppingItemRead:
@@ -104,6 +104,12 @@ async def create_purchase_order(db: AsyncSession, item_id: int) -> WarehousePurc
         origin_label=await warehouse_demand.origin_label(db, item.id),
     )
     db.add(order)
+    demand = WarehouseShoppingListDemand
+    await db.execute(
+        update(demand)
+        .where(demand.shopping_list_item_id == item.id)
+        .values(ordered_quantity=demand.transferred_quantity)
+    )
     await db.flush()
     return order
 
@@ -170,6 +176,9 @@ async def remove_items(db: AsyncSession, item_ids: list[int]) -> None:
         .where(WarehousePurchaseOrder.shopping_item_id.in_(locked_ids))
         .values(shopping_item_id=None)
     )
+    await db.execute(
+        delete(WarehouseShoppingListDemand).where(WarehouseShoppingListDemand.shopping_list_item_id.in_(locked_ids))
+    )
     await db.execute(delete(item).where(item.id.in_(locked_ids)))
 
 
@@ -178,10 +187,45 @@ async def remove_completed_shopping_items(
 ) -> None:
     if orders is None:
         orders = await list_purchase_orders(db)
-    item_ids = [
-        order.shopping_item_id for order in orders if order.open_quantity == 0 and order.shopping_item_id is not None
-    ]
-    await remove_items(db, item_ids)
+    for order in orders:
+        if order.open_quantity != 0 or order.shopping_item_id is None:
+            continue
+        item = WarehouseShoppingListItem
+        locked = await db.scalar(
+            update(item)
+            .where(item.id == order.shopping_item_id)
+            .where(
+                item.id
+                == select(WarehousePurchaseOrder.shopping_item_id)
+                .where(WarehousePurchaseOrder.id == order.id)
+                .scalar_subquery()
+            )
+            .values(id=item.id)
+            .returning(item)
+        )
+        if locked is None:
+            continue
+        if locked.quantity <= order.quantity:
+            await remove_items(db, [locked.id])
+            continue
+
+        # A draft covers the quantity recorded at its creation. Keep any demand
+        # added later on the shopping list for a separate order.
+        locked.quantity -= order.quantity
+        await db.execute(
+            update(WarehousePurchaseOrder).where(WarehousePurchaseOrder.id == order.id).values(shopping_item_id=None)
+        )
+        demand = WarehouseShoppingListDemand
+        await db.execute(
+            delete(demand).where(
+                demand.shopping_list_item_id == locked.id, demand.transferred_quantity == demand.ordered_quantity
+            )
+        )
+        await db.execute(
+            update(demand)
+            .where(demand.shopping_list_item_id == locked.id)
+            .values(transferred_quantity=demand.transferred_quantity - demand.ordered_quantity, ordered_quantity=0)
+        )
 
 
 async def list_order_receipts(db: AsyncSession, order_id: int) -> list[WarehousePurchaseOrderReceiptHistoryRow]:

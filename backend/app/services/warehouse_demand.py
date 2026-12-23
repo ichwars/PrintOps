@@ -1,16 +1,22 @@
 from __future__ import annotations
 
+from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Literal
 
-from sqlalchemy import select
+from sqlalchemy import false, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.models.commerce import CustomerOrder, Offer
-from backend.app.models.procurement import WarehouseShoppingListDemand, WarehouseShoppingListItem
-from backend.app.models.small_part import SmallPart, SmallPartUnit
+from backend.app.models.procurement import (
+    PURCHASE_ORDER_REFERENCE,
+    WarehousePurchaseOrder,
+    WarehouseShoppingListDemand,
+    WarehouseShoppingListItem,
+)
+from backend.app.models.small_part import SmallPart, SmallPartLedgerEntry, SmallPartUnit
 from backend.app.schemas.procurement import (
     MaterialDemandLineRead,
     MaterialDemandRead,
@@ -55,7 +61,7 @@ async def offer_demand(session: AsyncSession, offer: Offer) -> list[DemandLine]:
         part_id = line.requirement.small_part_id
         if line.requirement.resource_kind == "small_part" and part_id is not None and line.status != "unmapped":
             part = await session.get(SmallPart, part_id)
-            transferable = part is not None and part.is_active
+            transferable = part is not None and part.is_active and line.shortage > 0
         lines.append(
             DemandLine(
                 source_key=line.requirement.source_key,
@@ -74,9 +80,17 @@ async def offer_demand(session: AsyncSession, offer: Offer) -> list[DemandLine]:
 
 async def order_demand(session: AsyncSession, order: CustomerOrder) -> list[DemandLine]:
     lines: list[DemandLine] = []
-    for reservation in order.reservations:
-        if reservation.status != "active":
-            continue
+    active = sorted(
+        (reservation for reservation in order.reservations if reservation.status == "active"),
+        key=lambda reservation: reservation.id,
+    )
+    own_open = defaultdict[int, Decimal](Decimal)
+    for reservation in active:
+        for allocation in reservation.allocations:
+            if allocation.small_part_id is not None:
+                own_open[allocation.small_part_id] += allocation.allocated_quantity - allocation.consumed_quantity
+    remaining_stock: dict[int, Decimal] = {}
+    for reservation in active:
         consumed = sum((allocation.consumed_quantity for allocation in reservation.allocations), Decimal("0"))
         required = _zero(reservation.requested_quantity - consumed)
         if reservation.resource_kind != "small_part":
@@ -114,13 +128,11 @@ async def order_demand(session: AsyncSession, order: CustomerOrder) -> list[Dema
                 )
             )
             continue
-        own_open = sum(
-            (allocation.allocated_quantity - allocation.consumed_quantity for allocation in reservation.allocations),
-            Decimal("0"),
-        )
-        balance = await small_parts.get_balance(session, part.id)
-        reserved_by_others = _zero(balance.reserved - own_open)
-        covered = _zero(min(required, balance.physical - reserved_by_others))
+        if part.id not in remaining_stock:
+            balance = await small_parts.get_balance(session, part.id)
+            remaining_stock[part.id] = _zero(balance.physical - _zero(balance.reserved - own_open[part.id]))
+        covered = min(required, remaining_stock[part.id])
+        remaining_stock[part.id] -= covered
         shortage = _zero(required - covered)
         lines.append(
             DemandLine(
@@ -187,7 +199,40 @@ def _origin_filter(data: ShoppingListHandoffCreate):
     return WarehouseShoppingListDemand.order_id == data.origin_id
 
 
+async def _received_by_demand(session: AsyncSession, item_id: int) -> dict[int, Decimal]:
+    # Apply the partial receipts to demand already included in the draft, in handoff order.
+    received = await session.scalar(
+        select(func.sum(SmallPartLedgerEntry.physical_delta))
+        .join(WarehousePurchaseOrder, WarehousePurchaseOrder.id == SmallPartLedgerEntry.reference_id)
+        .where(
+            WarehousePurchaseOrder.shopping_item_id == item_id,
+            SmallPartLedgerEntry.reference_type == PURCHASE_ORDER_REFERENCE,
+            SmallPartLedgerEntry.entry_kind == "receipt",
+        )
+    )
+    if not received:
+        return {}
+    demand = WarehouseShoppingListDemand
+    ordered = await session.scalars(
+        select(demand).where(demand.shopping_list_item_id == item_id, demand.ordered_quantity > 0).order_by(demand.id)
+    )
+    received_by_demand: dict[int, Decimal] = {}
+    for row in ordered:
+        amount = min(received, row.ordered_quantity)
+        received_by_demand[row.id] = amount
+        received -= amount
+    return received_by_demand
+
+
 async def handoff(session: AsyncSession, data: ShoppingListHandoffCreate) -> ShoppingListHandoffResult:
+    # Take the shopping-list write lock before reading availability. The handoff can
+    # add absent keys, so a lock on existing rows alone cannot serialize these writes.
+    if session.get_bind().dialect.name == "sqlite":
+        item_model = WarehouseShoppingListItem
+        await session.execute(update(item_model).where(false()).values(id=item_model.id))
+    else:
+        await session.execute(text("LOCK TABLE warehouse_shopping_list_items IN SHARE ROW EXCLUSIVE MODE"))
+
     if data.origin == "offer":
         offer = await session.get(Offer, data.origin_id)
         if offer is None:
@@ -219,6 +264,7 @@ async def handoff(session: AsyncSession, data: ShoppingListHandoffCreate) -> Sho
 
     items: dict[int, WarehouseShoppingListItem] = {}
     demand_reads: list[ShoppingListDemandRead] = []
+    received_by_item: dict[int, dict[int, Decimal]] = {}
     for line in chosen:
         part = await session.get(SmallPart, line.small_part_id)
         if part is None or not part.is_active:
@@ -234,7 +280,13 @@ async def handoff(session: AsyncSession, data: ShoppingListHandoffCreate) -> Sho
                 _origin_filter(data), WarehouseShoppingListDemand.source_key == line.source_key
             )
         )
-        delta = line.shortage if demand is None else _zero(line.shortage - demand.shortage_quantity)
+        pending = Decimal("0")
+        if demand is not None:
+            item_id = demand.shopping_list_item_id
+            if item_id not in received_by_item:
+                received_by_item[item_id] = await _received_by_demand(session, item_id)
+            pending = demand.transferred_quantity - received_by_item[item_id].get(demand.id, Decimal("0"))
+        delta = _zero(line.shortage - pending)
         new_quantity = delta if item is None else item.quantity + delta
         if new_quantity <= 0 or new_quantity > MAX_QUANTITY:
             raise WarehouseError("quantity_exceeded", "Shopping list quantity exceeds the maximum")
@@ -328,10 +380,10 @@ async def demand_reads(session: AsyncSession, item_id: int) -> list[ShoppingList
 async def origin_label(session: AsyncSession, item_id: int) -> str | None:
     """Language-neutral provenance for a purchase order, e.g. ``offer:ANG-2026-0001``."""
     rows = await _demand_rows(session, item_id)
-    labels = [
+    labels = dict.fromkeys(
         f"{'offer' if demand.offer_id is not None else 'order'}:{offer_number or order_number}"
         for demand, offer_number, order_number in rows
-    ]
+    )
     return ORIGIN_LABEL_SEPARATOR.join(labels) or None
 
 

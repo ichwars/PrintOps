@@ -350,6 +350,7 @@ async def init_db():
         from backend.app.core.auth_time import migrate_auth_timestamps
         from backend.app.core.bug_report_migration import clear_bug_report_contacts
         from backend.app.core.connected_identity_migration import migrate_connected_identity
+        from backend.app.core.credential_storage_migration import migrate_credentials_at_rest
         from backend.app.core.filament_color_migration import migrate_silk_plus_colors
         from backend.app.core.identity_sequence_migration import migrate_identity_sequences
         from backend.app.core.notification_template_migrations import migrate_account_templates
@@ -367,6 +368,7 @@ async def init_db():
         await migrate_printer_maintenance(conn)
         await migrate_silk_plus_colors(conn)
         await migrate_postgres_column_types(conn)
+        await migrate_credentials_at_rest(conn)
         await migrate_postgres_column_defaults(conn, Base.metadata)
         await repair_project_choices(conn)
         await migrate_account_templates(conn)
@@ -379,8 +381,7 @@ async def init_db():
         await repair_deleted_accounts(conn)
         await cleanup_orphan_ephemeral_tokens(conn)
 
-    # Re-encrypt legacy OIDC/TOTP secrets in a fresh session after schema DDL
-    # to avoid SQLite WAL writer contention.
+    # Re-encrypt legacy OIDC/TOTP secrets after schema DDL to avoid SQLite WAL contention.
     await _migrate_encrypt_legacy_secrets()
     await _migrate_default_document_layouts()
     from backend.app.core.inventory_migrations import backfill_inventory_data
@@ -391,7 +392,6 @@ async def init_db():
 
     await seed_notification_templates()
 
-    # Seed default groups and migrate existing users
     await seed_default_groups()
 
     await seed_spool_catalog()

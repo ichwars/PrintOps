@@ -1,3 +1,4 @@
+import asyncio
 from decimal import Decimal
 
 import pytest
@@ -182,12 +183,19 @@ async def test_offer_material_demand_distinguishes_coverage_and_shortage(async_c
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("test_engine", ["file"], indirect=True)
 async def test_offer_handoff_is_idempotent_and_tracks_quantity_changes(async_client, db_session, demand_resources):
     revision, part = demand_resources
     offer = await _create_sent_offer(async_client, revision)
 
-    first = await async_client.post(HANDOFF, json={"origin": "offer", "origin_id": offer["id"]})
+    payload = {"origin": "offer", "origin_id": offer["id"]}
+    first, concurrent = await asyncio.gather(
+        async_client.post(HANDOFF, json=payload),
+        async_client.post(HANDOFF, json=payload),
+    )
     assert first.status_code == 200, first.text
+    assert concurrent.status_code == 200, concurrent.text
+    assert concurrent.json() == first.json()
     first_body = first.json()
     assert len(first_body["items"]) == 1
     item = first_body["items"][0]
@@ -223,6 +231,27 @@ async def test_offer_handoff_is_idempotent_and_tracks_quantity_changes(async_cli
 
     listed = await async_client.get(SHOPPING_LIST)
     assert listed.json() == grown.json()["items"]
+
+    db_session.add(
+        SmallPartLedgerEntry(
+            small_part_id=part.id,
+            entry_kind="receipt",
+            physical_delta=Decimal("3"),
+            reserved_delta=Decimal("0"),
+            reason="Top up",
+            idempotency_key="demand-top-up-3",
+        )
+    )
+    await db_session.commit()
+    reduced = await async_client.post(HANDOFF, json=payload)
+    assert reduced.status_code == 200, reduced.text
+    assert _q(reduced.json()["demands"][0]["shortage_quantity"]) == Decimal("2")
+
+    await _reduce_stock(db_session, part, Decimal("3"), Decimal("0"), "demand-consumed-again-3")
+    restored = await async_client.post(HANDOFF, json=payload)
+    assert restored.status_code == 200, restored.text
+    assert _q(restored.json()["demands"][0]["shortage_quantity"]) == Decimal("5")
+    assert _q(restored.json()["items"][0]["quantity"]) == Decimal("5")
 
 
 @pytest.mark.asyncio
@@ -305,12 +334,36 @@ async def test_order_demand_handoff_keeps_origin_through_purchase_order_and_rece
     assert partial.json()["order"]["shopping_item_id"] == item["id"]
     assert _q((await async_client.get(SHOPPING_LIST)).json()[0]["quantity"]) == Decimal("11")
 
+    payload = {"origin": "order", "origin_id": order["id"]}
+    repeat = await async_client.post(HANDOFF, json=payload)
+    assert repeat.status_code == 200, repeat.text
+    assert _q(repeat.json()["items"][0]["quantity"]) == Decimal("11")
+    assert _q(repeat.json()["demands"][0]["shortage_quantity"]) == Decimal("7")
+
+    await _reduce_stock(db_session, part, Decimal("1"), Decimal("0"), "order-consumed-after-partial")
+    extra = await async_client.post(HANDOFF, json=payload)
+    assert extra.status_code == 200, extra.text
+    assert _q(extra.json()["items"][0]["quantity"]) == Decimal("12")
+    assert _q(extra.json()["demands"][0]["shortage_quantity"]) == Decimal("8")
+
     final = await async_client.post(receipts, json={"quantity": "7", "idempotency_key": "demand-receipt-final"})
     assert final.status_code == 201, final.text
     assert final.json()["order"]["shopping_item_id"] is None
     assert final.json()["order"]["origin_label"] == f"order:{order['number']}"
 
-    assert (await async_client.get(SHOPPING_LIST)).json() == []
+    remainder = (await async_client.get(SHOPPING_LIST)).json()
+    assert len(remainder) == 1
+    assert _q(remainder[0]["quantity"]) == Decimal("1")
+    assert remainder[0]["demands"][0]["origin_number"] == order["number"]
+    retry = await async_client.post(receipts, json={"quantity": "7", "idempotency_key": "demand-receipt-final"})
+    assert retry.status_code == 201, retry.text
+    assert (await async_client.get(SHOPPING_LIST)).json() == remainder
+
+    next_draft = await async_client.post(f"{SHOPPING_LIST}/{item['id']}/purchase-order")
+    assert next_draft.status_code == 201, next_draft.text
+    assert _q(next_draft.json()["quantity"]) == Decimal("1")
+    assert next_draft.json()["origin_label"] == f"order:{order['number']}"
+
     history = await async_client.get(f"{PURCHASE_ORDERS}/{purchase_order['id']}/receipts")
     assert history.status_code == 200
     assert [Decimal(row["quantity"]) for row in history.json()] == [Decimal("4"), Decimal("7")]
@@ -323,9 +376,13 @@ async def test_handoff_route_enforces_inventory_update_permission(async_client, 
     revision, part = demand_resources
     offer = await _create_sent_offer(async_client, revision)
     db_session.add(Settings(key="auth_enabled", value="true"))
-    for permission in ("read", "update"):
-        user = User(username=f"handoff_{permission}", password_hash=get_password_hash("password"), is_active=True)
-        user.groups.append(Group(name=f"Handoff {permission}", permissions=[f"inventory:{permission}"]))
+    for role, permissions in {
+        "read": ["inventory:read", "commercial_documents:read"],
+        "warehouse_only": ["inventory:update"],
+        "update": ["inventory:update", "commercial_documents:read"],
+    }.items():
+        user = User(username=f"handoff_{role}", password_hash=get_password_hash("password"), is_active=True)
+        user.groups.append(Group(name=f"Handoff {role}", permissions=permissions))
         db_session.add(user)
     await db_session.commit()
 
@@ -333,8 +390,10 @@ async def test_handoff_route_enforces_inventory_update_permission(async_client, 
         return {"Authorization": f"Bearer {token}"}
 
     reader = auth(create_access_token({"sub": "handoff_read"}))
+    warehouse_only = auth(create_access_token({"sub": "handoff_warehouse_only"}))
     updater = auth(create_access_token({"sub": "handoff_update"}))
     payload = {"origin": "offer", "origin_id": offer["id"]}
     assert (await async_client.post(HANDOFF, json=payload)).status_code == 401
     assert (await async_client.post(HANDOFF, json=payload, headers=reader)).status_code == 403
+    assert (await async_client.post(HANDOFF, json=payload, headers=warehouse_only)).status_code == 403
     assert (await async_client.post(HANDOFF, json=payload, headers=updater)).status_code == 200

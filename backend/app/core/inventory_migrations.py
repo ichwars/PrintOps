@@ -33,7 +33,7 @@ async def migrate_inventory_fields(
     )
     # Carry the demand origin on purchase orders so the reference to an offer or
     # order survives shopping-list item cleanup after full goods receipt.
-    await safe_execute(conn, "ALTER TABLE warehouse_purchase_orders ADD COLUMN origin_label VARCHAR(255)")
+    await safe_execute(conn, "ALTER TABLE warehouse_purchase_orders ADD COLUMN origin_label TEXT")
     await conn.exec_driver_sql(
         "UPDATE warehouse_purchase_orders SET small_part_id = "
         "(SELECT small_part_id FROM warehouse_shopping_list_items "

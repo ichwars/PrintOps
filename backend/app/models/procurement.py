@@ -19,6 +19,8 @@ from sqlalchemy.orm import Mapped, mapped_column
 from backend.app.core.database import Base
 from backend.app.models.warehouse_article import WarehouseDecimal
 
+PURCHASE_ORDER_REFERENCE = "warehouse_purchase_order"
+
 
 class Supplier(Base):
     __tablename__ = "suppliers"
@@ -152,6 +154,7 @@ class WarehouseShoppingListDemand(Base):
     covered_quantity: Mapped[Decimal] = mapped_column(WarehouseDecimal)
     shortage_quantity: Mapped[Decimal] = mapped_column(WarehouseDecimal)
     transferred_quantity: Mapped[Decimal] = mapped_column(WarehouseDecimal)
+    ordered_quantity: Mapped[Decimal] = mapped_column(WarehouseDecimal, default=Decimal("0"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
@@ -174,5 +177,5 @@ class WarehousePurchaseOrder(Base):
     quantity: Mapped[Decimal] = mapped_column(WarehouseDecimal)
     unit_code: Mapped[str] = mapped_column(String(16))
     unit_label: Mapped[str] = mapped_column(String(80))
-    origin_label: Mapped[str | None] = mapped_column(String(255))
+    origin_label: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
