@@ -308,7 +308,7 @@ function SortableQueueItem({
         )}
 
         {/* Drag handle or position number - hidden on mobile */}
-        {isPending ? (
+        {isPending && canReorder ? (
           <div
             {...attributes}
             {...listeners}
@@ -2246,9 +2246,9 @@ export function QueuePage() {
                   <span className="text-xs sm:text-sm font-normal text-bambu-gray">
                     ({t('queue.itemCount', { count: pendingItems.length })})
                   </span>
-                  <span className="hidden sm:inline text-xs text-bambu-gray ml-2" title={t('queue.reorderHint')}>
+                  {queuePermission('queue:reorder') && <span className="hidden sm:inline text-xs text-bambu-gray ml-2" title={t('queue.reorderHint')}>
                     {t('queue.dragToReorder')}
-                  </span>
+                  </span>}
                 </h2>
                 <div className="flex items-center gap-2">
                   <LegacySelect
