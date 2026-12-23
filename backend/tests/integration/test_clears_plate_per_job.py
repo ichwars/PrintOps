@@ -100,13 +100,16 @@ async def test_a_file_that_declares_nothing_produces_a_plain_job(
 @pytest.mark.asyncio
 async def test_the_file_declaration_is_editable(async_client: AsyncClient, db_session, tmp_path):
     file = await _library_file(db_session, _sliced_file(tmp_path))
+    file_id = file.id
 
-    updated = await async_client.put(f"/api/v1/library/files/{file.id}", json={"clears_plate": True})
+    updated = await async_client.put(f"/api/v1/library/files/{file_id}", json={"clears_plate": True})
 
     assert updated.status_code == 200, updated.text
     assert updated.json()["clears_plate"] is True
+    # Plain id above: after expire_all() an attribute access would need a database
+    # round trip, which raises MissingGreenlet outside greenlet_spawn.
     db_session.expire_all()
-    assert (await db_session.get(LibraryFile, file.id)).clears_plate is True
+    assert (await db_session.get(LibraryFile, file_id)).clears_plate is True
 
 
 @pytest.mark.asyncio

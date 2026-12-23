@@ -1446,9 +1446,11 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
         item.required_filament_types = variant.required_filament_types
         # Each candidate is its own slice, so an inherited plate-clear declaration
         # follows the file that actually runs. A value the client set itself
-        # stays, in both directions (#630).
-        if not getattr(item, "clears_plate_explicit", False):
-            item.clears_plate = variant.clears_plate
+        # stays, in both directions (#630). Both sides are read with a default:
+        # the pick is exercised with lightweight stubs that model neither flag.
+        variant_clears_plate = getattr(variant, "clears_plate", None)
+        if variant_clears_plate is not None and not getattr(item, "clears_plate_explicit", False):
+            item.clears_plate = variant_clears_plate
         if variant.print_time_seconds is not None:
             # The row carried the shortest candidate's estimate so SJF could order
             # it before a printer was known; now that one is chosen, record what is
