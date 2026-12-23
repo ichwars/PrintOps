@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, Select, String, Text, func, select
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, Select, String, Text, false, func, select
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.app.core.database import Base
@@ -26,6 +26,20 @@ class LibraryFolder(Base):
     # Link to project or archive
     project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id", ondelete="SET NULL"), nullable=True)
     archive_id: Mapped[int | None] = mapped_column(ForeignKey("print_archives.id", ondelete="SET NULL"), nullable=True)
+
+    # Who owns the folder (#624). ``library:read_own`` could not mean anything for
+    # folders while they had no owner, so every caller saw every folder — and with
+    # it the upload targets pointing into other people's project structures.
+    #
+    # NULL means "no owner": folders that existed before this column, and folders
+    # created through an API key without a user. They stay visible to everyone; a
+    # migration that hid them would make a library disappear on upgrade.
+    created_by_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    # Shared with everyone. A switch, not an ACL: per-folder read/write grants are
+    # deliberately not modelled here.
+    shared: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
     # Timestamps
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
