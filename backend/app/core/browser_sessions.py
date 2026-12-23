@@ -35,6 +35,7 @@ class BrowserAccess:
     key_hash: str = field(repr=False)
     encrypted_credential: str = field(repr=False)
     expires_at: datetime
+    renewal_cookie: str | None = field(repr=False)
 
 
 def _cookie_name(request: Request) -> str:
@@ -195,7 +196,14 @@ async def start_browser_session(
         max_age = max(1, int((deadline - now).total_seconds()))
     value = token_urlsafe(32)
     previous = await _delete_session(db, request)
-    db.add(BrowserSession(key_hash=_key_hash(value), credential=_seal(credential), expires_at=expiry))
+    db.add(
+        BrowserSession(
+            key_hash=_key_hash(value),
+            credential=_seal(credential),
+            expires_at=expiry,
+            renewal_cookie=_seal(value) if claims is None else None,
+        )
+    )
     await _commit_session_change(db, previous)
     _set_cookie(request, response, value, max_age)
     return {"token_type": "cookie", "session_expires_at": int(expiry.timestamp())}
@@ -218,6 +226,10 @@ async def renew_browser_session(
     expires_at: datetime | None = None,
 ) -> LoginCredential:
     expiry = expires_at or _expiry(_claims(credential))
+    # Kiosks renew the server-issued cookie without reflecting the request cookie.
+    renewal_value = _open(access.renewal_cookie) if expires_at is not None else None
+    if expires_at is not None and renewal_value is None:
+        raise HTTPException(401, "Session expired. Please sign in again.")
     now = datetime.now(timezone.utc)
     if expiry <= now:
         raise HTTPException(401, "Session expired. Please sign in again.")
@@ -244,8 +256,8 @@ async def renew_browser_session(
     else:
         await _commit_session_change(db, _open(access.encrypted_credential))
     updated = updated.replace(tzinfo=timezone.utc)  # AuthDateTime reads naive UTC.
-    if expires_at is not None and (value := _cookie_value(request)):
-        _set_cookie(request, response, value, max(1, int((updated - now).total_seconds())))
+    if renewal_value is not None:
+        _set_cookie(request, response, renewal_value, max(1, int((updated - now).total_seconds())))
     return {"token_type": "cookie", "session_expires_at": int(updated.timestamp())}
 
 
@@ -301,7 +313,10 @@ class BrowserSessionMiddleware:
                 credential = _open(session.credential)
                 if credential:
                     request.state.browser_access = BrowserAccess(
-                        key_hash, session.credential, session.expires_at.replace(tzinfo=timezone.utc)
+                        key_hash,
+                        session.credential,
+                        session.expires_at.replace(tzinfo=timezone.utc),
+                        session.renewal_cookie,
                     )
                     MutableHeaders(scope=request.scope)["Authorization"] = f"Bearer {credential}"
         return None

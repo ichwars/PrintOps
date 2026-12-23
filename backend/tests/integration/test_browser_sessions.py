@@ -146,7 +146,11 @@ async def test_kiosk_cookie_preserves_key_scope_and_revocation(async_client, db_
     assert issued.json()["access_token"] is None
     assert (await async_client.get(_ME)).json()["id"] == 0
     assert (await async_client.get("/api/v1/users/")).status_code == 403
-    assert (await async_client.post(_REFRESH, headers=_origin(async_client))).status_code == 200
+    renewed = await async_client.post(_REFRESH, headers=_origin(async_client))
+    assert renewed.status_code == 200
+    assert renewed.cookies == issued.cookies
+    stored = await db_session.scalar(select(BrowserSession))
+    assert stored.renewal_cookie.startswith("fernet:")
     key.enabled = False
     await db_session.commit()
     assert (await async_client.get(_ME)).status_code == 401

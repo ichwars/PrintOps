@@ -250,4 +250,5 @@ class BrowserSession(Base):
 
     key_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
     credential: Mapped[str] = mapped_column(Text, nullable=False)
+    renewal_cookie: Mapped[str | None] = mapped_column(Text, nullable=True)
     expires_at: Mapped[datetime] = mapped_column(AuthDateTime(), nullable=False, index=True)
