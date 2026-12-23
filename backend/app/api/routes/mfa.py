@@ -60,6 +60,7 @@ from backend.app.core.auth import (
 )
 from backend.app.core.auth_issuers import bind_login_step, bind_user_issuer, load_login_step_user, user_issuer_valid
 from backend.app.core.auth_sessions import drop_pending_user_tokens
+from backend.app.core.browser_sessions import browser_login_mode, login_credential
 from backend.app.core.database import DB_SESSION
 from backend.app.core.mfa_challenges import (
     consume_pre_auth_token,
@@ -995,19 +996,12 @@ async def send_email_otp(
 @router.post("/2fa/verify", response_model=TwoFAVerifyResponse)
 async def verify_2fa(
     request: Request,
+    response: Response,
     body: TwoFAVerifyRequest,
     db: AsyncSession = DB_SESSION,
 ) -> TwoFAVerifyResponse:
-    """Verify a 2FA code and exchange the pre_auth_token for a full JWT.
-
-    Accepted methods: ``totp``, ``email``, ``backup``.
-
-    The pre_auth_token is NOT consumed on failed verification attempts so the
-    user can retry without restarting the login flow.  It is only consumed once
-    verification succeeds, preventing token replay after success.
-    """
-    # Peek without consuming — bad codes must not burn the session token.
-    # Pass the HttpOnly challenge cookie so the binding check is enforced.
+    """Verify a second factor and complete the login."""
+    browser_login_mode(request)
     challenge_id = request.cookies.get("2fa_challenge")
     method = body.method
     user = await peek_pre_auth_token(db, body.pre_auth_token, challenge_id=challenge_id, method=method)
@@ -1120,7 +1114,9 @@ async def verify_2fa(
         await clear_failed_attempts(db, username)
         result = await db.execute(select(User).where(User.id == consumed_user.id).options(selectinload(User.groups)))
         user = result.scalar_one()
-        return TwoFAVerifyResponse(access_token=access_token, token_type="bearer", user=_user_to_response(user))
+        return TwoFAVerifyResponse(
+            **await login_credential(db, request, response, access_token), user=_user_to_response(user)
+        )
 
     access_token = create_access_token(
         data={"sub": consumed_user.username},
@@ -1134,8 +1130,7 @@ async def verify_2fa(
     user = result.scalar_one()
 
     return TwoFAVerifyResponse(
-        access_token=access_token,
-        token_type="bearer",
+        **await login_credential(db, request, response, access_token),
         user=_user_to_response(user),
     )
 
@@ -1993,12 +1988,8 @@ async def oidc_exchange(
     response: Response,
     db: AsyncSession = DB_SESSION,
 ) -> LoginResponse:
-    """Exchange an OIDC exchange token (from the callback redirect) for a full JWT.
-
-    C4: If the resolved user has 2FA enabled the exchange returns a pre_auth_token
-    (requires_2fa=True) instead of a full JWT.  The frontend must then complete the
-    2FA step exactly as it would after a password-based login.
-    """
+    """Exchange an OIDC result, requiring a second factor when configured."""
+    browser_login_mode(raw_request)
     now = datetime.now(timezone.utc)
     # Atomically consume the exchange token (DELETE...RETURNING prevents replay).
     consume_result = await db.execute(
@@ -2047,8 +2038,7 @@ async def oidc_exchange(
 
     await db.commit()
     return LoginResponse(
-        access_token=access_token,
-        token_type="bearer",
+        **await login_credential(db, raw_request, response, access_token),
         user=_user_to_response(user),
         requires_2fa=False,
     )

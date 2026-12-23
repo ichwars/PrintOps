@@ -806,25 +806,27 @@ def _is_token_fresh(iat: int | float | None, user: User) -> bool:
     return datetime.fromtimestamp(iat, tz=timezone.utc) >= cutoff
 
 
-async def revoke_jti(jti: str, expires_at: datetime, username: str | None = None) -> None:
-    """Store a revoked JWT jti so it is rejected on future requests.
-
-    Silently ignores duplicate inserts (e.g. double-logout with the same token).
-    """
+async def record_jti_revocation(db: AsyncSession, jti: str, expires_at: datetime, username: str | None) -> None:
+    """Add a revocation to the caller's transaction, including duplicate handling."""
     from sqlalchemy.exc import IntegrityError
 
+    try:
+        async with db.begin_nested():
+            db.add(
+                AuthEphemeralToken(
+                    token=jti, token_type=TokenType.REVOKED_JTI, username=username, expires_at=expires_at
+                )
+            )
+    except IntegrityError:
+        if not await is_jti_revoked(jti, db):
+            raise
+
+
+async def revoke_jti(jti: str, expires_at: datetime, username: str | None = None) -> None:
+    """Store a revoked JWT jti so it is rejected on future requests."""
     async with async_session() as db:
-        revoked = AuthEphemeralToken(
-            token=jti,
-            token_type=TokenType.REVOKED_JTI,
-            username=username,
-            expires_at=expires_at,
-        )
-        db.add(revoked)
-        try:
-            await db.commit()
-        except IntegrityError:
-            await db.rollback()  # jti already revoked — desired state, ignore
+        await record_jti_revocation(db, jti, expires_at, username)
+        await db.commit()
 
 
 async def is_jti_revoked(jti: str, db: AsyncSession | None = None) -> bool:
