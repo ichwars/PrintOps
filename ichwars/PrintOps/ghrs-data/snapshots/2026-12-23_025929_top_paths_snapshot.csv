@@ -1,0 +1,11 @@
+url_path,views_total,views_unique
+/ichwars/PrintOps,18,11
+/ichwars/PrintOps/blob/main/docs/h2c-nozzle-mapping-dispatch-audit.md,4,4
+/ichwars/PrintOps/releases/tag/v1.2.8.7,3,2
+/ichwars/PrintOps/issues/303,2,2
+/ichwars/PrintOps/issues/507,2,2
+/ichwars/PrintOps/pull/395,2,2
+/ichwars/PrintOps/actions/workflows/security.yml,2,1
+/ichwars/PrintOps/commit/b17e90dfbd2aa95603269e4df98e56fe2ecf1df2,2,1
+/ichwars/PrintOps/actions/workflows/codeql.yml,1,1
+/ichwars/PrintOps/blob/main/.env.example,1,1
