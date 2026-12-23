@@ -13,12 +13,12 @@ import zipfile
 import pytest
 from sqlalchemy import delete, select
 
-from backend.app.core.auth import may_start_queue_item, queue_review_required_for
 from backend.app.core.config import settings
 from backend.app.core.database import seed_default_groups
 from backend.app.core.permissions import ALL_PERMISSIONS, PERMISSION_CATEGORIES, Permission
 from backend.app.models.group import Group
 from backend.app.models.settings import Settings
+from backend.app.services.queue_review import may_start_queue_item, queue_review_required_for
 
 pytestmark = pytest.mark.integration
 

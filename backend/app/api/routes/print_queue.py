@@ -27,8 +27,6 @@ from backend.app.core.auth import (
     OwnershipAccess,
     RequirePermissionIfAuthEnabled,
     allowed_printer_ids_for_user,
-    may_start_queue_item,
-    queue_review_required_for,
     require_ownership_permission,
     require_permission_with_key,
     resolve_optional_api_key,
@@ -88,6 +86,7 @@ from backend.app.services.queue_material_policy import (
 )
 from backend.app.services.queue_model_candidates import queue_models_match
 from backend.app.services.queue_position import lock_queue_positions, reorder_queue_positions
+from backend.app.services.queue_review import may_start_queue_item, queue_review_required_for
 from backend.app.services.queue_source_metadata import (
     active_printer_model,
     printed_plate_of_multi_plate_file,

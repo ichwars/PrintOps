@@ -5,13 +5,7 @@ from pydantic import BaseModel
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.app.core.auth import (
-    check_permission,
-    check_printer_access,
-    get_api_key,
-    is_auth_enabled,
-    queue_review_required_for,
-)
+from backend.app.core.auth import check_permission, check_printer_access, get_api_key, is_auth_enabled
 from backend.app.core.config import settings
 from backend.app.core.database import DB_SESSION
 from backend.app.core.permissions import Permission
@@ -30,6 +24,7 @@ from backend.app.services.print_defaults import default_print_options
 from backend.app.services.printer_manager import printer_manager
 from backend.app.services.queue_announcements import announce_queue_jobs_added
 from backend.app.services.queue_position import next_queue_position
+from backend.app.services.queue_review import queue_review_required_for
 from backend.app.services.queue_source_metadata import printed_plate_of_multi_plate_file, saved_slicer_ams_mapping
 from backend.app.utils.local_time import to_naive_utc
 from backend.app.utils.safe_path import safe_join_under
