@@ -94,9 +94,11 @@ async def test_a_bulk_move_skips_a_row_sliced_for_another_model_and_reports_it(
 ):
     p1s = await printer_factory(name="P1S", model="P1S")
     a1 = await printer_factory(name="A1", model="A1")
-    a1_archive = await archive_factory(p1s.id, sliced_for_model="A1", with_run=False)
-    fits = await archive_factory(p1s.id, sliced_for_model="X1C", with_run=False)
-    blocked = await _queue_item(db_session, p1s.id, a1_archive.id)
+    # The bulk move below names the A1, so the X1C slice is the blocked one and
+    # the A1 slice is the one that has to survive the move.
+    x1c_archive = await archive_factory(p1s.id, sliced_for_model="X1C", with_run=False)
+    fits = await archive_factory(p1s.id, sliced_for_model="A1", with_run=False)
+    blocked = await _queue_item(db_session, p1s.id, x1c_archive.id)
     compatible = await _queue_item(db_session, p1s.id, fits.id)
 
     response = await async_client.patch(
@@ -153,3 +155,27 @@ def test_a_library_file_declaration_is_read_from_its_metadata():
     assert source_sliced_for_model(None, _File()) == "A1"
     assert sliced_model_conflict(None, _File(), "A1") is None
     assert sliced_model_conflict(None, _File(), "P1S") is not None
+
+
+def test_a_reused_dispatch_archive_never_hides_the_library_declaration():
+    """A library job reuses an identical archive, and that copy may say nothing."""
+
+    class _Archive:
+        sliced_for_model = None
+
+    class _File:
+        file_metadata = {"sliced_for_model": "A1"}
+
+    assert source_sliced_for_model(_Archive(), _File()) == "A1"
+    assert sliced_model_conflict(_Archive(), _File(), "P1S") is not None
+    assert sliced_model_conflict(_Archive(), _File(), "A1") is None
+
+
+def test_the_archive_declaration_wins_over_the_library_metadata():
+    class _Archive:
+        sliced_for_model = "P1S"
+
+    class _File:
+        file_metadata = {"sliced_for_model": "A1"}
+
+    assert source_sliced_for_model(_Archive(), _File()) == "P1S"

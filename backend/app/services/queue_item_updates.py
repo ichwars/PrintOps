@@ -10,26 +10,42 @@ from backend.app.services.queue_item_printer import PRINTER_RESOLVED_DEFAULTS
 from backend.app.services.queue_model_compat import sliced_model_conflict
 
 
-async def _rebind_conflict(db: AsyncSession, item_id: int, printer_model: str) -> str | None:
+async def _rebind_conflict(
+    db: AsyncSession,
+    item_id: int,
+    printer_model: str,
+    *,
+    owner_id: int | None,
+    can_modify_all: bool,
+    allowed_printer_ids: set[int] | None,
+) -> str | None:
     """Return why one row may not move to ``printer_model``, or ``None``.
 
-    Only rows that are actually editable are considered, so a row that is
-    skipped for being printing, claimed or owning live variants keeps its
-    existing reason instead of being reported as a model mismatch.
+    Only rows that are actually editable by this caller are considered, so a
+    row that is skipped for being printing, claimed, owning live variants,
+    owned by another user or sitting on a forbidden printer keeps its existing
+    reason instead of being reported as a model mismatch. Applying the same
+    ownership and printer scope as the update below keeps the reported
+    ``incompatible_count`` from describing rows the caller cannot read.
     """
+    conditions = [
+        PrintQueueItem.id == item_id,
+        PrintQueueItem.status == "pending",
+        PrintQueueItem.dispatching_at.is_(None),
+        PrintQueueItem.raw_gcode_binding.is_(None),
+        ~select(PrintQueueVariant.id).where(PrintQueueVariant.queue_item_id == PrintQueueItem.id).exists(),
+    ]
+    if not can_modify_all:
+        conditions.append(PrintQueueItem.created_by_id == owner_id if owner_id is not None else false())
+    if allowed_printer_ids is not None:
+        conditions.append(or_(PrintQueueItem.printer_id.is_(None), PrintQueueItem.printer_id.in_(allowed_printer_ids)))
     row = (
         await db.execute(
             select(PrintArchive, LibraryFile)
             .select_from(PrintQueueItem)
             .outerjoin(PrintArchive, PrintArchive.id == PrintQueueItem.archive_id)
             .outerjoin(LibraryFile, LibraryFile.id == PrintQueueItem.library_file_id)
-            .where(
-                PrintQueueItem.id == item_id,
-                PrintQueueItem.status == "pending",
-                PrintQueueItem.dispatching_at.is_(None),
-                PrintQueueItem.raw_gcode_binding.is_(None),
-                ~select(PrintQueueVariant.id).where(PrintQueueVariant.queue_item_id == PrintQueueItem.id).exists(),
-            )
+            .where(*conditions)
         )
     ).first()
     if row is None:
@@ -72,7 +88,14 @@ async def apply_bulk_queue_updates(
             next_printer = item_update_data["printer_id"]
             rebinds = PrintQueueItem.printer_id.is_distinct_from(next_printer)
             if next_printer is not None and printer_model is not None:
-                conflict = await _rebind_conflict(db, existing_id, printer_model)
+                conflict = await _rebind_conflict(
+                    db,
+                    existing_id,
+                    printer_model,
+                    owner_id=owner_id,
+                    can_modify_all=can_modify_all,
+                    allowed_printer_ids=allowed_printer_ids,
+                )
                 if conflict is not None:
                     if incompatible_ids is not None:
                         incompatible_ids.append(existing_id)

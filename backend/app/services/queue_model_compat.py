@@ -26,13 +26,28 @@ def source_sliced_for_model(archive: PrintArchive | None, library_file: LibraryF
     An archive carries the declaration in its own column; a library file only
     has it inside the parsed 3MF metadata. Callers must not read the two shapes
     themselves - two copies of this rule is how one path ends up blind.
+
+    Both sources are read, not just the first one present: a library-backed job
+    dispatches through an archive that may be *reused* from an identical earlier
+    upload (#629), and that reused record can carry no declaration at all. The
+    library file it came from still knows, so the known declaration wins
+    wherever it lives and an archive copy never hides it.
     """
-    if archive is not None:
-        return archive.sliced_for_model
-    if library_file is not None and library_file.file_metadata:
-        value = library_file.file_metadata.get("sliced_for_model")
-        return str(value) if value else None
+    for declaration in (
+        archive.sliced_for_model if archive is not None else None,
+        _library_declaration(library_file),
+    ):
+        if declaration:
+            return declaration
     return None
+
+
+def _library_declaration(library_file: LibraryFile | None) -> str | None:
+    """Return the slice declaration parsed out of a library file's 3MF, if any."""
+    if library_file is None or not library_file.file_metadata:
+        return None
+    value = library_file.file_metadata.get("sliced_for_model")
+    return str(value) if value else None
 
 
 def sliced_model_conflict(
