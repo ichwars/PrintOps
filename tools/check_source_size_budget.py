@@ -80,7 +80,7 @@ FILE_ALLOWLIST = {
     "backend/app/api/routes/archives.py": 4580,
     "backend/app/api/routes/inventory.py": 2486,
     "backend/app/api/routes/library.py": 4750,
-    "backend/app/api/routes/print_queue.py": 1530,
+    "backend/app/api/routes/print_queue.py": 1544,
     "backend/app/api/routes/projects.py": 1981,
     "backend/app/api/routes/mfa.py": 2106,
     "backend/app/core/database.py": 3807,

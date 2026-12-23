@@ -944,6 +944,13 @@ async def bulk_update_queue_items(
         if not user_can_access_printer(user, printer.id):
             raise HTTPException(404, "Printer not found")
 
+    # Clearing the staging flag is the review itself, exactly as in the single
+    # PATCH — a bulk edit must not release a batch of unreviewed jobs (#625).
+    if update_data.get("manual_start") is False and not can_modify_all and queue_review_required_for(user):
+        raise HTTPException(403, "These jobs wait for someone who may start prints without review")
+    if update_data.get("manual_start") is False:
+        update_data["manual_start_approved"] = True
+
     updated_count, skipped_count = await apply_bulk_queue_updates(
         db,
         data.item_ids,
@@ -1048,6 +1055,13 @@ async def update_queue_item(
         raise HTTPException(409, "Item is being dispatched; cancel it first to make changes")
 
     update_data = data.model_dump(exclude_unset=True)
+    # Clearing the staging flag is the same review the /start route performs, so
+    # an edit must not hand back the right the caller was refused there (#625).
+    if update_data.get("manual_start") is False and not can_modify_all and queue_review_required_for(user):
+        raise HTTPException(403, "This job waits for someone who may start prints without review")
+    if update_data.get("manual_start") is False:
+        # Mirror the /start route: the reviewer took the job over.
+        update_data["manual_start_approved"] = True
 
     # Normalize target_model if being updated (see add_to_queue for why the
     # code map has to run first).

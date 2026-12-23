@@ -13,11 +13,14 @@ import zipfile
 import pytest
 from sqlalchemy import delete, select
 
+from backend.app.core.auth import get_password_hash
 from backend.app.core.config import settings
 from backend.app.core.database import seed_default_groups
 from backend.app.core.permissions import ALL_PERMISSIONS, PERMISSION_CATEGORIES, Permission
 from backend.app.models.group import Group
+from backend.app.models.print_queue import PrintQueueItem
 from backend.app.models.settings import Settings
+from backend.app.models.user import User
 from backend.app.services.queue_review import may_start_queue_item, queue_review_required_for
 
 pytestmark = pytest.mark.integration
@@ -119,3 +122,74 @@ async def test_a_job_still_starts_immediately_with_auth_disabled(
 
     assert response.status_code == 200, response.text
     assert response.json()["manual_start"] is False
+
+
+async def _queuer_with_a_staged_job(async_client, db_session, printer_factory) -> tuple[dict, dict, int]:
+    """Auth on, a user who may only queue, and one job waiting for review."""
+    setup = await async_client.post(
+        "/api/v1/auth/setup",
+        json={"auth_enabled": True, "admin_username": "review625admin", "admin_password": "AdminPass1!"},
+    )
+    assert setup.status_code == 200, setup.text
+    admin_login = await async_client.post(
+        "/api/v1/auth/login", json={"username": "review625admin", "password": "AdminPass1!"}
+    )
+    assert admin_login.status_code == 200, admin_login.text
+
+    group = Group(
+        name="Review 625 queuers",
+        permissions=[
+            Permission.QUEUE_CREATE.value,
+            Permission.QUEUE_READ_OWN.value,
+            Permission.QUEUE_UPDATE_OWN.value,
+        ],
+    )
+    db_session.add(group)
+    await db_session.commit()
+    queuer = User(username="review625queuer", password_hash=get_password_hash("QueuerPass1!"))
+    queuer.groups.append(group)
+    db_session.add(queuer)
+    await db_session.commit()
+    await db_session.refresh(queuer)
+
+    printer = await printer_factory()
+    item = PrintQueueItem(
+        printer_id=printer.id, status="pending", position=1, manual_start=True, created_by_id=queuer.id
+    )
+    db_session.add(item)
+    await db_session.commit()
+    await db_session.refresh(item)
+
+    login = await async_client.post(
+        "/api/v1/auth/login", json={"username": "review625queuer", "password": "QueuerPass1!"}
+    )
+    assert login.status_code == 200, login.text
+    return (
+        {"Authorization": f"Bearer {login.json()['access_token']}"},
+        {"Authorization": f"Bearer {admin_login.json()['access_token']}"},
+        item.id,
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_queuer_cannot_clear_the_staging_flag_by_editing(async_client, db_session, printer_factory):
+    """PATCH must not hand back the right /start refuses (#625)."""
+    queuer, admin, item_id = await _queuer_with_a_staged_job(async_client, db_session, printer_factory)
+
+    refused = await async_client.patch(f"/api/v1/queue/{item_id}", headers=queuer, json={"manual_start": False})
+    assert refused.status_code == 403, refused.text
+    db_session.expire_all()
+    assert (await db_session.get(PrintQueueItem, item_id)).manual_start is True
+
+    bulk = await async_client.patch(
+        "/api/v1/queue/bulk", headers=queuer, json={"item_ids": [item_id], "manual_start": False}
+    )
+    assert bulk.status_code == 403, bulk.text
+    db_session.expire_all()
+    assert (await db_session.get(PrintQueueItem, item_id)).manual_start is True
+
+    reviewed = await async_client.patch(f"/api/v1/queue/{item_id}", headers=admin, json={"manual_start": False})
+    assert reviewed.status_code == 200, reviewed.text
+    db_session.expire_all()
+    released = await db_session.get(PrintQueueItem, item_id)
+    assert (released.manual_start, released.manual_start_approved) == (False, True)
