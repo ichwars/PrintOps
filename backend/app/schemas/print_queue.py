@@ -42,6 +42,8 @@ class QueueVariantCreate(BaseModel):
     ams_mapping: list[int] | None = None
     nozzle_mapping: list[int] | None = None
     filament_overrides: list[dict] | None = None
+    # None takes the file's own declaration (#630); True/False overrides it.
+    clears_plate: bool | None = None
 
 
 class PrintQueueItemCreate(BaseModel):
@@ -89,6 +91,9 @@ class PrintQueueItemCreate(BaseModel):
     preheat_chamber_target_override: int | None = Field(default=None, ge=0, le=60)
     # Auto-print G-code injection
     gcode_injection: bool = False
+    # The file clears its own build plate (#630). None takes the source file's
+    # declaration; setting it needs printers:clear_plate.
+    clears_plate: bool | None = None
     # Batch: create multiple copies (creates a batch if > 1)
     quantity: int = 1
     # Existing batch to add this item into. When set, the item's batch_id is
@@ -140,6 +145,9 @@ class PrintQueueItemUpdate(IgnoresNullForRequiredColumns):
     preheat_chamber_target_override: int | None = Field(default=None, ge=0, le=60)
     # Auto-print G-code injection
     gcode_injection: bool | None = None
+    # The file clears its own build plate (#630). Turning it on needs
+    # printers:clear_plate.
+    clears_plate: bool | None = None
     # H2C dual-nozzle-rack slicer pick (#1780). list[int] per-filament
     # physical nozzle position IDs from BambuStudio's project_file MQTT
     # body; sent back to the printer verbatim on dispatch.
@@ -194,6 +202,9 @@ class PrintQueueItemResponse(BaseModel):
     # (#1496). Display-only — the ▶ click recomputes deficit against live
     # spool state.
     filament_short: bool = False
+    # The job's file clears its own build plate (#630), so the printer does not
+    # wait for a confirmation after it.
+    clears_plate: bool = False
     color_substitutions: list[ColorSubstitution] | None = None
     # User has acknowledged "Print Anyway" — scheduler skips the deficit check
     # for this item (#1698-followup).

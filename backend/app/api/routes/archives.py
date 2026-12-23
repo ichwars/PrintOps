@@ -1719,6 +1719,14 @@ async def update_archive(
 
     await ensure_whole_archive_visible(db, archive, auth_result)
 
+    # Declaring that the file clears its own plate is the same claim about the
+    # machine as confirming a plate, so it needs printers:clear_plate — and only
+    # when switching it on (#630).
+    if update_data.clears_plate is True and not archive.clears_plate:
+        from backend.app.api.queue_validation import require_clear_plate_permission
+
+        await require_clear_plate_permission(db, user)
+
     previous_grams, previous_cost = archive.filament_used_grams, archive.cost
     update_payload = update_data.model_dump(exclude_unset=True)
     new_printer_id = update_payload.get("printer_id")

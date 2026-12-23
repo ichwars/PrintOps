@@ -3705,6 +3705,28 @@ def _schedule_completed_timelapse(
 
 
 @hold_completion_charges
+async def _finish_needs_plate_confirmation(printer_id: int, archive_id: int | None) -> bool:
+    """Whether this printer has to wait for a plate confirmation after a print.
+
+    Reads the finished run's own ``clears_plate`` (#630) and the app setting the
+    same way the dispatch gate reads them, so a file that clears its own plate
+    never leaves the queue waiting for a confirmation that already happened.
+    """
+    from backend.app.api.routes.settings import get_setting
+    from backend.app.core.database import async_session
+    from backend.app.models.archive import PrintArchive
+    from backend.app.services import plate_clear
+
+    async with async_session() as db:
+        job_clears_plate = False
+        if archive_id is not None:
+            job_clears_plate = bool(
+                await db.scalar(select(PrintArchive.clears_plate).where(PrintArchive.id == archive_id))
+            )
+        requirement = (await get_setting(db, "require_plate_clear") or "").lower() == "true"
+    return plate_clear.finish_requires_confirmation(printer_id, requirement, job_clears_plate=job_clears_plate)
+
+
 async def on_print_complete(printer_id: int, data: dict):
     """Handle print completion - update the archive status."""
     import time
@@ -3776,8 +3798,10 @@ async def on_print_complete(printer_id: int, data: dict):
             data = {**data, "status": "cancelled"}
         _user_stopped_printers.discard(printer_id)
         if data.get("status", "completed") in ("completed", "failed", "aborted", "cancelled"):
-            # Any terminal result may leave material on the plate (#961, #1171).
-            printer_manager.set_awaiting_plate_clear(printer_id, True)
+            # A job that clears its own plate (#630) needs no confirmation; any
+            # other terminal result may leave material behind (#961, #1171).
+            if await _finish_needs_plate_confirmation(printer_id, archive_id):
+                printer_manager.set_awaiting_plate_clear(printer_id, True)
 
     # MQTT relay - publish print complete
     try:

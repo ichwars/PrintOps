@@ -3368,6 +3368,16 @@ async def _migrate_document_payments(conn) -> None:
         "ALTER TABLE printer_ha_sensors ADD COLUMN failure_strategy VARCHAR(16) DEFAULT 'auto'",
     )
 
+    # Migration: a file or job may clear its own build plate (#630). Both
+    # spellings are identical on SQLite and Postgres, and NOT NULL with a
+    # default keeps every existing row on today's behaviour: nothing clears
+    # itself until someone says so.
+    for plate_clear_table in ("print_archives", "library_files", "print_queue", "print_queue_variants"):
+        await _safe_execute(
+            conn,
+            f"ALTER TABLE {plate_clear_table} ADD COLUMN clears_plate BOOLEAN DEFAULT FALSE NOT NULL",
+        )
+
 
 async def _migrate_slot_preset_identity(conn) -> None:
     await _safe_execute(conn, "ALTER TABLE slot_preset_mappings ADD COLUMN tray_info_idx VARCHAR(32)")

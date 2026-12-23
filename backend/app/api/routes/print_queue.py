@@ -16,6 +16,7 @@ from sqlalchemy.orm import selectinload
 from backend.app.api.queue_validation import (
     check_missing_start_filament,
     require_active_model,
+    require_clear_plate_permission,
     require_model_target_scope,
 )
 from backend.app.api.routes.library_variants import normalize_model_name, resolve_variant_model
@@ -271,6 +272,7 @@ def _enrich_response(item: PrintQueueItem, shortest_first: bool | None = None) -
         "filament_short": bool(item.filament_short),
         "color_substitutions": color_substitutions,
         "skip_filament_check": bool(item.skip_filament_check),
+        "clears_plate": bool(item.clears_plate),
         "ams_mapping": ams_mapping_parsed,
         "plate_id": item.plate_id,
         "bed_levelling": item.bed_levelling,
@@ -626,6 +628,9 @@ def _variant_values(
         "library_file_id": library_file.id,
         "target_model": model,
         "plate_id": spec.plate_id,
+        # Each candidate is a different slice: one may clear its own plate and the
+        # other may not (#630). An explicit value on the spec wins.
+        "clears_plate": spec.clears_plate if spec.clears_plate is not None else bool(library_file.clears_plate),
         "ams_mapping": json.dumps(spec.ams_mapping) if spec.ams_mapping else None,
         "nozzle_mapping": json.dumps(spec.nozzle_mapping) if spec.nozzle_mapping else None,
         "filament_overrides": filament_overrides_json,
@@ -666,6 +671,12 @@ async def create_queue_items(
                 400, "Cannot combine variants with archive_id or library_file_id — the variants are the files"
             )
         variant_specs = await _resolve_queue_variants(db, data.variants, visibility)
+        # A candidate that declares a plate clearing its file does not already
+        # declare needs the same permission as the item-level flag (#630).
+        for spec, variant_file, _variant_model in variant_specs:
+            if spec.clears_plate is True and not variant_file.clears_plate:
+                await require_clear_plate_permission(db, current_user)
+                break
         # Mirror the first candidate onto the item so the queue listing, the SJF
         # grouping and the "Any H2S" label have something before a printer is
         # picked. Resolution overwrites it with whichever candidate actually runs.
@@ -711,6 +722,16 @@ async def create_queue_items(
             400,
             f"File was sliced for {sliced_for_model} and cannot be dispatched to {target_hardware_model} printers",
         )
+
+    # A job inherits its file's plate declaration; only an explicit value in the
+    # request overrides it. Switching it on is the same claim about the machine as
+    # confirming a plate, so it needs the same permission (#630).
+    plate_source = archive or library_file
+    if data.clears_plate is True and not (plate_source is not None and plate_source.clears_plate):
+        await require_clear_plate_permission(db, current_user)
+    clears_plate = (
+        bool(data.clears_plate) if data.clears_plate is not None else bool(getattr(plate_source, "clears_plate", False))
+    )
 
     required_filament_types = None
     file_path = None
@@ -858,6 +879,7 @@ async def create_queue_items(
             preheat_override=data.preheat_override,
             preheat_chamber_target_override=data.preheat_chamber_target_override,
             gcode_injection=data.gcode_injection,
+            clears_plate=clears_plate,
             cleanup_library_after_dispatch=data.cleanup_library_after_dispatch,
             project_id=data.project_id,
             position=start_position + i,
@@ -1043,6 +1065,10 @@ async def update_queue_item(
         raise HTTPException(409, "Item is being dispatched; cancel it first to make changes")
 
     update_data = data.model_dump(exclude_unset=True)
+    # Only switching the flag on needs printers:clear_plate; switching it off can
+    # only add a confirmation (#630).
+    if update_data.get("clears_plate") is True and not item.clears_plate:
+        await require_clear_plate_permission(db, user)
 
     # Normalize target_model if being updated (see add_to_queue for why the
     # code map has to run first).

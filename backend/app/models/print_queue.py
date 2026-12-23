@@ -150,6 +150,12 @@ class PrintQueueItem(Base):
     # "scheduler re-flagged" (#1698-followup).
     skip_filament_check: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
+    # This job clears its own build plate (#630). Taken from the source file when
+    # the client says nothing, written onto the archive at dispatch, and read by
+    # the completion handler to decide whether the printer waits for a
+    # confirmation before the next job.
+    clears_plate: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+
     # Tracking
     started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
@@ -231,6 +237,9 @@ class PrintQueueVariant(Base):
     filament_overrides: Mapped[str | None] = mapped_column(Text, nullable=True)
     required_filament_types: Mapped[str | None] = mapped_column(Text, nullable=True)
     print_time_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Same meaning as the identically named column on PrintQueueItem (#630):
+    # a candidate's file may clear its own plate while another does not.
+    clears_plate: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
     # How many times this candidate has been dispatched and bounced back to
     # pending by the start-watchdog. The resolver tries least-attempted first, so

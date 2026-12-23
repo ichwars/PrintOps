@@ -1444,6 +1444,9 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
         item.nozzle_mapping = variant.nozzle_mapping
         item.filament_overrides = variant.filament_overrides
         item.required_filament_types = variant.required_filament_types
+        # Each candidate is its own slice, so the plate-clear declaration belongs
+        # to the file that actually runs (#630).
+        item.clears_plate = variant.clears_plate
         if variant.print_time_seconds is not None:
             # The row carried the shortest candidate's estimate so SJF could order
             # it before a printer was known; now that one is chosen, record what is
@@ -2374,6 +2377,9 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
         if archive:
             from backend.app.services.print_confirmation import initialize_queue_outcome
 
+            # The job's own plate declaration rides along so the completion
+            # handler can read it from the archive (#630).
+            archive.clears_plate = item.clears_plate
             await initialize_queue_outcome(db, item, archive)
             await db.commit()
 
