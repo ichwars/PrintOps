@@ -102,6 +102,33 @@ class TestInventoryCsvSpoolIds:
         assert imported.json()["created"] == 2
         assert sorted((await db_session.scalars(select(Spool.id))).all()) == original
 
+    async def test_an_id_beyond_the_column_range_is_a_row_error(self, async_client: AsyncClient):
+        """A value the database cannot store must fail this row, not the import."""
+        response = await async_client.post(
+            "/api/v1/inventory/spools/import",
+            files=_upload(_ID_HEADER + _row(2**31) + _row(4243, colour="Solid Black")),
+        )
+
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert (body["created"], body["errors"]) == (1, 1)
+
+    async def test_a_generated_id_never_consumes_an_id_the_file_promises(
+        self, async_client: AsyncClient, db_session: AsyncSession
+    ):
+        """Blank ids and explicit ids in one file must both survive."""
+        blank_first = "PLA,Polymaker,Jade White,e8e8e8ff,1000,\n"
+        response = await async_client.post(
+            "/api/v1/inventory/spools/import",
+            files=_upload(_ID_HEADER + blank_first + _row(1, colour="Solid Black")),
+        )
+
+        assert response.status_code == 200, response.text
+        assert response.json()["created"] == 2
+        stored = sorted((await db_session.scalars(select(Spool.id))).all())
+        assert 1 in stored
+        assert len(stored) == 2
+
     async def test_the_id_column_is_no_longer_an_unknown_column(self, async_client: AsyncClient):
         response = await async_client.post(
             "/api/v1/inventory/spools/import?dry_run=true", files=_upload(_ID_HEADER + _row(9001))

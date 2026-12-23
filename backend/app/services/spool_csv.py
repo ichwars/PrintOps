@@ -92,6 +92,9 @@ _IMPORTABLE_EXPORT_COLUMNS = frozenset({"id"})
 # OOM-sized body before it's read into memory.
 MAX_CSV_IMPORT_BYTES = 5 * 1024 * 1024
 
+# Largest value the ``spool.id`` column can hold: PostgreSQL maps it to INTEGER.
+MAX_SPOOL_ID = 2**31 - 1
+
 # Spreadsheet formula-injection guard. A cell whose first character is one of
 # these is treated as a formula by Excel / LibreOffice / Sheets; we prefix it
 # with a single quote on export so the value renders as literal text.
@@ -367,6 +370,11 @@ async def _import_spool_ids(db: AsyncSession) -> set[int]:
 def _id_error(raw_id: int, occupied: set[int], seen_in_file: set[int]) -> str | None:
     if raw_id <= 0:
         return f"id must be a positive whole number (got {raw_id})"
+    # ``id`` bypasses SpoolCreate, so the range is checked here. PostgreSQL maps
+    # the column to INTEGER; a larger value would abort the whole import there and
+    # on SQLite (integer overflow) instead of failing this one row.
+    if raw_id > MAX_SPOOL_ID:
+        return f"id must be at most {MAX_SPOOL_ID} (got {raw_id})"
     if raw_id in seen_in_file:
         return f"id {raw_id} appears more than once in this file"
     if raw_id in occupied:
@@ -385,8 +393,8 @@ async def _realign_spool_id_sequence(db: AsyncSession) -> None:
         return
     await db.execute(
         text(
-            "SELECT setval(pg_get_serial_sequence('spools', 'id'), (SELECT COALESCE(MAX(id), 1) FROM spools))"
-            " WHERE pg_get_serial_sequence('spools', 'id') IS NOT NULL"
+            "SELECT setval(pg_get_serial_sequence('spool', 'id'), (SELECT COALESCE(MAX(id), 1) FROM spool))"
+            " WHERE pg_get_serial_sequence('spool', 'id') IS NOT NULL"
         )
     )
 
@@ -807,9 +815,18 @@ async def persist_valid_rows(db: AsyncSession, preview: ImportPreview) -> int:
     occupied = await _import_identities(db)
     occupied_ids = await _import_spool_ids(db)
     kept_ids = False
-    # Reserve explicit numbers first so a preceding legacy row cannot consume
-    # a number later in this file.
-    ordered = sorted(preview.rows, key=lambda row: not (row.spool or {}).get("spool_number"))
+    # Reserve explicit ids and numbers first, in that order: a preceding legacy
+    # row must not consume a number later in this file, and a row with a
+    # database-allocated id must not consume an id this file promises to a row
+    # further down (SQLite picks MAX(id)+1, so inserting the explicit ids first
+    # keeps them out of reach).
+    ordered = sorted(
+        preview.rows,
+        key=lambda row: (
+            (row.spool or {}).get("id") is None,
+            not (row.spool or {}).get("spool_number"),
+        ),
+    )
     for row in ordered:
         if row.status != "valid" or row.spool is None:
             continue
@@ -841,5 +858,9 @@ async def persist_valid_rows(db: AsyncSession, preview: ImportPreview) -> int:
         occupied.add({"spool_number": spool.spool_number, "tag_uid": spool.tag_uid, "tray_uuid": spool.tray_uuid})
         created += 1
     if kept_ids:
+        # The realignment reads MAX(id) in plain SQL; pending objects are only
+        # visible to the ORM, so flush them first or the last imported spool is
+        # excluded and the next ordinary insert reuses its id.
+        await db.flush()
         await _realign_spool_id_sequence(db)
     return created
