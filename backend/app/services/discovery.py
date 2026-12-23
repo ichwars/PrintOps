@@ -18,6 +18,7 @@ import socket
 import struct
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from itertools import islice
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -355,6 +356,7 @@ class SubnetScanner:
     # Bambu printer ports
     MQTT_PORT = 8883
     FTP_PORT = 990
+    MAX_HOSTS = 1024
 
     def __init__(self):
         self._discovered: dict[str, DiscoveredPrinter] = {}
@@ -388,21 +390,15 @@ class SubnetScanner:
         if self._running:
             return []
 
-        validate_scan_subnet(subnet)
+        network = validate_scan_subnet(subnet)
 
         self._running = True
         self._discovered.clear()
         self._scanned = 0
 
         try:
-            network = ipaddress.ip_network(subnet, strict=False)
-            hosts = list(network.hosts())
+            hosts = list(islice(network.hosts(), self.MAX_HOSTS))
             self._total = len(hosts)
-
-            if self._total > 1024:
-                logger.warning("Subnet %s has %s hosts, limiting to /22 (1024 hosts)", subnet, self._total)
-                self._total = 1024
-                hosts = hosts[:1024]
 
             logger.info("Starting subnet scan of %s (%s hosts)", subnet, self._total)
 

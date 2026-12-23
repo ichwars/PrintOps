@@ -3,12 +3,21 @@
 Tests the full request/response cycle for /api/v1/discovery/ endpoints.
 """
 
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
 import pytest
 from httpx import AsyncClient
 
 
 class TestDiscoveryAPI:
     """Integration tests for /api/v1/discovery/ endpoints."""
+
+    @pytest.fixture(autouse=True)
+    def mock_subnet_probes(self, monkeypatch):
+        from backend.app.services.discovery import SubnetScanner
+
+        monkeypatch.setattr(SubnetScanner, "_probe_host", AsyncMock())
 
     # ========================================================================
     # Info endpoint
@@ -173,6 +182,25 @@ class TestDiscoveryAPI:
         """RFC1918 and ULA ranges remain scannable for LAN printer discovery."""
         response = await async_client.post("/api/v1/discovery/scan", json={"subnet": subnet, "timeout": 0.1})
         assert response.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_subnet_scanner_bounds_address_iteration(monkeypatch):
+    from backend.app.services import discovery
+
+    scanner = discovery.SubnetScanner()
+    probe = AsyncMock()
+    monkeypatch.setattr(scanner, "_probe_host", probe)
+
+    def test_hosts():
+        for index in range(scanner.MAX_HOSTS):
+            yield f"fixture-host-{index}"
+        pytest.fail("The scanner iterated past the host limit")
+
+    monkeypatch.setattr(discovery, "validate_scan_subnet", lambda _: SimpleNamespace(hosts=test_hosts))
+    await scanner.scan_subnet("fixture")
+    assert scanner.progress == (scanner.MAX_HOSTS, scanner.MAX_HOSTS)
+    assert probe.await_count == scanner.MAX_HOSTS
 
 
 class TestScanSubnetPolicy:
