@@ -23,6 +23,7 @@ from backend.app.services.print_control import STOPPABLE_STATES, stop_print_by_u
 from backend.app.services.print_defaults import default_print_options
 from backend.app.services.printer_manager import printer_manager
 from backend.app.services.queue_announcements import announce_queue_jobs_added
+from backend.app.services.queue_model_compat import sliced_model_conflict
 from backend.app.services.queue_position import next_queue_position
 from backend.app.services.queue_source_metadata import printed_plate_of_multi_plate_file, saved_slicer_ams_mapping
 from backend.app.utils.local_time import to_naive_utc
@@ -124,6 +125,12 @@ async def webhook_add_to_queue(
     printer = result.scalar_one_or_none()
     if not printer:
         raise HTTPException(status_code=404, detail="Printer not found")
+
+    # The webhook has no human in the loop to read a warning: refuse a file
+    # sliced for another model before it can reach the printer (#629).
+    sliced_conflict = sliced_model_conflict(archive, None, printer.model)
+    if sliced_conflict:
+        raise HTTPException(status_code=400, detail=sliced_conflict)
 
     next_position = await next_queue_position(db)
 
