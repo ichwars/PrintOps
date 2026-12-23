@@ -1767,6 +1767,20 @@ export default {
         "offersNotReady": "Bezugsquellen sind noch nicht vollständig geladen.",
         "saveOffersFailed": "Bezugsquellen konnten nicht gespeichert werden."
       },
+      "materialDemand": {
+        "title": "Materialbedarf",
+        "originOffer": "Angebot",
+        "originOrder": "Auftrag",
+        "position": "Position",
+        "required": "Bedarf",
+        "covered": "Gedeckt",
+        "shortage": "Fehlmenge",
+        "handoff": "Fehlmenge auf die Einkaufsliste übernehmen",
+        "handoffSuccess": "Die Fehlmenge wurde der Einkaufsliste hinzugefügt.",
+        "openShoppingList": "Einkaufsliste öffnen",
+        "noShortage": "Es gibt keine übernehmbare Fehlmenge.",
+        "loadError": "Der Materialbedarf konnte nicht geladen werden."
+      },
       "warehouseReorder": {
         "preparePurchaseOrder": "Bestellentwurf anlegen",
         "purchaseOrders": "Bestellungen",

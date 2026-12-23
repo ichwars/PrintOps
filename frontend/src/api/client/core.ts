@@ -34,89 +34,38 @@ export interface ApiValidationIssue {
   msg: string;
 }
 
-// Auth token storage
-// By default tokens are stored in sessionStorage (tab-scoped, cleared on close).
-// When the token originates from the #token= URL fragment (kiosk bootstrap;
-// the legacy ?token= query form is also accepted), it is additionally
-// persisted in localStorage so the kiosk survives page reloads.
-// 'persistent' also writes to localStorage so the token survives tab close
-// (used by Remember Me, verified kiosk bootstrap keys and OIDC SSO logins).
-// Storage remains script-readable (no httpOnly); moving to a server-side
-// httpOnly-cookie session is a documented follow-up (#610).
-/** True when the token is a JWT whose `exp` claim is already in the past.
- *  API keys and other non-JWT tokens have no client-visible expiry and are
- *  never treated as expired here. */
-function isExpiredJwt(token: string): boolean {
-  const expiry = getTokenExpiry(token);
-  return expiry !== null && expiry * 1000 <= Date.now();
+// Remove credentials saved by earlier browser versions on upgrade.
+for (const name of ['sessionStorage', 'localStorage'] as const) {
+  try {
+    window[name].removeItem('auth_token');
+  } catch {
+    // Storage can be disabled by the browser.
+  }
 }
 
-/** Read the persisted auth token, treating an expired JWT as absent.
- *  Defense-in-depth (#610): an expired JWT is worthless server-side, so
- *  instead of replaying stale credentials (and racing the refresh scheduler)
- *  until the first 401, drop it from both storages at load time. */
-function readStoredAuthToken(): string | null {
-  let stored: string | null = null;
-  try {
-    stored = sessionStorage.getItem('auth_token') ?? localStorage.getItem('auth_token');
-  } catch {
-    return null;
-  }
-  if (!stored) return null;
-  if (!isExpiredJwt(stored)) return stored;
-  try {
-    sessionStorage.removeItem('auth_token');
-    localStorage.removeItem('auth_token');
-  } catch {
-    // Storage unavailable — nothing to clean up.
-  }
-  return null;
-}
-
-export let authToken: string | null = readStoredAuthToken();
-
+export let authToken: string | null = null;
 export type TokenPersistence = 'session' | 'persistent';
 
-export function setAuthToken(token: string | null, persistence: TokenPersistence = 'session') {
-  if (authToken !== token) {
-    streamToken = null;
-    mediaToken = null;
-    authSessionId += 1;
-    authToken = token;
-    authSessionListeners.forEach((listener) => listener());
-  }
-  try {
-    if (token) {
-      sessionStorage.setItem('auth_token', token);
-    } else {
-      sessionStorage.removeItem('auth_token');
-    }
-  } catch (err) {
-    // Storage unavailable (quota exceeded, private mode): in-memory token still works for this tab.
-    console.warn('setAuthToken: sessionStorage unavailable, token kept in-memory only', err);
-  }
-  try {
-    if (!token) {
-      localStorage.removeItem('auth_token');
-    } else if (persistence === 'persistent') {
-      localStorage.setItem('auth_token', token);
-    }
-  } catch (err) {
-    console.warn('setAuthToken: localStorage operation failed', err);
-  }
+export function setAuthToken(token: string | null) {
+  updateAuthSession(token, null);
 }
 
-export function getAuthToken(): string | null {
-  return authToken;
+export const getAuthToken = () => authToken;
+let browserSessionExpiry: number | null = null;
+export const getBrowserSessionExpiry = () => browserSessionExpiry;
+
+export function setBrowserSession(expiry: number | null, newLogin = false) {
+  updateAuthSession(null, expiry, newLogin);
 }
 
-/** Which persistence the current token was stored with, so a silent refresh can preserve it. */
-export function getTokenPersistence(): TokenPersistence {
-  try {
-    return localStorage.getItem('auth_token') ? 'persistent' : 'session';
-  } catch {
-    return 'session';
-  }
+function updateAuthSession(token: string | null, expiry: number | null, newLogin = false) {
+  if (!newLogin && authToken === token && browserSessionExpiry === expiry) return;
+  authToken = token;
+  browserSessionExpiry = expiry;
+  streamToken = null;
+  mediaToken = null;
+  authSessionId += 1;
+  authSessionListeners.forEach(listener => listener());
 }
 
 /** Decode the `exp` claim (seconds since epoch) from a JWT without verifying it — the
@@ -264,7 +213,8 @@ export async function request<T>(
 
     // Handle 401 Unauthorized - only clear token if it's actually invalid
     // Don't clear on "Authentication required" which might be a timing issue
-    if (response.status === 401 && requestSession === getAuthSessionId()) {
+    const browserRefresh = endpoint === '/auth/refresh' && browserSessionExpiry !== null;
+    if (response.status === 401 && requestSession === getAuthSessionId() && !browserRefresh) {
       const invalidTokenMessages = [
         'Could not validate credentials',
         'Token has expired',
@@ -272,7 +222,9 @@ export async function request<T>(
         'Invalid API key',
         'API key has expired',
       ];
-      if (invalidTokenMessages.some(m => message.includes(m))) {
+      const endedBrowserSession = browserSessionExpiry !== null
+        && (message === 'Authentication required' || message === 'Token no longer valid');
+      if (endedBrowserSession || invalidTokenMessages.some(m => message.includes(m))) {
         setAuthToken(null);
         // Notify AuthContext so the protected route guard re-evaluates and
         // redirects to /login on the same tab — without this, AuthContext.user

@@ -1767,6 +1767,20 @@ export default {
         "offersNotReady": "Procurement sources are not fully loaded yet.",
         "saveOffersFailed": "Procurement sources could not be saved."
       },
+      "materialDemand": {
+        "title": "Material demand",
+        "originOffer": "Offer",
+        "originOrder": "Order",
+        "position": "Line item",
+        "required": "Required",
+        "covered": "Covered",
+        "shortage": "Shortage",
+        "handoff": "Add the shortage to the shopping list",
+        "handoffSuccess": "The shortage was added to the shopping list.",
+        "openShoppingList": "Open shopping list",
+        "noShortage": "There is no purchasable shortage.",
+        "loadError": "The material demand could not be loaded."
+      },
       "warehouseReorder": {
         "preparePurchaseOrder": "Create purchase order draft",
         "purchaseOrders": "Purchase orders",
