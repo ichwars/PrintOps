@@ -139,7 +139,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const streamingRoute = /^\/(?:overlay\/\d+|camera\/\d+|camwall)\/?$/.test(window.location.pathname);
       const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
       const urlParams = new URLSearchParams(window.location.search);
-      const urlToken = streamingRoute ? null : (hashParams.get('token') || urlParams.get('token'));
+      const fragmentToken = hashParams.get('token');
+      const urlToken = streamingRoute ? null : (fragmentToken || urlParams.get('token'));
       if (urlToken) {
         pendingKioskTokenRef.current = urlToken;
         setAuthToken(urlToken, 'session'); // session-only until server confirms it's valid
@@ -149,7 +150,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const cleanHash = hashParams.toString();
         const cleanUrl = window.location.pathname
           + (cleanSearch ? `?${cleanSearch}` : '')
-          + (cleanHash ? `#${cleanHash}` : '');
+          + (fragmentToken ? (cleanHash ? `#${cleanHash}` : '') : window.location.hash);
         window.history.replaceState({}, '', cleanUrl);
       }
 

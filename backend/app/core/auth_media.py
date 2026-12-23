@@ -9,7 +9,7 @@ from fastapi.security.utils import get_authorization_scheme_param
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.app.core.auth_camera import StreamOpener, camera_request_access, camera_share_status
+from backend.app.core.auth_camera import StreamOpener, camera_request_access, require_overlay_share
 from backend.app.core.auth_issuers import bind_user_issuer, load_user_issuer
 from backend.app.core.permissions import Permission
 from backend.app.models.auth_ephemeral import AuthEphemeralToken, TokenType
@@ -64,7 +64,10 @@ async def verify_media_token(token: str) -> str | None:
         return user.username if user is not None else None
 
 
-def require_camera_stream_token_if_auth_enabled(*, allow_key_header: bool = False):
+OVERLAY_TOKEN_HEADER = "X-PrintOps-Overlay-Token"
+
+
+def require_camera_stream_token_if_auth_enabled(*, allow_key_header: bool = False, allow_overlay_grant: bool = False):
     """Dependency that validates a camera stream token query param when auth is enabled.
 
     Used for camera stream/snapshot endpoints that are loaded via <img> tags
@@ -81,7 +84,12 @@ def require_camera_stream_token_if_auth_enabled(*, allow_key_header: bool = Fals
                 scheme, bearer = get_authorization_scheme_param(request.headers.get("Authorization"))
                 if scheme.lower() == "bearer" and bearer.startswith("bb_"):
                     api_key = bearer
-        access_status, opener = await camera_request_access(token, printer_id, api_key_value=api_key)
+        access_status, opener = await camera_request_access(
+            token,
+            printer_id,
+            api_key_value=api_key,
+            overlay_grant=request.query_params.get("grant") if allow_overlay_grant else None,
+        )
         if access_status == 403:
             raise HTTPException(status_code=403, detail="Printer access denied.")
         if opener is None:
@@ -115,18 +123,10 @@ def require_overlay_token_if_auth_enabled():
     """Validate the overlay grant and its owner's current printer scope."""
     from backend.app.core import auth
 
-    async def checker(printer_id: int, token: str | None = None) -> None:
-        from backend.app.services.long_lived_tokens import verify_token
-
+    async def checker(printer_id: int, request: Request, token: str | None = None) -> None:
         async with auth.async_session() as db:
-            if not await auth.is_auth_enabled(db):
-                return
-            record = await verify_token(db, token or "", scope="overlay")
-            if record is None:
-                raise HTTPException(status_code=401, detail="Valid streaming overlay token required.")
-            access = await camera_share_status(db, record, printer_id)
-            if access != 200:
-                raise HTTPException(status_code=access, detail="Printer access denied.")
+            if await auth.is_auth_enabled(db):
+                await require_overlay_share(db, request.headers.get(OVERLAY_TOKEN_HEADER, token or ""), printer_id)
 
     return checker
 

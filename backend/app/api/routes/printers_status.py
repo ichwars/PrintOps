@@ -1,7 +1,7 @@
 import json
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -14,6 +14,8 @@ from backend.app.core.auth import (
     is_auth_enabled,
     require_permission_with_key,
 )
+from backend.app.core.auth_camera import create_overlay_stream_grant
+from backend.app.core.auth_media import OVERLAY_TOKEN_HEADER
 from backend.app.core.database import DB_SESSION
 from backend.app.core.permissions import Permission
 from backend.app.core.row_visibility import RowVisibility, resolve_printer_visibility
@@ -380,6 +382,12 @@ def overlay_temperatures(temperatures: dict | None, chamber_sensor: bool) -> dic
         ):
             result[f"{sensor}_target"] = target
     return result
+
+
+@router.post("/{printer_id}/overlay-stream-grant")
+async def issue_overlay_stream_grant(printer_id: int, request: Request, response: Response) -> dict[str, str | None]:
+    response.headers["Cache-Control"] = "no-store"
+    return {"token": await create_overlay_stream_grant(printer_id, request.headers.get(OVERLAY_TOKEN_HEADER, ""))}
 
 
 @router.get("/{printer_id}/overlay-status")

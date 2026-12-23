@@ -42,6 +42,7 @@ PUBLIC_API_PATTERNS = [
     "/camera/stream",  # /printers/{id}/camera/stream
     "/camera/snapshot",  # /printers/{id}/camera/snapshot
     "/overlay-status",  # /printers/{id}/overlay-status
+    "/overlay-stream-grant",  # Exchanges a scoped overlay share for a single camera connection
     # Slicer token-authenticated downloads — protocol handlers (bambustudioopen://,
     # orcaslicer://) cannot send auth headers. These endpoints validate a short-lived
     # download token in the URL path instead.

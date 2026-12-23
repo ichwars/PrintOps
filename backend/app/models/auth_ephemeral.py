@@ -45,6 +45,7 @@ class TokenType(str, Enum):
     EMAIL_OTP_SETUP = "email_otp_setup"
     SLICER_DOWNLOAD = "slicer_download"
     CAMERA_STREAM = "camera_stream"
+    OVERLAY_STREAM = "overlay_stream"
     MEDIA = "media"
     WEBSOCKET = "websocket"
     REVOKED_JTI = "revoked_jti"
