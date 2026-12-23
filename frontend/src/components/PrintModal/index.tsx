@@ -6,7 +6,7 @@ import { api } from '../../api/client';
 import { Card, CardContent } from '../Card';
 import { Button } from '../Button';
 import { ConfirmModal } from '../ConfirmModal';
-import { NumberField } from '../ui';
+import { NumberField, TextField } from '../ui';
 import { buildLoadedFilaments, useFilamentMapping } from '../../hooks/useFilamentMapping';
 import { useMultiPrinterFilamentMapping } from '../../hooks/useMultiPrinterFilamentMapping';
 import { supportsNozzleOffsetCali } from '../../utils/printer';
@@ -62,6 +62,9 @@ export function PrintModal(props: PrintModalProps) {
     slotMaterialsPerPrinter, archiveDetailsPending, libraryDetailsPending, slicedForModel,
     selectorModel, separateJobsIncompatible, handleMultiFileModeChange,
   } = usePrintModalSelection(props);
+  const [orderLabel, setOrderLabel] = useState(
+    queueItem?.label ?? props.resumeSeparateJobs?.settings?.label ?? props.initialOrderLabel ?? '',
+  );
   const requiresManualStart = scheduleOptions.scheduleType !== 'asap' && scheduleOptions.requireManualStart;
 
   // Fetch plates for archives
@@ -344,6 +347,8 @@ export function PrintModal(props: PrintModalProps) {
 
   const handleSubmit = async (e?: React.FormEvent, options?: { skipFilamentCheck?: boolean; acknowledgedPrinters?: number[] }) => {
     e?.preventDefault();
+    const label = orderLabel.trim();
+    const updatedLabel = label !== (queueItem?.label ?? '') ? label || null : undefined;
 
     if (
       scheduleOptions.scheduleType === 'scheduled'
@@ -522,6 +527,7 @@ export function PrintModal(props: PrintModalProps) {
           crossModelBatchId = batch.id;
         }
         await api.addToQueue({
+          label: label || undefined,
           variants: candidates.map((c) => ({
             library_file_id: c.id,
             plate_id: candidatePlates[c.id] ?? null,
@@ -610,6 +616,7 @@ export function PrintModal(props: PrintModalProps) {
           asap,
           buildItem: (file, plateId, printerId, printerIndex) => {
             const item: PrintQueueItemCreate = {
+              label: label || undefined,
               library_file_id: file.id,
               plate_id: plateId,
               printer_id: assignmentMode === 'printer' ? printerId : null,
@@ -681,6 +688,7 @@ export function PrintModal(props: PrintModalProps) {
               queuedItemIds: allItemIds,
               queuedBatchIds: allBatchIds,
               settings: {
+                label,
                 plateByFile: candidatePlates,
                 assignmentMode,
                 printerIds: selectedPrinters,
@@ -767,6 +775,7 @@ export function PrintModal(props: PrintModalProps) {
 
     // Common queue data for create and edit modes
     const getQueueData = (printerId: number | null, plateOverride?: number | null): PrintQueueItemCreate => ({
+      label: label || undefined,
       printer_id: assignmentMode === 'printer' ? printerId : null,
       target_model: assignmentMode === 'model' ? targetModel : null,
       target_location: assignmentMode === 'model' ? targetLocation : null,
@@ -810,6 +819,7 @@ export function PrintModal(props: PrintModalProps) {
           if (mode === 'edit-queue-item' && !plate) {
             // Edit mode - update with target_model (only for single plate)
             const updateData: PrintQueueItemUpdate = {
+              label: updatedLabel,
               printer_id: null,
               target_model: targetModel,
               target_location: targetLocation,
@@ -867,6 +877,7 @@ export function PrintModal(props: PrintModalProps) {
               // Edit mode - update the original queue item for the first entry
               const printerMapping = getMappingForPrinter(printerId);
               const updateData: PrintQueueItemUpdate = {
+                label: updatedLabel,
                 printer_id: printerId,
                 target_model: null,
                 target_location: null,
@@ -1087,6 +1098,7 @@ export function PrintModal(props: PrintModalProps) {
           </div>
 
           <form onSubmit={handleSubmit} className="p-4 space-y-4">
+            <TextField label={t('queue.orderLabel')} value={orderLabel} maxLength={100} onValueChange={setOrderLabel} />
             {/* Archive name */}
             <p className="text-sm text-bambu-gray">
               <span className="block text-bambu-gray mb-1">{translateInterface("orders.runtimeInterface.printJob")}</span>

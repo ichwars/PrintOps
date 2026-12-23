@@ -3833,6 +3833,10 @@ export default {
 
   // Queue page
   queue: {
+    orderLabel: 'Ordernummer',
+    filterOrderLabel: 'Filter op ordernummer',
+    changeOrderLabel: 'Ordernummer wijzigen',
+    clearOrderLabelHint: 'Laat dit veld leeg om het ordernummer te verwijderen.',
     preheatProgress: {
       preheating: 'Voorverwarmen',
       heatSoak: 'Doorwarmen',

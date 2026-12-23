@@ -3831,6 +3831,10 @@ export default {
 
   // Queue page
   queue: {
+    orderLabel: 'Order number',
+    filterOrderLabel: 'Filter by order number',
+    changeOrderLabel: 'Change order number',
+    clearOrderLabelHint: 'Leave blank to remove the order number.',
     preheatProgress: {
       preheating: 'Preheating',
       heatSoak: 'Heat soak',
