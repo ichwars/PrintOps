@@ -523,8 +523,8 @@ DEFAULT_GROUPS = {
             Permission.EXTERNAL_LINKS_CREATE.value,
             Permission.EXTERNAL_LINKS_UPDATE.value,
             Permission.EXTERNAL_LINKS_DELETE.value,
-            # Discovery
-            Permission.DISCOVERY_SCAN.value,
+            # Discovery is deliberately NOT here: subnet scanning turns the
+            # host into a network prober and is admin-granted only (#604).
             # Firmware - read only
             Permission.FIRMWARE_READ.value,
             # Stats & History

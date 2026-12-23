@@ -36,12 +36,44 @@ export interface ApiValidationIssue {
 
 // Auth token storage
 // By default tokens are stored in sessionStorage (tab-scoped, cleared on close).
-// When the token originates from the ?token= URL param (kiosk bootstrap), it is
-// additionally persisted in localStorage so the kiosk survives page reloads.
+// When the token originates from the #token= URL fragment (kiosk bootstrap;
+// the legacy ?token= query form is also accepted), it is additionally
+// persisted in localStorage so the kiosk survives page reloads.
 // 'persistent' also writes to localStorage so the token survives tab close
-// (used by Remember Me and the ?token= kiosk bootstrap).
-export let authToken: string | null =
-  sessionStorage.getItem('auth_token') ?? localStorage.getItem('auth_token');
+// (used by Remember Me, verified kiosk bootstrap keys and OIDC SSO logins).
+// Storage remains script-readable (no httpOnly); moving to a server-side
+// httpOnly-cookie session is a documented follow-up (#610).
+/** True when the token is a JWT whose `exp` claim is already in the past.
+ *  API keys and other non-JWT tokens have no client-visible expiry and are
+ *  never treated as expired here. */
+function isExpiredJwt(token: string): boolean {
+  const expiry = getTokenExpiry(token);
+  return expiry !== null && expiry * 1000 <= Date.now();
+}
+
+/** Read the persisted auth token, treating an expired JWT as absent.
+ *  Defense-in-depth (#610): an expired JWT is worthless server-side, so
+ *  instead of replaying stale credentials (and racing the refresh scheduler)
+ *  until the first 401, drop it from both storages at load time. */
+function readStoredAuthToken(): string | null {
+  let stored: string | null = null;
+  try {
+    stored = sessionStorage.getItem('auth_token') ?? localStorage.getItem('auth_token');
+  } catch {
+    return null;
+  }
+  if (!stored) return null;
+  if (!isExpiredJwt(stored)) return stored;
+  try {
+    sessionStorage.removeItem('auth_token');
+    localStorage.removeItem('auth_token');
+  } catch {
+    // Storage unavailable — nothing to clean up.
+  }
+  return null;
+}
+
+export let authToken: string | null = readStoredAuthToken();
 
 export type TokenPersistence = 'session' | 'persistent';
 

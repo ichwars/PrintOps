@@ -1,6 +1,6 @@
 import asyncio
+import hashlib
 import logging
-import os
 import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Annotated
@@ -16,11 +16,13 @@ from sqlalchemy.orm import selectinload
 
 from backend.app.api.routes.settings import get_external_login_url
 from backend.app.core.auth import (
+    _TRUSTED_PROXY_IPS,
     ALGORITHM,
     SECRET_KEY,
     Permission,
     RequireAdminIfAuthEnabled,
     RequirePermissionIfAuthEnabled,
+    _cookie_secure,
     _is_token_fresh,
     _validate_api_key,
     authenticate_user,
@@ -42,6 +44,7 @@ from backend.app.core.auth import (
 )
 from backend.app.core.auth_issuers import bind_login_step, load_login_step_user
 from backend.app.core.auth_sessions import drop_anonymous_live_tokens, drop_pending_user_tokens
+from backend.app.core.config import settings
 from backend.app.core.database import DB_SESSION, async_session
 from backend.app.core.mfa_challenges import create_pre_auth_token, login_mfa_methods
 from backend.app.core.oidc_env import env_bool
@@ -125,14 +128,6 @@ def _api_key_to_user_response(api_key) -> UserResponse:
     )
 
 
-# M-R9-A: Real client IP resolution for rate limiting behind reverse proxies.
-# Set TRUSTED_PROXY_IPS (comma-separated) to enable X-Forwarded-For trust.
-# Without this env var client.host is used directly (safe default).
-_TRUSTED_PROXY_IPS: frozenset[str] = frozenset(
-    ip.strip() for ip in os.environ.get("TRUSTED_PROXY_IPS", "").split(",") if ip.strip()
-)
-
-
 # #1589: read at call time, not import time, so tests can monkeypatch os.environ
 # between cases without re-importing the module.
 def _local_login_env_bypass() -> bool:
@@ -178,6 +173,21 @@ def _get_client_ip(request: Request) -> str:
         if ips:
             return ips[0]
     return direct_ip
+
+
+def _login_attempt_key(username: str, client_ip: str) -> str:
+    """Composite pre-auth rate-limit bucket: username AND client IP (#613).
+
+    Keying the LOGIN_ATTEMPT bucket on the pair (rather than the username
+    alone) means a third party spraying bad passwords can only exhaust their
+    own source's bucket — the legitimate user logging in from their own
+    address keeps a clean bucket and cannot be locked out of their account.
+    The key is hashed (sha256, ``login:``-prefixed) so a 150-char username
+    combined with an IPv6 literal still fits the AuthRateLimitEvent.username
+    String(150) column and cannot collide with a real username or IP bucket.
+    """
+    raw = f"{username.lower()}|{client_ip.lower()}"
+    return "login:" + hashlib.sha256(raw.encode()).hexdigest()
 
 
 router = APIRouter(prefix="/auth", tags=["authentication"])
@@ -444,14 +454,18 @@ async def login(raw_request: Request, request: LoginRequest, response: Response,
             detail="Authentication is not enabled",
         )
 
-    # Rate-limit repeated login failures — two independent buckets (M-R5-B / M-R6-A):
-    #   1. Per-username (10/15 min): prevents password brute-force on a known account.
-    #   2. Per-IP     (20/15 min): prevents an attacker from locking out arbitrary accounts
-    #      (DoS) by sending failures for many usernames from a single address.
+    # Rate-limit repeated login failures — two buckets (M-R5-B / M-R6-A, #613):
+    #   1. Per (username, client-IP) (10/15 min): slows password brute-force
+    #      from one source without letting a third party lock the legitimate
+    #      user out of their own account — only the failing source's bucket
+    #      fills (targeted lockout DoS fix).
+    #   2. Per-IP (20/15 min): still caps the breadth of a single-address
+    #      username spray across many different accounts.
     from backend.app.api.routes.mfa import MAX_LOGIN_ATTEMPTS, check_rate_limit, record_failed_attempt
 
-    await check_rate_limit(db, request.username, event_type=EventType.LOGIN_ATTEMPT, max_attempts=MAX_LOGIN_ATTEMPTS)
     client_ip = _get_client_ip(raw_request)
+    login_bucket = _login_attempt_key(request.username, client_ip)
+    await check_rate_limit(db, login_bucket, event_type=EventType.LOGIN_ATTEMPT, max_attempts=MAX_LOGIN_ATTEMPTS)
     await check_rate_limit(db, client_ip, event_type=EventType.LOGIN_IP, max_attempts=20)
 
     # Initialize `user` up front so every downstream branch can read/write
@@ -527,7 +541,7 @@ async def login(raw_request: Request, request: LoginRequest, response: Response,
             user = await authenticate_user_by_email(db, request.username, request.password)
 
     if not user:
-        await record_failed_attempt(db, request.username, event_type=EventType.LOGIN_ATTEMPT)
+        await record_failed_attempt(db, login_bucket, event_type=EventType.LOGIN_ATTEMPT)
         await record_failed_attempt(db, client_ip, event_type=EventType.LOGIN_IP)
         # Same generic 401 either way — never tell the client whether the
         # username exists or whether local login was disabled. The Settings
@@ -547,7 +561,7 @@ async def login(raw_request: Request, request: LoginRequest, response: Response,
     # L-R6-A: Password was correct — reset login failure counters for both buckets
     from backend.app.api.routes.mfa import clear_failed_attempts
 
-    await clear_failed_attempts(db, user.username, event_type=EventType.LOGIN_ATTEMPT)
+    await clear_failed_attempts(db, login_bucket, event_type=EventType.LOGIN_ATTEMPT)
     await clear_failed_attempts(db, client_ip, event_type=EventType.LOGIN_IP)
 
     methods = await login_mfa_methods(db, user.id)
@@ -563,7 +577,9 @@ async def login(raw_request: Request, request: LoginRequest, response: Response,
             # H-1: only transmit over HTTPS so the binding cookie can't be intercepted
             # on mixed-content deployments.  Falls back to False on plain HTTP so tests
             # and local development still work (the client wouldn't send it otherwise).
-            secure=raw_request.url.scheme == "https",
+            # #615: FORCE_SECURE_COOKIES (or a trusted X-Forwarded-Proto) forces it on
+            # for proxied deployments where the ASGI scheme is not authoritative.
+            secure=_cookie_secure(raw_request),
             samesite="lax",
             max_age=300,
             path="/api/v1/auth/2fa",
@@ -754,10 +770,23 @@ async def refresh_token(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
+    # #616: absolute session cap — orig_iat marks the login that started this
+    # refresh chain and is preserved (never bumped) across rotations, so a
+    # token kept alive by refreshing still dies at the cap (admin sessions
+    # included; legacy tokens fall back to their own iat as chain origin).
+    orig_iat = payload.get("orig_iat") or iat or 0.0
+    absolute_cap = timedelta(hours=settings.session_absolute_max_hours)
+    if datetime.now(timezone.utc) - datetime.fromtimestamp(float(orig_iat), tz=timezone.utc) > absolute_cap:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Session expired. Please sign in again.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
     await revoke_jti(jti, datetime.fromtimestamp(exp, tz=timezone.utc), username=username)
 
     access_token_expires = timedelta(minutes=await resolve_session_max_minutes(db))
-    access_token = create_access_token(data={"sub": username}, expires_delta=access_token_expires)
+    access_token = create_access_token(data={"sub": username}, expires_delta=access_token_expires, orig_iat=orig_iat)
 
     return LoginResponse(
         access_token=access_token,

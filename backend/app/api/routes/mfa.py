@@ -33,7 +33,6 @@ import pyotp
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query, Request, Response, status
 from fastapi.responses import RedirectResponse
 from jwt import PyJWKClient
-from passlib.context import CryptContext
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload, undefer
@@ -49,11 +48,13 @@ from backend.app.core.account_retirement import capture_account, require_current
 from backend.app.core.auth import (
     RequireAdminIfAuthEnabled,
     RequirePermissionIfAuthEnabled,
+    _cookie_secure,
     create_access_token,
     get_current_active_user,
     get_user_by_email,
     get_user_by_username,
     is_auth_enabled,
+    pwd_context,
     resolve_session_max_minutes,
     verify_password,
 )
@@ -177,9 +178,9 @@ def _as_utc(dt: datetime) -> datetime:
     return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
 
 
-# Passlib context (same scheme as auth.py)
-pwd_context = CryptContext(schemes=["pbkdf2_sha256"], deprecated="auto")
-
+# Passlib context shared with core.auth (#601): one configured work factor
+# (PASSWORD_HASH_ROUNDS) governs password, email-OTP and backup-code hashes.
+# Importing it keeps every hash site on the single configured context.
 # TTL / rate-limit constants
 MAX_2FA_ATTEMPTS = 5
 MAX_LOGIN_ATTEMPTS = 10
@@ -231,8 +232,8 @@ async def check_rate_limit(
 ) -> None:
     """Raise HTTP 429 if the user has exceeded the failed attempt limit.
 
-    The username is normalised to lower-case so case-variant attempts
-    (which all resolve to the same user) share the same rate-limit bucket.
+    The key is lower-cased so case-variant attempts share one bucket.
+    #613: /auth/login passes a username|client-IP key (source, not account).
 
     L-2: Known TOCTOU — the SELECT (count) and the subsequent INSERT
     (record_failed_attempt) are not atomic.  Two concurrent requests can both
@@ -2020,15 +2021,14 @@ async def oidc_exchange(
 
     two_fa_methods = await login_mfa_methods(db, user.id)
     if two_fa_methods:
-        # User has 2FA — issue a pre_auth_token bound to this browser session via
-        # an HttpOnly cookie (H-A: mirrors the cookie-binding done in auth.py:login).
+        # User has 2FA — issue a pre_auth_token bound via an HttpOnly cookie (H-A).
         challenge_id = secrets.token_urlsafe(32)
         pre_auth_token = await create_pre_auth_token(db, user, challenge_id=challenge_id, methods=two_fa_methods)
         response.set_cookie(
             key="2fa_challenge",
             value=challenge_id,
             httponly=True,
-            secure=raw_request.url.scheme == "https",
+            secure=_cookie_secure(raw_request),  # #615
             samesite="lax",
             max_age=300,
             path="/api/v1/auth/2fa",

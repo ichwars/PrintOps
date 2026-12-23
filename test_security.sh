@@ -199,8 +199,7 @@ scan_pip_audit() {
     fi
     python3 -m tools.audit_python_dependencies --output "$WORK_DIR/pip-audit.json" \
         --ignore-vuln CVE-2026-4539 \
-        --ignore-vuln CVE-2025-45768 \
-        --ignore-vuln CVE-2026-69247 2>&1
+        --ignore-vuln CVE-2025-45768 2>&1
 }
 
 scan_npm_audit() {
