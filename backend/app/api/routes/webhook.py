@@ -5,7 +5,13 @@ from pydantic import BaseModel
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.app.core.auth import check_permission, check_printer_access, get_api_key, is_auth_enabled
+from backend.app.core.auth import (
+    check_permission,
+    check_printer_access,
+    get_api_key,
+    is_auth_enabled,
+    queue_review_required_for,
+)
 from backend.app.core.config import settings
 from backend.app.core.database import DB_SESSION
 from backend.app.core.permissions import Permission
@@ -140,6 +146,9 @@ async def webhook_add_to_queue(
     plate_id = printed_plate_of_multi_plate_file(safe_join_under(settings.base_dir, archive.file_path))
     queue_item = PrintQueueItem(
         printer_id=data.printer_id,
+        # An owned key inherits its owner's review duty (#625); a key without an
+        # owner, or an installation without auth, has no reviewer.
+        manual_start=queue_review_required_for(visibility.user),
         archive_id=data.archive_id,
         project_id=data.project_id,
         created_by_id=visibility.user.id if visibility.user else None,

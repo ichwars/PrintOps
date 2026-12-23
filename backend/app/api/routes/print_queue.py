@@ -27,6 +27,8 @@ from backend.app.core.auth import (
     OwnershipAccess,
     RequirePermissionIfAuthEnabled,
     allowed_printer_ids_for_user,
+    may_start_queue_item,
+    queue_review_required_for,
     require_ownership_permission,
     require_permission_with_key,
     resolve_optional_api_key,
@@ -827,6 +829,10 @@ async def create_queue_items(
         if not project_result.scalar_one_or_none():
             raise HTTPException(status_code=404, detail="Project not found")
 
+    # Without queue:start_unreviewed the job waits for someone who has it,
+    # whatever the request asked for (#625).
+    review_required = queue_review_required_for(current_user)
+
     ams_mapping_json = json.dumps(data.ams_mapping) if data.ams_mapping else None
     wants_live_color_match = any(o.get("force_color_match") for o in (data.filament_overrides or []))
     if ams_mapping_json is None and not wants_live_color_match:
@@ -847,7 +853,7 @@ async def create_queue_items(
             scheduled_time=to_naive_utc(data.scheduled_time),
             require_previous_success=data.require_previous_success,
             auto_off_after=data.auto_off_after,
-            manual_start=data.manual_start,
+            manual_start=data.manual_start or review_required,
             skip_filament_check=data.skip_filament_check,
             ams_mapping=ams_mapping_json,
             plate_id=plate_id,
@@ -1473,6 +1479,11 @@ async def start_queue_item(
         if item.created_by_id is not None and item.created_by_id != user.id:
             raise HTTPException(403, "You can only start your own queue items")
     _ensure_queue_printer_access(user, item)
+
+    # Starting a staged job is exactly the review this permission is about, so
+    # the same right that lets a job skip the wait also lets it be started (#625).
+    if not may_start_queue_item(user, can_modify_all, item.created_by_id):
+        raise HTTPException(403, "This job waits for someone who may start prints without review")
 
     if item.raw_gcode_binding is not None:
         raise HTTPException(409, "The raw G-code queue cannot start via the legacy dispatch route.")
