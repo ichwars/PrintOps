@@ -1737,6 +1737,20 @@ export default {
         "offersNotReady": "Procurement sources are not fully loaded yet.",
         "saveOffersFailed": "Procurement sources could not be saved."
       },
+      "materialDemand": {
+        "title": "Demanda de material",
+        "originOffer": "Oferta",
+        "originOrder": "Pedido",
+        "position": "Posición",
+        "required": "Demanda",
+        "covered": "Cubierto",
+        "shortage": "Faltante",
+        "handoff": "Añadir el faltante a la lista de compras",
+        "handoffSuccess": "El faltante se añadió a la lista de compras.",
+        "openShoppingList": "Abrir la lista de compras",
+        "noShortage": "No hay ningún faltante transferible.",
+        "loadError": "La demanda de material no pudo cargarse."
+      },
       "warehouseReorder": {
         "preparePurchaseOrder": "Crear borrador de pedido",
         "purchaseOrders": "Pedidos de compra",

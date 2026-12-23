@@ -1731,6 +1731,20 @@ export default {
         "offersNotReady": "Procurement sources are not fully loaded yet.",
         "saveOffersFailed": "Procurement sources could not be saved."
       },
+      "materialDemand": {
+        "title": "材料需求",
+        "originOffer": "报价",
+        "originOrder": "订单",
+        "position": "行项目",
+        "required": "需求",
+        "covered": "已覆盖",
+        "shortage": "缺口",
+        "handoff": "将缺口加入采购清单",
+        "handoffSuccess": "缺口已加入采购清单。",
+        "openShoppingList": "打开采购清单",
+        "noShortage": "没有可转移的缺口。",
+        "loadError": "无法加载材料需求。"
+      },
       "warehouseReorder": {
         "preparePurchaseOrder": "创建采购订单草稿",
         "purchaseOrders": "采购订单",

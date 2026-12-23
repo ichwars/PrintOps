@@ -1731,6 +1731,20 @@ export default {
         "offersNotReady": "Procurement sources are not fully loaded yet.",
         "saveOffersFailed": "Procurement sources could not be saved."
       },
+      "materialDemand": {
+        "title": "Fabbisogno materiale",
+        "originOffer": "Offerta",
+        "originOrder": "Ordine",
+        "position": "Voce",
+        "required": "Fabbisogno",
+        "covered": "Coperto",
+        "shortage": "Carenza",
+        "handoff": "Aggiungi la carenza alla lista della spesa",
+        "handoffSuccess": "La carenza è stata aggiunta alla lista della spesa.",
+        "openShoppingList": "Apri la lista della spesa",
+        "noShortage": "Nessuna carenza trasferibile.",
+        "loadError": "Il fabbisogno materiale non può essere caricato."
+      },
       "warehouseReorder": {
         "preparePurchaseOrder": "Crea bozza di ordine",
         "purchaseOrders": "Ordini di acquisto",
