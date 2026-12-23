@@ -3785,6 +3785,10 @@ export default {
 
   // Queue page
   queue: {
+    orderLabel: 'Número do pedido',
+    filterOrderLabel: 'Filtrar por número do pedido',
+    changeOrderLabel: 'Alterar número do pedido',
+    clearOrderLabelHint: 'Deixe em branco para remover o número do pedido.',
     preheatProgress: {
       preheating: 'Pré-aquecendo',
       heatSoak: 'Estabilização térmica',

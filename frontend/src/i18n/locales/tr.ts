@@ -3784,6 +3784,10 @@ export default {
   },
 
   queue: {
+    orderLabel: 'Sipariş numarası',
+    filterOrderLabel: 'Sipariş numarasına göre filtrele',
+    changeOrderLabel: 'Sipariş numarasını değiştir',
+    clearOrderLabelHint: 'Sipariş numarasını kaldırmak için boş bırakın.',
     preheatProgress: {
       preheating: 'Ön ısıtılıyor',
       heatSoak: 'Isı dengeleme',

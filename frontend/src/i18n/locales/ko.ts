@@ -3737,6 +3737,10 @@ export default {
   },
 
   queue: {
+    orderLabel: '주문 번호',
+    filterOrderLabel: '주문 번호로 필터링',
+    changeOrderLabel: '주문 번호 변경',
+    clearOrderLabelHint: '주문 번호를 제거하려면 비워 두세요.',
     preheatProgress: {
       preheating: '예열 중',
       heatSoak: '열 안정화',

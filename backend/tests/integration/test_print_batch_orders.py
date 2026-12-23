@@ -686,6 +686,7 @@ class TestBatchOrderDispatch:
             archive.id,
             order["id"],
             plate_id=2,
+            label="AUF-631",
             timelapse=True,
             use_ams=False,
             bed_levelling=False,
@@ -713,6 +714,7 @@ class TestBatchOrderDispatch:
         assert len(rows) == 3
         clones = [r for r in rows if r.id != source["id"]]
         for clone in clones:
+            assert clone.label == "AUF-631"
             assert clone.plate_id == 2
             assert clone.printer_id == printer.id
             assert clone.timelapse is True

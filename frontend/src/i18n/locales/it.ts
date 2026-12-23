@@ -3785,6 +3785,10 @@ export default {
 
   // Queue page
   queue: {
+    orderLabel: 'Numero d’ordine',
+    filterOrderLabel: 'Filtra per numero d’ordine',
+    changeOrderLabel: 'Modifica il numero d’ordine',
+    clearOrderLabelHint: 'Lascia vuoto per rimuovere il numero d’ordine.',
     preheatProgress: {
       preheating: 'Preriscaldamento',
       heatSoak: 'Stabilizzazione termica',

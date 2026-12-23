@@ -3822,6 +3822,10 @@ export default {
 
   // Queue page
   queue: {
+    orderLabel: 'Auftragsnummer',
+    filterOrderLabel: 'Nach Auftragsnummer filtern',
+    changeOrderLabel: 'Auftragsnummer ändern',
+    clearOrderLabelHint: 'Leer lassen, um die Auftragsnummer zu entfernen.',
     preheatProgress: {
       preheating: 'Vorheizen',
       heatSoak: 'Durchwärmen',

@@ -3785,6 +3785,10 @@ export default {
 
   // Queue page
   queue: {
+    orderLabel: '訂單編號',
+    filterOrderLabel: '依訂單編號篩選',
+    changeOrderLabel: '變更訂單編號',
+    clearOrderLabelHint: '留空即可移除訂單編號。',
     preheatProgress: {
       preheating: '預熱中',
       heatSoak: '熱浸',
