@@ -1447,7 +1447,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
         # Each candidate is its own slice, so an inherited plate-clear declaration
         # follows the file that actually runs. A value the client set itself
         # stays, in both directions (#630).
-        if not item.clears_plate_explicit:
+        if not getattr(item, "clears_plate_explicit", False):
             item.clears_plate = variant.clears_plate
         if variant.print_time_seconds is not None:
             # The row carried the shortest candidate's estimate so SJF could order
