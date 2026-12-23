@@ -98,11 +98,15 @@ async def test_a_bulk_move_skips_a_row_sliced_for_another_model_and_reports_it(
     # the A1 slice is the one that has to survive the move.
     x1c_archive = await archive_factory(p1s.id, sliced_for_model="X1C", with_run=False)
     fits = await archive_factory(p1s.id, sliced_for_model="A1", with_run=False)
-    blocked = await _queue_item(db_session, p1s.id, x1c_archive.id)
-    compatible = await _queue_item(db_session, p1s.id, fits.id)
+    # Read the ids out before the session expires: after ``expire_all()`` any
+    # attribute access on these rows would have to hit the database from a
+    # non-greenlet context.
+    p1s_id, a1_id = p1s.id, a1.id
+    blocked = await _queue_item(db_session, p1s_id, x1c_archive.id)
+    compatible = await _queue_item(db_session, p1s_id, fits.id)
 
     response = await async_client.patch(
-        "/api/v1/queue/bulk", json={"item_ids": [blocked, compatible], "printer_id": a1.id}
+        "/api/v1/queue/bulk", json={"item_ids": [blocked, compatible], "printer_id": a1_id}
     )
 
     assert response.status_code == 200, response.text
@@ -110,8 +114,8 @@ async def test_a_bulk_move_skips_a_row_sliced_for_another_model_and_reports_it(
     assert (body["updated_count"], body["skipped_count"], body["incompatible_count"]) == (1, 1, 1)
     assert "another printer model" in body["message"]
     db_session.expire_all()
-    assert (await db_session.get(PrintQueueItem, blocked)).printer_id == p1s.id
-    assert (await db_session.get(PrintQueueItem, compatible)).printer_id == a1.id
+    assert (await db_session.get(PrintQueueItem, blocked)).printer_id == p1s_id
+    assert (await db_session.get(PrintQueueItem, compatible)).printer_id == a1_id
 
 
 @pytest.mark.asyncio
@@ -121,15 +125,16 @@ async def test_a_bulk_move_reports_no_mismatch_when_every_row_fits(
     p1s = await printer_factory(name="P1S", model="P1S")
     x1c = await printer_factory(name="X1C", model="X1C")
     archive = await archive_factory(p1s.id, sliced_for_model="P1S", with_run=False)
-    item_id = await _queue_item(db_session, p1s.id, archive.id)
+    p1s_id, x1c_id = p1s.id, x1c.id
+    item_id = await _queue_item(db_session, p1s_id, archive.id)
 
-    response = await async_client.patch("/api/v1/queue/bulk", json={"item_ids": [item_id], "printer_id": x1c.id})
+    response = await async_client.patch("/api/v1/queue/bulk", json={"item_ids": [item_id], "printer_id": x1c_id})
 
     assert response.status_code == 200, response.text
     body = response.json()
     assert (body["updated_count"], body["incompatible_count"]) == (1, 0)
     db_session.expire_all()
-    assert (await db_session.get(PrintQueueItem, item_id)).printer_id == x1c.id
+    assert (await db_session.get(PrintQueueItem, item_id)).printer_id == x1c_id
 
 
 def test_a_missing_declaration_or_printer_never_refuses():
