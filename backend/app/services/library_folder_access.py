@@ -39,10 +39,16 @@ def folder_read_conditions(visibility: RowVisibility) -> tuple:
         return (or_(LibraryFolder.created_by_id.is_(None), LibraryFolder.shared.is_(True)),)
 
     user_id = visibility.user.id
-    holds_my_files = (
-        select(LibraryFile.id)
-        .where(LibraryFile.folder_id == LibraryFolder.id, LibraryFile.created_by_id == user_id)
-        .exists()
+    # A plain IN list, not a correlated EXISTS: some callers already join
+    # ``library_files``, and a correlated subquery over the same table is
+    # auto-correlated away until the statement has no FROM clause left.
+    holds_my_files = LibraryFolder.id.in_(
+        select(LibraryFile.folder_id)
+        .where(
+            LibraryFile.folder_id.is_not(None),
+            LibraryFile.created_by_id == user_id,
+        )
+        .correlate(None)
     )
     return (
         or_(
