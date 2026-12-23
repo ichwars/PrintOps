@@ -3379,6 +3379,13 @@ async def _migrate_document_payments(conn) -> None:
     await _safe_execute(
         conn, "CREATE INDEX IF NOT EXISTS ix_library_folders_created_by_id ON library_folders (created_by_id)"
     )
+    # The folder visibility check asks "does this folder hold files of mine?", once
+    # per folder that fails the cheaper alternatives; without this composite lookup
+    # that is a scan of the file table per folder (#624).
+    await _safe_execute(
+        conn,
+        "CREATE INDEX IF NOT EXISTS ix_library_files_folder_owner ON library_files (folder_id, created_by_id)",
+    )
 
 
 async def _migrate_slot_preset_identity(conn) -> None:

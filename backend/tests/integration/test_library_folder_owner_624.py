@@ -169,3 +169,45 @@ async def test_clearing_the_owner_makes_a_folder_visible_to_everyone(async_clien
     db_session.expire_all()
     assert (await db_session.get(LibraryFolder, folders["bob"].id)).created_by_id is None
     assert "Bob" in await _visible_names(async_client, users["alice_headers"])
+
+
+async def test_a_visible_child_under_a_hidden_parent_stays_reachable(async_client, db_session, users):
+    """Promoting the child to a root beats hiding it behind an invisible parent."""
+    from backend.app.models.library import LibraryFolder
+
+    hidden = LibraryFolder(name="Bob private parent", created_by_id=users["bob"].id)
+    db_session.add(hidden)
+    await db_session.commit()
+    child = LibraryFolder(name="Alice child", parent_id=hidden.id, created_by_id=users["alice"].id)
+    db_session.add(child)
+    await db_session.commit()
+
+    assert "Alice child" in await _visible_names(async_client, users["alice_headers"])
+    assert "Bob private parent" not in await _visible_names(async_client, users["alice_headers"])
+
+
+async def test_a_hidden_folder_cannot_be_read_by_its_id(async_client, folders, users):
+    """Knowing a folder id is not a permission."""
+    refused = await async_client.get(f"/api/v1/library/folders/{folders['bob'].id}", headers=users["alice_headers"])
+    assert refused.status_code == 404, refused.text
+
+    allowed = await async_client.get(f"/api/v1/library/folders/{folders['alice'].id}", headers=users["alice_headers"])
+    assert allowed.status_code == 200, allowed.text
+
+
+async def test_the_archive_folder_listing_applies_the_same_rule(async_client, db_session, users, archive_factory):
+    from backend.app.models.library import LibraryFolder
+
+    archive = await archive_factory(None, with_run=False)
+    db_session.add(LibraryFolder(name="Bob archive folder", archive_id=archive.id, created_by_id=users["bob"].id))
+    db_session.add(LibraryFolder(name="Shared archive folder", archive_id=archive.id, shared=True))
+    await db_session.commit()
+
+    response = await async_client.get(
+        f"/api/v1/library/folders/by-archive/{archive.id}", headers=users["alice_headers"]
+    )
+
+    assert response.status_code == 200, response.text
+    listed = {row["name"] for row in response.json()}
+    assert "Shared archive folder" in listed
+    assert "Bob archive folder" not in listed

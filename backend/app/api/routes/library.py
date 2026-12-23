@@ -871,12 +871,14 @@ async def list_folders(
         )
         folder_map[folder.id] = folder_item
 
-    # Link children to parents
+    # Link children to parents. A folder whose parent is filtered out is promoted
+    # to a root instead of vanishing: whoever may see a folder must be able to
+    # reach it, even when its parent belongs to someone else (#624).
     for folder, _, _, _ in rows:
         folder_item = folder_map[folder.id]
-        if folder.parent_id is None:
+        if folder.parent_id is None or folder.parent_id not in folder_map:
             root_folders.append(folder_item)
-        elif folder.parent_id in folder_map:
+        else:
             folder_map[folder.parent_id].children.append(folder_item)
 
     # Recursive newest-descendant bubble (#2680). Post-order: a folder's activity
@@ -1021,8 +1023,10 @@ async def create_folder(
         project_id=data.project_id,
         archive_id=data.archive_id,
         # The creator owns the folder, so library:read_own finally means something
-        # for the tree too (#624). An API key without a user leaves it unowned.
-        created_by_id=access.user.id if access.user else None,
+        # for the tree too (#624). Resolved identity, not the raw actor: an API key
+        # owned by a user creates folders for that user. Only a key without an
+        # owner leaves the folder unowned.
+        created_by_id=visibility.user.id if visibility.user is not None else None,
     )
     db.add(folder)
     await db.commit()
@@ -1069,7 +1073,8 @@ async def get_folder(
         select(LibraryFolder, Project.name, PrintArchive.id, PrintArchive.print_name)
         .outerjoin(Project, LibraryFolder.project_id == Project.id)
         .outerjoin(PrintArchive, and_(LibraryFolder.archive_id == PrintArchive.id, *archive_read_criteria(visibility)))
-        .where(LibraryFolder.id == folder_id)
+        # Same visibility rule as the tree: an id is not a permission (#624).
+        .where(LibraryFolder.id == folder_id, *folder_read_conditions(visibility))
     )
     row = result.one_or_none()
 

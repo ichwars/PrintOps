@@ -2,7 +2,20 @@
 
 from datetime import datetime
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, Select, String, Text, false, func, select
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    Select,
+    String,
+    Text,
+    false,
+    func,
+    select,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.app.core.database import Base
@@ -113,6 +126,12 @@ class LibraryFile(Base):
     """File stored in the library."""
 
     __tablename__ = "library_files"
+    __table_args__ = (
+        # The folder visibility check asks "does this folder hold files of mine?",
+        # once per folder that fails the cheaper alternatives. Without this
+        # composite lookup that is a full scan of the file table per folder (#624).
+        Index("ix_library_files_folder_owner", "folder_id", "created_by_id"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     folder_id: Mapped[int | None] = mapped_column(ForeignKey("library_folders.id", ondelete="CASCADE"), nullable=True)
