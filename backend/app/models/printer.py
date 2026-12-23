@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import JSON, Boolean, Date, DateTime, Float, Numeric, String, false, func
+from sqlalchemy import JSON, Boolean, Date, DateTime, Float, Numeric, String, Text, false, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.app.core.database import Base
@@ -25,7 +25,7 @@ class PrinterIdentity(Base):
     # the access_code property rather than touching _access_code_enc; the
     # mapped column stays "access_code" so existing plaintext rows read
     # back transparently (lazy migration on next write).
-    _access_code_enc: Mapped[str] = mapped_column("access_code", String(255))
+    _access_code_enc: Mapped[str] = mapped_column("access_code", Text)
     model: Mapped[str | None] = mapped_column(String(50))
     # Keep the device-reported/internal code separate from the display model.
     # H2C-family codes O1C and O1C2 intentionally share the display name but

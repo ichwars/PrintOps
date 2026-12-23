@@ -117,7 +117,7 @@ class SmartPlug(Base):
     # encrypted at rest (fernet: prefix; legacy plaintext rows read back
     # transparently). Use the password property, not _password_enc.
     username: Mapped[str | None] = mapped_column(String(50), nullable=True)
-    _password_enc: Mapped[str | None] = mapped_column("password", String(255), nullable=True)
+    _password_enc: Mapped[str | None] = mapped_column("password", Text, nullable=True)
 
     # Power alerts
     power_alert_enabled: Mapped[bool] = mapped_column(Boolean, default=False)

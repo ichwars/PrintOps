@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, false, func, true
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, false, func, true
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.app.core.database import Base
@@ -61,7 +61,7 @@ class VirtualPrinter(Base):
     # printers.access_code for target-linked VPs, so it holds the same
     # fernet: ciphertext once the target printer's code is encrypted at rest.
     # Encrypted at rest here too — use the access_code property.
-    _access_code_enc: Mapped[str | None] = mapped_column("access_code", String(255), nullable=True)
+    _access_code_enc: Mapped[str | None] = mapped_column("access_code", Text, nullable=True)
     target_printer_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("printers.id", ondelete="CASCADE"), nullable=True
     )  # proxy mode

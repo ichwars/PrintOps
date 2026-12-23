@@ -5,8 +5,8 @@ already-encrypted fields (TOTP secret, OIDC client secret, Lexware keys):
 
 - encrypt-on-write / decrypt-on-read with the shared Fernet key,
 - ``fernet:`` prefix distinguishes ciphertext from legacy plaintext rows,
-- legacy plaintext rows read back transparently (lazy migration) and are
-  upgraded to ciphertext on the next write,
+- legacy plaintext rows read back transparently and are encrypted at startup
+  with the configured key, or when the value is next written,
 - fail-closed: new secret writes are refused without a key unless
   ``MFA_ALLOW_PLAINTEXT_FALLBACK`` is explicitly enabled, and undecryptable
   values raise ``RuntimeError``.
@@ -400,3 +400,42 @@ class TestBackupRestorePrecedent:
         from backend.app.api.routes import settings as settings_routes
 
         assert "Restored .mfa_encryption_key from backup" in inspect.getsource(settings_routes)
+
+
+@pytest.mark.integration
+async def test_existing_credentials_are_encrypted_on_upgrade(db_session, printer_factory):
+    from backend.app.core.credential_storage_migration import migrate_credentials_at_rest
+
+    printer = await printer_factory(access_code=PLAINTEXT_CODE)
+    printer._access_code_enc = PLAINTEXT_CODE
+    legacy_user = User(username="legacy-cloud")
+    legacy_user._orca_cloud_refresh_token_enc = "fixture-refresh-token"
+    url = "https://test:test@example.test/path"
+    provider = NotificationProvider(
+        name="Legacy provider",
+        provider_type="webhook",
+        config=json.dumps({"endpoint": "https://example.test/"}),
+    )
+    provider._config_enc = json.dumps({"endpoint": url, "label": "fixture"})
+    db_session.add_all([legacy_user, provider, Settings(key="mqtt_password", value="fixture-mqtt")])
+    await db_session.flush()
+
+    conn = await db_session.connection()
+    await migrate_credentials_at_rest(conn)
+    for record in (printer, legacy_user, provider):
+        await db_session.refresh(record)
+    assert printer._access_code_enc.startswith("fernet:")
+    assert printer.access_code == PLAINTEXT_CODE
+    assert (legacy_user._orca_cloud_refresh_token_enc or "").startswith("fernet:")
+    assert legacy_user.orca_cloud_refresh_token == "fixture-refresh-token"
+    assert json.loads(provider._config_enc)["endpoint"].startswith("fernet:")
+    assert json.loads(provider.config) == {"endpoint": url, "label": "fixture"}
+    stored = await _raw_setting(db_session, "mqtt_password")
+    assert stored is not None and stored.startswith("fernet:")
+    assert decrypt_secret(stored) == "fixture-mqtt"
+
+    first_config = provider._config_enc
+    await migrate_credentials_at_rest(conn)
+    await db_session.refresh(provider)
+    assert provider._config_enc == first_config
+    assert await _raw_setting(db_session, "mqtt_password") == stored

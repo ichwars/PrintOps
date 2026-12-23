@@ -52,8 +52,7 @@ SMTP_DESTINATIONS = ("smtp_host", "smtp_port", "smtp_security")
 # Settings-table keys whose values are encrypted at rest with the shared
 # Fernet key (``fernet:`` prefix marks a stored value as encrypted). Values
 # written through set_setting()/encrypt_setting_value() are encrypted;
-# legacy plaintext rows are read back transparently (lazy migration — the
-# row is upgraded to ciphertext the next time the value is written).
+# legacy plaintext remains readable during upgrades and backup restoration.
 ENCRYPTED_SETTING_KEYS = frozenset(SETTINGS_SECRETS) | frozenset(
     {
         "smtp_password",
@@ -207,10 +206,8 @@ def decrypt_notification_config(config: dict[str, Any]) -> dict[str, Any]:
     """
     if not isinstance(config, dict):
         return config
-    return {
-        key: decrypt_secret(value) if isinstance(value, str) and value and _notification_secret(key, value) else value
-        for key, value in config.items()
-    }
+    # Redaction predicates based on a URL's contents cannot inspect ciphertext.
+    return {key: decrypt_secret(value) if isinstance(value, str) else value for key, value in config.items()}
 
 
 def merge_notification_config(

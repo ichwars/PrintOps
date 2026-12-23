@@ -4,7 +4,7 @@ import secrets
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 
-from sqlalchemy import JSON, DateTime, String, func
+from sqlalchemy import JSON, DateTime, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.app.core.auth_time import AuthDateTime
@@ -58,7 +58,7 @@ class User(Base):
     # Per-user Bambu Cloud credentials (when auth is enabled, each user has their own).
     # Tokens are encrypted at rest (fernet: prefix; legacy plaintext rows read
     # back transparently). Use the cloud_token property, not _cloud_token_enc.
-    _cloud_token_enc: Mapped[str | None] = mapped_column("cloud_token", String(1024), nullable=True, default=None)
+    _cloud_token_enc: Mapped[str | None] = mapped_column("cloud_token", Text, nullable=True, default=None)
     cloud_email: Mapped[str | None] = mapped_column(String(255), nullable=True, default=None)
     # "global" or "china"; NULL treated as "global" for legacy rows.
     cloud_region: Mapped[str | None] = mapped_column(String(10), nullable=True, default=None)
@@ -68,11 +68,9 @@ class User(Base):
     # with expiring access tokens and rotating single-use refresh tokens, so we
     # store the refresh token + expiry alongside the access token. Both tokens
     # are encrypted at rest; use the properties, not the _enc columns.
-    _orca_cloud_token_enc: Mapped[str | None] = mapped_column(
-        "orca_cloud_token", String(2500), nullable=True, default=None
-    )
+    _orca_cloud_token_enc: Mapped[str | None] = mapped_column("orca_cloud_token", Text, nullable=True, default=None)
     _orca_cloud_refresh_token_enc: Mapped[str | None] = mapped_column(
-        "orca_cloud_refresh_token", String(512), nullable=True, default=None
+        "orca_cloud_refresh_token", Text, nullable=True, default=None
     )
     orca_cloud_expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, default=None)
     orca_cloud_email: Mapped[str | None] = mapped_column(String(255), nullable=True, default=None)

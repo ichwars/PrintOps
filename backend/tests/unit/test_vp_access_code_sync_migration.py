@@ -15,6 +15,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from backend.app.core.database import run_migrations
+from backend.app.core.encryption import decrypt_secret
 
 
 @pytest.fixture(autouse=True)
@@ -117,7 +118,8 @@ async def test_non_proxy_vp_with_target_inherits_access_code(engine):
 
     async with engine.connect() as conn:
         code = (await conn.execute(text("SELECT access_code FROM virtual_printers WHERE id = 1"))).scalar()
-    assert code == "REALCODE"
+    assert code is not None and code.startswith("fernet:")
+    assert decrypt_secret(code) == "REALCODE"
 
 
 @pytest.mark.asyncio
@@ -159,13 +161,16 @@ async def test_already_matching_vp_is_left_alone(engine):
 
     async with engine.begin() as conn:
         await run_migrations(conn)
-    # Re-run to prove idempotency.
+        first = await conn.scalar(text("SELECT access_code FROM virtual_printers WHERE id = 1"))
+    # Re-run to prove idempotency, including the stored ciphertext.
     async with engine.begin() as conn:
         await run_migrations(conn)
 
     async with engine.connect() as conn:
         code = (await conn.execute(text("SELECT access_code FROM virtual_printers WHERE id = 1"))).scalar()
-    assert code == "MATCHED1"
+    assert code is not None and code.startswith("fernet:")
+    assert code == first
+    assert decrypt_secret(code) == "MATCHED1"
 
 
 @pytest.mark.asyncio
@@ -207,7 +212,8 @@ async def test_null_vp_access_code_with_target_gets_populated(engine):
 
     async with engine.connect() as conn:
         code = (await conn.execute(text("SELECT access_code FROM virtual_printers WHERE id = 1"))).scalar()
-    assert code == "FRESHCDE"
+    assert code is not None and code.startswith("fernet:")
+    assert decrypt_secret(code) == "FRESHCDE"
 
 
 @pytest.mark.asyncio
@@ -234,5 +240,7 @@ async def test_multi_vp_sync_one_run(engine):
         result = await conn.execute(text("SELECT id, access_code FROM virtual_printers ORDER BY id"))
         rows = dict(result.fetchall())
 
-    assert rows[1] == "AAAAAAAA"
-    assert rows[2] == "BBBBBBBB"
+    assert rows[1].startswith("fernet:")
+    assert decrypt_secret(rows[1]) == "AAAAAAAA"
+    assert rows[2].startswith("fernet:")
+    assert decrypt_secret(rows[2]) == "BBBBBBBB"
