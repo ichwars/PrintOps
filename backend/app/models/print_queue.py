@@ -12,6 +12,7 @@ class PrintQueueItem(Base):
     __tablename__ = "print_queue"
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    label: Mapped[str | None] = mapped_column(String(100))
 
     # Links
     printer_id: Mapped[int | None] = mapped_column(ForeignKey("printers.id", ondelete="CASCADE"), nullable=True)

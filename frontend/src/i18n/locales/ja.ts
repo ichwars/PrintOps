@@ -1731,6 +1731,20 @@ export default {
         "offersNotReady": "Procurement sources are not fully loaded yet.",
         "saveOffersFailed": "Procurement sources could not be saved."
       },
+      "materialDemand": {
+        "title": "資材需要",
+        "originOffer": "見積",
+        "originOrder": "注文",
+        "position": "明細",
+        "required": "需要",
+        "covered": "充足",
+        "shortage": "不足",
+        "handoff": "不足分を買い物リストに追加",
+        "handoffSuccess": "不足分を買い物リストに追加しました。",
+        "openShoppingList": "買い物リストを開く",
+        "noShortage": "引き継げる不足はありません。",
+        "loadError": "資材需要を読み込めませんでした。"
+      },
       "warehouseReorder": {
         "preparePurchaseOrder": "発注書の下書きを作成",
         "purchaseOrders": "発注",
@@ -3770,6 +3784,10 @@ export default {
 
   // Queue page
   queue: {
+    orderLabel: '注文番号',
+    filterOrderLabel: '注文番号で絞り込む',
+    changeOrderLabel: '注文番号を変更',
+    clearOrderLabelHint: '注文番号を削除するには空欄にしてください。',
     preheatProgress: {
       preheating: '予熱中',
       heatSoak: 'ヒートソーク',

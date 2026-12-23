@@ -1730,6 +1730,20 @@ export default {
         "offersNotReady": "Procurement sources are not fully loaded yet.",
         "saveOffersFailed": "Procurement sources could not be saved."
       },
+      "materialDemand": {
+        "title": "Malzeme ihtiyacı",
+        "originOffer": "Teklif",
+        "originOrder": "Sipariş",
+        "position": "Kalem",
+        "required": "İhtiyaç",
+        "covered": "Karşılanan",
+        "shortage": "Eksik",
+        "handoff": "Eksiği alışveriş listesine ekle",
+        "handoffSuccess": "Eksik alışveriş listesine eklendi.",
+        "openShoppingList": "Alışveriş listesini aç",
+        "noShortage": "Aktarılabilir bir eksik yok.",
+        "loadError": "Malzeme ihtiyacı yüklenemedi."
+      },
       "warehouseReorder": {
         "preparePurchaseOrder": "Satın alma siparişi taslağı oluştur",
         "purchaseOrders": "Satın alma siparişleri",
@@ -3770,6 +3784,10 @@ export default {
   },
 
   queue: {
+    orderLabel: 'Sipariş numarası',
+    filterOrderLabel: 'Sipariş numarasına göre filtrele',
+    changeOrderLabel: 'Sipariş numarasını değiştir',
+    clearOrderLabelHint: 'Sipariş numarasını kaldırmak için boş bırakın.',
     preheatProgress: {
       preheating: 'Ön ısıtılıyor',
       heatSoak: 'Isı dengeleme',

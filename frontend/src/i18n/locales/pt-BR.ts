@@ -1731,6 +1731,20 @@ export default {
         "offersNotReady": "Procurement sources are not fully loaded yet.",
         "saveOffersFailed": "Procurement sources could not be saved."
       },
+      "materialDemand": {
+        "title": "Demanda de material",
+        "originOffer": "Oferta",
+        "originOrder": "Pedido",
+        "position": "Item",
+        "required": "Demanda",
+        "covered": "Coberto",
+        "shortage": "Falta",
+        "handoff": "Adicionar a falta à lista de compras",
+        "handoffSuccess": "A falta foi adicionada à lista de compras.",
+        "openShoppingList": "Abrir a lista de compras",
+        "noShortage": "Não há falta transferível.",
+        "loadError": "A demanda de material não pôde ser carregada."
+      },
       "warehouseReorder": {
         "preparePurchaseOrder": "Criar rascunho de pedido",
         "purchaseOrders": "Pedidos de compra",
@@ -3771,6 +3785,10 @@ export default {
 
   // Queue page
   queue: {
+    orderLabel: 'Número do pedido',
+    filterOrderLabel: 'Filtrar por número do pedido',
+    changeOrderLabel: 'Alterar número do pedido',
+    clearOrderLabelHint: 'Deixe em branco para remover o número do pedido.',
     preheatProgress: {
       preheating: 'Pré-aquecendo',
       heatSoak: 'Estabilização térmica',
