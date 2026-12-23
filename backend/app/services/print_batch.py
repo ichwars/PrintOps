@@ -88,6 +88,7 @@ COUNTED_STATUSES = ("pending", "printing", "completed", "failed", "cancelled", "
 # without re-serialising twenty fields through a template blob that would drift
 # from the model the first time someone adds a column.
 CLONED_SETTING_COLUMNS = (
+    "label",
     "printer_id",
     "target_model",
     "target_location",

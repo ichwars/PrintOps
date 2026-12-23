@@ -88,6 +88,7 @@ from backend.app.api.routes import (
 )
 from backend.app.api.routes.maintenance import _get_printer_maintenance_internal, ensure_default_types
 from backend.app.api.routes.support import init_debug_logging
+from backend.app.core.browser_sessions import BrowserSessionMiddleware, has_browser_cookie
 from backend.app.core.config import APP_VERSION, settings as app_settings
 from backend.app.core.database import async_session, engine, init_db
 from backend.app.core.request_validation import request_validation_error
@@ -5335,7 +5336,7 @@ _AUTH_CLEANUP_INTERVAL = 3600  # seconds (hourly)
 async def _run_auth_cleanup() -> None:
     """Single cleanup pass: remove stale TOTP records, expired revoked JTIs, and old rate-limit events."""
     from backend.app.core.database import async_session
-    from backend.app.models.auth_ephemeral import AuthEphemeralToken, AuthRateLimitEvent
+    from backend.app.models.auth_ephemeral import AuthEphemeralToken, AuthRateLimitEvent, BrowserSession
     from backend.app.models.user_totp import UserTOTP
 
     now = datetime.now(timezone.utc)
@@ -5359,11 +5360,10 @@ async def _run_auth_cleanup() -> None:
     except Exception as e:
         logging.warning("Auth cleanup: failed to purge stale TOTP records: %s", e)
 
-    # Remove expired revoked-JTI entries (they are no longer needed once the
-    # original token's exp has passed — the token would be rejected by JWT
-    # signature verification regardless).
+    # Expired revocations and browser sessions cannot authenticate requests.
     try:
         async with async_session() as db:
+            await db.execute(delete(BrowserSession).where(BrowserSession.expires_at <= now))
             await db.execute(
                 delete(AuthEphemeralToken).where(
                     AuthEphemeralToken.token_type == "revoked_jti",
@@ -6117,15 +6117,12 @@ async def auth_middleware(request, call_next):
 
     path = request.url.path
 
-    # Only apply to API routes
     if not path.startswith("/api/"):
         return await call_next(request)
 
-    # Allow public routes
-    if path in PUBLIC_API_ROUTES:
+    if path in PUBLIC_API_ROUTES or (path == "/api/v1/auth/logout" and has_browser_cookie(request)):
         return await call_next(request)
 
-    # Allow public prefixes
     # Only the exact notification capability endpoints bypass session parsing.
     # Their indexed, expiring, single-run token grants only a good/reject answer.
     import re
@@ -6230,6 +6227,9 @@ async def auth_middleware(request, call_next):
         )
 
     return await call_next(request)
+
+
+app.add_middleware(BrowserSessionMiddleware)
 
 
 @app.middleware("http")

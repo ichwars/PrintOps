@@ -1769,6 +1769,20 @@ export default {
         "offersNotReady": "Inkoopbronnen zijn nog niet volledig geladen.",
         "saveOffersFailed": "Inkoopbronnen konden niet worden opgeslagen."
       },
+      "materialDemand": {
+        "title": "Materiaalbehoefte",
+        "originOffer": "Offerte",
+        "originOrder": "Order",
+        "position": "Post",
+        "required": "Behoefte",
+        "covered": "Gedekt",
+        "shortage": "Tekort",
+        "handoff": "Voeg het tekort toe aan de inkooplijst",
+        "handoffSuccess": "Het tekort is toegevoegd aan de inkooplijst.",
+        "openShoppingList": "Inkooplijst openen",
+        "noShortage": "Er is geen overdraagbaar tekort.",
+        "loadError": "De materiaalbehoefte kon niet worden geladen."
+      },
       "warehouseReorder": {
         "preparePurchaseOrder": "Conceptinkooporder maken",
         "purchaseOrders": "Inkooporders",
@@ -3819,6 +3833,10 @@ export default {
 
   // Queue page
   queue: {
+    orderLabel: 'Ordernummer',
+    filterOrderLabel: 'Filter op ordernummer',
+    changeOrderLabel: 'Ordernummer wijzigen',
+    clearOrderLabelHint: 'Laat dit veld leeg om het ordernummer te verwijderen.',
     preheatProgress: {
       preheating: 'Voorverwarmen',
       heatSoak: 'Doorwarmen',

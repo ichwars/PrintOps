@@ -23,7 +23,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from enum import Enum
 
-from sqlalchemy import Integer, String
+from sqlalchemy import Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.app.core.auth_time import AuthDateTime
@@ -241,3 +241,14 @@ class AuthRateLimitEvent(Base):
         nullable=False,
         default=lambda: datetime.now(timezone.utc),
     )
+
+
+class BrowserSession(Base):
+    """Opaque browser session with encrypted internal request credentials."""
+
+    __tablename__ = "browser_sessions"
+
+    key_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    credential: Mapped[str] = mapped_column(Text, nullable=False)
+    renewal_cookie: Mapped[str | None] = mapped_column(Text, nullable=True)
+    expires_at: Mapped[datetime] = mapped_column(AuthDateTime(), nullable=False, index=True)

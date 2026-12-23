@@ -107,7 +107,7 @@ export function LoginPage() {
   const location = useLocation();
   const [searchParams] = useSearchParams();
   const { t } = useTranslation();
-  const { login, loginWithToken } = useAuth();
+  const { login, completeLogin } = useAuth();
   const { showToast } = useToast();
 
   // Resolve the post-login destination, preferring router state (set by
@@ -254,7 +254,7 @@ export function LoginPage() {
       api.exchangeOIDCToken(oidcToken).then((resp: LoginResponse) => {
         if (resp.requires_2fa && resp.pre_auth_token) {
           // OIDC user has 2FA enabled — redirect to 2FA step. SSO sessions are
-          // always persistent (see loginWithToken call below for the rationale).
+          // always persistent.
           setRememberMe(true);
           setPreAuthToken(resp.pre_auth_token);
           const methods = resp.two_fa_methods ?? [];
@@ -265,12 +265,12 @@ export function LoginPage() {
           setStep('2fa');
           // Remove oidc_token from URL so page refresh doesn't re-trigger exchange
           navigate('/login', { replace: true });
-        } else if (resp.access_token && resp.user) {
+        } else if (typeof resp.session_expires_at === 'number' && resp.user) {
           // SSO users authenticate via the IdP, not the "Remember Me" checkbox
           // (which most people don't touch before clicking an SSO button) —
           // always persist so the session survives tab close, matching what
           // users expect from an SSO login.
-          loginWithToken(resp.access_token, resp.user, 'persistent');
+          completeLogin(resp);
           showToast(t('login.loginSuccess'));
           navigate(resolvePostLoginRedirect(), { replace: true });
         } else {
@@ -299,7 +299,7 @@ export function LoginPage() {
         else if (methods.includes('email')) setTwoFAMethod('email');
         else setTwoFAMethod('backup');
         setStep('2fa');
-      } else if (resp.access_token && resp.user) {
+      } else if (typeof resp.session_expires_at === 'number' && resp.user) {
         showToast(t('login.loginSuccess'));
         navigate(resolvePostLoginRedirect(), { replace: true });
       }
@@ -352,10 +352,10 @@ export function LoginPage() {
 
   const verify2FAMutation = useMutation({
     mutationFn: () =>
-      api.verify2FA({ pre_auth_token: preAuthToken, code: twoFACode, method: twoFAMethod }),
+      api.verify2FA({ pre_auth_token: preAuthToken, code: twoFACode, method: twoFAMethod }, toPersistence(rememberMe)),
     onSuccess: (resp: LoginResponse) => {
-      if (resp.access_token && resp.user) {
-        loginWithToken(resp.access_token, resp.user, toPersistence(rememberMe));
+      if (typeof resp.session_expires_at === 'number' && resp.user) {
+        completeLogin(resp);
         showToast(t('login.loginSuccess'));
         navigate(resolvePostLoginRedirect(), { replace: true });
       } else {

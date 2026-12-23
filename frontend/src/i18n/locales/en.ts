@@ -1767,6 +1767,20 @@ export default {
         "offersNotReady": "Procurement sources are not fully loaded yet.",
         "saveOffersFailed": "Procurement sources could not be saved."
       },
+      "materialDemand": {
+        "title": "Material demand",
+        "originOffer": "Offer",
+        "originOrder": "Order",
+        "position": "Line item",
+        "required": "Required",
+        "covered": "Covered",
+        "shortage": "Shortage",
+        "handoff": "Add the shortage to the shopping list",
+        "handoffSuccess": "The shortage was added to the shopping list.",
+        "openShoppingList": "Open shopping list",
+        "noShortage": "There is no purchasable shortage.",
+        "loadError": "The material demand could not be loaded."
+      },
       "warehouseReorder": {
         "preparePurchaseOrder": "Create purchase order draft",
         "purchaseOrders": "Purchase orders",
@@ -3817,6 +3831,10 @@ export default {
 
   // Queue page
   queue: {
+    orderLabel: 'Order number',
+    filterOrderLabel: 'Filter by order number',
+    changeOrderLabel: 'Change order number',
+    clearOrderLabelHint: 'Leave blank to remove the order number.',
     preheatProgress: {
       preheating: 'Preheating',
       heatSoak: 'Heat soak',

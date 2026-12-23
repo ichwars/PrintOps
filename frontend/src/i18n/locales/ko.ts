@@ -1728,6 +1728,20 @@ export default {
         "offersNotReady": "Procurement sources are not fully loaded yet.",
         "saveOffersFailed": "Procurement sources could not be saved."
       },
+      "materialDemand": {
+        "title": "자재 수요",
+        "originOffer": "견적",
+        "originOrder": "주문",
+        "position": "품목",
+        "required": "수요",
+        "covered": "충당",
+        "shortage": "부족분",
+        "handoff": "부족분을 구매 목록에 추가",
+        "handoffSuccess": "부족분이 구매 목록에 추가되었습니다.",
+        "openShoppingList": "구매 목록 열기",
+        "noShortage": "이관 가능한 부족분이 없습니다.",
+        "loadError": "자재 수요를 불러오지 못했습니다."
+      },
       "warehouseReorder": {
         "preparePurchaseOrder": "발주서 초안 만들기",
         "purchaseOrders": "구매 주문",
@@ -3723,6 +3737,10 @@ export default {
   },
 
   queue: {
+    orderLabel: '주문 번호',
+    filterOrderLabel: '주문 번호로 필터링',
+    changeOrderLabel: '주문 번호 변경',
+    clearOrderLabelHint: '주문 번호를 제거하려면 비워 두세요.',
     preheatProgress: {
       preheating: '예열 중',
       heatSoak: '열 안정화',
