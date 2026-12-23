@@ -119,14 +119,23 @@ def require_camwall_token_if_auth_enabled():
     return checker
 
 
-def require_overlay_token_if_auth_enabled():
+def require_overlay_token_if_auth_enabled(*, allow_legacy_query: bool = True):
     """Validate the overlay grant and its owner's current printer scope."""
     from backend.app.core import auth
 
-    async def checker(printer_id: int, request: Request, token: str | None = None) -> None:
+    async def checker(
+        printer_id: int,
+        request: Request,
+        header: Annotated[str | None, Header(alias=OVERLAY_TOKEN_HEADER)] = None,
+    ) -> int | None:
         async with auth.async_session() as db:
-            if await auth.is_auth_enabled(db):
-                await require_overlay_share(db, request.headers.get(OVERLAY_TOKEN_HEADER, token or ""), printer_id)
+            if not await auth.is_auth_enabled(db):
+                return None
+            token = header
+            if token is None and allow_legacy_query:
+                token = request.query_params.get("token")
+            record = await require_overlay_share(db, token or "", printer_id)
+            return record.id
 
     return checker
 

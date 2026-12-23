@@ -130,13 +130,12 @@ async def require_overlay_share(db: AsyncSession, token: str, printer_id: int) -
     return record
 
 
-async def create_overlay_stream_grant(printer_id: int, share_token: str) -> str | None:
+async def create_overlay_stream_grant(printer_id: int, share_id: int | None) -> str | None:
     from backend.app.core import auth
 
+    if share_id is None:
+        return None
     async with auth.async_session() as db:
-        if not await auth.is_auth_enabled(db):
-            return None
-        share = await require_overlay_share(db, share_token, printer_id)
         if await db.get(Printer, printer_id) is None:
             raise HTTPException(404, "Printer not found")
         token = token_urlsafe(24)
@@ -151,7 +150,7 @@ async def create_overlay_stream_grant(printer_id: int, share_token: str) -> str 
             AuthEphemeralToken(
                 token=token,
                 token_type=TokenType.OVERLAY_STREAM,
-                provider_id=share.id,
+                provider_id=share_id,
                 nonce=str(printer_id),
                 expires_at=now + timedelta(seconds=30),
             )
