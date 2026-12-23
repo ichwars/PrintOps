@@ -31,39 +31,20 @@ def force_sqlite_dialect(monkeypatch):
 
 
 def _register_all_models():
-    """run_migrations touches multiple tables; the full schema must exist."""
-    from backend.app.models import (  # noqa: F401
-        ams_history,
-        ams_label,
-        api_key,
-        archive,
-        color_catalog,
-        external_link,
-        filament,
-        group,
-        kprofile_note,
-        maintenance,
-        notification,
-        notification_template,
-        print_log,
-        print_queue,
-        printer,
-        project,
-        project_bom,
-        settings,
-        slot_preset,
-        smart_plug,
-        smart_plug_energy_snapshot,
-        spool,
-        spool_assignment,
-        spool_catalog,
-        spool_k_profile,
-        spool_usage_history,
-        spoolbuddy_device,
-        user,
-        user_email_pref,
-        virtual_printer,
-    )
+    """run_migrations touches multiple tables; the full schema must exist.
+
+    models/__init__.py imports only part of the package, so walk every module
+    and register the complete metadata — otherwise tables like
+    printer_previews are only registered when another test file has imported
+    them first, making this file order-dependent.
+    """
+    import importlib
+    import pkgutil
+
+    import backend.app.models as models_pkg
+
+    for module in pkgutil.iter_modules(models_pkg.__path__):
+        importlib.import_module(f"{models_pkg.__name__}.{module.name}")
 
 
 @pytest.fixture
