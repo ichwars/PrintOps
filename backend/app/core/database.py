@@ -3379,12 +3379,28 @@ async def _migrate_document_payments(conn) -> None:
     await _safe_execute(
         conn, "CREATE INDEX IF NOT EXISTS ix_library_folders_created_by_id ON library_folders (created_by_id)"
     )
-    # The folder visibility check asks "does this folder hold files of mine?", once
+    # The folder visibility check asks whether a folder holds files of mine, once
     # per folder that fails the cheaper alternatives; without this composite lookup
     # that is a scan of the file table per folder (#624).
     await _safe_execute(
         conn,
         "CREATE INDEX IF NOT EXISTS ix_library_files_folder_owner ON library_files (folder_id, created_by_id)",
+    )
+
+    # Migration: a file or job may clear its own build plate (#630). Both
+    # spellings are identical on SQLite and Postgres, and NOT NULL with a
+    # default keeps every existing row on today's behaviour: nothing clears
+    # itself until someone says so.
+    for plate_clear_table in ("print_archives", "library_files", "print_queue", "print_queue_variants"):
+        await _safe_execute(
+            conn,
+            f"ALTER TABLE {plate_clear_table} ADD COLUMN clears_plate BOOLEAN DEFAULT FALSE NOT NULL",
+        )
+    # Only the job remembers who decided: an inherited declaration may follow the
+    # variant that ends up running, a client's own value may not (#630).
+    await _safe_execute(
+        conn,
+        "ALTER TABLE print_queue ADD COLUMN clears_plate_explicit BOOLEAN DEFAULT FALSE NOT NULL",
     )
 
 

@@ -184,6 +184,10 @@ class LibraryFile(Base):
     # NOT written into ``file_metadata``: that holds what was parsed out of the
     # file, and a user's assertion must not become indistinguishable from it.
     variant_target_model: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    # The file's own G-code clears the build plate when it ends (#630). A queued
+    # job inherits this unless it says otherwise, so the plate-clear gate stops
+    # waiting for a confirmation that the print already performed.
+    clears_plate: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
     # User tracking (Issue #206)
     created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)

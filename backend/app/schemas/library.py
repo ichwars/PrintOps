@@ -164,6 +164,9 @@ class FileUpdate(IgnoresNullForRequiredColumns):
     project_id: int | None = None
     notes: str | None = None
     external_url: str | None = Field(None, max_length=500)
+    # The file's own G-code clears the build plate (#630). Turning it on needs
+    # printers:clear_plate.
+    clears_plate: bool | None = None
 
     @field_validator("external_url")
     @classmethod
@@ -216,6 +219,8 @@ class FileResponse(BaseModel):
     notes: str | None
     external_url: str | None = None
     photos: list[str] = []
+    # The file's own G-code clears the build plate (#630).
+    clears_plate: bool = False
     source_type: str | None = None
     source_url: str | None = None
 
@@ -276,6 +281,8 @@ class FileListResponse(BaseModel):
     print_time_seconds: int | None = None
     filament_used_grams: float | None = None
     sliced_for_model: str | None = None
+    # The file's own G-code clears the build plate (#630).
+    clears_plate: bool = False
 
     # Tags assigned to this file (#1268). Empty list when the file has none —
     # never null, so the FE can iterate without a guard.
