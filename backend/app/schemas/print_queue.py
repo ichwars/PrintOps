@@ -343,6 +343,9 @@ class PrintQueueBulkUpdateResponse(BaseModel):
 
     updated_count: int
     skipped_count: int  # Items that were not pending
+    # Subset of skipped_count: rows whose file was sliced for another printer
+    # model, reported separately so the bulk move says why it left a row alone.
+    incompatible_count: int = 0
     message: str
 
 
