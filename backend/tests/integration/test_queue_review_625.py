@@ -16,6 +16,7 @@ from sqlalchemy import delete, select
 from backend.app.core.auth import get_password_hash
 from backend.app.core.config import settings
 from backend.app.core.database import seed_default_groups
+from backend.app.core.group_permission_backfills import apply_legacy_group_grants
 from backend.app.core.permissions import ALL_PERMISSIONS, PERMISSION_CATEGORIES, Permission
 from backend.app.models.group import Group
 from backend.app.models.print_queue import PrintQueueItem
@@ -81,15 +82,17 @@ def test_an_unowned_job_may_be_claimed_by_starting_it():
 @pytest.mark.asyncio
 async def test_an_existing_group_keeps_printing_without_review(async_client, db_session):
     """The upgrade must not silently stage every job of an existing installation."""
-    # ``async_client`` is what points ``async_session`` at the test database and
-    # seeds the default groups; without it ``seed_default_groups()`` would write
-    # into the real data directory.
+    # The backfill is claimed by its marker and skipped once Administrators already
+    # hold the permission — which they do after the fixture seeded a fresh install.
+    # So the rule is exercised directly against one existing custom group, on a
+    # session bound to the test database.
     await db_session.execute(delete(Settings).where(Settings.key == "_backfill_625_start_unreviewed_permission_done"))
     custom = Group(name="Custom workshop", permissions=[Permission.QUEUE_CREATE.value])
     db_session.add(custom)
     await db_session.commit()
 
-    await seed_default_groups()
+    await apply_legacy_group_grants(db_session, [custom], previous_admin_permissions=set())
+    await db_session.commit()
 
     await db_session.refresh(custom)
     assert Permission.QUEUE_START_UNREVIEWED.value in custom.permissions
