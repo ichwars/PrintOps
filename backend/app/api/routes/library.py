@@ -1681,6 +1681,7 @@ async def list_files(
                 print_time_seconds=print_time,
                 filament_used_grams=filament_grams,
                 sliced_for_model=sliced_for_model,
+                clears_plate=bool(f.clears_plate),
                 tags=[TagSummary(id=t.id, name=t.name) for t in f.tags],
                 variant_group_id=f.variant_group_id,
                 variant_count=variant_counts.get(f.variant_group_id, 0) if f.variant_group_id else 0,
@@ -4210,6 +4211,7 @@ async def get_file(
         print_time_seconds=print_time,
         filament_used_grams=filament_grams,
         sliced_for_model=sliced_for_model,
+        clears_plate=bool(file.clears_plate),
     )
 
 
@@ -4271,6 +4273,16 @@ async def update_file(
 
     if "external_url" in data.model_fields_set:
         file.external_url = data.external_url
+
+    # Declaring that the file clears its own plate is the same claim about the
+    # machine as confirming a plate, so it needs printers:clear_plate — and only
+    # when switching it on (#630).
+    if data.clears_plate is not None:
+        if data.clears_plate and not file.clears_plate:
+            from backend.app.api.queue_validation import require_clear_plate_permission
+
+            await require_clear_plate_permission(db, user)
+        file.clears_plate = data.clears_plate
 
     await db.commit()
     await db.refresh(file)

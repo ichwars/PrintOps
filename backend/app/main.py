@@ -135,6 +135,7 @@ from backend.app.services.mqtt_relay import mqtt_relay
 from backend.app.services.mqtt_smart_plug import mqtt_smart_plug_service
 from backend.app.services.notification_service import notification_service
 from backend.app.services.obico_detection import obico_detection_service
+from backend.app.services.plate_clear_finish import mark_plate_clear_after_print
 from backend.app.services.print_completion_identity import (
     bump_library_file_usage_if_completed as _bump_library_file_usage_if_completed,
     update_queue_status_for_completion,
@@ -3776,8 +3777,14 @@ async def on_print_complete(printer_id: int, data: dict):
             data = {**data, "status": "cancelled"}
         _user_stopped_printers.discard(printer_id)
         if data.get("status", "completed") in ("completed", "failed", "aborted", "cancelled"):
-            # Any terminal result may leave material on the plate (#961, #1171).
-            printer_manager.set_awaiting_plate_clear(printer_id, True)
+            # Material may be left behind (#961), unless the job cleared it itself
+            # (#630) — and only a finished run may claim that.
+            await mark_plate_clear_after_print(
+                printer_id,
+                archive_id,
+                active_run.queue_item_id if active_run is not None else None,
+                completed=data.get("status", "completed") == "completed",
+            )
 
     # MQTT relay - publish print complete
     try:
