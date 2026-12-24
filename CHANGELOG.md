@@ -29,6 +29,7 @@ All notable changes to PrintOps will be documented in this file.
 
 ### Fixed
 
+- An open app now renews its sign-in while it is in use, not only in the last five minutes before the session expires. The configured session length and the 30-day limit still apply.
 - Removing a beta printer keeps its print history: the archives are detached instead of deleted, a running print or an active dispatch blocks the removal, and device/API-key assignments are cleaned up. [#506](https://github.com/ichwars/PrintOps/issues/506)
 - Local spool assignments reject unknown printers. A pending preset for an offline X1C can be sent after a fresh report confirms the untagged AMS slot on reconnect. [#296](https://github.com/ichwars/PrintOps/issues/296)
 - H3C distinguishes an AMS connected to the AMS 3H from a rack slot with the same number. Active and runout slot indicators use printer telemetry and leave an ambiguous slot unmarked. [#312](https://github.com/ichwars/PrintOps/issues/312)
