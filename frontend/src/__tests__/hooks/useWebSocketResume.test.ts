@@ -58,13 +58,11 @@ class MockWebSocket {
 class RecordingMockWebSocket extends MockWebSocket {
   constructor(url: string) {
     super(url);
-    lastSocket = this;
     sockets.push(this);
   }
 }
 
 const sockets: MockWebSocket[] = [];
-let lastSocket: MockWebSocket | null = null;
 let originalWebSocket: typeof WebSocket;
 
 function flush() {
@@ -94,7 +92,7 @@ async function renderWebSocketHook() {
 
 async function currentSocket(): Promise<MockWebSocket> {
   await act(async () => { await flush(); await flush(); });
-  const socket = lastSocket;
+  const socket = sockets.at(-1);
   if (!socket) throw new Error('no socket constructed');
   return socket;
 }
@@ -102,7 +100,6 @@ async function currentSocket(): Promise<MockWebSocket> {
 beforeEach(() => {
   vi.clearAllMocks();
   sockets.length = 0;
-  lastSocket = null;
   originalWebSocket = globalThis.WebSocket;
   globalThis.WebSocket = RecordingMockWebSocket as unknown as typeof WebSocket;
   vi.stubGlobal('fetch', vi.fn(async () => ({
