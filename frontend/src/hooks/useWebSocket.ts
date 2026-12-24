@@ -11,6 +11,10 @@ const WS_CLOSE_UNAUTHORIZED = 4401;
 const RECONNECT_MS = 3000;
 const AUTH_RECONNECT_MAX_MS = 300000;
 const HANDSHAKE_RECONNECT_MAX_MS = 30000;
+// The client pings every 30s; a healthy server answers pong well within this
+// budget. Used to detect the half-open sockets iOS leaves behind after a
+// background suspension (readyState stays OPEN but nothing flows).
+const PONG_TIMEOUT_MS = 10000;
 
 interface WebSocketMessage {
   type: string;
@@ -34,6 +38,7 @@ export function useWebSocket() {
   const connectionRunRef = useRef(0);
   const unauthorizedDelayRef = useRef(0);
   const handshakeDelayRef = useRef(0);
+  const pongTimeoutRef = useRef<number | null>(null);
   const queryClient = useQueryClient();
   const [isConnected, setIsConnected] = useState(false);
   const lastMissingSpoolWarningRef = useRef<Map<number, string>>(new Map());
@@ -82,6 +87,23 @@ export function useWebSocket() {
     };
 
     processNext();
+  }, []);
+
+  // Arm the dead-socket detector: if no pong lands within PONG_TIMEOUT_MS
+  // of a ping, the socket is half-open (typical after iOS suspends the app
+  // in the background) and is force-closed so the normal reconnect runs.
+  const armPongTimeout = useCallback(() => {
+    if (pongTimeoutRef.current) {
+      clearTimeout(pongTimeoutRef.current);
+    }
+    pongTimeoutRef.current = window.setTimeout(() => {
+      pongTimeoutRef.current = null;
+      const ws = wsRef.current;
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        if (import.meta.env.MODE !== 'test') console.log('[WebSocket] Pong timeout — forcing reconnect');
+        ws.close();
+      }
+    }, PONG_TIMEOUT_MS);
   }, []);
 
   const connect = useCallback(async (run: number) => {
@@ -135,6 +157,7 @@ export function useWebSocket() {
       pingInterval = window.setInterval(() => {
         if (ws.readyState === WebSocket.OPEN) {
           ws.send(JSON.stringify({ type: 'ping' }));
+          armPongTimeout();
         }
       }, 30000);
     };
@@ -143,7 +166,16 @@ export function useWebSocket() {
       if (run !== connectionRunRef.current || wsRef.current !== ws) return;
       try {
         const message: WebSocketMessage = JSON.parse(event.data);
+        // Any server message — pong included — proves the socket is live and
+        // authorized, so the 4401 backoff budget starts fresh.
         unauthorizedDelayRef.current = 0;
+        if (message.type === 'pong') {
+          if (pongTimeoutRef.current) {
+            clearTimeout(pongTimeoutRef.current);
+            pongTimeoutRef.current = null;
+          }
+          return;
+        }
         // Handle printer_status directly (already throttled) to avoid queue delays
         // This prevents the "timelapse" effect where status updates are applied slowly
         if (message.type === 'printer_status' && message.printer_id !== undefined && message.data) {
@@ -163,6 +195,10 @@ export function useWebSocket() {
       if (pingInterval) {
         clearInterval(pingInterval);
         pingInterval = null;
+      }
+      if (pongTimeoutRef.current) {
+        clearTimeout(pongTimeoutRef.current);
+        pongTimeoutRef.current = null;
       }
       if (run !== connectionRunRef.current || wsRef.current !== ws) return;
       setIsConnected(false);
@@ -185,7 +221,7 @@ export function useWebSocket() {
     };
 
     wsRef.current = ws;
-  }, [processMessageQueue]);
+  }, [processMessageQueue, armPongTimeout]);
 
   // Throttled printer status update - coalesces rapid updates per printer
   const throttledPrinterStatusUpdate = useCallback((printerId: number, data: Record<string, unknown>) => {
@@ -515,10 +551,45 @@ export function useWebSocket() {
     unauthorizedDelayRef.current = 0;
     void connect(run);
 
-    return () => {
-      connectionRunRef.current += 1;
+    // Returning from the background (unlock, app switch) must not leave the
+    // app on stale data until some timer happens to fire: iOS freezes timers
+    // while suspended, so a dropped or half-open socket is only noticed once
+    // the page is visible again. Reconnect immediately when needed, and make
+    // a still-open socket prove liveness with an out-of-band ping. HTTP
+    // queries are refreshed separately by react-query's focus refetch.
+    const resumeFromBackground = () => {
+      if (document.visibilityState !== 'visible') return;
+      const ws = wsRef.current;
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        try {
+          ws.send(JSON.stringify({ type: 'ping' }));
+          armPongTimeout();
+        } catch {
+          // Sending on a closing socket throws; the close path reconnects.
+        }
+        return;
+      }
       if (reconnectTimeoutRef.current) {
         clearTimeout(reconnectTimeoutRef.current);
+        reconnectTimeoutRef.current = null;
+      }
+      void connect(run);
+    };
+    document.addEventListener('visibilitychange', resumeFromBackground);
+    window.addEventListener('online', resumeFromBackground);
+    window.addEventListener('pageshow', resumeFromBackground);
+
+    return () => {
+      connectionRunRef.current += 1;
+      document.removeEventListener('visibilitychange', resumeFromBackground);
+      window.removeEventListener('online', resumeFromBackground);
+      window.removeEventListener('pageshow', resumeFromBackground);
+      if (reconnectTimeoutRef.current) {
+        clearTimeout(reconnectTimeoutRef.current);
+      }
+      if (pongTimeoutRef.current) {
+        clearTimeout(pongTimeoutRef.current);
+        pongTimeoutRef.current = null;
       }
       if (invalidationTimeoutRef.current) {
         clearTimeout(invalidationTimeoutRef.current);
@@ -530,7 +601,7 @@ export function useWebSocket() {
       wsRef.current = null;
       socket?.close();
     };
-  }, [connect]);
+  }, [connect, armPongTimeout]);
 
   const sendMessage = useCallback((message: Record<string, unknown>) => {
     if (wsRef.current?.readyState === WebSocket.OPEN) {
