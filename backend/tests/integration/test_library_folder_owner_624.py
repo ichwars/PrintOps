@@ -126,40 +126,45 @@ async def test_an_administrator_still_sees_every_folder(async_client, folders, u
 async def test_new_folders_belong_to_their_creator(async_client, db_session, users):
     from backend.app.models.library import LibraryFolder
 
+    # Plain ids: expire_all() below expires every attribute, and reading one back
+    # outside greenlet_spawn raises MissingGreenlet.
+    alice_id = users["alice"].id
     response = await async_client.post(
         "/api/v1/library/folders", json={"name": "Alice new"}, headers=users["alice_headers"]
     )
 
     assert response.status_code == 200, response.text
-    assert response.json()["created_by_id"] == users["alice"].id
+    assert response.json()["created_by_id"] == alice_id
     assert response.json()["shared"] is False
     db_session.expire_all()
     created = await db_session.scalar(select(LibraryFolder).where(LibraryFolder.name == "Alice new"))
-    assert created.created_by_id == users["alice"].id
+    assert created.created_by_id == alice_id
 
 
 async def test_only_an_administrator_may_share_or_reassign(async_client, db_session, folders, users):
     from backend.app.models.library import LibraryFolder
 
+    folder_id = folders["alice"].id
     denied = await async_client.put(
-        f"/api/v1/library/folders/{folders['alice'].id}", json={"shared": True}, headers=users["alice_headers"]
+        f"/api/v1/library/folders/{folder_id}", json={"shared": True}, headers=users["alice_headers"]
     )
     assert denied.status_code == 403, denied.text
 
     allowed = await async_client.put(
-        f"/api/v1/library/folders/{folders['alice'].id}", json={"shared": True}, headers=users["admin_headers"]
+        f"/api/v1/library/folders/{folder_id}", json={"shared": True}, headers=users["admin_headers"]
     )
     assert allowed.status_code == 200, allowed.text
     assert allowed.json()["shared"] is True
     db_session.expire_all()
-    assert (await db_session.get(LibraryFolder, folders["alice"].id)).shared is True
+    assert (await db_session.get(LibraryFolder, folder_id)).shared is True
 
 
 async def test_clearing_the_owner_makes_a_folder_visible_to_everyone(async_client, db_session, folders, users):
     from backend.app.models.library import LibraryFolder
 
+    folder_id = folders["bob"].id
     response = await async_client.put(
-        f"/api/v1/library/folders/{folders['bob'].id}",
+        f"/api/v1/library/folders/{folder_id}",
         json={"created_by_id": 0},
         headers=users["admin_headers"],
     )
@@ -167,7 +172,7 @@ async def test_clearing_the_owner_makes_a_folder_visible_to_everyone(async_clien
     assert response.status_code == 200, response.text
     assert response.json()["created_by_id"] is None
     db_session.expire_all()
-    assert (await db_session.get(LibraryFolder, folders["bob"].id)).created_by_id is None
+    assert (await db_session.get(LibraryFolder, folder_id)).created_by_id is None
     assert "Bob" in await _visible_names(async_client, users["alice_headers"])
 
 
@@ -198,7 +203,9 @@ async def test_a_hidden_folder_cannot_be_read_by_its_id(async_client, folders, u
 async def test_the_archive_folder_listing_applies_the_same_rule(async_client, db_session, users, archive_factory):
     from backend.app.models.library import LibraryFolder
 
-    archive = await archive_factory(None, with_run=False)
+    # Owned by Alice: the listing needs an archive she may read before the folders
+    # hanging off it are even considered.
+    archive = await archive_factory(None, created_by_id=users["alice"].id, with_run=False)
     db_session.add(LibraryFolder(name="Bob archive folder", archive_id=archive.id, created_by_id=users["bob"].id))
     db_session.add(LibraryFolder(name="Shared archive folder", archive_id=archive.id, shared=True))
     await db_session.commit()
