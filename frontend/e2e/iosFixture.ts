@@ -80,6 +80,24 @@ export async function installIosFixture(page: Page, options: IosFixtureOptions =
     if (/\/camera\/(?:stream|snapshot)$/.test(path) || path.includes('/thumbnail')) {
       return route.fulfill({ contentType: 'image/svg+xml', body: frame });
     }
+    const cameraStatus = /^\/printers\/(\d+)\/camera\/status$/.exec(path);
+    if (cameraStatus) {
+      // A live, unstalled MJPEG stream so the viewer keeps the img attached.
+      return route.fulfill({ json: { active: true, stalled: false } });
+    }
+    const cameraStreamInfo = /^\/printers\/(\d+)\/camera\/stream-info$/.exec(path);
+    if (cameraStreamInfo) {
+      return route.fulfill({
+        json: {
+          printer_id: Number(cameraStreamInfo[1]),
+          source: 'built_in_rtsp',
+          pipeline: 'go2rtc',
+          go2rtc_stream: 'printer',
+          port: 1984,
+          camera_profile: null,
+        },
+      });
+    }
     const user = { id: 1, username: 'operator', role: 'user', is_active: true, is_admin: false, groups: [], permissions: options.permissions ?? [] };
     const printerStatus = /^\/printers\/(\d+)\/status$/.exec(path);
     if (options.signedOut && path === '/auth/me') {
