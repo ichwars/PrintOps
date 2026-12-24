@@ -159,6 +159,9 @@ async def webhook_add_to_queue(
         require_previous_success=data.require_previous_success,
         auto_off_after=data.auto_off_after,
         plate_id=plate_id,
+        # The job inherits the file's own plate declaration (#630); the webhook has
+        # no dialog to ask, so the archive is the only source.
+        clears_plate=bool(archive.clears_plate),
         ams_mapping=saved_slicer_ams_mapping(archive, data.printer_id, plate_id),
         **await default_print_options(db),
     )
