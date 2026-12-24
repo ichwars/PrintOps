@@ -25,3 +25,6 @@ slicer-api/package-lock.json text eol=lf
 
 # Preserve the space on blank context lines in the upstream patch.
 packaging/pillow/upstream-fix.patch text eol=lf whitespace=-blank-at-eol
+
+# Keep the release-supplied license notices byte-for-byte, including whitespace.
+backend/app/resources/third-party/saxonche/*.txt -text whitespace=-blank-at-eol
