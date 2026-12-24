@@ -85,6 +85,7 @@ from backend.app.services.queue_material_policy import (
     require_queue_materials,
 )
 from backend.app.services.queue_model_candidates import queue_models_match
+from backend.app.services.queue_model_compat import source_sliced_for_model
 from backend.app.services.queue_position import lock_queue_positions, reorder_queue_positions
 from backend.app.services.queue_review import may_start_queue_item, queue_review_required_for
 from backend.app.services.queue_source_metadata import (
@@ -211,15 +212,6 @@ def _extract_filament_types_from_3mf(file_path: Path, plate_id: int | None = Non
 
 # Keep queue and notification estimates on the shared 3MF parser.
 _extract_print_time_from_3mf = extract_print_time_from_3mf
-
-
-def _source_sliced_for(archive: PrintArchive | None, library_file: LibraryFile | None) -> str | None:
-    if archive:
-        return archive.sliced_for_model
-    if library_file and library_file.file_metadata:
-        value = library_file.file_metadata.get("sliced_for_model")
-        return str(value) if value else None
-    return None
 
 
 _COLOR_SUBSTITUTIONS = TypeAdapter(list[ColorSubstitution])
@@ -706,7 +698,7 @@ async def create_queue_items(
             raise HTTPException(400, str(e)) from e
 
     target_hardware_model = target_model_norm or assigned_printer_model
-    sliced_for_model = _source_sliced_for(archive, library_file)
+    sliced_for_model = source_sliced_for_model(archive, library_file)
     if target_hardware_model and not is_gcode_compatible(sliced_for_model, target_hardware_model):
         raise HTTPException(
             400,
@@ -935,7 +927,10 @@ async def bulk_update_queue_items(
     if not update_data:
         raise HTTPException(400, "No fields to update")
 
-    # Validate printer_id if being changed
+    # Validate printer_id if being changed. Its model decides afterwards
+    # whether each row may move at all: a file sliced for another model is
+    # skipped and reported rather than failing the whole request (#629).
+    printer_model = None
     if "printer_id" in update_data and update_data["printer_id"] is not None:
         result = await db.execute(select(Printer).where(Printer.id == update_data["printer_id"]))
         printer = result.scalar_one_or_none()
@@ -943,14 +938,15 @@ async def bulk_update_queue_items(
             raise HTTPException(400, "Printer not found")
         if not user_can_access_printer(user, printer.id):
             raise HTTPException(404, "Printer not found")
+        printer_model = printer.model
 
+    incompatible_ids: list[int] = []
     # Clearing the staging flag is the review itself, exactly as in the single
     # PATCH — a bulk edit must not release a batch of unreviewed jobs (#625).
     if update_data.get("manual_start") is False and not can_modify_all and queue_review_required_for(user):
         raise HTTPException(403, "These jobs wait for someone who may start prints without review")
     if update_data.get("manual_start") is False:
         update_data["manual_start_approved"] = True
-
     updated_count, skipped_count = await apply_bulk_queue_updates(
         db,
         data.item_ids,
@@ -958,16 +954,26 @@ async def bulk_update_queue_items(
         owner_id=user.id if user else None,
         can_modify_all=can_modify_all,
         allowed_printer_ids=allowed_printer_ids_for_user(user),
+        printer_model=printer_model,
+        incompatible_ids=incompatible_ids,
     )
 
     await db.commit()
 
     logger.info("Bulk updated %s queue items, skipped %s", updated_count, skipped_count)
+    incompatible_count = len(incompatible_ids)
+    skipped_other = skipped_count - incompatible_count
+    reasons = []
+    if skipped_other:
+        reasons.append(f"{skipped_other} non-pending/not-owned")
+    if incompatible_count:
+        reasons.append(f"{incompatible_count} sliced for another printer model")
+    skipped_detail = ", ".join(reasons)
     return PrintQueueBulkUpdateResponse(
         updated_count=updated_count,
         skipped_count=skipped_count,
-        message=f"Updated {updated_count} items"
-        + (f", skipped {skipped_count} non-pending/not-owned" if skipped_count else ""),
+        incompatible_count=incompatible_count,
+        message=f"Updated {updated_count} items" + (f", skipped {skipped_detail}" if skipped_detail else ""),
     )
 
 
