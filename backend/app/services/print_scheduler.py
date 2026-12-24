@@ -99,13 +99,13 @@ from backend.app.services.queue_model_candidates import (
     LibraryRowClaims as LibraryRowClaims,
     _candidates_for as _candidates_for,
     _ModelCandidate as _ModelCandidate,
-    _sliced_for_model as _sliced_for_model,
     dispatch_mapping,
     h3c_mapping_nozzle_error,
     h3c_preflight_nozzle_error,
     known_nozzle_mismatch,
     scoped_model_printer_query,
 )
+from backend.app.services.queue_model_compat import sliced_model_conflict
 from backend.app.services.queue_print_attribution import QueuePrintAttribution
 from backend.app.services.queue_printer_power import power_on_and_wait
 from backend.app.services.queue_source_metadata import effective_dispatch_plate_id
@@ -2368,6 +2368,19 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
             if not await self._fail_dispatch(db, item, "No source file specified"):
                 return
             logger.error("Queue item %s: No archive_id or library_file_id specified", item.id)
+            await self._power_off_if_needed(db, item)
+            return
+
+        # Last line of defence for the rows that never passed an HTTP handler:
+        # jobs written before this guard existed, webhook adds, bulk moves. An
+        # A1 slice on a P1S drives the toolhead into the frame, which costs a
+        # machine rather than a print, so the job fails with a reason the user
+        # can act on instead of being sent.
+        sliced_conflict = sliced_model_conflict(archive, library_file, printer.model)
+        if sliced_conflict:
+            if not await self._fail_dispatch(db, item, sliced_conflict):
+                return
+            logger.error("Queue item %s: %s", item.id, sliced_conflict)
             await self._power_off_if_needed(db, item)
             return
 
