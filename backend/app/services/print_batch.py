@@ -780,6 +780,7 @@ async def dispatch_remaining(
     only_plate: bool = False,
     limit: int | None = None,
     created_by_id: int | None = None,
+    manual_start_required: bool = False,
 ) -> list[PrintQueueItem]:
     """Create queue items for the runs *batch* still owes.
 
@@ -787,6 +788,9 @@ async def dispatch_remaining(
     ``plate_id`` (which may legitimately be ``None`` for a single-plate file);
     otherwise every plate with work outstanding is dispatched in plate order.
     ``limit`` caps the total number of items created across all plates.
+    ``manual_start_required`` stages the copies for review when the caller may not
+    start unreviewed jobs: the source item it clones may already have been started
+    by a reviewer, and that approval covers the earlier runs, not new ones (#625).
 
     Raises :class:`BatchDispatchError` when none of the requested plates has a
     reusable source. Stranded plates are otherwise skipped so healthy plates
@@ -831,6 +835,11 @@ async def dispatch_remaining(
 
         for _ in range(wanted):
             clone = await add_queue_item_clone(db, source, position=position, created_by_id=created_by_id)
+            if manual_start_required:
+                # The clone inherits the source's "already started" state; whether
+                # the copy needs review depends on whoever asked for it.
+                clone.manual_start = True
+                clone.manual_start_approved = False
             if batch_position is not None:
                 clone.batch_position = batch_position
                 batch_position += 1

@@ -88,6 +88,7 @@ from backend.app.services.queue_material_policy import (
 from backend.app.services.queue_model_candidates import queue_models_match
 from backend.app.services.queue_model_compat import source_sliced_for_model
 from backend.app.services.queue_position import lock_queue_positions, reorder_queue_positions
+from backend.app.services.queue_review import may_start_queue_item, queue_review_required_for
 from backend.app.services.queue_source_metadata import (
     active_printer_model,
     printed_plate_of_multi_plate_file,
@@ -840,6 +841,10 @@ async def create_queue_items(
         if not project_result.scalar_one_or_none():
             raise HTTPException(status_code=404, detail="Project not found")
 
+    # Without queue:start_unreviewed the job waits for someone who has it,
+    # whatever the request asked for (#625).
+    review_required = queue_review_required_for(current_user)
+
     ams_mapping_json = json.dumps(data.ams_mapping) if data.ams_mapping else None
     wants_live_color_match = any(o.get("force_color_match") for o in (data.filament_overrides or []))
     if ams_mapping_json is None and not wants_live_color_match:
@@ -860,7 +865,7 @@ async def create_queue_items(
             scheduled_time=to_naive_utc(data.scheduled_time),
             require_previous_success=data.require_previous_success,
             auto_off_after=data.auto_off_after,
-            manual_start=data.manual_start,
+            manual_start=data.manual_start or review_required,
             skip_filament_check=data.skip_filament_check,
             ams_mapping=ams_mapping_json,
             plate_id=plate_id,
@@ -959,13 +964,18 @@ async def bulk_update_queue_items(
         printer_model = printer.model
 
     incompatible_ids: list[int] = []
-    # The bulk form can switch the flag on for many rows at once, so it needs the
-    # same permission as the single PATCH (#630).
+    # Clearing the staging flag is the review itself, exactly as in the single
+    # PATCH — a bulk edit must not release a batch of unreviewed jobs (#625).
+    if update_data.get("manual_start") is False and not can_modify_all and queue_review_required_for(user):
+        raise HTTPException(403, "These jobs wait for someone who may start prints without review")
+    if update_data.get("manual_start") is False:
+        update_data["manual_start_approved"] = True
+    # The bulk form can switch the plate flag on for many rows at once, so it
+    # needs the same permission as the single PATCH (#630).
     if "clears_plate" in update_data:
         if update_data["clears_plate"] is True:
             await require_clear_plate_permission(db, user)
         update_data["clears_plate_explicit"] = True
-
     updated_count, skipped_count = await apply_bulk_queue_updates(
         db,
         data.item_ids,
@@ -1080,8 +1090,15 @@ async def update_queue_item(
         raise HTTPException(409, "Item is being dispatched; cancel it first to make changes")
 
     update_data = data.model_dump(exclude_unset=True)
-    # Only switching the flag on needs printers:clear_plate; switching it off can
-    # only add a confirmation (#630).
+    # Clearing the staging flag is the same review the /start route performs, so
+    # an edit must not hand back the right the caller was refused there (#625).
+    if update_data.get("manual_start") is False and not can_modify_all and queue_review_required_for(user):
+        raise HTTPException(403, "This job waits for someone who may start prints without review")
+    if update_data.get("manual_start") is False:
+        # Mirror the /start route: the reviewer took the job over.
+        update_data["manual_start_approved"] = True
+    # Only switching the plate flag on needs printers:clear_plate; switching it
+    # off can only add a confirmation (#630).
     if update_data.get("clears_plate") is True and not item.clears_plate:
         await require_clear_plate_permission(db, user)
     if "clears_plate" in update_data:
@@ -1518,6 +1535,11 @@ async def start_queue_item(
         if item.created_by_id is not None and item.created_by_id != user.id:
             raise HTTPException(403, "You can only start your own queue items")
     _ensure_queue_printer_access(user, item)
+
+    # Starting a staged job is exactly the review this permission is about, so
+    # the same right that lets a job skip the wait also lets it be started (#625).
+    if not may_start_queue_item(user, can_modify_all, item.created_by_id):
+        raise HTTPException(403, "This job waits for someone who may start prints without review")
 
     if item.raw_gcode_binding is not None:
         raise HTTPException(409, "The raw G-code queue cannot start via the legacy dispatch route.")

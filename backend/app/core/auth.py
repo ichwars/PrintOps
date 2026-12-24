@@ -137,6 +137,9 @@ _APIKEY_SCOPE_BY_PERMISSION: dict[Permission, str | tuple[str, ...]] = {
     Permission.WEBSOCKET_CONNECT: "can_read_status",
     # can_queue — queue write ops + reprint (which enqueues an existing archive)
     Permission.QUEUE_CREATE: "can_queue",
+    # A key is a machine client with no reviewer above it, so it must keep
+    # starting what it queues (#625).
+    Permission.QUEUE_START_UNREVIEWED: "can_queue",
     Permission.QUEUE_UPDATE_OWN: "can_queue",
     Permission.QUEUE_UPDATE_ALL: "can_queue",
     Permission.QUEUE_DELETE_OWN: "can_queue",
