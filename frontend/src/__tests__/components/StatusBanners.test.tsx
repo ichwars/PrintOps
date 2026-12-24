@@ -40,6 +40,14 @@ describe('SwUpdateBanner', () => {
     vi.unstubAllGlobals();
   });
 
+  it('catches up on an update that was announced before the Layout mounted', () => {
+    sessionStorage.setItem('printopsUpdateReady', '1');
+    render(<SwUpdateBanner />);
+    expect(screen.getByText('A new app version is ready.')).toBeVisible();
+    // The flag is consumed so a reload does not re-prompt.
+    expect(sessionStorage.getItem('printopsUpdateReady')).toBeNull();
+  });
+
   it('stays dismissed for the session after the user closes it', () => {
     const { unmount } = render(<SwUpdateBanner />);
     act(() => {

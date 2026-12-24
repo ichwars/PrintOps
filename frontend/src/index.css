@@ -433,17 +433,12 @@ body {
 }
 
 /* Height of the mobile bottom tab bar including the home-indicator inset.
-   Zero from the md breakpoint up (the bar is md:hidden). Consumed by the
-   main content padding, the toast placement and the bug-report FAB so
-   nothing important hides behind the bar. */
+   The Layout sets this on the document root while the tab bar is actually
+   rendered (phones in the main app) and resets it otherwise, so routes
+   without the bar keep their previous geometry. Consumed by the main content
+   padding, the toast placement and the bug-report FAB. */
 :root {
   --bottom-chrome: 0px;
-}
-
-@media (max-width: 767px) {
-  :root {
-    --bottom-chrome: calc(3.5rem + var(--safe-bottom));
-  }
 }
 
 /* Hide scrollbar but keep functionality */

@@ -39,6 +39,10 @@ export function useWebSocket() {
   const unauthorizedDelayRef = useRef(0);
   const handshakeDelayRef = useRef(0);
   const pongTimeoutRef = useRef<number | null>(null);
+  // True while connect() is between entry and assigning wsRef.current (token
+  // fetch, socket construction). Resume listeners firing in that window must
+  // not start a second, racing connection.
+  const connectingRef = useRef(false);
   const queryClient = useQueryClient();
   const [isConnected, setIsConnected] = useState(false);
   const lastMissingSpoolWarningRef = useRef<Map<number, string>>(new Map());
@@ -107,7 +111,8 @@ export function useWebSocket() {
   }, []);
 
   const connect = useCallback(async (run: number) => {
-    if (run !== connectionRunRef.current || wsRef.current) return;
+    if (run !== connectionRunRef.current || wsRef.current || connectingRef.current) return;
+    connectingRef.current = true;
 
     const reconnect = (delay: number) => {
       reconnectTimeoutRef.current = window.setTimeout(() => void connect(run), delay);
@@ -122,7 +127,10 @@ export function useWebSocket() {
     try {
       token = (await api.getWebSocketToken()).token;
     } catch (error) {
-      if (run !== connectionRunRef.current) return;
+      if (run !== connectionRunRef.current) {
+        connectingRef.current = false;
+        return;
+      }
       if (requestSession !== getAuthSessionId()) {
         reconnect(RECONNECT_MS);
       } else if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
@@ -130,11 +138,16 @@ export function useWebSocket() {
       } else {
         retryHandshake();
       }
+      connectingRef.current = false;
       return;
     }
-    if (run !== connectionRunRef.current) return;
+    if (run !== connectionRunRef.current) {
+      connectingRef.current = false;
+      return;
+    }
     if (requestSession !== getAuthSessionId()) {
       reconnect(RECONNECT_MS);
+      connectingRef.current = false;
       return;
     }
 
@@ -221,6 +234,7 @@ export function useWebSocket() {
     };
 
     wsRef.current = ws;
+    connectingRef.current = false;
   }, [processMessageQueue, armPongTimeout]);
 
   // Throttled printer status update - coalesces rapid updates per printer

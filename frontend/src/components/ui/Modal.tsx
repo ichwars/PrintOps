@@ -10,6 +10,7 @@ import {
   type RefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
 
 import { IconButton } from './IconButton';
 import { ScrollArea } from './ScrollArea';
@@ -86,8 +87,6 @@ export function Modal({
   useEffect(() => {
     if (!open) return undefined;
     previouslyFocused.current = document.activeElement as HTMLElement | null;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
     const dialog = dialogRef.current;
     if (dialog) {
       const focusable = focusableElements(dialog);
@@ -100,10 +99,13 @@ export function Modal({
     }
 
     return () => {
-      document.body.style.overflow = previousOverflow;
       previouslyFocused.current?.focus();
     };
   }, [initialFocusRef, open]);
+
+  // Shared counter-based lock: an auto-opened modal can sit on top of the
+  // compact drawer; whoever locked first must unlock last.
+  useBodyScrollLock(open);
 
   if (!open) return null;
 
@@ -138,7 +140,7 @@ export function Modal({
 
   return createPortal(
     <div
-      className="fixed inset-x-0 top-0 z-50 flex items-center justify-center bg-black/60 pt-[calc(1rem+var(--safe-top))] pb-[calc(1rem+var(--safe-bottom))] pl-[calc(1rem+var(--safe-left))] pr-[calc(1rem+var(--safe-right))]"
+      className="fixed inset-x-0 top-0 bottom-0 z-50 flex items-center justify-center bg-black/60 pt-[calc(1rem+var(--safe-top))] pb-[calc(1rem+var(--safe-bottom))] pl-[calc(1rem+var(--safe-left))] pr-[calc(1rem+var(--safe-right))]"
       style={(visualViewportHeight !== null
         ? { height: `${visualViewportHeight}px`, '--vv-h': `${visualViewportHeight}px` }
         : { '--vv-h': '100dvh' }) as unknown as CSSProperties}

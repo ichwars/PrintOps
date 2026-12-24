@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 
 const DISMISSED_KEY = 'dismissedSwUpdate';
+const MISSED_FLAG = 'printopsUpdateReady';
 
 /**
  * Service-worker update banner. `sw-register.js` dispatches
@@ -20,6 +21,12 @@ export function SwUpdateBanner() {
     if (sessionStorage.getItem(DISMISSED_KEY) === '1') return undefined;
     const onUpdateReady = () => setVisible(true);
     window.addEventListener('printops:update-ready', onUpdateReady);
+    // A deploy may have been announced before this Layout mounted (routes
+    // outside it, like /login) or downloaded while the app was backgrounded.
+    if (sessionStorage.getItem(MISSED_FLAG) === '1') {
+      sessionStorage.removeItem(MISSED_FLAG);
+      setVisible(true);
+    }
     return () => window.removeEventListener('printops:update-ready', onUpdateReady);
   }, []);
 
@@ -36,7 +43,12 @@ export function SwUpdateBanner() {
         <ArrowUpCircle className="w-4 h-4 text-bambu-green shrink-0" />
         <span>{t('nav.swUpdateReady', { defaultValue: 'A new app version is ready.' })}</span>
         <button
-          onClick={() => window.location.reload()}
+          onClick={() => {
+            // Consume the missed-event flag so the fresh bundle does not
+            // re-prompt after the reload.
+            sessionStorage.removeItem(MISSED_FLAG);
+            window.location.reload();
+          }}
           className="text-bambu-green hover:text-bambu-green/80 font-medium underline"
         >
           {t('nav.swUpdateReload', { defaultValue: 'Reload' })}

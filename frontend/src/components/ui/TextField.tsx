@@ -8,12 +8,11 @@ import {
 import { FormField } from './FormField';
 
 export const controlClass =
-  // text-base matches the inherited size on desktop; the 16px literal under
-  // 768px stops iOS Safari from auto-zooming the viewport when a field is
-  // focused (the 14.4px root would otherwise compute below the 16px zoom
-  // threshold). Covers TextField, TextArea, Select, NumberField, DatePicker
-  // and the legacy wrappers that compose this class.
-  'w-full h-[38px] px-3 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-base text-white placeholder:text-bambu-gray focus:border-bambu-green focus:outline-none focus:ring-2 focus:ring-bambu-green/30 disabled:opacity-50 disabled:cursor-not-allowed max-[768px]:min-h-11 max-[768px]:text-[16px]';
+  // Under 768px a literal 16px font size stops iOS Safari from auto-zooming
+  // the viewport when a field is focused (the 14.4px root would otherwise
+  // compute below the 16px zoom threshold). Desktop keeps inheriting the
+  // surrounding text size, including text-sm form layouts.
+  'w-full h-[38px] px-3 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white placeholder:text-bambu-gray focus:border-bambu-green focus:outline-none focus:ring-2 focus:ring-bambu-green/30 disabled:opacity-50 disabled:cursor-not-allowed max-[768px]:min-h-11 max-[768px]:text-[16px]';
 
 type TextFieldValueHandler = {
   onValueChange?: (value: string) => void;

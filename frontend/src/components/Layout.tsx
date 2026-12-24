@@ -11,6 +11,7 @@ import { InstallAppButton } from './InstallAppButton';
 import { IosInstallHint } from './IosInstallHint';
 import { MobileTabBar } from './MobileTabBar';
 import { OfflineBanner, SwUpdateBanner } from './StatusBanners';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import { SwitchbarPopover } from './SwitchbarPopover';
 import { useQuery, useQueries } from '@tanstack/react-query';
 import { api, supportApi, pendingUploadsApi, type Permission } from '../api/client';
@@ -553,6 +554,15 @@ export function Layout() {
   // neither the bar nor the extra main padding applies there.
   const showMobileTabBar = isSidebarCompact && !location.pathname.startsWith('/gcode-viewer') && mobileTabItems.length > 0;
 
+  // Raise bottom-anchored chrome (main padding, toasts, bug-report FAB) only
+  // while the tab bar is actually rendered — a CSS media query would leak
+  // the offset to routes without the bar (camera page, G-code viewer, kiosk).
+  useEffect(() => {
+    const root = document.documentElement;
+    root.style.setProperty('--bottom-chrome', showMobileTabBar ? 'calc(3.5rem + var(--safe-bottom))' : '0px');
+    return () => root.style.setProperty('--bottom-chrome', '0px');
+  }, [showMobileTabBar]);
+
   // Show update banner if update available and not dismissed for this version.
   // Suppressed when running as a Home Assistant addon — HA Supervisor surfaces
   // its own update notification in the HA UI, so the in-app banner is duplicate
@@ -611,15 +621,9 @@ export function Layout() {
   }, [location.pathname, isSidebarCompact]);
 
   // Lock body scroll while the compact drawer is open so the page behind
-  // neither scrolls nor rubber-bands (iOS scroll chaining).
-  useEffect(() => {
-    if (!isSidebarCompact || !mobileDrawerOpen) return undefined;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = previousOverflow;
-    };
-  }, [isSidebarCompact, mobileDrawerOpen]);
+  // neither scrolls nor rubber-bands (iOS scroll chaining). The shared
+  // counter keeps a modal opened on top of the drawer from unlocking early.
+  useBodyScrollLock(isSidebarCompact && mobileDrawerOpen);
 
   // Listen for plate detection warnings (objects on plate, print paused)
   // Only show to users with printers:control permission

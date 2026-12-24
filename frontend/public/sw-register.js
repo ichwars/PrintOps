@@ -27,7 +27,16 @@ if ('serviceWorker' in navigator) {
     // app shows an update banner and the user decides when to reload, so a
     // deploy cannot hard-reload the UI in the middle of an input.
     const autoReloadRoute = /^\/(camwall|overlay)(\/|$)/.test(location.pathname);
+    const UPDATE_FLAG = 'printopsUpdateReady';
     const notifyUpdateReady = () => {
+      // The banner lives in the main Layout, but a deploy can take over while
+      // the user is on a route without it (e.g. /login). The flag lets the
+      // banner catch up once the Layout mounts.
+      try {
+        sessionStorage.setItem(UPDATE_FLAG, '1');
+      } catch (error) {
+        // Storage can be unavailable; the event still fires.
+      }
       window.dispatchEvent(new CustomEvent('printops:update-ready'));
     };
     const checkForUpdate = () => {
