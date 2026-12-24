@@ -90,6 +90,7 @@ from backend.app.services.design_settings import (
     record_process_changes,
 )
 from backend.app.services.library_archive_folders import read_archive_folders
+from backend.app.services.library_folder_access import folder_is_manageable, folder_read_conditions
 from backend.app.services.library_folder_move import lock_folder_tree_for_move, validate_folder_move
 from backend.app.services.library_previews import generate_pdf_thumbnail
 from backend.app.services.library_queue_references import (
@@ -821,6 +822,9 @@ async def list_folders(
         select(LibraryFolder, Project.name, PrintArchive.id, PrintArchive.print_name)
         .outerjoin(Project, LibraryFolder.project_id == Project.id)
         .outerjoin(PrintArchive, and_(LibraryFolder.archive_id == PrintArchive.id, *archive_read_criteria(visibility)))
+        # The tree is also the upload-target picker, so it carries the same
+        # ownership rule as everything else (#624).
+        .where(*folder_read_conditions(visibility))
         .order_by(LibraryFolder.name)
     )
     rows = result.all()
@@ -860,17 +864,21 @@ async def list_folders(
             external_path=folder.external_path,
             external_readonly=folder.external_readonly,
             file_count=file_counts.get(folder.id, 0),
+            created_by_id=folder.created_by_id,
+            shared=bool(folder.shared),
             latest_activity_at=own_activity,
             children=[],
         )
         folder_map[folder.id] = folder_item
 
-    # Link children to parents
+    # Link children to parents. A folder whose parent is filtered out is promoted
+    # to a root instead of vanishing: whoever may see a folder must be able to
+    # reach it, even when its parent belongs to someone else (#624).
     for folder, _, _, _ in rows:
         folder_item = folder_map[folder.id]
-        if folder.parent_id is None:
+        if folder.parent_id is None or folder.parent_id not in folder_map:
             root_folders.append(folder_item)
-        elif folder.parent_id in folder_map:
+        else:
             folder_map[folder.parent_id].children.append(folder_item)
 
     # Recursive newest-descendant bubble (#2680). Post-order: a folder's activity
@@ -916,7 +924,7 @@ async def get_folders_by_project(
         select(LibraryFolder, Project.name, PrintArchive.id)
         .outerjoin(Project, LibraryFolder.project_id == Project.id)
         .outerjoin(PrintArchive, and_(LibraryFolder.archive_id == PrintArchive.id, *archive_read_criteria(visibility)))
-        .where(LibraryFolder.project_id == project_id)
+        .where(LibraryFolder.project_id == project_id, *folder_read_conditions(visibility))
         .order_by(LibraryFolder.name)
     )
     rows = result.all()
@@ -953,6 +961,8 @@ async def get_folders_by_project(
                 external_readonly=folder.external_readonly,
                 external_show_hidden=folder.external_show_hidden,
                 file_count=file_count,
+                created_by_id=folder.created_by_id,
+                shared=bool(folder.shared),
                 latest_activity_at=latest_activity_at,
                 created_at=folder.created_at,
                 updated_at=folder.updated_at,
@@ -1012,6 +1022,11 @@ async def create_folder(
         parent_id=data.parent_id,
         project_id=data.project_id,
         archive_id=data.archive_id,
+        # The creator owns the folder, so library:read_own finally means something
+        # for the tree too (#624). Resolved identity, not the raw actor: an API key
+        # owned by a user creates folders for that user. Only a key without an
+        # owner leaves the folder unowned.
+        created_by_id=visibility.user.id if visibility.user is not None else None,
     )
     db.add(folder)
     await db.commit()
@@ -1029,6 +1044,8 @@ async def create_folder(
         external_path=folder.external_path,
         external_readonly=folder.external_readonly,
         external_show_hidden=folder.external_show_hidden,
+        created_by_id=folder.created_by_id,
+        shared=bool(folder.shared),
         file_count=0,
         # New folder has no files yet — fall back to the folder's own
         # updated_at so this matches the list-route semantics (#1770).
@@ -1056,7 +1073,8 @@ async def get_folder(
         select(LibraryFolder, Project.name, PrintArchive.id, PrintArchive.print_name)
         .outerjoin(Project, LibraryFolder.project_id == Project.id)
         .outerjoin(PrintArchive, and_(LibraryFolder.archive_id == PrintArchive.id, *archive_read_criteria(visibility)))
-        .where(LibraryFolder.id == folder_id)
+        # Same visibility rule as the tree: an id is not a permission (#624).
+        .where(LibraryFolder.id == folder_id, *folder_read_conditions(visibility))
     )
     row = result.one_or_none()
 
@@ -1092,6 +1110,8 @@ async def get_folder(
         external_readonly=folder.external_readonly,
         external_show_hidden=folder.external_show_hidden,
         file_count=file_count,
+        created_by_id=folder.created_by_id,
+        shared=bool(folder.shared),
         latest_activity_at=latest_activity_at,
         created_at=folder.created_at,
         updated_at=folder.updated_at,
@@ -1203,6 +1223,23 @@ async def update_folder(
                     raise HTTPException(status_code=404, detail="Project not found")
                 folder.project_id = data.project_id
 
+        # Sharing and assigning a folder decide who else sees it, so they are an
+        # administrative action (#624). 0 clears the owner, which makes the folder
+        # visible to everyone again.
+        if data.created_by_id is not None or data.shared is not None:
+            if not folder_is_manageable(visibility):
+                raise HTTPException(403, "Only users who can manage all library folders can change ownership")
+        if data.created_by_id is not None:
+            if data.created_by_id == 0:
+                folder.created_by_id = None
+            else:
+                owner = await db.execute(select(User.id).where(User.id == data.created_by_id))
+                if owner.scalar_one_or_none() is None:
+                    raise HTTPException(404, "User not found")
+                folder.created_by_id = data.created_by_id
+        if data.shared is not None:
+            folder.shared = data.shared
+
         if data.archive_id is not None:
             if data.archive_id == 0:
                 if folder.archive_id in await visible_archive_names(db, [folder.archive_id], visibility):
@@ -1249,6 +1286,8 @@ async def update_folder(
         external_readonly=folder.external_readonly,
         external_show_hidden=folder.external_show_hidden,
         file_count=file_count,
+        created_by_id=folder.created_by_id,
+        shared=bool(folder.shared),
         latest_activity_at=latest_activity_at,
         created_at=folder.created_at,
         updated_at=folder.updated_at,
@@ -1446,7 +1485,7 @@ async def create_external_folder(
     # /api/v1/library/folders). LIBRARY_UPLOAD was always the wrong scope —
     # SETTINGS_UPDATE is the admin-class gate that already protects every
     # other host-affecting setting (SMTP, LDAP, cloud, smart plugs).
-    _: User | None = Depends(require_permission_if_auth_enabled(Permission.SETTINGS_UPDATE)),
+    operator: User | None = Depends(require_permission_if_auth_enabled(Permission.SETTINGS_UPDATE)),
 ):
     """Create an external folder that points to a host directory."""
     resolved = _validate_external_path(data.external_path)
@@ -1474,6 +1513,9 @@ async def create_external_folder(
         external_path=str(resolved),
         external_readonly=data.readonly,
         external_show_hidden=data.show_hidden,
+        # Registering a host directory is an operator capability, so the folder
+        # belongs to that operator rather than to nobody (#624).
+        created_by_id=operator.id if operator else None,
     )
     db.add(folder)
     await db.commit()
@@ -1489,6 +1531,8 @@ async def create_external_folder(
         external_path=folder.external_path,
         external_readonly=folder.external_readonly,
         external_show_hidden=folder.external_show_hidden,
+        created_by_id=folder.created_by_id,
+        shared=bool(folder.shared),
         file_count=0,
         # Newly-created external folder hasn't been scanned yet — fall back
         # to the folder's own updated_at (#1770).
@@ -1910,6 +1954,9 @@ async def extract_zip_file(
 
     visibility = await resolve_row_visibility(db, access.user, access.api_key)
     account = capture_account(visibility.user)
+    # Folders this upload creates belong to the uploader (#624), so another user
+    # with library:read_own does not inherit the project structure of a zip dump.
+    uploader_id = visibility.user.id if visibility.user is not None else None
 
     if not file.filename or not file.filename.lower().endswith(".zip"):
         raise HTTPException(status_code=400, detail="Only ZIP files are supported")
@@ -1972,7 +2019,7 @@ async def extract_zip_file(
                 zip_folder_id = existing_folder.id
                 logger.info("Reusing existing folder '%s' with id=%s", zip_folder_name, zip_folder_id)
             else:
-                new_folder = LibraryFolder(name=zip_folder_name, parent_id=folder_id)
+                new_folder = LibraryFolder(name=zip_folder_name, parent_id=folder_id, created_by_id=uploader_id)
                 db.add(new_folder)
                 await db.flush()
                 await db.commit()  # Commit folder creation immediately
@@ -2027,7 +2074,9 @@ async def extract_zip_file(
                                     if existing_folder:
                                         current_parent = existing_folder.id
                                     else:
-                                        new_folder = LibraryFolder(name=part, parent_id=current_parent)
+                                        new_folder = LibraryFolder(
+                                            name=part, parent_id=current_parent, created_by_id=uploader_id
+                                        )
                                         db.add(new_folder)
                                         await db.flush()
                                         current_parent = new_folder.id
