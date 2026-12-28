@@ -63,6 +63,27 @@ for (const [name, viewport] of [
   });
 }
 
+test('camera window title bar stays reachable below the status bar', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => localStorage.setItem('embeddedCameraState_1', JSON.stringify({ x: 0, y: 0, width: 370, height: 300 })));
+  // Auth disabled: the overlay store needs a verified account, which the fixture only has as appliance.
+  await installIosFixture(page);
+  await page.goto('/printers');
+  await page.getByRole('main').getByRole('button', { name: 'Open camera overlay' }).first().click();
+
+  const close = page.getByTitle('Close', { exact: true });
+  const box = await close.boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.y).toBeGreaterThanOrEqual(PORTRAIT_INSETS.top);
+  // Neither the fixed app header nor anything else may win the touch.
+  expect(await close.evaluate((button) => {
+    const { x, y, width, height } = button.getBoundingClientRect();
+    return button.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+  })).toBe(true);
+  await close.click();
+  await expect(close).toHaveCount(0);
+});
+
 test('long dialog stays clear of the home indicator (queue print dialog)', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await installIosFixture(page, { permissions: [...OPERATOR_PERMISSIONS, 'queue:update_own'] });
