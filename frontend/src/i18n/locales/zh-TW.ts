@@ -3057,7 +3057,7 @@ export default {
     confirm: {
       deleteTitle: '刪除印表機',
       deleteMessage: '確定要刪除"{{name}}"嗎？這將移除所有連線設定。',
-      deleteArchivesNote: '此印表機的所有列印歷史將被永久刪除。',
+      deleteArchivesNote: '此印表機的歸檔及其檔案將被永久刪除。已完成列印的統計資料會保留。',
       keepArchivesNote: '列印歷史將保留，但不再與此印表機連結。',
       stopTitle: '停止列印',
       stopMessage: '確定要停止"{{name}}"上的目前列印嗎？這將取消列印任務。',

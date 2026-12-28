@@ -3056,7 +3056,7 @@ export default {
     confirm: {
       deleteTitle: 'Yazıcıyı Sil',
       deleteMessage: '"{{name}}" silmek istediğinizden emin misiniz? Bu, tüm bağlantı ayarlarını kaldıracak.',
-      deleteArchivesNote: 'Bu yazıcı için tüm baskı geçmişi kalıcı olarak silinecek.',
+      deleteArchivesNote: 'Bu yazıcının arşivleri ve dosyaları kalıcı olarak silinecek. Tamamlanan baskıların istatistikleri korunur.',
       keepArchivesNote: 'Baskı geçmişi saklanacak ancak artık bu yazıcıyla ilişkilendirilmeyecek.',
       stopTitle: 'Baskıyı Durdur',
       stopMessage: '"{{name}}" üzerindeki mevcut baskıyı durdurmak istediğinizden emin misiniz? Bu, baskı işini iptal edecek.',

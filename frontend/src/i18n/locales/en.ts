@@ -3097,7 +3097,7 @@ export default {
     confirm: {
       deleteTitle: 'Delete Printer',
       deleteMessage: 'Are you sure you want to delete "{{name}}"? This will remove all connection settings.',
-      deleteArchivesNote: 'All print history for this printer will be permanently deleted.',
+      deleteArchivesNote: 'This printer\'s archives and their files will be permanently deleted. Statistics of finished prints are kept.',
       keepArchivesNote: 'Print history will be kept but no longer associated with this printer.',
       stopTitle: 'Stop Print',
       stopMessage: 'Are you sure you want to stop the current print on "{{name}}"? This will cancel the print job.',

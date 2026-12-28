@@ -3063,7 +3063,7 @@ export default {
     confirm: {
       deleteTitle: 'Eliminar impresora',
       deleteMessage: '¿Está seguro de que desea eliminar "{{name}}"? Esto eliminará todos los ajustes de conexión.',
-      deleteArchivesNote: 'Todo el historial de impresión de esta impresora se eliminará permanentemente.',
+      deleteArchivesNote: 'Los archivos de esta impresora y sus ficheros se eliminarán de forma permanente. Las estadísticas de las impresiones finalizadas se conservan.',
       keepArchivesNote: 'El historial de impresión se conservará pero ya no estará asociado a esta impresora.',
       stopTitle: 'Detener impresión',
       stopMessage: '¿Está seguro de que desea detener la impresión actual en "{{name}}"? Esto cancelará el trabajo de impresión.',

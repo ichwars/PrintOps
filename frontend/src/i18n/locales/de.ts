@@ -3094,7 +3094,7 @@ export default {
     confirm: {
       deleteTitle: 'Drucker löschen',
       deleteMessage: 'Möchten Sie "{{name}}" wirklich löschen? Alle Verbindungseinstellungen werden entfernt.',
-      deleteArchivesNote: 'Der gesamte Druckverlauf für diesen Drucker wird dauerhaft gelöscht.',
+      deleteArchivesNote: 'Die Archive dieses Druckers und ihre Dateien werden dauerhaft gelöscht. Statistiken abgeschlossener Drucke bleiben erhalten.',
       keepArchivesNote: 'Der Druckverlauf wird beibehalten, aber nicht mehr mit diesem Drucker verknüpft.',
       stopTitle: 'Druck stoppen',
       stopMessage: 'Möchten Sie den aktuellen Druck auf "{{name}}" wirklich stoppen? Der Druckauftrag wird abgebrochen.',

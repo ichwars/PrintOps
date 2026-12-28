@@ -3057,7 +3057,7 @@ export default {
     confirm: {
       deleteTitle: 'Excluir Impressora',
       deleteMessage: 'Tem certeza de que deseja excluir "{{name}}"? Isso removerá todas as configurações de conexão.',
-      deleteArchivesNote: 'Todo o histórico de impressão desta impressora será permanentemente excluído.',
+      deleteArchivesNote: 'Os arquivos desta impressora e seus ficheiros serão excluídos permanentemente. As estatísticas de impressões concluídas são mantidas.',
       keepArchivesNote: 'O histórico de impressão será mantido, mas não estará mais associado a esta impressora.',
       stopTitle: 'Parar Impressão',
       stopMessage: 'Tem certeza de que deseja parar a impressão atual em "{{name}}"? Isso cancelará o trabalho de impressão.',

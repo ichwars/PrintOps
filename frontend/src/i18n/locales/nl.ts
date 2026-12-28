@@ -3099,7 +3099,7 @@ export default {
     confirm: {
       deleteTitle: "Printer verwijderen",
       deleteMessage: "Weet je zeker dat je \"{{name}}\" wilt verwijderen? Hiermee worden alle verbindingsinstellingen verwijderd.",
-      deleteArchivesNote: "De volledige afdrukgeschiedenis van deze printer wordt permanent verwijderd.",
+      deleteArchivesNote: "De archieven van deze printer en hun bestanden worden permanent verwijderd. Statistieken van afgeronde afdrukken blijven behouden.",
       keepArchivesNote: "De afdrukgeschiedenis blijft bewaard, maar is niet langer aan deze printer gekoppeld.",
       stopTitle: "Afdruk stoppen",
       stopMessage: "Weet je zeker dat je de huidige afdruk op \"{{name}}\" wilt stoppen? Hiermee wordt de afdruktaak geannuleerd.",

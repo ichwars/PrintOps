@@ -3056,7 +3056,7 @@ export default {
     confirm: {
       deleteTitle: 'プリンターを削除',
       deleteMessage: '「{{name}}」を削除しますか？すべての接続設定が削除されます。',
-      deleteArchivesNote: 'このプリンターのすべての印刷履歴が完全に削除されます。',
+      deleteArchivesNote: 'このプリンターのアーカイブとそのファイルは完全に削除されます。完了した印刷の統計は保持されます。',
       keepArchivesNote: '印刷履歴は保持されますが、このプリンターとの関連は解除されます。',
       stopTitle: '印刷を停止',
       stopMessage: '「{{name}}」の現在の印刷を停止しますか？印刷ジョブがキャンセルされます。',

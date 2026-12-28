@@ -3057,7 +3057,7 @@ export default {
     confirm: {
       deleteTitle: 'Elimina Stampante',
       deleteMessage: 'Sei sicuro di eliminare "{{name}}"? Questo rimuoverà tutte le impostazioni di connessione.',
-      deleteArchivesNote: 'Tutta la cronologia di stampa sarà eliminata definitivamente.',
+      deleteArchivesNote: 'Gli archivi di questa stampante e i relativi file saranno eliminati definitivamente. Le statistiche delle stampe completate vengono conservate.',
       keepArchivesNote: 'La cronologia sarà mantenuta ma non più associata a questa stampante.',
       stopTitle: 'Ferma Stampa',
       stopMessage: 'Sei sicuro di fermare la stampa corrente su "{{name}}"? Questo annullerà il lavoro di stampa.',

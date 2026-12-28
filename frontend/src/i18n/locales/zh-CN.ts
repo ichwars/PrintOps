@@ -3057,7 +3057,7 @@ export default {
     confirm: {
       deleteTitle: '删除打印机',
       deleteMessage: '确定要删除"{{name}}"吗？这将移除所有连接设置。',
-      deleteArchivesNote: '此打印机的所有打印历史将被永久删除。',
+      deleteArchivesNote: '此打印机的归档及其文件将被永久删除。已完成打印的统计数据会保留。',
       keepArchivesNote: '打印历史将保留，但不再与此打印机关联。',
       stopTitle: '停止打印',
       stopMessage: '确定要停止"{{name}}"上的当前打印吗？这将取消打印任务。',

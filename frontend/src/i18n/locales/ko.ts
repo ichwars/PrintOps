@@ -3022,7 +3022,7 @@ export default {
     confirm: {
       deleteTitle: '프린터 삭제',
       deleteMessage: '"{{name}}"을(를) 삭제하시겠습니까? 모든 연결 설정이 제거됩니다.',
-      deleteArchivesNote: '이 프린터의 모든 인쇄 기록이 영구적으로 삭제됩니다.',
+      deleteArchivesNote: '이 프린터의 아카이브와 파일은 영구적으로 삭제됩니다. 완료된 인쇄의 통계는 유지됩니다.',
       keepArchivesNote: '인쇄 기록은 유지되지만 이 프린터와 연결이 해제됩니다.',
       stopTitle: '인쇄 정지',
       stopMessage: '"{{name}}"의 현재 인쇄를 정지하시겠습니까? 인쇄 작업이 취소됩니다.',

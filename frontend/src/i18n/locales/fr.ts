@@ -3057,7 +3057,7 @@ export default {
     confirm: {
       deleteTitle: 'Supprimer l\'imprimante',
       deleteMessage: 'Supprimer "{{name}}" ? Cela retirera tous les paramètres de connexion.',
-      deleteArchivesNote: 'Tout l\'historique sera définitivement supprimé.',
+      deleteArchivesNote: 'Les archives de cette imprimante et leurs fichiers seront définitivement supprimés. Les statistiques des impressions terminées sont conservées.',
       keepArchivesNote: 'L\'historique sera conservé mais plus associé à cette imprimante.',
       stopTitle: 'Arrêter l\'impression',
       stopMessage: 'Arrêter l\'impression sur "{{name}}" ?',
