@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Boxes, CircleX, PackageCheck, PackageSearch, Scale } from 'lucide-react';
 import { Link, useParams } from 'react-router';
@@ -13,6 +13,9 @@ import { OrderHeader, OrderStatus, orderActionClass, orderPageClass, orderPanelC
 import { dashboardStyles } from '../components/dashboardStyles';
 import { formatCount, formatGrams } from '../utils/calculationFormatting';
 import { snapshotPart } from '../utils/offerSnapshot';
+import { cryptoRandomUuid } from '../utils/random';
+
+type PendingCommand = { key: string; kind: 'issue' | 'reconcile'; allocationId: number; quantity: string };
 
 export function OrderDetailPage() {
   const { id } = useParams();
@@ -29,22 +32,46 @@ export function OrderDetailPage() {
   const [values, setValues] = useState<Record<number, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [demandOpen, setDemandOpen] = useState(false);
+  const pendingRef = useRef(false);
+  const retainedCommand = useRef<PendingCommand | null>(null);
+  const retainedCancelKey = useRef<{ orderId: number; key: string } | null>(null);
+  const [runningCommand, setRunningCommand] = useState<string | null>(null);
   const updateOrder = (updated: CustomerOrder) => {
     queryClient.setQueryData<OrderDetail>(orderKey, current => current && { ...current, ...updated });
     setError(null);
   };
   const command = async (kind: 'issue' | 'reconcile', allocationId: number) => {
-    if (!order || !values[allocationId]) return;
+    const quantity = values[allocationId];
+    if (!order || !quantity || pendingRef.current) return;
+    const retained = retainedCommand.current;
+    const pending: PendingCommand = retained && retained.kind === kind && retained.allocationId === allocationId && retained.quantity === quantity
+      ? retained
+      : { key: cryptoRandomUuid(), kind, allocationId, quantity };
+    retainedCommand.current = pending;
+    pendingRef.current = true;
+    setRunningCommand(`${kind}-${allocationId}`);
     try {
-      const key = `${kind}-${order.id}-${allocationId}-${Date.now()}`;
-      const updated = kind === 'issue' ? await ordersApi.issueSmallPart(order.id, allocationId, values[allocationId], key) : await ordersApi.reconcileFilament(order.id, allocationId, values[allocationId], key);
+      const updated = kind === 'issue' ? await ordersApi.issueSmallPart(order.id, allocationId, pending.quantity, pending.key) : await ordersApi.reconcileFilament(order.id, allocationId, pending.quantity, pending.key);
+      retainedCommand.current = null;
       updateOrder(updated);
       setValues((current) => ({ ...current, [allocationId]: '' }));
-    } catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); }
+    } catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); } finally {
+      pendingRef.current = false;
+      setRunningCommand(null);
+    }
   };
   const cancel = async () => {
-    if (!order || !window.confirm(text('cancelConfirm'))) return;
-    try { updateOrder(await ordersApi.cancel(order.id, `cancel-${order.id}-${Date.now()}`)); } catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); }
+    if (!order || pendingRef.current) return;
+    if (!window.confirm(text('cancelConfirm'))) return;
+    pendingRef.current = true;
+    setRunningCommand('cancel');
+    const retained = retainedCancelKey.current;
+    const key = retained && retained.orderId === order.id ? retained.key : cryptoRandomUuid();
+    retainedCancelKey.current = { orderId: order.id, key };
+    try { updateOrder(await ordersApi.cancel(order.id, key)); retainedCancelKey.current = null; } catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); } finally {
+      pendingRef.current = false;
+      setRunningCommand(null);
+    }
   };
   if (!order) return <div className={`${dashboardStyles.page} text-table-secondary`}>{detail.error?.message ?? text('loading')}</div>;
 
@@ -75,7 +102,7 @@ export function OrderDetailPage() {
           </Button>
         )}
         {order.status === 'active' && (
-          <Button type="button" variant="ghost" onClick={() => void cancel()} className="text-red-700! dark:text-red-300!">
+          <Button type="button" variant="ghost" disabled={runningCommand === 'cancel'} onClick={() => void cancel()} className="text-red-700! dark:text-red-300!">
             <CircleX aria-hidden="true" className="h-4 w-4" />{text('cancel')}
           </Button>
         )}
@@ -145,6 +172,7 @@ export function OrderDetailPage() {
                 {reservation.allocations.map((allocation) => {
                   const remaining = Number(allocation.allocated_quantity) - Number(allocation.consumed_quantity);
                   const ActionIcon = isFilament ? Scale : PackageCheck;
+                  const kind = isFilament ? 'reconcile' : 'issue';
                   return (
                     <div key={allocation.id} className="grid grid-cols-1 items-center gap-3 rounded-lg bg-bambu-dark p-3 lg:grid-cols-[minmax(0,1fr)_160px_130px_auto]">
                       <div className="text-sm text-white">{allocation.small_part_id ? text('material', { id: allocation.small_part_id }) : text('spool', { id: allocation.spool_id ?? allocation.external_spool_id })}</div>
@@ -152,7 +180,7 @@ export function OrderDetailPage() {
                       {isActive && (
                         <>
                           <NumberField aria-label={text('quantity')} min="0.001" step={isFilament ? '0.1' : '1'} value={values[allocation.id] ?? ''} onValueChange={(value) => setValues((current) => ({ ...current, [allocation.id]: value }))} placeholder={text('quantity')} />
-                          <Button type="button" size="sm" variant="secondary" disabled={!values[allocation.id]} onClick={() => void command(reservation.resource_kind === 'small_part' ? 'issue' : 'reconcile', allocation.id)}>
+                          <Button type="button" size="sm" variant="secondary" disabled={!values[allocation.id] || runningCommand === `${kind}-${allocation.id}`} onClick={() => void command(kind, allocation.id)}>
                             <ActionIcon aria-hidden="true" className="h-4 w-4" />{isFilament ? text('reconcile') : text('issue')}
                           </Button>
                         </>
