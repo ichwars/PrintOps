@@ -14,6 +14,7 @@ import pytest
 from pydantic import ValidationError
 
 from backend.app.schemas.settings import AppSettingsUpdate
+from backend.app.services import local_backup
 from backend.app.services.full_backup_files import (
     INCOMPLETE_BACKUP_MANIFEST,
     extract_backup_zip,
@@ -149,45 +150,55 @@ class TestCalculateNextRun:
             result = service._calculate_next_run("daily", "21:00")
         assert result == datetime(2026, 6, 15, 18, 0, 0, tzinfo=timezone.utc)
 
-    def test_no_tz_env_falls_back_to_utc(self, monkeypatch):
+    def test_no_tz_env_uses_the_operating_system_zone(self, monkeypatch):
+        """Without TZ the shared resolver supplies the zone, not UTC."""
+        from zoneinfo import ZoneInfo
+
         monkeypatch.delenv("TZ", raising=False)
+        monkeypatch.setattr(local_backup, "local_zone", lambda: ZoneInfo("Europe/Berlin"))
         service = LocalBackupService()
         now = datetime(2026, 6, 15, 10, 0, 0, tzinfo=timezone.utc)
         with patch("backend.app.services.local_backup.datetime") as mock_dt:
             mock_dt.now.return_value = now
             mock_dt.side_effect = lambda *a, **kw: datetime(*a, **kw)
             result = service._calculate_next_run("daily", "21:00")
-        # No TZ → behaves as UTC: 21:00 today is in the future of 10:00, so today
-        assert result == datetime(2026, 6, 15, 21, 0, 0, tzinfo=timezone.utc)
+        # 21:00 Berlin (CEST) is 19:00 UTC, so today's slot is still ahead.
+        assert result == datetime(2026, 6, 15, 19, 0, 0, tzinfo=timezone.utc)
 
-    def test_unrecognised_tz_falls_back_to_utc(self, monkeypatch):
+    def test_unrecognised_tz_uses_the_operating_system_zone(self, monkeypatch):
+        from zoneinfo import ZoneInfo
+
         monkeypatch.setenv("TZ", "Not/A_Real_Zone")
+        monkeypatch.setattr(local_backup, "local_zone", lambda: ZoneInfo("Europe/Istanbul"))
         service = LocalBackupService()
         now = datetime(2026, 6, 15, 10, 0, 0, tzinfo=timezone.utc)
         with patch("backend.app.services.local_backup.datetime") as mock_dt:
             mock_dt.now.return_value = now
             mock_dt.side_effect = lambda *a, **kw: datetime(*a, **kw)
             result = service._calculate_next_run("daily", "21:00")
-        assert result == datetime(2026, 6, 15, 21, 0, 0, tzinfo=timezone.utc)
+        assert result == datetime(2026, 6, 15, 18, 0, 0, tzinfo=timezone.utc)
 
-    def test_zoneinfo_completely_unavailable_falls_back_to_stdlib_utc(self, monkeypatch):
+    def test_zoneinfo_unavailable_still_schedules_in_the_system_zone(self, monkeypatch):
         """Windows installer ships an embedded Python without the IANA tz DB
-        (no system tzdata, no ``tzdata`` PyPI package). Even ``ZoneInfo("UTC")``
-        raises ``ZoneInfoNotFoundError`` then, and /api/local-backup/status
-        500s. The fallback must catch that and return ``datetime.timezone.utc``
-        so scheduling still works without the DB.
+        (no system tzdata, no ``tzdata`` PyPI package). Scheduling must not need
+        it: the operating system's own zone answers the offsets, and the status
+        route still gets a display string instead of a 500.
         """
         from zoneinfo import ZoneInfoNotFoundError
 
         from backend.app.services import local_backup as lb_module
-
-        monkeypatch.delenv("TZ", raising=False)
+        from backend.app.utils import local_time as lt
 
         def _always_missing(_key):
             raise ZoneInfoNotFoundError("no tz database on this platform")
 
-        monkeypatch.setattr(lb_module, "ZoneInfo", _always_missing)
-        assert lb_module._local_zone() is timezone.utc
+        monkeypatch.delenv("TZ", raising=False)
+        monkeypatch.setattr(lt, "ZoneInfo", _always_missing)
+
+        zone = lb_module._local_zone()
+
+        assert zone.utcoffset(datetime(2026, 6, 15, 12)) is not None
+        assert str(zone).startswith("local time (UTC")
 
     def test_dst_spring_forward_gap_does_not_crash(self, monkeypatch):
         """Europe/Berlin spring-forward 2026-03-29 jumps 02:00 → 03:00 local;

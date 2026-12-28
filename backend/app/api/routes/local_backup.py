@@ -36,9 +36,9 @@ async def get_status(
         "retention": settings["retention"],
         "path": settings["path"],
         "default_path": str(local_backup_service._resolve_backup_dir("")),
-        # IANA zone name the HH:MM picker is interpreted in (TZ env, UTC fallback).
-        # Frontend renders this next to the time field so users see the same
-        # zone the backend will use. #1602 follow-up.
+        # Zone the HH:MM picker is interpreted in: the TZ env var, else the
+        # operating system's own zone. Frontend renders this next to the time
+        # field so users see the same zone the backend uses. #1602 follow-up.
         "timezone": str(_local_zone()),
     }
 
