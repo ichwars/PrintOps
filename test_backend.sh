@@ -10,7 +10,16 @@ if [ ! -x "$test_python" ]; then
     fi
     test_python=$(command -v python3) || exit 1
 fi
-test_workers=${PRINTOPS_TEST_WORKERS:-4}
+test_workers=${PRINTOPS_TEST_WORKERS:-}
+if [ -z "$test_workers" ]; then
+    # One worker per core, but a worker can reach ~1 GB: allow 2 GB of host memory each.
+    test_workers=$(getconf _NPROCESSORS_ONLN 2>/dev/null) || test_workers=4
+    memory_gb=$(sysctl -n hw.memsize 2>/dev/null) && memory_gb=$((memory_gb / 1073741824)) ||
+        memory_gb=$(awk '/^MemTotal:/ { printf "%d", ($2 + 524288) / 1048576 }' /proc/meminfo 2>/dev/null)
+    memory_workers=$((${memory_gb:-8} / 2))
+    [ "$memory_workers" -ge 1 ] || memory_workers=1
+    [ "$test_workers" -le "$memory_workers" ] || test_workers=$memory_workers
+fi
 test_dir=$(mktemp -d) || exit 1
 trap 'rm -rf "$test_dir"' EXIT
 
@@ -34,7 +43,7 @@ if [ "${1:-}" = "--full" ]; then
 else
     set -- --ignore=tests/unit/services/test_bambu_ftp.py
 fi
-"$test_python" -m pytest tests/ --tb=short -n "$test_workers" "$@" || exit 1
+"$test_python" -m pytest tests/ --tb=short --timeout=60 --timeout-method=thread -n "$test_workers" "$@" || exit 1
 if [ "$#" -eq 0 ] && [ -n "$test_postgres_url" ]; then
-    TEST_POSTGRES_URL="$test_postgres_url" "$test_python" -m pytest tests/ --tb=short -n "$test_workers"
+    TEST_POSTGRES_URL="$test_postgres_url" "$test_python" -m pytest tests/ --tb=short --timeout=60 --timeout-method=thread -n "$test_workers"
 fi

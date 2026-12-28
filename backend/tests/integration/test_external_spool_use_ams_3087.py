@@ -36,6 +36,7 @@ from backend.app.models.print_queue import PrintQueueItem
 from backend.app.models.printer import Printer
 from backend.app.models.settings import Settings  # noqa: F401 - registers the table
 from backend.app.services.print_scheduler import PrintScheduler
+from backend.tests._fixtures.sqlite_schema import create_schema
 
 
 def discarding_spawn_patch(target="backend.app.services.print_scheduler.spawn_background_task"):
@@ -79,7 +80,7 @@ def _write_3mf_without_slice_info(path: Path) -> None:
 async def dispatch_case(tmp_path):
     engine = create_async_engine("sqlite+aiosqlite:///:memory:")
     async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+        await conn.run_sync(create_schema)
     session_maker = async_sessionmaker(engine, expire_on_commit=False)
     base_dir = tmp_path / "external-spool"
 

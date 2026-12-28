@@ -1050,7 +1050,7 @@ function ArchiveCard({
             </div>
           )}
           {(archive.cost != null || archive.energy_cost != null) && (
-            <div className="flex items-center gap-3 text-bambu-gray">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-bambu-gray" data-testid="archive-costs">
               {archive.cost != null && (
                 <div className="flex items-center gap-1.5" title={archive.status === 'printing' ? t('archives.card.costEstimate') : unfinishedArchiveStatus(archive.status) ? t('archives.card.costFullPrint') : undefined} data-testid="archive-cost">
                   <Coins className="w-3 h-3" />

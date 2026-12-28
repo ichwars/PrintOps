@@ -23,6 +23,7 @@ from backend.app.models.printer import Printer
 from backend.app.services.bambu_state import NozzleInfo, PrinterState
 from backend.app.services.print_scheduler import PrintScheduler, _ModelCandidate
 from backend.app.services.queue_model_candidates import known_nozzle_mismatch
+from backend.tests._fixtures.sqlite_schema import create_schema
 
 HOUR = 3600
 
@@ -31,7 +32,7 @@ async def _db(printers: dict[int, tuple[int, float]]):
     """X1Cs by id: (runtime_seconds, print_hours_offset)."""
     engine = create_async_engine("sqlite+aiosqlite:///:memory:", echo=False)
     async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+        await conn.run_sync(create_schema)
     session_maker = async_sessionmaker(engine, expire_on_commit=False)
     async with session_maker() as db:
         db.add_all(

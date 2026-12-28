@@ -537,9 +537,14 @@ describe('AuthContext', () => {
         // The failed attempt is retried after five minutes, not every five seconds.
         await waitFor(() => expect(scheduled(280_000, 300_000)).toBeDefined());
         const retry = scheduled(280_000, 300_000)!;
-        const clock = vi.spyOn(Date, 'now').mockReturnValue((now + 301) * 1000);
-        await act(async () => { retry(); });
-        clock.mockRestore();
+        // Offset from the current time: `now` goes stale when the first attempt is slow under load.
+        const later = Date.now() + 301_000;
+        const clock = vi.spyOn(Date, 'now').mockReturnValue(later);
+        try {
+            await act(async () => { retry(); });
+        } finally {
+            clock.mockRestore();
+        }
         expect(refresh).toHaveBeenCalledTimes(2);
         await waitFor(() => expect(getBrowserSessionExpiry()).toBe(now + day));
         expect(queryClient.getQueryData(['invoices'])).toEqual(['alice-invoice']);

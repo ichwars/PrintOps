@@ -20,6 +20,7 @@ from backend.app.models.printer import Printer
 from backend.app.services.archive_plate_metadata import refresh_archive_plate_metadata
 from backend.app.services.bambu_state import PrinterState
 from backend.app.services.print_scheduler import PrintScheduler
+from backend.tests._fixtures.sqlite_schema import create_schema
 
 
 @pytest.fixture
@@ -32,7 +33,7 @@ async def queue_factory(tmp_path):
         dbapi_connection.execute("PRAGMA foreign_keys=ON")
 
     async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+        await conn.run_sync(create_schema)
 
     session_maker = async_sessionmaker(engine, expire_on_commit=False)
     case_counter = 0
