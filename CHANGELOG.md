@@ -17,6 +17,10 @@ All notable changes to PrintOps will be documented in this file.
 
 - Pull request checks run in parallel and reuse the compiled FFmpeg stage, so they finish sooner and report fewer checks. The backend suite runs in the Docker image in four shards on pull requests; `main` additionally runs it in two shards on Python 3.11. `test_all.sh` now works on hosts without Docker: it reports the Docker tests as skipped and exits with 77. The security script also runs with the bash version shipped by macOS. Locally and in CI the test suite is locked to the machine it runs on: it can neither resolve external names nor open TCP connections to other hosts, and a hang fails a shard instead of blocking the whole run. Trivy no longer stores its database in the repository cache, which had filled it almost completely. [#773](https://github.com/ichwars/PrintOps/issues/773)
 
+### Filament and inventory
+
+- An AMS unit that the printer's report does not list at all keeps its spool assignments instead of losing them. An X2D reports its units absent after every power-on, once for an hour, and every slot of a missing unit read as an empty slot although no spool had moved. A unit that is reported with an empty slot is still unlinked after the grace period. A slot seen empty before a disconnect gets the full grace period again after the reconnect, and the "AMS n no longer attached" log line now names the existence bits and the number of reported units. [#734](https://github.com/ichwars/PrintOps/issues/734)
+
 ## [1.2.8.8] - 2026-12-28
 
 ### Cameras and print jobs
