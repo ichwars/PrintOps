@@ -75,7 +75,7 @@ class NotificationService(NotificationQueueEvents, NotificationQualityEvents, No
         self._http_client: httpx.AsyncClient | None = None
         self._template_cache: dict[str, NotificationTemplate] = {}
         self._digest_scheduler_task: asyncio.Task | None = None
-        self._last_digest_check: str = ""  # "HH:MM" to avoid duplicate checks
+        self._last_digest_check: datetime | None = None  # start of the last minute scan
 
     async def _get_client(self) -> httpx.AsyncClient:
         """Get or create HTTP client."""

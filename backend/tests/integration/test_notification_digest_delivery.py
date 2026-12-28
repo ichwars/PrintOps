@@ -3,7 +3,7 @@
 import logging
 from datetime import datetime, timedelta
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker
@@ -95,6 +95,51 @@ async def test_invalid_stored_digest_time_is_skipped_without_a_warning_per_pass(
 
     send_digest.assert_not_awaited()
     assert "Invalid daily digest time" not in caplog.text
+
+
+async def test_a_stalled_digest_check_catches_up_its_minute(
+    db_session, test_engine, notification_provider_factory, monkeypatch
+):
+    from backend.app.services import notification_digests as digest_module
+
+    provider = await notification_provider_factory(daily_digest_enabled=True, daily_digest_time="08:01")
+    service = NotificationService()
+    monkeypatch.setattr(database, "async_session", async_sessionmaker(test_engine, expire_on_commit=False))
+    clock = Mock()
+    clock.now.return_value = datetime(2026, 12, 28, 8, 0, 50)
+    monkeypatch.setattr(digest_module, "datetime", clock)
+    send = AsyncMock()
+    monkeypatch.setattr(service, "send_digest", send)
+
+    await service.check_and_send_digests()
+    assert send.await_count == 0
+
+    # A slow delivery pushed the next check past the whole 08:01 minute.
+    clock.now.return_value = datetime(2026, 12, 28, 8, 2, 20)
+    await service.check_and_send_digests()
+
+    assert [call.args[0] for call in send.await_args_list] == [provider.id]
+    await service.check_and_send_digests()
+    assert send.await_count == 1
+
+
+async def test_the_first_digest_check_takes_only_its_own_minute(
+    db_session, test_engine, notification_provider_factory, monkeypatch
+):
+    from backend.app.services import notification_digests as digest_module
+
+    await notification_provider_factory(daily_digest_enabled=True, daily_digest_time="08:00")
+    service = NotificationService()
+    monkeypatch.setattr(database, "async_session", async_sessionmaker(test_engine, expire_on_commit=False))
+    clock = Mock()
+    clock.now.return_value = datetime(2026, 12, 28, 8, 30)
+    monkeypatch.setattr(digest_module, "datetime", clock)
+    send = AsyncMock()
+    monkeypatch.setattr(service, "send_digest", send)
+
+    await service.check_and_send_digests()
+
+    assert send.await_count == 0
 
 
 async def test_template_editor_lists_all_defaults_and_previews_quality(async_client):

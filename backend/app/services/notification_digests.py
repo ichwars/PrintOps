@@ -10,16 +10,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.app.models.notification import NotificationDigestQueue, NotificationProvider
 from backend.app.services.notification_ha_action import is_homeassistant_action
 from backend.app.utils.clock_time import normalize_clock_time
+from backend.app.utils.minute_clock import minutes_since_last_check, seconds_to_next_minute
 
 logger = logging.getLogger(__name__)
 
 
-def _digest_due(stored_time: str | None, current_time: str) -> bool:
+def _digest_due(stored_time: str | None, minutes: list[str]) -> bool:
     """Compare the configured digest time in Python so stored 12-hour values work."""
     if not stored_time:
         return False
     try:
-        return normalize_clock_time(stored_time) == current_time
+        return normalize_clock_time(stored_time) in minutes
     except ValueError:
         logger.debug("Invalid daily digest time %r, skipping digest", stored_time)
         return False
@@ -153,18 +154,18 @@ class NotificationDigests:
                 logger.warning("Failed to send daily digest to %s: %s", provider.name, error)
 
     async def check_and_send_digests(self):
-        """Check all providers and send digests if it's their scheduled time."""
+        """Send every digest that came due since the last check."""
         from backend.app.core.database import async_session
 
-        current_time = datetime.now().strftime("%H:%M")
-
-        # Avoid duplicate checks within the same minute
-        if current_time == self._last_digest_check:
+        current = datetime.now()
+        minutes = [minute.strftime("%H:%M") for minute in minutes_since_last_check(self._last_digest_check, current)]
+        self._last_digest_check = current
+        if not minutes:
             return
-        self._last_digest_check = current_time
 
         async with async_session() as db:
-            # Digest times stored before validation (e.g. "8:00 PM") still count.
+            # Find the digests due in a minute this check covers. Compared in Python,
+            # so times stored before validation (e.g. "8:00 PM") still count.
             result = await db.execute(
                 select(NotificationProvider).where(
                     NotificationProvider.enabled.is_(True),
@@ -175,7 +176,7 @@ class NotificationDigests:
             providers = [
                 provider
                 for provider in result.scalars().all()
-                if isinstance(provider.daily_digest_time, str) and _digest_due(provider.daily_digest_time, current_time)
+                if isinstance(provider.daily_digest_time, str) and _digest_due(provider.daily_digest_time, minutes)
             ]
 
             for provider in providers:
@@ -205,5 +206,5 @@ class NotificationDigests:
             except Exception as e:
                 logger.error("Error in digest scheduler: %s", e)
 
-            # Wait until the next minute
-            await asyncio.sleep(60)
+            # Sleep to the next minute boundary; the check catches up any minute it missed.
+            await asyncio.sleep(seconds_to_next_minute(datetime.now()))
