@@ -219,6 +219,66 @@ def change_filament_wire_ids(tray_id: int, layout: TrayLayout | None = None) -> 
     return ams_id, slot_id, tray_id
 
 
+def _exist_bits_int(value: object) -> int | None:
+    """`tray_exist_bits` as an int, hex string or int (#4048)."""
+    try:
+        return value if isinstance(value, int) else int(value, 16)
+    except (TypeError, ValueError):
+        return None
+
+
+class AllZeroExistBitsHold:
+    """Tell a printer's shutdown report from the last spool coming out (#4048).
+
+    A printer shutting down sends one last report with ``tray_exist_bits`` 0 and
+    ``power_on_flag`` false; clearing every slot on it deleted the spool
+    assignments (#765), so ``apply_tray_exist_bits`` skips that pattern. But the
+    H2C, H3C and X1C send ``power_on_flag`` false in normal use too, so taking
+    the last spool out looked the same and the slot never emptied.
+
+    The difference is what follows: after a shutdown nothing, after a removal
+    the printer keeps reporting. So the all-zero report is held, and once a
+    report arrives ``CONFIRM_AFTER`` seconds later on the same connection it
+    counts as real. Bits set again, or a report with ``power_on_flag`` true,
+    end it; so does a disconnect.
+    """
+
+    CONFIRM_AFTER = 5.0
+
+    def __init__(self) -> None:
+        self._held_since: float | None = None
+        self.confirmed = False
+
+    def power_on_flag(self, tray_exist_bits, power_on_flag, now: float) -> bool:
+        """The ``power_on_flag`` to give ``apply_tray_exist_bits`` for this report."""
+        if tray_exist_bits is None or tray_exist_bits == "":
+            return power_on_flag
+        if power_on_flag or _exist_bits_int(tray_exist_bits) != 0:
+            self.reset()
+            return power_on_flag
+        if self.confirmed:
+            return True
+        if self._held_since is None:
+            self._held_since = now
+        return False
+
+    @property
+    def held(self) -> bool:
+        return self._held_since is not None
+
+    def due(self, now: float) -> bool:
+        """Has a report arrived long enough after a held all-zero one?"""
+        return not self.confirmed and self._held_since is not None and now - self._held_since >= self.CONFIRM_AFTER
+
+    def confirm(self) -> None:
+        self.confirmed = True
+        self._held_since = None
+
+    def reset(self) -> None:
+        self._held_since = None
+        self.confirmed = False
+
+
 def apply_tray_exist_bits(
     units: list,
     tray_exist_bits_str: str | int | None,
