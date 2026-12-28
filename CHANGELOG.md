@@ -16,6 +16,9 @@ All notable changes to PrintOps will be documented in this file.
 ### Filament and inventory
 
 - A forced colour match no longer counts a generic filament preset as a brand. A slot sliced with Generic PLA now takes the spool loaded in it even when that spool carries another brand's preset, instead of waiting for a Generic PLA spool; two Bambu variants such as PLA Basic and PLA Matte still do not match. [#744](https://github.com/ichwars/PrintOps/issues/744)
+### Interfaces and integrations
+
+- The MQTT relay and the MQTT smart-plug service wait for the broker's connect answer instead of a fixed second each, so a start with a fast broker no longer spends two seconds on them. Without an answer both still give up after about a second, as before. [#711](https://github.com/ichwars/PrintOps/issues/711)
 
 ### Development and CI
 
