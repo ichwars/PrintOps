@@ -13,6 +13,10 @@ All notable changes to PrintOps will be documented in this file.
 - Setting a nozzle temperature on a single-nozzle printer sends the plain `M104 S<temp>` its slicer profile sends. The H3C ignored `M104 T0 S<temp>`, so a temperature set from PrintOps did not take effect there. Two-nozzle printers keep the `T` form. [#752](https://github.com/ichwars/PrintOps/issues/752)
 - The cost row of an archive card wraps inside its cell instead of running over the neighbouring card. On a phone, where two cards share the width, a long currency and both amounts ran past the card edge. [#751](https://github.com/ichwars/PrintOps/issues/751)
 
+### Interfaces and integrations
+
+- The MQTT relay and the MQTT smart-plug service wait for the broker's connect answer instead of a fixed second each, so a start with a fast broker no longer spends two seconds on them. Without an answer both still give up after about a second, as before. [#711](https://github.com/ichwars/PrintOps/issues/711)
+
 ### Development and CI
 
 - Pull request checks run in parallel and reuse the compiled FFmpeg stage, so they finish sooner and report fewer checks. The backend suite runs in the Docker image in four shards on pull requests; `main` additionally runs it in two shards on Python 3.11. `test_all.sh` now works on hosts without Docker: it reports the Docker tests as skipped and exits with 77. The security script also runs with the bash version shipped by macOS. Locally and in CI the test suite is locked to the machine it runs on: it can neither resolve external names nor open TCP connections to other hosts, and a hang fails a shard instead of blocking the whole run. Trivy no longer stores its database in the repository cache, which had filled it almost completely. [#773](https://github.com/ichwars/PrintOps/issues/773)
