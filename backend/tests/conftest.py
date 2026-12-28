@@ -6,7 +6,6 @@ import json
 import logging
 import os
 import shutil
-import socket
 import tempfile
 from collections.abc import AsyncGenerator
 from pathlib import Path
@@ -14,6 +13,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from backend.tests._fixtures.offline import go_offline
 from backend.tests.postgres.suite_databases import configure_postgres_suite
 
 # IMPORTANT: Set environment variables BEFORE any app imports
@@ -24,20 +24,16 @@ os.environ["DEBUG"] = "false"
 # would dominate runtime — tests log in constantly). Must be set before the
 # app modules are imported so CryptContext picks it up at creation time.
 os.environ.setdefault("PASSWORD_HASH_ROUNDS", "1000")
-_real_getaddrinfo = socket.getaddrinfo
-
-
-def _getaddrinfo_without_mdns(host, *args, **kwargs):
-    """Fail fixture names like spoolman.local at once, not after an mDNS timeout or a hit on the LAN."""
-    name = host.decode() if isinstance(host, bytes) else host
-    if name and name.rstrip(".").lower().endswith(".local"):
-        raise socket.gaierror(socket.EAI_NONAME, "mDNS is disabled in tests")
-    return _real_getaddrinfo(host, *args, **kwargs)
-
-
-socket.getaddrinfo = _getaddrinfo_without_mdns
-
+# The app would keep matplotlib's font cache under the per-run DATA_DIR; rebuilding it takes seconds on macOS.
+# Shared by all xdist workers and persisted across runs.
+_mpl_cache = Path.home() / ".cache" / "printops-test-matplotlib"
+_mpl_cache.mkdir(parents=True, exist_ok=True)
+os.environ.setdefault("MPLCONFIGDIR", str(_mpl_cache))
 TEST_PG_URL = configure_postgres_suite()
+# The PostgreSQL suite brings its own database (loopback only per suite_databases);
+# keep the network untouched there and stay close to its production-like run.
+if TEST_PG_URL is None:
+    go_offline()
 _pg_data_dir = tempfile.TemporaryDirectory(prefix="printops_test_pg_") if TEST_PG_URL else None
 if _pg_data_dir is not None:
     os.environ["DATA_DIR"] = str(Path(_pg_data_dir.name) / "data")

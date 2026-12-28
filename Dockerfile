@@ -52,7 +52,8 @@ RUN set -eu; \
     install -Dm755 ffmpeg /ffmpeg-runtime/bin/ffmpeg; \
     install -Dm755 ffprobe /ffmpeg-runtime/bin/ffprobe; \
     install -d /ffmpeg-runtime/share/doc/ffmpeg; \
-    install -m644 COPYING.* LICENSE.md "../$archive" "../${archive}.asc" /ffmpeg-runtime/share/doc/ffmpeg/
+    install -m644 COPYING.* LICENSE.md "../$archive" "../${archive}.asc" /ffmpeg-runtime/share/doc/ffmpeg/; \
+    cd ..; rm -rf "ffmpeg-${FFMPEG_VERSION}"
 
 # Production image. CI names this stage in no-cache-filters so that
 # apt-get upgrade never comes from a stale layer.

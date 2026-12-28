@@ -13,7 +13,7 @@ All notable changes to PrintOps will be documented in this file.
 
 ### Development and CI
 
-- Pull request checks run in parallel and reuse Docker layers, so they finish sooner and report fewer checks. The backend suite runs in the Docker image on pull requests; `main` additionally runs it on Python 3.11. `test_all.sh` now works on hosts without Docker: it reports the Docker tests as skipped and exits with 77. The security script also runs with the bash version shipped by macOS.
+- Pull request checks run in parallel and reuse the compiled FFmpeg stage, so they finish sooner and report fewer checks. The backend suite runs in the Docker image in four shards on pull requests; `main` additionally runs it in two shards on Python 3.11. `test_all.sh` now works on hosts without Docker: it reports the Docker tests as skipped and exits with 77. The security script also runs with the bash version shipped by macOS. Locally and in CI the test suite is locked to the machine it runs on: it can neither resolve external names nor open TCP connections to other hosts, and a hang fails a shard instead of blocking the whole run. Trivy no longer stores its database in the repository cache, which had filled it almost completely. [#773](https://github.com/ichwars/PrintOps/issues/773)
 
 ## [1.2.8.8] - 2026-12-28
 

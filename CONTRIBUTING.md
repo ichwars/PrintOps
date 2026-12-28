@@ -420,8 +420,9 @@ Pull requests trigger automated CI checks via GitHub Actions (`.github/workflows
 
 - **Backend Lint**: Ruff, BasedPyright, tool tests, size budget and dependency boundaries (Python 3.13)
 - **Backend tests**: pull requests run the whole suite in the Docker test image
-  (Python 3.13). Pushes to `main` and manual runs additionally run it on the
-  runner with Python 3.11, the oldest supported version
+  (Python 3.13) in four shards. Pushes to `main` and manual runs additionally
+  run it in two shards on the runner with Python 3.11, the oldest supported
+  version
 - **PostgreSQL** migration compatibility and the Windows PDF runtime check
 - **Frontend**: ESLint and type check, Vitest in three shards with coverage
   thresholds enforced on the merged report, production build
@@ -429,10 +430,15 @@ Pull requests trigger automated CI checks via GitHub Actions (`.github/workflows
 - **Security**: dependency audits, Bandit, Gitleaks, Trivy and CodeQL
 
 Jobs start independently. `PrintOps PR Validation` fails when a job it expects
-did not succeed. Shard counts are set by each job's `matrix.shard` list. The
-Docker layer caches are written on `main` only; the final production stage is
-always rebuilt so that Debian security updates are current. A new commit cancels
-the older runs of its pull request, but never runs on `main`.
+did not succeed. Shard counts are set by each job's `matrix.shard` list. A new
+commit cancels the older runs of its pull request, but never runs on `main`.
+
+Docker layer caches are written on `main` only. For the production image only
+the FFmpeg stage is cached; the final stage is always rebuilt so that Debian
+security updates are current. A pull request that changes the FFmpeg stage (or
+its base image updates) compiles FFmpeg in both `Docker Build` and the Trivy job.
+The Trivy action's database cache is off: at about 1 GB per branch and day it
+evicted the other caches.
 
 Run the editorial docs check locally before pushing docs-only changes. For
 changes to the app, run `./test_all.sh` before pushing. For CI-only changes,

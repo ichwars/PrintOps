@@ -108,6 +108,9 @@ jobs:
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
+        with:
+          # Removing the builder takes 20 s and the runner is discarded anyway.
+          cleanup: false
 
       # Reads the FFmpeg stage ci.yml stores on main. The final stage is rebuilt so the
       # scan sees today's Debian updates.
@@ -138,6 +141,10 @@ jobs:
           ignore-unfixed: true
           trivyignores: '.trivyignore.yaml'
           version: 'v0.74.0'
+          # The action stores about 1 GB per ref and day, which pushed the
+          # repository past its 10 GB limit and evicted the build caches. The
+          # databases are downloaded fresh even after a restore.
+          cache: 'false'
 
       - name: Upload Trivy results to GitHub Security
         uses: github/codeql-action/upload-sarif@v4
@@ -151,6 +158,8 @@ jobs:
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
         with:
           scan-type: 'config'
+          skip-setup-trivy: true
+          cache: 'false'
           scan-ref: '.'
           format: 'sarif'
           output: 'trivy-config-results.sarif'
