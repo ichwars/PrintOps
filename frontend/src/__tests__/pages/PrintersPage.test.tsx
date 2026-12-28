@@ -11,6 +11,24 @@ import { http, HttpResponse } from 'msw';
 import { server } from '../mocks/server';
 import { batchesSettled } from '../../api/batch';
 
+const permissions = vi.hoisted(() => ({ canDeleteAll: true }));
+
+vi.mock('../../contexts/AuthContext', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../contexts/AuthContext')>();
+  return {
+    ...actual,
+    useAuth: () => {
+      const auth = actual.useAuth();
+      return {
+        ...auth,
+        hasPermission: (permission: Parameters<typeof auth.hasPermission>[0]) => (
+          permission === 'archives:delete_all' ? permissions.canDeleteAll : auth.hasPermission(permission)
+        ),
+      };
+    },
+  };
+});
+
 const mockPrinters = [
   {
     id: 1,
@@ -1532,6 +1550,55 @@ describe('PrintersPage', () => {
     });
   });
 
+
+  describe('printer delete archives option', () => {
+    const deleteRequests: (string | null)[] = [];
+
+    beforeEach(() => {
+      deleteRequests.length = 0;
+      server.use(
+        http.delete('/api/v1/printers/:id', ({ request }) => {
+          deleteRequests.push(new URL(request.url).searchParams.get('delete_archives'));
+          return HttpResponse.json({ status: 'deleted', archives_deleted: false });
+        })
+      );
+    });
+
+    const openDeleteDialog = async () => {
+      fireEvent.click((await screen.findAllByTitle('Actions'))[0]);
+      fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+      return screen.findByText('Delete Printer');
+    };
+
+    it('keeps the archives and disables the option without archives:delete_all', async () => {
+      permissions.canDeleteAll = false;
+      render(<PrintersPage />);
+      await screen.findByText('X1 Carbon');
+
+      await openDeleteDialog();
+      const checkbox = screen.getByRole('checkbox', { name: /Delete print archives/ });
+      expect(checkbox).not.toBeChecked();
+      expect(checkbox).toBeDisabled();
+      expect(screen.getByText(/Print history will be kept/)).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+      await waitFor(() => expect(deleteRequests).toEqual(['false']));
+    });
+
+    it('deletes the archives with archives:delete_all', async () => {
+      permissions.canDeleteAll = true;
+      render(<PrintersPage />);
+      await screen.findByText('X1 Carbon');
+
+      await openDeleteDialog();
+      const checkbox = screen.getByRole('checkbox', { name: /Delete print archives/ });
+      expect(checkbox).toBeChecked();
+      expect(checkbox).toBeEnabled();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+      await waitFor(() => expect(deleteRequests).toEqual(['true']));
+    });
+  });
 });
 
 /**
@@ -1858,4 +1925,5 @@ describe('PrintersPage Phase 14 — Local-Branch BL-detection symmetry', () => {
     );
     expect(definedUnassign.length).toBe(0);
   });
+
 });
