@@ -137,3 +137,15 @@ def test_the_vp_follows_the_clients_decision(confirmed, kept):
 
     slot = bridge._latest_print_state["ams"]["ams"][0]["tray"][0]
     assert (slot.get("tray_type") == "ABS") is kept
+
+
+def test_a_reinsertion_in_a_bits_only_report_cancels_it(client, clock):
+    """A partial update without its inner ams list still says a spool came back (#4048)."""
+    _report(client, LOADED)
+    _report(client, NONE_LEFT)
+    clock[0] += 1
+    _report(client, {"tray_exist_bits": "2", "power_on_flag": False})
+    clock[0] += AllZeroExistBitsHold.CONFIRM_AFTER
+    _report(client)
+
+    assert _slot(client)["tray_type"] == "ABS"

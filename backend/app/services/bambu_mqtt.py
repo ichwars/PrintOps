@@ -1529,6 +1529,12 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
             # We've already processed the status fields above, so just return if no ams list
             if ams_list is None:
                 logger.debug("[%s] AMS partial update (no tray data)", self.serial_number)
+                # A bits-only report can still say a spool came back: it has to
+                # end a held all-zero report before the early return, or the
+                # synthetic clear would erase the spool just inserted (#4048).
+                self.exist_bits_hold.power_on_flag(
+                    ams_data.get("tray_exist_bits"), ams_data.get("power_on_flag", True), time.monotonic()
+                )
                 return
         elif isinstance(ams_data, list):
             ams_list = ams_data
