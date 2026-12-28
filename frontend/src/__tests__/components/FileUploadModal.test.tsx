@@ -75,6 +75,31 @@ describe('FileUploadModal', () => {
     });
   });
 
+  it('uses the explicit PrusaLink beta upload only for eligible G-code files in a mixed selection', async () => {
+    const uploads: Array<string | null> = [];
+    server.use(http.post('/api/v1/library/files', ({ request }) => {
+      uploads.push(new URL(request.url).searchParams.get('beta_raw_gcode'));
+      return HttpResponse.json({ id: uploads.length });
+    }));
+    const user = userEvent.setup();
+    render(<FileUploadModal {...defaultProps} allowBetaRawGcode allowBetaBgcode />);
+    await user.upload(document.querySelector('input[type="file"]') as HTMLInputElement, [
+      new File(['binary'], 'part.BGCODE'),
+      new File(['model'], 'model.gcode.3mf'),
+    ]);
+    await user.click(screen.getByRole('checkbox', { name: /Store raw G-code for the printer beta/i }));
+    await user.click(screen.getByRole('button', { name: 'Upload (2)' }));
+    await waitFor(() => expect(defaultProps.onUploadComplete).toHaveBeenCalledTimes(1));
+    expect(uploads).toEqual(['true', null]);
+  });
+
+  it('offers no explicit binary upload when only other printer betas are enabled', async () => {
+    const user = userEvent.setup();
+    render(<FileUploadModal {...defaultProps} allowBetaRawGcode />);
+    await user.upload(document.querySelector('input[type="file"]') as HTMLInputElement, new File(['binary'], 'part.bgcode'));
+    expect(screen.queryByRole('checkbox', { name: /Store raw G-code for the printer beta/i })).toBeNull();
+  });
+
   describe('file selection', () => {
     it('shows added file in the list', async () => {
       const user = userEvent.setup();

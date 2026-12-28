@@ -83,6 +83,7 @@ import type { Archive, PrintLogEntry, ProjectListItem } from '../api/client';
 import { Card, CardContent } from '../components/Card';
 import { Button } from '../components/Button';
 import { ArchiveReprintModal } from '../components/ReprintModal';
+import { isBgcodeFilename } from '../utils/file';
 import { UploadModal } from '../components/UploadModal';
 import { PurgeArchivesModal } from '../components/PurgeArchivesModal';
 import { ConfirmModal } from '../components/ConfirmModal';
@@ -112,16 +113,13 @@ type TFunction = (key: string, options?: Record<string, unknown>) => string;
 
 /**
  * Check if an archive represents a sliced/printable file.
- * Uses filename (.gcode, .gcode.3mf) as primary check, then falls back to
+ * Uses filename (.gcode, .bgcode, .gcode.3mf) as primary check, then falls back to
  * metadata — a .3mf with total_layers or print_time is sliced (contains gcode),
  * while a raw source .3mf (CAD export) has neither.
  */
 function isSlicedFile(archive: { filename?: string | null; total_layers?: number | null; print_time_seconds?: number | null }): boolean {
-  const filename = archive.filename;
-  if (filename) {
-    const lower = filename.toLowerCase();
-    if (lower.endsWith('.gcode') || lower.includes('.gcode.')) return true;
-  }
+  const filename = archive.filename?.toLowerCase() ?? '';
+  if (filename.endsWith('.gcode') || isBgcodeFilename(filename) || filename.includes('.gcode.')) return true;
   // .3mf can be either sliced or source — check for gcode metadata
   if (archive.total_layers || archive.print_time_seconds) return true;
   return false;
@@ -417,6 +415,7 @@ function ArchiveCard({
     setContextMenu({ x: e.clientX, y: e.clientY });
   };
 
+  const isBgcode = isBgcodeFilename(archive.filename);
   const isGcodeFile = isSlicedFile(archive);
   const canSliceArchive = !useSlicerApi || canModify('archives', 'reprint', archive.created_by_id);
 
@@ -435,7 +434,7 @@ function ArchiveCard({
               ? t('archives.permission.noReprint')
               : undefined,
       },
-      {
+      ...(!isBgcode ? [{
         label: t('archives.menu.openInBambuStudio'),
         icon: <ExternalLink className="w-4 h-4" />,
         onClick: () => {
@@ -444,7 +443,7 @@ function ArchiveCard({
         },
         disabled: !archive.file_path,
         title: !archive.file_path ? t('archives.card.noFileForReprint') : undefined,
-      },
+      }] : []),
     ] : [
       {
         label: t('archives.menu.slice'),
@@ -482,11 +481,11 @@ function ArchiveCard({
       disabled: !archive.external_url && !archive.makerworld_url,
     },
     { label: '', divider: true, onClick: () => {} },
-    {
+    ...(!isBgcode ? [{
       label: t('archives.menu.preview3d'),
       icon: <Box className="w-4 h-4" />,
       onClick: () => { openGcodeViewer(); },
-    },
+    }] : []),
     {
       label: t('archives.menu.viewTimelapse'),
       icon: <Film className="w-4 h-4" />,
@@ -575,7 +574,7 @@ function ArchiveCard({
       label: t('archives.menu.download'),
       icon: <Download className="w-4 h-4" />,
       onClick: () => {
-        api.downloadArchive(archive.id, `${archive.print_name || archive.filename}.3mf`).catch((err) => {
+        api.downloadArchive(archive.id, isBgcode ? archive.filename : `${archive.print_name || archive.filename}.3mf`).catch((err) => {
           console.error('Archive download failed:', err);
         });
       },
@@ -894,7 +893,7 @@ function ArchiveCard({
           </button>
         )}
         {/* 3D preview badge */}
-        <button
+        {!isBgcode && <button
           className="absolute bottom-2 right-2 p-1.5 rounded bg-black/60 hover:bg-black/80 transition-colors"
           onClick={(e) => {
             e.stopPropagation();
@@ -903,7 +902,7 @@ function ArchiveCard({
           title={t('archives.card.preview3d')}
         >
           <Layers className="w-4 h-4 text-white" />
-        </button>
+        </button>}
         <ArchiveVideosButton count={videoCount} onOpen={openArchiveVideos} />
         {/* Photos badge */}
         {archive.photos && archive.photos.length > 0 && (
@@ -1161,7 +1160,7 @@ function ArchiveCard({
                 <Printer className="w-3 h-3 flex-shrink-0" />
                 <span className="hidden xl:inline truncate">{t('common.print')}</span>
               </Button>
-              <Button
+              {!isBgcode && <Button
                 variant="secondary"
                 size="sm"
                 className="min-w-0 p-1 sm:p-1.5"
@@ -1172,7 +1171,7 @@ function ArchiveCard({
                 title={t('archives.card.openInBambuStudio')}
               >
                 <ExternalLink className="w-3 h-3 sm:w-4 sm:h-4" />
-              </Button>
+              </Button>}
             </>
           ) : (
             <Button
@@ -1226,7 +1225,7 @@ function ArchiveCard({
             size="sm"
             className="min-w-0 p-1 sm:p-1.5"
             onClick={() => {
-              api.downloadArchive(archive.id, `${archive.print_name || archive.filename}.3mf`).catch((err) => {
+              api.downloadArchive(archive.id, isBgcode ? archive.filename : `${archive.print_name || archive.filename}.3mf`).catch((err) => {
                 console.error('Archive download failed:', err);
               });
             }}
@@ -1778,6 +1777,7 @@ function ArchiveListRow({
     setContextMenu({ x: e.clientX, y: e.clientY });
   };
 
+  const isBgcode = isBgcodeFilename(archive.filename);
   const isGcodeFile = isSlicedFile(archive);
   const canSliceArchive = !useSlicerApi || canModify('archives', 'reprint', archive.created_by_id);
 
@@ -1796,7 +1796,7 @@ function ArchiveListRow({
               ? t('archives.permission.noReprint')
               : undefined,
       },
-      {
+      ...(!isBgcode ? [{
         label: t('archives.menu.openInBambuStudio'),
         icon: <ExternalLink className="w-4 h-4" />,
         onClick: () => {
@@ -1805,7 +1805,7 @@ function ArchiveListRow({
         },
         disabled: !archive.file_path,
         title: !archive.file_path ? t('archives.card.noFileForReprint') : undefined,
-      },
+      }] : []),
     ] : [
       {
         label: t('archives.menu.slice'),
@@ -1843,11 +1843,11 @@ function ArchiveListRow({
       disabled: !archive.external_url && !archive.makerworld_url,
     },
     { label: '', divider: true, onClick: () => {} },
-    {
+    ...(!isBgcode ? [{
       label: t('archives.menu.preview3d'),
       icon: <Box className="w-4 h-4" />,
       onClick: () => { openGcodeViewer(); },
-    },
+    }] : []),
     {
       label: t('archives.menu.viewTimelapse'),
       icon: <Film className="w-4 h-4" />,
@@ -1936,7 +1936,7 @@ function ArchiveListRow({
       label: t('archives.menu.download'),
       icon: <Download className="w-4 h-4" />,
       onClick: () => {
-        api.downloadArchive(archive.id, `${archive.print_name || archive.filename}.3mf`).catch((err) => {
+        api.downloadArchive(archive.id, isBgcode ? archive.filename : `${archive.print_name || archive.filename}.3mf`).catch((err) => {
           console.error('Archive download failed:', err);
         });
       },
@@ -2197,7 +2197,7 @@ function ArchiveListRow({
               <Play className="w-4 h-4" />
             </Button>
           )}
-          <Button
+          {!isBgcode && <Button
             variant="ghost"
             size="sm"
             onClick={() => {
@@ -2207,7 +2207,7 @@ function ArchiveListRow({
             title={t('archives.card.openInBambuStudio')}
           >
             <ExternalLink className="w-4 h-4" />
-          </Button>
+          </Button>}
           {(archive.external_url || archive.makerworld_url) && (
             <Button
               variant="ghost"
@@ -2222,7 +2222,7 @@ function ArchiveListRow({
             variant="ghost"
             size="sm"
             onClick={() => {
-              api.downloadArchive(archive.id, `${archive.print_name || archive.filename}.3mf`).catch((err) => {
+              api.downloadArchive(archive.id, isBgcode ? archive.filename : `${archive.print_name || archive.filename}.3mf`).catch((err) => {
                 console.error('Archive download failed:', err);
               });
             }}

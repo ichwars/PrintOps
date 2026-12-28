@@ -670,10 +670,16 @@ async def test_provider_columns_upgrade_the_original_sqlite_schema():
             await conn.exec_driver_sql("INSERT INTO provider_dispatch_attempts VALUES (1)")
 
             await migrate_printer_provider_columns(conn, _safe_execute)
+            await conn.exec_driver_sql("UPDATE printer_previews SET approved_dispatch_profile_sha256 = 'legacy'")
             await migrate_printer_provider_columns(conn, _safe_execute)
 
             assert (await conn.exec_driver_sql("SELECT id, provider FROM printers")).one() == (1, "bambu")
             assert (await conn.exec_driver_sql("SELECT id, printer_id FROM printer_previews")).one() == (1, None)
+            assert (
+                await conn.exec_driver_sql(
+                    "SELECT approved_dispatch_profile_sha256, approved_bgcode_profile_sha256 FROM printer_previews"
+                )
+            ).one() == ("legacy", None)
             assert (
                 await conn.exec_driver_sql("SELECT remote_file_alias, approval_revoked FROM provider_dispatch_attempts")
             ).one() == (None, 0)

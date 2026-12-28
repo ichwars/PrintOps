@@ -1335,7 +1335,12 @@ async def _restore_full_backup(file: UploadFile):
                         [{"key": key} for key in BETA_SETTING_KEYS.values()],
                     )
                 if await conn.run_sync(lambda sync: inspect(sync).has_table("printer_previews")):
-                    await conn.execute(text("UPDATE printer_previews SET approved_dispatch_profile_sha256 = NULL"))
+                    await conn.execute(
+                        text(
+                            "UPDATE printer_previews SET approved_dispatch_profile_sha256 = NULL, "
+                            "approved_bgcode_profile_sha256 = NULL"
+                        )
+                    )
                 if await conn.run_sync(lambda sync: inspect(sync).has_table("provider_dispatch_attempts")):
                     # Restored addresses require a fresh profile approval, so every
                     # attempt is flagged revoked. Revocation is what keeps the two

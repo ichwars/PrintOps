@@ -28,6 +28,11 @@ export default {
     profileUnapproved: "Für Druckstarts gesperrt",
     approveProfilePrompt: "Druckstarts und Auftragssteuerung mit dem gespeicherten Profil „{{name}}“ erlauben?",
     revokeProfilePrompt: "Neue Druckstarts und Steuerbefehle mit „{{name}}“ sperren? Bereits gestartete und ungeklärte Aufträge werden weiter abgeglichen.",
+    approveBgcodeProfile: ".bgcode freigeben",
+    revokeBgcodeProfile: ".bgcode-Freigabe widerrufen",
+    bgcodeReleasePending: "Noch nicht für echte Geräte freigegeben",
+    approveBgcodePrompt: ".bgcode-Druckstarts mit dem gespeicherten Profil „{{name}}“ erlauben?",
+    revokeBgcodePrompt: "Neue .bgcode-Starts und das Fortsetzen mit „{{name}}“ sperren? Bereits gesendete Aufträge werden weiter abgeglichen.",
   },
   prusalinkPreview: {
     enable: "PrusaLink-Beta aktivieren",

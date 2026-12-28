@@ -2304,7 +2304,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
 
             file_path = settings.base_dir / archive.file_path
             filename = archive.filename
-            if filename.lower().endswith(".gcode") or file_path.suffix.lower() == ".gcode":
+            if filename.lower().endswith((".gcode", ".bgcode")) or file_path.suffix.lower() in {".gcode", ".bgcode"}:
                 await self._fail_dispatch(db, item, "Raw G-code cannot use Bambu dispatch.")
                 return
 
@@ -2320,7 +2320,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
             lib_path = Path(library_file.file_path)
             file_path = lib_path if lib_path.is_absolute() else settings.base_dir / library_file.file_path
             filename = library_file.filename
-            if filename.lower().endswith(".gcode") or file_path.suffix.lower() == ".gcode":
+            if filename.lower().endswith((".gcode", ".bgcode")) or file_path.suffix.lower() in {".gcode", ".bgcode"}:
                 await self._fail_dispatch(db, item, "Raw G-code cannot use Bambu dispatch.")
                 return
 

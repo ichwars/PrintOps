@@ -14,7 +14,8 @@ from backend.app.models.print_queue import PrintQueueItem
 from backend.app.models.printer import PrinterIdentity
 from backend.app.models.printer_preview import PrinterPreview
 from backend.app.models.provider_dispatch import ACTIVE_DISPATCH_PHASES, DispatchPhase, ProviderDispatchAttempt
-from backend.app.services.printer_providers.beta import BETA_SETTING_KEYS
+from backend.app.services.printer_providers.beta import BETA_SETTING_KEYS, raw_gcode_format_allowed
+from backend.app.services.queue_source_metadata import RAW_GCODE_METADATA_KEYS
 from backend.app.services.raw_gcode_compatibility import parse_stored_profile
 
 
@@ -77,19 +78,22 @@ def matches_reconciliation_profile(preview: PrinterPreview, attempt: ProviderDis
     """
     if preview.provider != attempt.provider:
         return False
-    if not (attempt.approval_revoked or preview.approved_dispatch_profile_sha256 == attempt.profile_sha256):
+    if not (attempt.approval_revoked or preview.approved_profile_for(attempt.file_type) == attempt.profile_sha256):
         return False
     profile = parse_stored_profile(preview.raw_gcode_profile, printer_id=preview.printer_id)
     return profile is not None and profile.sha256 == attempt.profile_sha256
 
 
-async def revoke_profile_attempts(db: AsyncSession, preview: PrinterPreview, profile_sha256: str) -> None:
+async def revoke_profile_attempts(
+    db: AsyncSession, preview: PrinterPreview, profile_sha256: str, *, file_type: str
+) -> None:
     await db.execute(
         update(ProviderDispatchAttempt)
         .where(
             ProviderDispatchAttempt.printer_id == preview.printer_id,
             ProviderDispatchAttempt.provider == preview.provider,
             ProviderDispatchAttempt.profile_sha256 == profile_sha256,
+            ProviderDispatchAttempt.is_bgcode == (file_type == "bgcode"),
             ProviderDispatchAttempt.phase.in_(ACTIVE_DISPATCH_PHASES),
         )
         .values(approval_revoked=True)
@@ -123,12 +127,14 @@ async def reserve_attempt(
         return None
     archive = await db.get(PrintArchive, archive_id, populate_existing=True)
     binding = item.raw_gcode_binding
+    file_type = binding.get("file_type", "gcode")
     if (
         binding["printer_id"] != printer_id
         or archive is None
         or archive.deleted_at is not None
         or archive.content_hash != binding["source_sha256"]
-        or "raw_gcode" not in (archive.extra_data or {})
+        or not raw_gcode_format_allowed(provider, file_type)
+        or RAW_GCODE_METADATA_KEYS[file_type] not in (archive.extra_data or {})
         or (item.archive_id is not None and item.archive_id != archive.id)
         or (
             item.archive_id is None
@@ -153,7 +159,7 @@ async def reserve_attempt(
             provider=provider,
             profile_sha256=binding["profile_sha256"],
             source_sha256=binding["source_sha256"],
-            remote_path=f"printops-{attempt_id}.gcode",
+            remote_path=f"printops-{attempt_id}.{file_type}",
             phase=DispatchPhase.RESERVED,
             reserved_at=_now(),
         )

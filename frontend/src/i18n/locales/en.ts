@@ -28,6 +28,11 @@ export default {
     profileUnapproved: "Blocked for print starts",
     approveProfilePrompt: "Allow print starts and job controls with the saved profile “{{name}}”?",
     revokeProfilePrompt: "Block new print starts and controls with “{{name}}”? Started and unresolved jobs will continue to be reconciled.",
+    approveBgcodeProfile: "Approve .bgcode",
+    revokeBgcodeProfile: "Revoke .bgcode approval",
+    bgcodeReleasePending: "Device release pending",
+    approveBgcodePrompt: "Allow .bgcode print starts with the saved profile “{{name}}”?",
+    revokeBgcodePrompt: "Block new .bgcode starts and resuming jobs with “{{name}}”? Jobs already sent will continue to be reconciled.",
   },
   prusalinkPreview: {
     enable: "Enable PrusaLink beta",

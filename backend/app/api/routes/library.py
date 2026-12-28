@@ -99,9 +99,8 @@ from backend.app.services.library_queue_references import (
     release_queue_references,
 )
 from backend.app.services.plate_thumbnail import inject_plate_thumbnails_if_missing
-from backend.app.services.printer_providers.beta import enabled_beta_providers
 from backend.app.services.queue_announcements import announce_queue_jobs_added
-from backend.app.services.raw_gcode_upload import store_beta_gcode
+from backend.app.services.raw_gcode_upload import require_beta_gcode_upload, store_beta_gcode
 from backend.app.services.slice_formats import (
     is_server_sliceable_filename,
     unsliceable_detail,
@@ -269,6 +268,8 @@ def validate_print_file_upload(filename: str, content: bytes) -> None:
     image) uploads.
     """
     lower_filename = filename.lower()
+    if lower_filename.endswith(".bgcode"):
+        raise HTTPException(400, "Use the explicit beta upload to store binary G-code.")
     is_3mf_upload = lower_filename.endswith(".3mf")
     is_raw_gcode_upload = lower_filename.endswith(".gcode") and not lower_filename.endswith(".gcode.3mf")
 
@@ -1768,10 +1769,7 @@ async def upload_file(
         if beta_raw_gcode:
             if owner is None or not visibility.has_permission(Permission.LIBRARY_UPLOAD):
                 raise HTTPException(403, "Raw G-code upload requires an authenticated library user.")
-            if not await enabled_beta_providers(db):
-                raise HTTPException(403, "Raw G-code upload requires the active printer beta.")
-            if ext != ".gcode":
-                raise HTTPException(400, "Use a .gcode file for the raw G-code beta upload.")
+            await require_beta_gcode_upload(db, ext)
 
         # Verify folder exists if specified
         target_folder = None

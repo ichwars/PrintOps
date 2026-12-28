@@ -28,6 +28,11 @@ export default {
     profileUnapproved: "인쇄 시작 차단됨",
     approveProfilePrompt: "저장된 프로필 “{{name}}”으로 인쇄 시작 및 작업 제어를 허용할까요?",
     revokeProfilePrompt: "“{{name}}”으로 새 인쇄 시작과 제어를 차단할까요? 시작된 작업과 미확인 작업은 계속 확인합니다.",
+    approveBgcodeProfile: ".bgcode 승인",
+    revokeBgcodeProfile: ".bgcode 승인 취소",
+    bgcodeReleasePending: "실제 프린터 사용 승인 대기 중",
+    approveBgcodePrompt: "저장된 프로필 “{{name}}”으로 .bgcode 인쇄 시작을 허용할까요?",
+    revokeBgcodePrompt: "“{{name}}”으로 새 .bgcode 인쇄를 시작하거나 재개하지 못하게 할까요? 이미 전송한 작업은 계속 확인합니다.",
   },
   prusalinkPreview: {
     enable: "PrusaLink 베타 활성화",

@@ -394,8 +394,8 @@ async def test_switch_revoked_during_source_verification_prevents_upload(test_en
     sessions = async_sessionmaker(test_engine, expire_on_commit=False)
     read_source = dispatch.resolve_verified_raw_gcode
 
-    async def verify_then_disable(*args):
-        source = await read_source(*args)
+    async def verify_then_disable(*args, **kwargs):
+        source = await read_source(*args, **kwargs)
         async with sessions() as db:
             flag = await db.scalar(select(Settings).where(Settings.key == MOONRAKER_BETA_KEY))
             flag.value = "false"

@@ -181,7 +181,7 @@ interface RenameModalProps {
 function RenameModal({ type, currentName, onClose, onSave, isLoading, t }: RenameModalProps) {
   // For files, separate the extension so users can only edit the base name
   // Handle compound extensions like .gcode.3mf
-  const fileExtension = type === 'file' ? (currentName.match(/(\.gcode\.3mf|\.3mf|\.gcode)$/i)?.[1] ?? '') : '';
+  const fileExtension = type === 'file' ? (currentName.match(/(\.gcode\.3mf|\.3mf|\.b?gcode)$/i)?.[1] ?? '') : '';
   const baseName = type === 'file' && fileExtension ? currentName.slice(0, -fileExtension.length) : currentName;
   const [name, setName] = useState(baseName);
 
@@ -1222,7 +1222,7 @@ export function FileManagerPage() {
     queryFn: printerPreviews.rawGcodeConfiguration,
     enabled: authEnabled && hasPermission('printers:read') && (
       (showUploadModal && canUpload && !selectedFolder?.is_external)
-      || (detailsFile?.file_type === 'gcode' && !detailsFile.is_external && hasPermission('queue:create'))
+      || (detailsFile !== null && ['gcode', 'bgcode'].includes(detailsFile.file_type) && !detailsFile.is_external && hasPermission('queue:create'))
     ),
     retry: false,
   });
@@ -2297,8 +2297,8 @@ export function FileManagerPage() {
           }}
           onUploadComplete={handleUploadComplete}
           initialFiles={droppedFiles.length > 0 ? droppedFiles : undefined}
-          allowBetaRawGcode={authEnabled && hasPermission('printers:read')
-            && !selectedFolder?.is_external && betaConfiguration?.enabled === true}
+          allowBetaRawGcode={authEnabled && hasPermission('printers:read') && !selectedFolder?.is_external && betaConfiguration?.enabled === true}
+          allowBetaBgcode={betaConfiguration?.providers?.prusalink === true}
         />
       )}
 
@@ -2435,7 +2435,7 @@ export function FileManagerPage() {
       {detailsFile && (
         <LibraryFileDetailsModal file={detailsFile}
           canEdit={canModify('library', 'update', detailsFile.created_by_id)}
-          canStageRawGcode={!!betaConfiguration?.enabled && hasPermission('queue:create') && hasPermission('printers:read')}
+          canStageRawGcode={authEnabled && !detailsFile.is_external && !!betaConfiguration?.enabled && hasPermission('queue:create') && hasPermission('printers:read')}
           canAttestRawGcode={hasPermission('printers:update')}
           onClose={() => setDetailsFile(null)} />
       )}
