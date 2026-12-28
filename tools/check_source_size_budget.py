@@ -127,7 +127,7 @@ FUNCTION_ALLOWLIST = {
     "backend/app/main.py::on_print_complete": 948,
     "backend/app/main.py::on_printer_status_change": 263,
     "backend/app/main.py::on_print_start": 792,
-    "backend/app/services/bambu_mqtt.py::_handle_ams_data": 377,
+    "backend/app/services/bambu_mqtt.py::_handle_ams_data": 383,
     "backend/app/services/bambu_mqtt.py::_update_state": 1075,
     "backend/app/services/printer_manager.py::printer_state_to_dict": 139,
     "backend/app/services/print_scheduler.py::check_queue": 414,

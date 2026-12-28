@@ -221,9 +221,13 @@ def change_filament_wire_ids(tray_id: int, layout: TrayLayout | None = None) -> 
 
 def _exist_bits_int(value: object) -> int | None:
     """`tray_exist_bits` as an int, hex string or int (#4048)."""
+    if isinstance(value, int):
+        return value
+    if not isinstance(value, str):
+        return None
     try:
-        return value if isinstance(value, int) else int(value, 16)
-    except (TypeError, ValueError):
+        return int(value, 16)
+    except ValueError:
         return None
 
 
