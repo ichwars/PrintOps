@@ -1,9 +1,11 @@
 import json
 from decimal import Decimal
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
 
 from backend.app.services.camera_light import CameraLightMode, normalized_delay, normalized_mode
+from backend.app.utils.clock_time import normalize_clock_time
 
 DEFAULT_PAUSE_WARNING_MINUTES = 5
 MAX_PAUSE_WARNING_MINUTES = 120
@@ -658,9 +660,9 @@ class AppSettingsUpdate(BaseModel):
     fan_speed_presets: str | None = None
     gcode_snippets: str | None = None
     local_backup_enabled: bool | None = None
-    local_backup_schedule: str | None = None
+    local_backup_schedule: Literal["hourly", "daily", "weekly"] | None = None
     local_backup_time: str | None = None
-    local_backup_retention: int | None = None
+    local_backup_retention: int | None = Field(default=None, ge=1, le=100)
     local_backup_path: str | None = None
     ldap_enabled: bool | None = None
     ldap_server_url: str | None = None
@@ -681,6 +683,13 @@ class AppSettingsUpdate(BaseModel):
     obico_enabled_printers: str | None = None
     default_sidebar_order: str | None = None
     forecast_global_lead_time_days: int | None = Field(default=None, ge=0)
+
+    @field_validator("local_backup_time")
+    @classmethod
+    def validate_local_backup_time(cls, v: str | None) -> str | None:
+        if v is None:
+            return v
+        return normalize_clock_time(v)
 
     @field_validator(*LAN_SERVICE_URL_SETTINGS)
     @classmethod

@@ -188,6 +188,9 @@ export function GitHubBackupSettings() {
   const [confirmClearLogs, setConfirmClearLogs] = useState(false);
   const [restoreConfirmFile, setRestoreConfirmFile] = useState<string | null>(null);
   const [localBackupPath, setLocalBackupPath] = useState('');
+  // Draft of the time field; saved on blur or Enter only, never per keystroke.
+  const [localBackupTime, setLocalBackupTime] = useState('');
+  const [localBackupTimeError, setLocalBackupTimeError] = useState<string | null>(null);
 
   const { data: localBackupStatus, refetch: refetchLocalStatus } = useQuery<LocalBackupStatus>({
     queryKey: ['local-backup-status'],
@@ -207,6 +210,28 @@ export function GitHubBackupSettings() {
       setLocalBackupPath(localBackupStatus.path);
     }
   }, [localBackupStatus?.path]);
+
+  // Sync the stored backup time unless the input is being edited (unchanged value).
+  useEffect(() => {
+    if (localBackupStatus?.time !== undefined) {
+      setLocalBackupTime(localBackupStatus.time);
+      setLocalBackupTimeError(null);
+    }
+  }, [localBackupStatus?.time]);
+
+  const saveLocalBackupTime = async () => {
+    const stored = localBackupStatus?.time ?? '03:00';
+    if (localBackupTime === stored) return;
+    try {
+      await api.updateSettings({ local_backup_time: localBackupTime });
+      setLocalBackupTimeError(null);
+      showToast(t('backup.settingsSaved'));
+    } catch (err) {
+      setLocalBackupTimeError(err instanceof Error ? err.message : 'Unknown error');
+      setLocalBackupTime(stored);
+    }
+    refetchLocalStatus();
+  };
 
   const triggerLocalBackupMutation = useMutation({
     mutationFn: api.triggerLocalBackup,
@@ -1201,16 +1226,13 @@ export function GitHubBackupSettings() {
                       <label htmlFor="local-backup-time" className="block text-sm text-table-secondary mb-1">{t('backup.backupTime')}</label>
                       <TimeField
                         id="local-backup-time"
-                        value={localBackupStatus?.time ?? '03:00'}
+                        value={localBackupTime}
+                        error={localBackupTimeError ?? undefined}
                         className="w-full h-10 px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
-                        onChange={async (e) => {
-                          try {
-                            await api.updateSettings({ local_backup_time: e.target.value });
-                            showToast(t('backup.settingsSaved'));
-                          } catch (err) {
-                            showToast(t('backup.failedToSave', { message: err instanceof Error ? err.message : 'Unknown error' }), 'error');
-                          }
-                          refetchLocalStatus();
+                        onChange={(e) => setLocalBackupTime(e.target.value)}
+                        onBlur={saveLocalBackupTime}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
                         }}
                       />
                       <p className="text-xs text-table-secondary mt-1">

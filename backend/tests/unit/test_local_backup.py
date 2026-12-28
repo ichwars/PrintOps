@@ -11,7 +11,9 @@ from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from pydantic import ValidationError
 
+from backend.app.schemas.settings import AppSettingsUpdate
 from backend.app.services.full_backup_files import (
     INCOMPLETE_BACKUP_MANIFEST,
     extract_backup_zip,
@@ -78,6 +80,28 @@ class TestCalculateNextRun:
             mock_dt.side_effect = lambda *a, **kw: datetime(*a, **kw)
             result = service._calculate_next_run("weekly", "03:00")
         assert result == datetime(2026, 4, 19, 3, 0, 0, tzinfo=timezone.utc)
+
+    def test_twelve_hour_stored_time_is_honoured(self, monkeypatch):
+        """A stored "8:00 PM" must schedule at 20:00 instead of silently at 03:00."""
+        monkeypatch.setenv("TZ", "UTC")
+        service = LocalBackupService()
+        now = datetime(2026, 4, 12, 10, 0, 0, tzinfo=timezone.utc)
+        with patch("backend.app.services.local_backup.datetime") as mock_dt:
+            mock_dt.now.return_value = now
+            mock_dt.side_effect = lambda *a, **kw: datetime(*a, **kw)
+            result = service._calculate_next_run("daily", "8:00 PM")
+        assert result == datetime(2026, 4, 12, 20, 0, 0, tzinfo=timezone.utc)
+
+    def test_out_of_range_stored_time_falls_back_to_0300(self, monkeypatch):
+        """A stored "25:00" must not raise on every scheduler pass."""
+        monkeypatch.setenv("TZ", "UTC")
+        service = LocalBackupService()
+        now = datetime(2026, 4, 12, 2, 0, 0, tzinfo=timezone.utc)
+        with patch("backend.app.services.local_backup.datetime") as mock_dt:
+            mock_dt.now.return_value = now
+            mock_dt.side_effect = lambda *a, **kw: datetime(*a, **kw)
+            result = service._calculate_next_run("daily", "25:00")
+        assert result == datetime(2026, 4, 12, 3, 0, 0, tzinfo=timezone.utc)
 
     def test_invalid_time_defaults_to_0300(self, monkeypatch):
         monkeypatch.setenv("TZ", "UTC")
@@ -648,3 +672,36 @@ class TestRunBackupWithGaps:
         )
         assert remaining == ["printops-backup-20260103-000000.zip", "printops-backup-20260109-000000.zip"]
         assert leftover.exists()
+
+
+class TestLocalBackupSettingsValidation:
+    """The settings schema normalises and bounds the local backup configuration."""
+
+    def test_time_is_normalised(self):
+        update = AppSettingsUpdate.model_validate({"local_backup_time": "8:00 PM"})
+        assert update.local_backup_time == "20:00"
+
+    @pytest.mark.parametrize("value", ["25:00", "abc", "", "8:00 PMX"])
+    def test_invalid_time_is_rejected(self, value):
+        with pytest.raises(ValidationError):
+            AppSettingsUpdate.model_validate({"local_backup_time": value})
+
+    @pytest.mark.parametrize("schedule", ["hourly", "daily", "weekly"])
+    def test_known_schedule_is_accepted(self, schedule):
+        update = AppSettingsUpdate.model_validate({"local_backup_schedule": schedule})
+        assert update.local_backup_schedule == schedule
+
+    @pytest.mark.parametrize("schedule", ["monthly", "every_5_min", ""])
+    def test_unknown_schedule_is_rejected(self, schedule):
+        with pytest.raises(ValidationError):
+            AppSettingsUpdate.model_validate({"local_backup_schedule": schedule})
+
+    @pytest.mark.parametrize("retention", [1, 100])
+    def test_retention_bounds_are_inclusive(self, retention):
+        update = AppSettingsUpdate.model_validate({"local_backup_retention": retention})
+        assert update.local_backup_retention == retention
+
+    @pytest.mark.parametrize("retention", [0, -1, 101])
+    def test_retention_outside_bounds_is_rejected(self, retention):
+        with pytest.raises(ValidationError):
+            AppSettingsUpdate.model_validate({"local_backup_retention": retention})

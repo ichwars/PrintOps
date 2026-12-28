@@ -22,6 +22,7 @@ from backend.app.core.config import settings as app_settings
 from backend.app.core.database import async_session
 from backend.app.core.db_dialect import upsert_setting
 from backend.app.models.settings import Settings
+from backend.app.utils.clock_time import normalize_clock_time
 from backend.app.utils.safe_path import safe_join_under
 
 logger = logging.getLogger(__name__)
@@ -543,12 +544,11 @@ class LocalBackupService:
             next_run = now_utc.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
             return next_run
 
-        # Parse HH:MM time
+        # Parse HH:MM time; stored 12-hour values are honoured, junk falls back to 03:00.
         try:
-            parts = time_str.strip().split(":")
-            hour = int(parts[0])
-            minute = int(parts[1]) if len(parts) > 1 else 0
-        except (ValueError, IndexError):
+            hour, minute = (int(part) for part in normalize_clock_time(time_str).split(":"))
+        except (ValueError, TypeError, AttributeError):
+            logger.warning("Invalid local backup time %r, falling back to 03:00", time_str)
             hour, minute = 3, 0
 
         local_tz = _local_zone()
