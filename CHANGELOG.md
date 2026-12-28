@@ -7,6 +7,7 @@ All notable changes to PrintOps will be documented in this file.
 ### Printers and print jobs
 
 - With the PrusaLink beta enabled, the managed file library can validate, store and download binary G-code (`.bgcode`) without changing its bytes. Staging, manual dispatch, archive reprints and separate profile approval were verified with a simulator. Binary dispatch to physical printers remains disabled pending device approval and acceptance.
+- After a smart-plug power-on the filament match waits for the AMS to report its loaded slots instead of a fixed 5 s. A printer that connects before its AMS sends the slots no longer staged the job as "Needs <filament>" with that filament loaded. The wait is capped at 60 s, 15 s for a printer without an AMS, and the match runs as before when a slot stays blank. [#717](https://github.com/ichwars/PrintOps/issues/717)
 
 ## [1.2.8.8] - 2026-12-28
 
