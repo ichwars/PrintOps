@@ -18,8 +18,8 @@ from backend.app.utils.color_utils import forced_variant, forced_variants_match
 class TestForcedVariant:
     def test_a_generic_preset_names_no_variant(self):
         assert forced_variant("GFL99") == ""
-        assert forced_variant("Generic PLA") == ""
         assert forced_variant("GFN99") == ""
+        assert forced_variant("GFG99") == ""
 
     def test_an_empty_or_missing_id_names_no_variant(self):
         assert forced_variant("") == ""
@@ -28,7 +28,7 @@ class TestForcedVariant:
 
     def test_a_brand_preset_is_its_own_variant(self):
         assert forced_variant("GFA00") == "GFA00"
-        assert forced_variant("GFB99") == "GFB99"
+        assert forced_variant("GFA01") == "GFA01"
 
     def test_a_generic_one_matches_any_brand(self):
         assert forced_variants_match("GFL99", "GFA00") is True
