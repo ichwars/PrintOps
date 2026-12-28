@@ -1335,15 +1335,13 @@ function ArchiveCard({
                   })}
             </div>
           )}
-          {/* #1343: opt-in checkbox — by default the archive is soft-deleted,
-              so its filament / time / cost contribution stays in Quick Stats. */}
-          <label className="flex items-start gap-2 cursor-pointer text-sm text-bambu-gray">
-            <Checkbox
-              checked={deletePurgeStats}
-              onChange={(e) => setDeletePurgeStats(e.target.checked)}
-            />
-            <span>{t('archives.modal.deletePurgeStats')}</span>
-          </label>
+          {/* #1343: opt-in checkbox, admin-only because it drops the stats contribution. */}
+          {hasPermission('archives:purge') && (
+            <label className="flex items-start gap-2 cursor-pointer text-sm text-bambu-gray">
+              <Checkbox checked={deletePurgeStats} onChange={(e) => setDeletePurgeStats(e.target.checked)} />
+              <span>{t('archives.modal.deletePurgeStats')}</span>
+            </label>
+          )}
         </ConfirmModal>
       )}
 
@@ -2351,15 +2349,13 @@ function ArchiveListRow({
                   })}
             </div>
           )}
-          {/* #1343: opt-in checkbox — by default the archive is soft-deleted,
-              so its filament / time / cost contribution stays in Quick Stats. */}
-          <label className="flex items-start gap-2 cursor-pointer text-sm text-bambu-gray">
-            <Checkbox
-              checked={deletePurgeStats}
-              onChange={(e) => setDeletePurgeStats(e.target.checked)}
-            />
-            <span>{t('archives.modal.deletePurgeStats')}</span>
-          </label>
+          {/* #1343: opt-in checkbox, admin-only because it drops the stats contribution. */}
+          {hasPermission('archives:purge') && (
+            <label className="flex items-start gap-2 cursor-pointer text-sm text-bambu-gray">
+              <Checkbox checked={deletePurgeStats} onChange={(e) => setDeletePurgeStats(e.target.checked)} />
+              <span>{t('archives.modal.deletePurgeStats')}</span>
+            </label>
+          )}
         </ConfirmModal>
       )}
 
