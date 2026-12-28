@@ -20,6 +20,7 @@ import pytest
 
 from backend.app.models.print_queue import PrintQueueItem
 from backend.app.services.print_scheduler import DISPATCH_MAX_ATTEMPTS, PrintScheduler
+from backend.tests._fixtures.sqlite_schema import create_schema
 
 
 @pytest.fixture
@@ -32,7 +33,7 @@ async def db_session():
 
     engine = create_async_engine("sqlite+aiosqlite:///:memory:", echo=False)
     async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+        await conn.run_sync(create_schema)
     session_maker = async_sessionmaker(engine, expire_on_commit=False)
 
     async with session_maker() as db:

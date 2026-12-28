@@ -11,6 +11,8 @@ services:
       - ./backend:/app/backend:ro
       - ./frontend/src:/app/frontend/src:ro
       - ./scripts:/app/scripts:ro
+      - ./spoolbuddy:/app/spoolbuddy:ro
+      - ./Dockerfile:/app/Dockerfile:ro
     environment:
       - TESTING=1
       - PYTHONUNBUFFERED=1
@@ -31,6 +33,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+    image: printops:test
     container_name: printops-integration-test
     cap_drop:
       - ALL

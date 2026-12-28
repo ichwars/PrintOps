@@ -2,20 +2,80 @@
 
 import asyncio
 import logging
+from collections.abc import Mapping
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.models.printer import Printer
 from backend.app.models.smart_plug import SmartPlug
+from backend.app.services.ams_slot_presence import spool_present
 from backend.app.services.printer_manager import printer_manager
 from backend.app.services.smart_plug_manager import smart_plug_manager
 
 logger = logging.getLogger(__name__)
 
+# A connect reaches the scheduler before the AMS sends its slots (#4079). The
+# filament match waits for them this long at most, and for a printer that
+# reports no AMS unit at all only the short time.
+_AMS_SETTLE_SECONDS = 5
+_AMS_REPORT_WAIT_SECONDS = 60
+_AMS_REPORT_NO_AMS_WAIT_SECONDS = 15
+
 
 async def _printer_is_active(db: AsyncSession, printer_id: int) -> bool:
     return bool(await db.scalar(select(Printer.is_active).where(Printer.id == printer_id)))
+
+
+def _ams_slots_reported(raw_data: Mapping | None) -> bool | None:
+    """Has every AMS slot firmware marks occupied reported its filament (#4079)?
+
+    None when no AMS unit is reported (yet, or at all). A slot whose presence
+    bit is set but which carries no type and no colour has not sent its
+    filament; a slot without the bit is not waited for.
+    """
+    units = (raw_data or {}).get("ams") or []
+    if not isinstance(units, list) or not any(isinstance(unit, dict) for unit in units):
+        return None
+    for unit in units:
+        if not isinstance(unit, dict):
+            continue
+        for tray in unit.get("tray") or []:
+            if not isinstance(tray, dict) or spool_present(tray) is not True:
+                continue
+            tray_type = str(tray.get("tray_type") or "").strip()
+            colour = str(tray.get("tray_color") or "").strip().upper()
+            if not tray_type and colour in ("", "00000000"):
+                return False
+    return True
+
+
+async def _wait_for_ams_report(printer_id: int) -> None:
+    """Wait after a power-on until the AMS has reported its loaded slots (#4079).
+
+    The connect comes first; the AMS slots follow some seconds later, and a
+    fixed 5 s let the filament match run while a slot holding the job's spool
+    was still blank. That staged the job as "Needs ..." with the filament
+    loaded. Waits at least 5 s, as before, then until every slot firmware marks
+    occupied names its filament, at most ``_AMS_REPORT_WAIT_SECONDS`` seconds. A
+    spool nobody set up stays blank for good, so the wait gives up and the match
+    runs as it did. With no AMS unit reported, after
+    ``_AMS_REPORT_NO_AMS_WAIT_SECONDS`` seconds.
+    """
+    waited = _AMS_SETTLE_SECONDS
+    await asyncio.sleep(waited)
+    while waited < _AMS_REPORT_WAIT_SECONDS:
+        status = printer_manager.get_status(printer_id)
+        settled = _ams_slots_reported(status.raw_data if status is not None else None)
+        if settled or (settled is None and waited >= _AMS_REPORT_NO_AMS_WAIT_SECONDS):
+            return
+        await asyncio.sleep(1)
+        waited += 1
+    logger.info(
+        "Printer %s: AMS slots not all reported %ss after connect, matching filament anyway",
+        printer_id,
+        waited,
+    )
 
 
 async def power_on_and_wait(
@@ -74,8 +134,7 @@ async def power_on_and_wait(
             connected = await printer_manager.connect_printer(printer)
             if connected:
                 logger.info("Printer %s connected after %ss", printer_id, elapsed)
-                # Give it a moment to stabilize and get status
-                await asyncio.sleep(5)
+                await _wait_for_ams_report(printer_id)
                 active = await _printer_is_active(db, printer_id)
                 await db.commit()
                 return active

@@ -28,6 +28,7 @@ from backend.app.models.print_queue import PrintQueueItem
 from backend.app.models.printer import Printer
 from backend.app.models.smart_plug import SmartPlug
 from backend.app.services.print_scheduler import PrintScheduler
+from backend.tests._fixtures.sqlite_schema import create_schema
 
 SCHEDULER_LOGGER = "backend.app.services.print_scheduler"
 
@@ -37,7 +38,7 @@ async def one_printer(tmp_path):
     """One printer, and a factory for the queue items a test needs on it."""
     engine = create_async_engine("sqlite+aiosqlite:///:memory:", echo=False)
     async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+        await conn.run_sync(create_schema)
     session_maker = async_sessionmaker(engine, expire_on_commit=False)
 
     base_dir = tmp_path / "farm"

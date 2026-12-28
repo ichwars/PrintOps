@@ -8,6 +8,11 @@ on:
   schedule:
     - cron: '0 6 * * 1'
 
+# Only superseded PR runs are cancelled, never scheduled or main runs.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 

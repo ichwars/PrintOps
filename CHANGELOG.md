@@ -8,8 +8,14 @@ All notable changes to PrintOps will be documented in this file.
 
 - With the PrusaLink beta enabled, the managed file library can validate, store and download binary G-code (`.bgcode`) without changing its bytes. Staging, manual dispatch, archive reprints and separate profile approval were verified with a simulator. Binary dispatch to physical printers remains disabled pending device approval and acceptance.
 - In the installed iOS web app, the floating camera window and its fullscreen view stay clear of the status bar, Dynamic Island and home indicator, so the title bar and close button can be reached.
+- The virtual printer proxy keeps a slicer's MQTT stream whole when a read ends one byte into a packet. A read that ended right after a message's first byte dropped that byte or sent it on as an empty message, and everything after it on that connection was misread until the slicer reconnected. Incomplete messages now wait for the rest, whatever point a read ends at. [#693](https://github.com/ichwars/PrintOps/issues/693)
+- After a smart-plug power-on the filament match waits for the AMS to report its loaded slots instead of a fixed 5 s. A printer that connects before its AMS sends the slots no longer staged the job as "Needs <filament>" with that filament loaded. The wait is capped at 60 s, 15 s for a printer without an AMS, and the match runs as before when a slot stays blank. [#717](https://github.com/ichwars/PrintOps/issues/717)
 - Setting a nozzle temperature on a single-nozzle printer sends the plain `M104 S<temp>` its slicer profile sends. The H3C ignored `M104 T0 S<temp>`, so a temperature set from PrintOps did not take effect there. Two-nozzle printers keep the `T` form. [#752](https://github.com/ichwars/PrintOps/issues/752)
 - The cost row of an archive card wraps inside its cell instead of running over the neighbouring card. On a phone, where two cards share the width, a long currency and both amounts ran past the card edge. [#751](https://github.com/ichwars/PrintOps/issues/751)
+
+### Development and CI
+
+- Pull request checks run in parallel and reuse the compiled FFmpeg stage, so they finish sooner and report fewer checks. The backend suite runs in the Docker image in four shards on pull requests; `main` additionally runs it in two shards on Python 3.11. `test_all.sh` now works on hosts without Docker: it reports the Docker tests as skipped and exits with 77. The security script also runs with the bash version shipped by macOS. Locally and in CI the test suite is locked to the machine it runs on: it can neither resolve external names nor open TCP connections to other hosts, and a hang fails a shard instead of blocking the whole run. Trivy no longer stores its database in the repository cache, which had filled it almost completely. [#773](https://github.com/ichwars/PrintOps/issues/773)
 
 ## [1.2.8.8] - 2026-12-28
 

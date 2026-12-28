@@ -2,6 +2,7 @@
 #
 # Docker Test Suite for PrintOps
 # Runs build verification, unit tests, and integration tests in Docker
+# Exit codes: 0 passed, 1 failed, 77 not run because Docker is unavailable.
 #
 
 set -e
@@ -46,15 +47,6 @@ print_failure() {
 print_info() {
     echo -e "${YELLOW}→ $1${NC}"
 }
-
-cleanup() {
-    print_info "Cleaning up test containers..."
-    sudo docker compose -f docker-compose.test.yml down -v --remove-orphans 2>/dev/null || true
-    sudo docker compose down -v --remove-orphans 2>/dev/null || true
-}
-
-# Cleanup on exit
-trap cleanup EXIT
 
 # Parse arguments
 RUN_BUILD=true
@@ -122,6 +114,25 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
+# sudo only where the daemon requires it; Docker Desktop never does.
+if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+    DOCKER="docker"
+elif command -v docker >/dev/null 2>&1 && [ "$(uname)" = Linux ] && sudo docker info >/dev/null; then
+    DOCKER="sudo docker"
+else
+    echo -e "${YELLOW}SKIPPED: no usable Docker (not installed or daemon not reachable). No Docker tests were run.${NC}"
+    exit 77
+fi
+
+cleanup() {
+    print_info "Cleaning up test containers..."
+    $DOCKER compose -f docker-compose.test.yml down -v --remove-orphans 2>/dev/null || true
+    $DOCKER compose down -v --remove-orphans 2>/dev/null || true
+}
+
+# Cleanup on exit
+trap cleanup EXIT
+
 # Set cache flag based on --fresh option
 CACHE_FLAG=""
 if [ "$FRESH_BUILD" = true ]; then
@@ -153,7 +164,7 @@ fi
 
 if [ -n "$IMAGES_TO_BUILD" ]; then
     print_info "Building test images in parallel:$IMAGES_TO_BUILD"
-    if sudo docker compose -f docker-compose.test.yml build --parallel $CACHE_FLAG $IMAGES_TO_BUILD; then
+    if $DOCKER compose -f docker-compose.test.yml build --parallel $CACHE_FLAG $IMAGES_TO_BUILD; then
         print_success "Test images built successfully"
     else
         print_failure "Test image build failed"
@@ -168,18 +179,18 @@ if [ "$RUN_BUILD" = true ]; then
     print_header "Test 1: Docker Build (Production)"
     print_info "Building production Docker image..."
 
-    if sudo docker build -t printops:test . $CACHE_FLAG --progress=plain; then
+    if $DOCKER build -t printops:test . $CACHE_FLAG --progress=plain; then
         print_success "Production image builds successfully"
 
         # Verify image has expected labels/structure
         print_info "Verifying image structure..."
-        if sudo docker run --rm printops:test python -c "import backend.app.main; print('Backend imports OK')"; then
+        if $DOCKER run --rm printops:test python -c "import backend.app.main; print('Backend imports OK')"; then
             print_success "Backend module imports correctly"
         else
             print_failure "Backend module import failed"
         fi
 
-        if sudo docker run --rm printops:test test -d /app/static; then
+        if $DOCKER run --rm printops:test test -d /app/static; then
             print_success "Static files directory exists"
         else
             print_failure "Static files directory missing"
@@ -195,7 +206,7 @@ fi
 if [ "$RUN_BACKEND" = true ]; then
     print_header "Test 2: Backend Unit Tests"
     print_info "Running backend tests..."
-    if sudo docker compose -f docker-compose.test.yml run --rm backend-test; then
+    if $DOCKER compose -f docker-compose.test.yml run --rm backend-test; then
         print_success "Backend unit tests passed"
     else
         print_failure "Backend unit tests failed"
@@ -208,7 +219,7 @@ fi
 if [ "$RUN_FRONTEND" = true ]; then
     print_header "Test 3: Frontend Unit Tests"
     print_info "Running frontend tests..."
-    if sudo docker compose -f docker-compose.test.yml run --rm frontend-test; then
+    if $DOCKER compose -f docker-compose.test.yml run --rm frontend-test; then
         print_success "Frontend unit tests passed"
     else
         print_failure "Frontend unit tests failed"
@@ -222,19 +233,19 @@ if [ "$RUN_INTEGRATION" = true ]; then
     print_header "Test 4: Integration Tests"
     print_info "Starting application container..."
 
-    if ! sudo docker compose -f docker-compose.test.yml up --remove-orphans -d --wait --wait-timeout 90 integration; then
+    if ! $DOCKER compose -f docker-compose.test.yml up --remove-orphans -d --wait --wait-timeout 90 integration; then
         print_failure "Application failed to become healthy"
-        sudo docker compose -f docker-compose.test.yml logs integration
+        $DOCKER compose -f docker-compose.test.yml logs integration
     else
         print_success "Application is healthy"
 
-        if DOCKER_USE_SUDO=1 bash tests/docker/assert-running-container.sh printops-integration-test 1000 1000; then
+        if bash tests/docker/assert-running-container.sh printops-integration-test 1000 1000; then
             print_success "Application runtime is non-root with minimal capabilities"
         else
             print_failure "Application runtime privilege check failed"
         fi
 
-        if binding=$(sudo docker compose -f docker-compose.test.yml port integration "$PORT") &&
+        if binding=$($DOCKER compose -f docker-compose.test.yml port integration "$PORT") &&
             python3 tests/docker/check_production_http.py --port "${binding##*:}"; then
             print_success "Production HTTP checks passed"
         else
@@ -243,7 +254,7 @@ if [ "$RUN_INTEGRATION" = true ]; then
 
         # The backend test image already runs backend/tests/integration/.
         if [ "$RUN_BACKEND" = false ]; then
-            if sudo docker compose -f docker-compose.test.yml run --rm integration-test-runner; then
+            if $DOCKER compose -f docker-compose.test.yml run --rm integration-test-runner; then
                 print_success "Integration test suite passed"
             else
                 print_failure "Integration test suite failed"
@@ -252,7 +263,7 @@ if [ "$RUN_INTEGRATION" = true ]; then
     fi
 
     # Cleanup integration containers
-    sudo docker compose -f docker-compose.test.yml down -v
+    $DOCKER compose -f docker-compose.test.yml down -v
 fi
 
 # ============================================

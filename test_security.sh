@@ -47,13 +47,12 @@ NC='\033[0m'
 WORK_DIR=$(mktemp -d)
 trap 'rm -rf "$WORK_DIR"' EXIT
 
-# Parallel job tracking
-declare -A PIDS=()       # scan_name -> PID
-declare -A RESULTS=()    # scan_name -> PASS|FAIL|SKIP
-declare -A DURATIONS=()  # scan_name -> seconds
-
-# Scan display order
-SCAN_ORDER=()
+# Parallel job tracking: indexed arrays sharing one index, because macOS ships
+# bash 3.2, which has no associative arrays.
+SCAN_ORDER=()   # scan names, in display order
+PIDS=()         # empty once the scan was collected
+RESULTS=()      # PASS|FAIL|SKIP
+DURATIONS=()    # seconds
 
 # ── SARIF parser (used for CodeQL result display) ────────────────────────
 
@@ -174,8 +173,8 @@ scan_trivy_image() {
         echo "SKIP: 'trivy' not found. Install: curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh"
         return 2
     fi
-    if ! check_command docker; then
-        echo "SKIP: 'docker' not found."
+    if ! check_command docker || ! docker info >/dev/null 2>&1; then
+        echo "SKIP: no usable Docker."
         return 2
     fi
     echo "Building Docker image..."
@@ -231,18 +230,19 @@ launch_scan() {
         echo $(( $(date +%s) - start_time )) > "$WORK_DIR/${name}.duration"
         exit "$exit_code"
     ) &
-    PIDS["$name"]=$!
+    PIDS+=($!)
 }
 
 # ── Wait for all scans ───────────────────────────────────────────────────
 
 wait_for_scans() {
-    local total=${#PIDS[@]}
+    local total=${#SCAN_ORDER[@]}
     local completed=0
 
     while [ "$completed" -lt "$total" ]; do
-        for name in "${SCAN_ORDER[@]}"; do
-            local pid=${PIDS[$name]:-}
+        for i in "${!SCAN_ORDER[@]}"; do
+            local name=${SCAN_ORDER[$i]}
+            local pid=${PIDS[$i]}
             [ -z "$pid" ] && continue
 
             if ! kill -0 "$pid" 2>/dev/null; then
@@ -250,28 +250,28 @@ wait_for_scans() {
                 local exit_code=$?
 
                 if [ "$exit_code" -eq 2 ]; then
-                    RESULTS["$name"]="SKIP"
+                    RESULTS[$i]="SKIP"
                 elif [ "$exit_code" -eq 0 ]; then
-                    RESULTS["$name"]="PASS"
+                    RESULTS[$i]="PASS"
                 else
-                    RESULTS["$name"]="FAIL"
+                    RESULTS[$i]="FAIL"
                 fi
 
                 if [ -f "$WORK_DIR/${name}.duration" ]; then
-                    DURATIONS["$name"]=$(cat "$WORK_DIR/${name}.duration")
+                    DURATIONS[$i]=$(cat "$WORK_DIR/${name}.duration")
                 else
-                    DURATIONS["$name"]="?"
+                    DURATIONS[$i]="?"
                 fi
 
                 local status_color
-                case "${RESULTS[$name]}" in
+                case "${RESULTS[$i]}" in
                     PASS) status_color="$GREEN" ;;
                     FAIL) status_color="$RED" ;;
                     SKIP) status_color="$YELLOW" ;;
                 esac
-                echo -e "${status_color}${BOLD}[${RESULTS[$name]}]${NC} ${name} ${DIM}(${DURATIONS[$name]}s)${NC}"
+                echo -e "${status_color}${BOLD}[${RESULTS[$i]}]${NC} ${name} ${DIM}(${DURATIONS[$i]}s)${NC}"
 
-                unset "PIDS[$name]"
+                PIDS[$i]=""
                 completed=$((completed + 1))
             fi
         done
@@ -284,8 +284,9 @@ wait_for_scans() {
 print_summary() {
     local pass=0 fail=0 skip=0
 
-    for name in "${SCAN_ORDER[@]}"; do
-        case "${RESULTS[$name]}" in
+    for i in "${!SCAN_ORDER[@]}"; do
+        local name=${SCAN_ORDER[$i]}
+        case "${RESULTS[$i]}" in
             PASS) pass=$((pass + 1)) ;;
             FAIL) fail=$((fail + 1)) ;;
             SKIP) skip=$((skip + 1)) ;;
@@ -302,9 +303,10 @@ print_summary() {
     printf "  ${BOLD}%-6s  %-24s  %s${NC}\n" "Status" "Scan" "Duration"
     printf "  %-6s  %-24s  %s\n" "──────" "────────────────────────" "────────"
 
-    for name in "${SCAN_ORDER[@]}"; do
-        local status="${RESULTS[$name]}"
-        local duration="${DURATIONS[$name]:-?}s"
+    for i in "${!SCAN_ORDER[@]}"; do
+        local name=${SCAN_ORDER[$i]}
+        local status="${RESULTS[$i]}"
+        local duration="${DURATIONS[$i]:-?}s"
         local status_color
         case "$status" in
             PASS) status_color="$GREEN" ;;
@@ -319,11 +321,12 @@ print_summary() {
 
     # ── Full output per scan ─────────────────────────────────────────────
 
-    for name in "${SCAN_ORDER[@]}"; do
+    for i in "${!SCAN_ORDER[@]}"; do
+        local name=${SCAN_ORDER[$i]}
         local log="$WORK_DIR/${name}.log"
         [ ! -f "$log" ] && continue
 
-        local status="${RESULTS[$name]}"
+        local status="${RESULTS[$i]}"
         local status_color
 
         case "$status" in
@@ -357,7 +360,7 @@ if [ "${1:-}" = "--help" ] || [ "${1:-}" = "-h" ]; then
 fi
 
 echo -e "${BOLD}PrintOps Security Scanner${NC}"
-echo -e "${DIM}$(date '+%Y-%m-%d %H:%M:%S')  •  $(nproc) CPU cores available${NC}"
+echo -e "${DIM}$(date '+%Y-%m-%d %H:%M:%S')  •  $(getconf _NPROCESSORS_ONLN) CPU cores available${NC}"
 echo ""
 
 SCANS_TO_RUN=()
