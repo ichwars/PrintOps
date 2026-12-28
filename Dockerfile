@@ -54,8 +54,9 @@ RUN set -eu; \
     install -d /ffmpeg-runtime/share/doc/ffmpeg; \
     install -m644 COPYING.* LICENSE.md "../$archive" "../${archive}.asc" /ffmpeg-runtime/share/doc/ffmpeg/
 
-# Production image
-FROM python:3.13-slim-trixie
+# Production image. CI names this stage in no-cache-filters so that
+# apt-get upgrade never comes from a stale layer.
+FROM python:3.13-slim-trixie AS runtime
 
 WORKDIR /app
 

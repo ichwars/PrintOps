@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import shutil
+import socket
 import tempfile
 from collections.abc import AsyncGenerator
 from pathlib import Path
@@ -23,6 +24,19 @@ os.environ["DEBUG"] = "false"
 # would dominate runtime — tests log in constantly). Must be set before the
 # app modules are imported so CryptContext picks it up at creation time.
 os.environ.setdefault("PASSWORD_HASH_ROUNDS", "1000")
+_real_getaddrinfo = socket.getaddrinfo
+
+
+def _getaddrinfo_without_mdns(host, *args, **kwargs):
+    """Fail fixture names like spoolman.local at once, not after an mDNS timeout or a hit on the LAN."""
+    name = host.decode() if isinstance(host, bytes) else host
+    if name and name.rstrip(".").lower().endswith(".local"):
+        raise socket.gaierror(socket.EAI_NONAME, "mDNS is disabled in tests")
+    return _real_getaddrinfo(host, *args, **kwargs)
+
+
+socket.getaddrinfo = _getaddrinfo_without_mdns
+
 TEST_PG_URL = configure_postgres_suite()
 _pg_data_dir = tempfile.TemporaryDirectory(prefix="printops_test_pg_") if TEST_PG_URL else None
 if _pg_data_dir is not None:
@@ -51,6 +65,7 @@ def _cleanup_test_plate_cal_dir():
 atexit.register(_cleanup_test_plate_cal_dir)
 
 from backend.app.core.database import Base, _create_engine, load_all_models  # noqa: E402
+from backend.tests._fixtures.sqlite_schema import create_schema  # noqa: E402
 from backend.tests.postgres.fixture_schema import FixtureSchema  # noqa: E402
 
 _pg_fixture_schema = FixtureSchema()
@@ -251,19 +266,13 @@ async def test_engine(request, tmp_path_factory):
             if TEST_PG_URL:
                 await _pg_fixture_schema.reset(conn)
             else:
-                await conn.run_sync(Base.metadata.create_all)
+                await conn.run_sync(create_schema)
 
         yield engine
     finally:
         await _stop_test_background_tasks()
-        if TEST_PG_URL is None:
-            async with engine.begin() as conn:
-                await conn.run_sync(Base.metadata.drop_all)
         await engine.dispose()
         await _finish_query_cancellations()
-        if TEST_PG_URL is None:
-            # Give the aiosqlite worker thread time to finish closing.
-            await asyncio.sleep(0.1)
 
 
 @pytest.fixture

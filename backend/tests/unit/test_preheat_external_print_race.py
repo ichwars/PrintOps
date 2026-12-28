@@ -17,6 +17,7 @@ from backend.app.models.printer import Printer
 from backend.app.services.bambu_mqtt import BambuMQTTClient
 from backend.app.services.preheat_ownership import PreheatOwnership
 from backend.app.services.print_scheduler import PrintScheduler
+from backend.tests._fixtures.sqlite_schema import create_schema
 from backend.tests.unit.test_preheat_used_slots import sliced_plates
 
 
@@ -24,7 +25,7 @@ from backend.tests.unit.test_preheat_used_slots import sliced_plates
 async def external_print(tmp_path, test_engine, monkeypatch):
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'queue.db'}", poolclass=NullPool)
     async with engine.begin() as connection:
-        await connection.run_sync(Base.metadata.create_all)
+        await connection.run_sync(create_schema)
     factory = async_sessionmaker(engine, expire_on_commit=False)
     path = tmp_path / "queue.3mf"
     sliced_plates(path, two_plates=False)

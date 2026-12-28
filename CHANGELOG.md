@@ -8,6 +8,10 @@ All notable changes to PrintOps will be documented in this file.
 
 - With the PrusaLink beta enabled, the managed file library can validate, store and download binary G-code (`.bgcode`) without changing its bytes. Staging, manual dispatch, archive reprints and separate profile approval were verified with a simulator. Binary dispatch to physical printers remains disabled pending device approval and acceptance.
 
+### Development and CI
+
+- Pull request checks run in parallel and reuse Docker layers, so they finish sooner and report fewer checks. The backend suite runs in the Docker image on pull requests; `main` additionally runs it on Python 3.11. `test_all.sh` now works on hosts without Docker: it reports the Docker tests as skipped and exits with 77. The security script also runs with the bash version shipped by macOS.
+
 ## [1.2.8.8] - 2026-12-28
 
 ### Cameras and print jobs

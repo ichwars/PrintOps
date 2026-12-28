@@ -23,6 +23,7 @@ from backend.app.services.print_scheduler import PrintScheduler
 from backend.app.services.queue_keep_warm import QueueKeepWarm
 from backend.app.services.scheduled_drying import ScheduledDryingService
 from backend.app.services.smart_plug_manager import SmartPlugManager
+from backend.tests._fixtures.sqlite_schema import create_schema
 from backend.tests.unit.services.test_scheduled_drying import NOW, fresh_state
 
 
@@ -30,7 +31,7 @@ from backend.tests.unit.services.test_scheduled_drying import NOW, fresh_state
 async def crossflow(tmp_path, test_engine, monkeypatch):
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'admission.db'}", poolclass=NullPool)
     async with engine.begin() as connection:
-        await connection.run_sync(Base.metadata.create_all)
+        await connection.run_sync(create_schema)
     factory = async_sessionmaker(engine, expire_on_commit=False)
     async with factory() as db:
         printer = Printer(

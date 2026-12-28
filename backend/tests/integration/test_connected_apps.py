@@ -19,6 +19,7 @@ from backend.app.models.auth_ephemeral import AuthEphemeralToken, AuthRateLimitE
 from backend.app.models.group import Group
 from backend.app.models.settings import Settings
 from backend.app.models.user import User
+from backend.tests._fixtures.sqlite_schema import create_schema
 
 CALLBACK = "http://localhost:8123/callback?existing=yes"
 VERIFIER = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
@@ -53,7 +54,7 @@ async def connected(tmp_path, monkeypatch, test_engine, request):
         engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path}/connect.db")
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+        await conn.run_sync(create_schema)
         if not postgres:
             assert (await conn.execute(text("PRAGMA foreign_keys"))).scalar() == 0
     async with sessions() as db:

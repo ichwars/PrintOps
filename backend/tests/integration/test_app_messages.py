@@ -15,6 +15,7 @@ from backend.app.models.api_key import APIKey
 from backend.app.models.notification import NotificationDigestQueue, NotificationLog, NotificationProvider
 from backend.app.models.user import User
 from backend.app.services.notification_service import notification_service
+from backend.tests._fixtures.sqlite_schema import create_schema
 from backend.tests.conftest import async_client as base_async_client, test_engine as model_engine
 from backend.tests.integration.test_api_key_cloud_access import _setup_auth_with_admin
 
@@ -23,7 +24,7 @@ from backend.tests.integration.test_api_key_cloud_access import _setup_auth_with
 async def test_engine(model_engine, tmp_path):
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'messages.db'}", connect_args={"timeout": 30})
     async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+        await conn.run_sync(create_schema)
     yield engine
     await engine.dispose()
 

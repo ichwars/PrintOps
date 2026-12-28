@@ -16,6 +16,7 @@ from backend.app.models.printer import Printer
 from backend.app.services.heater_commands import set_heater_temperature
 from backend.app.services.preheat_ownership import PreheatLease, PreheatOwnership
 from backend.app.services.print_scheduler import PrintScheduler
+from backend.tests._fixtures.sqlite_schema import create_schema
 
 _HEATER_READY_TIMEOUT = 10
 _owners = []
@@ -25,7 +26,7 @@ _owners = []
 async def queue_factory(tmp_path):
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'queue.db'}", echo=False)
     async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+        await conn.run_sync(create_schema)
 
     session_maker = async_sessionmaker(engine, expire_on_commit=False)
     case_counter = 0

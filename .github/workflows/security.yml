@@ -4,7 +4,9 @@ on:
   schedule:
     # Run weekly on Monday at 6:00 UTC
     - cron: '0 6 * * 1'
+  # Branches are covered by their pull request.
   push:
+    branches: [main]
     paths:
       - 'backend/**'
       - 'frontend/**'
@@ -22,6 +24,11 @@ on:
   pull_request:
   workflow_dispatch:
     # Allow manual trigger
+
+# Only superseded PR runs are cancelled, never scheduled or main runs.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
 
 env:
   PYTHON_VERSION: '3.11'
@@ -99,8 +106,19 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      # Reads the FFmpeg stage ci.yml stores on main. The final stage is rebuilt so the
+      # scan sees today's Debian updates.
       - name: Build Docker image
-        run: docker build -t printops:security-scan .
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          tags: printops:security-scan
+          no-cache-filters: runtime
+          cache-from: type=gha,scope=ffmpeg
 
       - name: Run Trivy vulnerability scanner
         # aquasecurity/trivy-action v0.36.0
@@ -164,6 +182,8 @@ jobs:
         uses: actions/setup-python@v6
         with:
           python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements-dev.lock.txt
 
       - name: Install dependencies
         run: |
@@ -327,18 +347,12 @@ jobs:
         uses: actions/setup-node@v6
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: 'npm'
-          cache-dependency-path: frontend/package-lock.json
-
-      - name: Install dependencies
-        working-directory: frontend
-        run: npm ci
 
       - name: Run npm audit
         id: npm-audit
         working-directory: frontend
         run: |
-          npm audit --omit=dev --json > npm-audit-raw.json 2>/dev/null || true
+          npm audit --package-lock-only --omit=dev --json > npm-audit-raw.json 2>/dev/null || true
           python3 ../tools/check_security_audit.py npm npm-audit-raw.json --lock package-lock.json --validate-only
           # Filter audit results to only include actual project dependencies.
           # npm 10.x audit/ls reports vulns in its own bundled deps (npm, tar, minimatch)
@@ -368,7 +382,7 @@ jobs:
               : 'No production vulnerabilities (filtered ' + Object.keys(vulns).length + ' npm-internal entries)');
             if (count > 0) process.exit(1);
           " || echo "vulnerabilities_found=true" >> $GITHUB_OUTPUT
-          npm audit --omit=dev --audit-level=high || true
+          npm audit --package-lock-only --omit=dev --audit-level=high || true
 
       - name: Upload audit results
         if: always()
