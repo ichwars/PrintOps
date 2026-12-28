@@ -37,6 +37,7 @@ from backend.app.services.notification_queue_events import NotificationQueueEven
 from backend.app.services.notification_submitter import is_generic_webhook, print_submitter_email, print_submitter_name
 from backend.app.services.notification_telegram import send_telegram
 from backend.app.services.notification_webhook import send_webhook
+from backend.app.utils.clock_time import clock_minutes
 from backend.app.utils.tray_ids import EXTERNAL_AMS_ID, is_ams_ht_id, unit_label
 
 logger = logging.getLogger(__name__)
@@ -95,18 +96,17 @@ class NotificationService(NotificationQueueEvents, NotificationQualityEvents, No
         if not provider.quiet_hours_enabled:
             return False
 
-        if not provider.quiet_hours_start or not provider.quiet_hours_end:
+        if not isinstance(provider.quiet_hours_start, str) or not isinstance(provider.quiet_hours_end, str):
             return False
 
         try:
             now = datetime.now()
             current_time = now.hour * 60 + now.minute
 
-            start_parts = provider.quiet_hours_start.split(":")
-            end_parts = provider.quiet_hours_end.split(":")
-
-            start_minutes = int(start_parts[0]) * 60 + int(start_parts[1])
-            end_minutes = int(end_parts[0]) * 60 + int(end_parts[1])
+            # Stored 12-hour values (e.g. "8:00 PM") mean what the API shows
+            # in the settings response, so they have to mean it here too.
+            start_minutes = clock_minutes(provider.quiet_hours_start)
+            end_minutes = clock_minutes(provider.quiet_hours_end)
 
             # Handle overnight quiet hours (e.g., 22:00 to 07:00)
             if start_minutes > end_minutes:

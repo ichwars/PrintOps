@@ -1,6 +1,7 @@
 """A daily digest retains failed deliveries and runs at its configured time."""
 
-from datetime import timedelta
+import logging
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -51,6 +52,49 @@ async def test_digest_bypasses_quiet_hours_and_keeps_failed_events(
         assert list(await read.scalars(titles)) == []
         results = select(NotificationLog.success).order_by(NotificationLog.id)
         assert list(await read.scalars(results)) == [False, True]
+
+
+async def test_digest_fires_for_stored_twelve_hour_time(
+    db_session, test_engine, notification_provider_factory, monkeypatch
+):
+    from backend.app.services import notification_digests
+
+    provider = await notification_provider_factory(daily_digest_enabled=True, daily_digest_time="8:00 PM")
+    sessions = async_sessionmaker(test_engine, expire_on_commit=False)
+    monkeypatch.setattr(database, "async_session", sessions)
+    service = NotificationService()
+    send_digest = AsyncMock()
+    monkeypatch.setattr(service, "send_digest", send_digest)
+
+    class _DigestTime(datetime):
+        @classmethod
+        def now(cls, tz=None):  # noqa: ARG003 - mirror the datetime API
+            return cls(2026, 1, 1, 20, 0)
+
+    monkeypatch.setattr(notification_digests, "datetime", _DigestTime)
+
+    await service.check_and_send_digests()
+
+    send_digest.assert_awaited_once_with(provider.id)
+
+
+async def test_invalid_stored_digest_time_is_skipped_without_a_warning_per_pass(
+    db_session, test_engine, notification_provider_factory, monkeypatch, caplog
+):
+    from backend.app.services import notification_digests
+
+    await notification_provider_factory(daily_digest_enabled=True, daily_digest_time="garbage")
+    sessions = async_sessionmaker(test_engine, expire_on_commit=False)
+    monkeypatch.setattr(database, "async_session", sessions)
+    service = NotificationService()
+    send_digest = AsyncMock()
+    monkeypatch.setattr(service, "send_digest", send_digest)
+
+    with caplog.at_level(logging.WARNING, logger="backend.app.services.notification_digests"):
+        await service.check_and_send_digests()
+
+    send_digest.assert_not_awaited()
+    assert "Invalid daily digest time" not in caplog.text
 
 
 async def test_template_editor_lists_all_defaults_and_previews_quality(async_client):

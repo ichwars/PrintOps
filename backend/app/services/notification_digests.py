@@ -9,8 +9,22 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.models.notification import NotificationDigestQueue, NotificationProvider
 from backend.app.services.notification_ha_action import is_homeassistant_action
+from backend.app.utils.clock_time import normalize_clock_time
 
 logger = logging.getLogger(__name__)
+
+
+def _digest_due(stored_time: str | None, current_time: str) -> bool:
+    """Compare the configured digest time in Python so stored 12-hour values work."""
+    if not stored_time:
+        return False
+    try:
+        return normalize_clock_time(stored_time) == current_time
+    except ValueError:
+        logger.debug("Invalid daily digest time %r, skipping digest", stored_time)
+        return False
+
+
 _DIGEST_RETENTION = timedelta(hours=48)
 _FLEET_DIGEST_EVENTS = {"app_message", "queue_completed", "stock_reorder_alert", "stock_break_alert"}
 
@@ -150,16 +164,19 @@ class NotificationDigests:
         self._last_digest_check = current_time
 
         async with async_session() as db:
-            # Find all providers with digest enabled at this time
+            # Digest times stored before validation (e.g. "8:00 PM") still count.
             result = await db.execute(
                 select(NotificationProvider).where(
                     NotificationProvider.enabled.is_(True),
                     NotificationProvider.daily_digest_enabled.is_(True),
                     NotificationProvider.homeassistant_action_enabled.is_(False),
-                    NotificationProvider.daily_digest_time == current_time,
                 )
             )
-            providers = result.scalars().all()
+            providers = [
+                provider
+                for provider in result.scalars().all()
+                if isinstance(provider.daily_digest_time, str) and _digest_due(provider.daily_digest_time, current_time)
+            ]
 
             for provider in providers:
                 try:

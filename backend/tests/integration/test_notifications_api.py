@@ -257,6 +257,56 @@ class TestNotificationsAPI:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
+    async def test_update_accepts_twelve_hour_digest_time(
+        self, async_client: AsyncClient, notification_provider_factory
+    ):
+        """Verify a 12-hour time from the UI field is stored in HH:MM."""
+        provider = await notification_provider_factory(daily_digest_enabled=True)
+
+        response = await async_client.patch(
+            f"/api/v1/notifications/{provider.id}",
+            json={"daily_digest_time": "8:00 PM"},
+        )
+
+        assert response.status_code == 200, response.text
+        assert response.json()["daily_digest_time"] == "20:00"
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_update_rejects_invalid_digest_time_and_keeps_stored_value(
+        self, async_client: AsyncClient, notification_provider_factory
+    ):
+        """Verify an invalid time returns 422 instead of poisoning the row."""
+        provider = await notification_provider_factory(daily_digest_enabled=True, daily_digest_time="09:00")
+
+        response = await async_client.patch(
+            f"/api/v1/notifications/{provider.id}",
+            json={"daily_digest_time": "25:00"},
+        )
+
+        assert response.status_code == 422
+        detail = await async_client.get(f"/api/v1/notifications/{provider.id}")
+        assert detail.status_code == 200
+        assert detail.json()["daily_digest_time"] == "09:00"
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_list_normalises_stored_times_and_drops_unparseable_ones(
+        self, async_client: AsyncClient, notification_provider_factory
+    ):
+        """Verify stored legacy values no longer break the list."""
+        await notification_provider_factory(name="Legacy", daily_digest_time="8:00 PM")
+        await notification_provider_factory(name="Broken", daily_digest_time="garbage")
+
+        response = await async_client.get("/api/v1/notifications/")
+
+        assert response.status_code == 200, response.text
+        by_name = {provider["name"]: provider for provider in response.json()}
+        assert by_name["Legacy"]["daily_digest_time"] == "20:00"
+        assert by_name["Broken"]["daily_digest_time"] is None
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
     async def test_update_multiple_event_toggles(
         self, async_client: AsyncClient, notification_provider_factory, db_session
     ):
