@@ -2,7 +2,7 @@
 
 All notable changes to PrintOps will be documented in this file.
 
-## Unreleased
+## [1.2.8.8] - 2026-12-28
 
 ### Cameras and print jobs
 
