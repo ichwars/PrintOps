@@ -359,8 +359,7 @@ jobs:
           --shard=${{ matrix.shard }}/${{ strategy.job-total }}
           --reporter=default --reporter=blob
           --testTimeout=35000 --coverage
-          --coverage.thresholds.statements=0 --coverage.thresholds.branches=0
-          --coverage.thresholds.functions=0 --coverage.thresholds.lines=0
+          --coverage.reporter=text-summary --coverage.thresholds=false
 
       - uses: actions/upload-artifact@v7
         with:
@@ -397,8 +396,10 @@ jobs:
 
       - name: Enforce coverage thresholds, i18n parity and mocker security
         working-directory: frontend
+        # Vitest merges what it finds and does not notice a missing shard.
         run: >-
-          npx vitest run --merge-reports --coverage
+          node -e 'const f = require("fs").readdirSync(".vitest-reports"), n = Number(f[0]?.match(/-(\d+)\.json$/)?.[1]); if (!n || f.length !== n) throw new Error("Incomplete shard reports: " + f)'
+          && npx vitest run --merge-reports --coverage
           && npm run check:i18n
           && npm run check:mocker-security
 
@@ -457,7 +458,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]  # the shard count; --splits follows it
+        shard: [1, 2, 3, 4]  # the shard count; --splits follows it
     steps:
       - uses: actions/checkout@v6
 

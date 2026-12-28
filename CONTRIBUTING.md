@@ -229,7 +229,8 @@ node tools/backend-typecheck/node_modules/basedpyright/index.js --pythonpath "$(
 ```
 
 Run this with the same Python version and locked dependencies as CI.
-`./test_backend.sh` uses four workers by default. Override the worker count or
+`./test_backend.sh` uses one worker per CPU core, limited to one per 2 GB of
+memory. Override the worker count or
 interpreter with `PRINTOPS_TEST_WORKERS` or `PRINTOPS_TEST_PYTHON`.
 With `--full` and a local `TEST_POSTGRES_URL` it runs both database variants.
 

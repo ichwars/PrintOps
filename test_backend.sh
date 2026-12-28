@@ -43,7 +43,7 @@ if [ "${1:-}" = "--full" ]; then
 else
     set -- --ignore=tests/unit/services/test_bambu_ftp.py
 fi
-"$test_python" -m pytest tests/ --tb=short -n "$test_workers" "$@" || exit 1
+"$test_python" -m pytest tests/ --tb=short --timeout=60 --timeout-method=thread -n "$test_workers" "$@" || exit 1
 if [ "$#" -eq 0 ] && [ -n "$test_postgres_url" ]; then
-    TEST_POSTGRES_URL="$test_postgres_url" "$test_python" -m pytest tests/ --tb=short -n "$test_workers"
+    TEST_POSTGRES_URL="$test_postgres_url" "$test_python" -m pytest tests/ --tb=short --timeout=60 --timeout-method=thread -n "$test_workers"
 fi

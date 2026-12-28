@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, realpath, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -10,7 +10,7 @@ import { interceptorPlugin } from '@vitest/mocker/node';
 // load hook, with Vite's real fs policy. All canaries belong to this test.
 for (const target of ['allowed.js', '.env', '../outside.js']) {
   test(`redirect mocks respect server.fs: ${target}`, async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'printops-mocker-'));
+    const directory = await realpath(await mkdtemp(join(tmpdir(), 'printops-mocker-')));
     const root = join(directory, 'root');
     let server;
     try {
