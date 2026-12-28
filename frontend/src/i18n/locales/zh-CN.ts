@@ -8366,7 +8366,7 @@ useEmbedded: '使用文件内置设置',
       cloudProfilesNotRestored: '云端配置会被备份，但不会被恢复：写入 Bambu 或 Orca 账户属于另一项操作。恢复后需要在账户中重新创建。',
       tally: '已恢复 {{restored}} 项，跳过 {{skipped}} 项，失败 {{failed}} 项',
       reloadHint: '请重新加载 PrintOps，以便恢复的数据在各处生效。',
-      partialHint: '上面列出的类别已完成并已保存。未列出的类别没有执行。',
+      partialHint: '上方列出的类别已完成并保存在磁盘上。标记为失败的条目未被恢复，未列出的类别根本没有运行。',
       failed: '恢复失败。',
       loadFailed: '无法读取备份仓库。',
       details: {

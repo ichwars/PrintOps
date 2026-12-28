@@ -8366,7 +8366,7 @@ useEmbedded: 'Usar as configurações internas do arquivo',
       cloudProfilesNotRestored: 'Os perfis na nuvem são incluídos no backup, mas não são restaurados: gravá-los em uma conta Bambu ou Orca é uma operação separada. Depois de uma restauração, eles precisam ser recriados na conta.',
       tally: '{{restored}} restaurados, {{skipped}} ignorados, {{failed}} com falha',
       reloadHint: 'Recarregue o PrintOps para que os dados restaurados apareçam em todos os lugares.',
-      partialHint: 'As categorias listadas acima foram concluídas e estão salvas. As que faltam não chegaram a ser executadas.',
+      partialHint: 'As categorias listadas acima foram concluídas e estão no disco. Itens com falha não foram restaurados, e uma categoria não listada não foi executada.',
       failed: 'Falha na restauração.',
       loadFailed: 'Não foi possível ler o repositório de backup.',
       details: {

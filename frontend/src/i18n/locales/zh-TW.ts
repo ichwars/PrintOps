@@ -8366,7 +8366,7 @@ useEmbedded: '使用檔案內建設定',
       cloudProfilesNotRestored: '雲端設定檔會被備份，但不會被還原：寫入 Bambu 或 Orca 帳戶屬於另一項操作。還原後需要在帳戶中重新建立。',
       tally: '已還原 {{restored}} 筆、略過 {{skipped}} 筆、失敗 {{failed}} 筆',
       reloadHint: '請重新載入 PrintOps，讓還原的資料在各處生效。',
-      partialHint: '上方列出的類別已完成並已儲存。未列出的類別沒有執行。',
+      partialHint: '上方列出的類別已完成並保存在磁碟上。標記為失敗的項目未被還原，未列出的類別根本沒有執行。',
       failed: '還原失敗。',
       loadFailed: '無法讀取備份儲存庫。',
       details: {

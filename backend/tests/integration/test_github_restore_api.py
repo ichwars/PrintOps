@@ -733,3 +733,54 @@ async def test_non_admin_settings_restore_keeps_local_auth_mail_and_backup_confi
     assert tally.restored == count == 1
     rows = await db_session.execute(select(Settings.key, Settings.value))
     assert dict(rows.all()) == {"currency": "GBP"}
+
+
+@pytest.mark.asyncio
+async def test_a_partly_failed_restore_is_reported_as_a_failure(db_session):
+    """One failed item must not turn the whole run into a green success."""
+    from unittest.mock import AsyncMock, MagicMock, patch
+
+    from backend.app.models.github_backup import GitHubBackupConfig, GitHubBackupLog
+    from backend.app.schemas.github_backup import RestoreCategory
+    from backend.app.services.github_restore import SETTINGS_PATH, GitHubRestoreService
+
+    config = GitHubBackupConfig(repository_url="https://github.com/test/repo", provider="github")
+    config.access_token = "fixture-token"
+    db_session.add(config)
+    await db_session.commit()
+
+    service = GitHubRestoreService()
+    service._resolve_ref = AsyncMock(return_value=("a" * 40, "", None))
+    service._read_categories = AsyncMock(
+        return_value=(
+            {
+                SETTINGS_PATH: {"version": "1.0", "settings": {"currency": "EUR"}},
+                "kprofiles/00M09A123456789/0.4.json": {"profiles": [{"filament_id": "GFA00"}]},
+            },
+            "",
+        )
+    )
+    # _apply contains the K-profile failure and counts its profiles as failed,
+    # so this is the one-failed-one-restored case the result has to own up to.
+    service._restore_kprofiles = AsyncMock(side_effect=RuntimeError("printer offline"))
+    relay = MagicMock()
+    relay.configure = AsyncMock(return_value=True)
+    session_cm = AsyncMock()
+    session_cm.__aenter__ = AsyncMock(return_value=db_session)
+    session_cm.__aexit__ = AsyncMock(return_value=None)
+
+    with (
+        patch("backend.app.services.github_restore.async_session", return_value=session_cm),
+        patch("backend.app.services.mqtt_relay.mqtt_relay", relay),
+    ):
+        result = await service.run_restore(config.id, "a" * 40, [RestoreCategory.SETTINGS, RestoreCategory.KPROFILES])
+
+    assert result["success"] is False
+    assert "1 item(s) could not be restored" in result["message"]
+    assert result["results"][RestoreCategory.SETTINGS.value]["restored"] == 1
+    assert result["results"][RestoreCategory.KPROFILES.value]["failed"] == 1
+
+    log = await db_session.get(GitHubBackupLog, result["log_id"])
+    assert log is not None
+    assert log.status == "failed"
+    assert log.files_changed == 1

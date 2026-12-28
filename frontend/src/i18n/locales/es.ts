@@ -8392,7 +8392,7 @@ useEmbedded: 'Usar los ajustes integrados del archivo',
       cloudProfilesNotRestored: 'Los perfiles en la nube se incluyen en la copia, pero no se restauran: escribirlos en una cuenta Bambu u Orca es una operación aparte. Tras restaurar hay que volver a crearlos en la cuenta.',
       tally: '{{restored}} restaurados, {{skipped}} omitidos, {{failed}} fallidos',
       reloadHint: 'Recarga PrintOps para que los datos restaurados aparezcan en todas partes.',
-      partialHint: 'Las categorías indicadas arriba se completaron y están guardadas. Las que faltan no llegaron a ejecutarse.',
+      partialHint: 'Las categorías indicadas arriba han finalizado y están en el disco. Las entradas fallidas no se restauraron, y una categoría que no aparece no se ejecutó.',
       failed: 'La restauración ha fallado.',
       loadFailed: 'No se pudo leer el repositorio de copias de seguridad.',
       details: {

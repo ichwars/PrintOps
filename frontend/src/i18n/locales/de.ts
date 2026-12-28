@@ -8415,7 +8415,7 @@ useEmbedded: 'Datei-eigene Einstellungen verwenden',
       cloudProfilesNotRestored: 'Cloud-Profile werden gesichert, aber nicht wiederhergestellt — sie in ein Bambu- oder Orca-Konto zu schreiben ist ein eigener Vorgang. Nach einer Wiederherstellung legst du sie im Konto neu an.',
       tally: '{{restored}} wiederhergestellt, {{skipped}} übersprungen, {{failed}} fehlgeschlagen',
       reloadHint: 'PrintOps neu laden, damit die wiederhergestellten Daten überall erscheinen.',
-      partialHint: 'Die oben aufgeführten Kategorien wurden abgeschlossen und sind gespeichert. Fehlende Kategorien wurden nicht ausgeführt.',
+      partialHint: 'Die oben aufgeführten Kategorien sind abgeschlossen und gespeichert. Fehlgeschlagene Einträge wurden nicht übernommen, und eine nicht aufgeführte Kategorie lief gar nicht.',
       failed: 'Wiederherstellung fehlgeschlagen.',
       loadFailed: 'Das Backup-Repository konnte nicht gelesen werden.',
       details: {

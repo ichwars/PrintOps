@@ -8459,7 +8459,7 @@ export default {
       cloudProfilesNotRestored: 'Cloud profiles are backed up but never restored: writing them into a Bambu or Orca account is a separate operation. After a restore you have to recreate them in the account.',
       tally: '{{restored}} restored, {{skipped}} skipped, {{failed}} failed',
       reloadHint: 'Reload PrintOps so the restored data appears everywhere.',
-      partialHint: 'The categories listed above finished and are on disk. Any that are missing did not run.',
+      partialHint: 'The categories listed above finished and are on disk. Failed entries were not restored, and a category that is not listed did not run.',
       failed: 'Restore failed.',
       loadFailed: 'Could not read the backup repository.',
       // Preview caveats. The server sends detail_code + detail_params and the

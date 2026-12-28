@@ -8142,7 +8142,7 @@ useEmbedded: '파일의 내장 설정 사용',
       cloudProfilesNotRestored: '클라우드 프로파일은 백업되지만 복원되지는 않습니다. Bambu 또는 Orca 계정에 기록하는 것은 별개의 작업입니다. 복원 후에는 계정에서 다시 만들어야 합니다.',
       tally: '복원 {{restored}}개, 건너뜀 {{skipped}}개, 실패 {{failed}}개',
       reloadHint: '복원된 데이터가 모든 화면에 반영되도록 PrintOps를 새로 고치세요.',
-      partialHint: '위에 표시된 카테고리는 완료되어 저장되었습니다. 표시되지 않은 카테고리는 실행되지 않았습니다.',
+      partialHint: '위에 나열된 범주는 완료되어 디스크에 있습니다. 실패한 항목은 복원되지 않았으며, 나열되지 않은 범주는 실행되지 않았습니다.',
       failed: '복원에 실패했습니다.',
       loadFailed: '백업 저장소를 읽을 수 없습니다.',
       details: {

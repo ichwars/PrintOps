@@ -8367,7 +8367,7 @@ useEmbeddedHint: 'Découpe comme le concepteur l\'a configuré (parois, rempliss
       cloudProfilesNotRestored: 'Les profils cloud sont sauvegardés mais jamais restaurés : les écrire dans un compte Bambu ou Orca est une opération distincte. Après une restauration, il faut les recréer dans le compte.',
       tally: '{{restored}} restaurés, {{skipped}} ignorés, {{failed}} en échec',
       reloadHint: 'Rechargez PrintOps pour que les données restaurées apparaissent partout.',
-      partialHint: "Les catégories listées ci-dessus sont terminées et enregistrées. Celles qui manquent n'ont pas été exécutées.",
+      partialHint: "Les catégories ci-dessus sont terminées et présentes sur le disque. Les entrées en échec n'ont pas été restaurées, et une catégorie non listée n'a pas été exécutée.",
       failed: 'Échec de la restauration.',
       loadFailed: 'Impossible de lire le dépôt de sauvegarde.',
       details: {

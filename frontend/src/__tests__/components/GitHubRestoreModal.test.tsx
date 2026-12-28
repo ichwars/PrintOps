@@ -554,6 +554,65 @@ describe('GitHubRestoreModal', () => {
     expect(document.querySelector('svg.text-bambu-green')).not.toBeInTheDocument();
   });
 
+  // The backend answers a run with lost items as `success: false` with tallies
+  // of what did land. The modal must read that as a warning, name the failures
+  // and keep the follow-ups a restore needs even though the run partly worked.
+  it('warns and keeps the tallies when only some items were restored', async () => {
+    server.use(
+      http.post('/api/v1/github-backup/restore', () =>
+        HttpResponse.json({
+          success: false,
+          message: 'Restored 12 item(s) from aaa1111; 1 item(s) could not be restored',
+          log_id: 9,
+          ref: mockPreview.ref,
+          results: {
+            archives: { restored: 12, skipped: 0, failed: 0, notes: [] },
+            kprofiles: { restored: 0, skipped: 0, failed: 1, notes: [] },
+          },
+        })
+      ),
+      http.get('/api/v1/archives/merge-count', () => HttpResponse.json({ groups: 1 })),
+    );
+    render(<GitHubRestoreModal onClose={vi.fn()} />);
+
+    const checkboxes = await waitFor(() => screen.getAllByRole('checkbox') as HTMLInputElement[]);
+    await userEvent.click(checkboxes[0]);
+    await userEvent.click(screen.getByRole('button', { name: /Restore$/ }));
+    await confirmRestore();
+
+    await waitFor(() => expect(screen.getByText(/1 item\(s\) could not be restored/)).toBeInTheDocument());
+    expect(screen.getByText('12 restored, 0 skipped, 0 failed')).toBeInTheDocument();
+    expect(screen.getByText('0 restored, 0 skipped, 1 failed')).toBeInTheDocument();
+    expect(screen.getByText(/Failed entries were not restored/)).toBeInTheDocument();
+    expect(document.querySelector('svg.text-yellow-500')).toBeInTheDocument();
+    expect(document.querySelector('svg.text-bambu-green')).not.toBeInTheDocument();
+    // Follow-ups still happen: the rest of the data is on disk.
+    expect(screen.getByText(/Reload PrintOps so the restored data appears/)).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Merge duplicates' })).toBeInTheDocument();
+  });
+
+  it('stays a green success when every item was restored', async () => {
+    server.use(
+      http.post('/api/v1/github-backup/restore', () =>
+        HttpResponse.json({
+          success: true,
+          message: 'Restored 4 item(s) from aaa1111',
+          log_id: 8,
+          ref: mockPreview.ref,
+          results: { spools: { restored: 4, skipped: 0, failed: 0, notes: [] } },
+        })
+      )
+    );
+    render(<GitHubRestoreModal onClose={vi.fn()} />);
+
+    await runRestore();
+
+    await waitFor(() => expect(screen.getByText('Restored 4 item(s) from aaa1111')).toBeInTheDocument());
+    expect(document.querySelector('svg.text-bambu-green')).toBeInTheDocument();
+    expect(document.querySelector('svg.text-yellow-500')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Failed entries were not restored/)).not.toBeInTheDocument();
+  });
+
   it('offers a merge preview after restoring archive records', async () => {
     server.use(
       http.post('/api/v1/github-backup/restore', () => HttpResponse.json({ ...partialRestore, success: true })),

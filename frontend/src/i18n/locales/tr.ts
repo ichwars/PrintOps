@@ -8355,7 +8355,7 @@ useEmbeddedHint: 'Yukarıdaki profiller yerine tasarımcının ayarlarıyla (duv
       cloudProfilesNotRestored: 'Bulut profilleri yedeklenir ancak geri yüklenmez: bunları bir Bambu veya Orca hesabına yazmak ayrı bir işlemdir. Geri yüklemeden sonra hesapta yeniden oluşturulmaları gerekir.',
       tally: '{{restored}} geri yüklendi, {{skipped}} atlandı, {{failed}} başarısız',
       reloadHint: 'Geri yüklenen verilerin her yerde görünmesi için PrintOps\'yi yeniden yükleyin.',
-      partialHint: 'Yukarıda listelenen kategoriler tamamlandı ve kaydedildi. Eksik olanlar hiç çalıştırılmadı.',
+      partialHint: 'Yukarıda listelenen kategoriler tamamlandı ve diskte. Başarısız öğeler geri yüklenmedi ve listelenmeyen bir kategori hiç çalıştırılmadı.',
       failed: 'Geri yükleme başarısız oldu.',
       loadFailed: 'Yedek deposu okunamadı.',
       details: {

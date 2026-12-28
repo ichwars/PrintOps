@@ -8366,7 +8366,7 @@ useEmbeddedHint: 'Esegue lo slicing come impostato dal designer (pareti, riempim
       cloudProfilesNotRestored: "I profili cloud vengono salvati ma non ripristinati: scriverli in un account Bambu o Orca è un'operazione separata. Dopo un ripristino vanno ricreati nell'account.",
       tally: '{{restored}} ripristinati, {{skipped}} saltati, {{failed}} non riusciti',
       reloadHint: 'Ricarica PrintOps per vedere i dati ripristinati in tutte le sezioni.',
-      partialHint: 'Le categorie elencate sopra sono state completate e salvate. Quelle mancanti non sono state eseguite.',
+      partialHint: 'Le categorie elencate sopra sono concluse e presenti sul disco. Le voci non riuscite non sono state ripristinate e una categoria non elencata non è stata eseguita.',
       failed: 'Ripristino non riuscito.',
       loadFailed: 'Impossibile leggere il repository di backup.',
       details: {

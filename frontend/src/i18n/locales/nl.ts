@@ -8461,7 +8461,7 @@ export default {
       cloudProfilesNotRestored: 'Cloudprofielen worden geback-upt maar nooit teruggezet: ze naar een Bambu- of Orca-account schrijven is een aparte handeling. Na een herstel moet je ze in het account opnieuw aanmaken.',
       tally: "{{restored}} hersteld, {{skipped}} overgeslagen, {{failed}} mislukt",
       reloadHint: "Herlaad PrintOps zodat de herstelde gegevens overal verschijnen.",
-      partialHint: "De hierboven vermelde categorieën zijn voltooid en staan op schijf. Ontbrekende categorieën zijn niet uitgevoerd.",
+      partialHint: 'De hierboven genoemde categorieën zijn afgerond en staan op schijf. Mislukte items zijn niet hersteld en een categorie die niet in de lijst staat, is niet uitgevoerd.',
       failed: "Herstellen mislukt.",
       loadFailed: "Back-uprepository kon niet worden gelezen.",
       // Preview caveats. The server sends detail_code + detail_params and the
