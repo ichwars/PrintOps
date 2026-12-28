@@ -516,6 +516,11 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
             self.state.connection_generation += 1
             self.state.connected = True
             self._stale_reconnecting = False  # Clear stale-reconnect flag on successful connect
+            # A fresh connection's first AMS report is new information, so the
+            # change callback fires even when the contents match the previous
+            # connection's: a hold dropped on the offline edge needs the unlink
+            # pass to run again after the reconnect (#4040).
+            self._previous_ams_hash = None
             # Reset per-connection warning state so warnings fire once per (re)connection
             self._ams_version_warned = set()
             # Preserve cached developer_mode across auto-reconnects to avoid

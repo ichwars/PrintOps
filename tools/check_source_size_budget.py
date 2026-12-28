@@ -85,7 +85,7 @@ FILE_ALLOWLIST = {
     "backend/app/api/routes/mfa.py": 2106,
     "backend/app/core/database.py": 3842,
     "backend/app/main.py": 6531,
-    "backend/app/services/bambu_mqtt.py": 5374,
+    "backend/app/services/bambu_mqtt.py": 5379,
     "backend/app/services/notification_service.py": 1898,
     "backend/app/services/print_scheduler.py": 3229,
     "backend/tests/integration/test_mfa_api.py": 5084,
