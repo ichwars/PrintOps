@@ -211,8 +211,8 @@ through the root project references. Incremental results are stored under
 `frontend/node_modules/.tmp/` and can be removed when a clean check is needed.
 
 From the repository root, `./test_frontend.sh` runs typecheck, lint, tests and
-a production build in a temporary directory. It reports failure if any stage fails. The separate required CI
-typecheck job gates frontend tests and builds. Docker source builds also run
+a production build in a temporary directory. It reports failure if any stage fails. CI runs the
+typecheck in the `Frontend Lint` job, enforced by `PrintOps PR Validation`. Docker source builds also run
 `npm run typecheck` before bundling, including container releases. Windows
 installer packaging also validates types.
 
@@ -229,7 +229,8 @@ node tools/backend-typecheck/node_modules/basedpyright/index.js --pythonpath "$(
 ```
 
 Run this with the same Python version and locked dependencies as CI.
-`./test_backend.sh` uses four workers by default. Override the worker count or
+`./test_backend.sh` uses one worker per CPU core, limited to one per 2 GB of
+memory. Override the worker count or
 interpreter with `PRINTOPS_TEST_WORKERS` or `PRINTOPS_TEST_PYTHON`.
 With `--full` and a local `TEST_POSTGRES_URL` it runs both database variants.
 
@@ -347,11 +348,18 @@ The easiest way to run tests is with the provided scripts in the project root:
 
 ```bash
 ./test_frontend.sh    # TypeScript check + ESLint + Vitest + production build
-./test_backend.sh     # Ruff lint/format + pytest (parallel)
+./test_backend.sh     # Ruff lint/format, type check (if installed) + pytest (parallel)
 ./test_docker.sh      # Full Docker build, unit tests, and integration tests
-./test_all.sh         # All of the above (frontend → backend → docker)
+./test_all.sh         # All of the above (frontend → backend → docker → security)
 ./test_security.sh    # Security scans (bandit, pip-audit, npm-audit)
 ```
+
+`test_all.sh` runs everything the host can. Without a usable Docker (not
+installed or daemon not running) the Docker tests are reported as skipped, and
+`test_all.sh` and `test_docker.sh` exit with 77: nothing failed, but the run is
+incomplete. 0 means everything ran and passed; 1 means a check failed. `sudo` is
+only used on Linux when the Docker daemon requires it. Security scans whose tool
+is not installed are listed as skipped in the scan table.
 
 For a committed editorial change, use the same checker as the PR:
 
@@ -410,10 +418,27 @@ With `PRINTOPS_POSTGRES_TEST_URL` set to a local test server, run `python -m too
 
 Pull requests trigger automated CI checks via GitHub Actions (`.github/workflows/ci.yml`):
 
-- **Backend**: Ruff lint + format check, unit/integration tests, pip-audit
-- **Frontend**: ESLint, TypeScript type check, Vitest tests, production build
-- **Docker**: Full image build, backend/frontend tests in Docker, integration health checks
-- **Security**: CodeQL analysis, dependency audits
+- **Backend Lint**: Ruff, BasedPyright, tool tests, size budget and dependency boundaries (Python 3.13)
+- **Backend tests**: pull requests run the whole suite in the Docker test image
+  (Python 3.13) in four shards. Pushes to `main` and manual runs additionally
+  run it in two shards on the runner with Python 3.11, the oldest supported
+  version
+- **PostgreSQL** migration compatibility and the Windows PDF runtime check
+- **Frontend**: ESLint and type check, Vitest in three shards with coverage
+  thresholds enforced on the merged report, production build
+- **Docker**: production image build, HTTP and runtime-privilege checks
+- **Security**: dependency audits, Bandit, Gitleaks, Trivy and CodeQL
+
+Jobs start independently. `PrintOps PR Validation` fails when a job it expects
+did not succeed. Shard counts are set by each job's `matrix.shard` list. A new
+commit cancels the older runs of its pull request, but never runs on `main`.
+
+Docker layer caches are written on `main` only. For the production image only
+the FFmpeg stage is cached; the final stage is always rebuilt so that Debian
+security updates are current. A pull request that changes the FFmpeg stage (or
+its base image updates) compiles FFmpeg in both `Docker Build` and the Trivy job.
+The Trivy action's database cache is off: at about 1 GB per branch and day it
+evicted the other caches.
 
 Run the editorial docs check locally before pushing docs-only changes. For
 changes to the app, run `./test_all.sh` before pushing. For CI-only changes,
@@ -422,8 +447,8 @@ run the relevant workflow checks locally and verify the pull request on GitHub.
 The profile and production HTTP checks run alongside the existing GitHub
 checks during the pilot. Once the repository variable `PRINTOPS_CI_FAST_PATH`
 is `enabled`, editorial pull requests run the docs check and the required
-`PrintOps PR Validation` job. Full changes still run the complete backend
-suite in the Docker test jobs. The production Docker job checks the running
+`PrintOps PR Validation` job; required security and CodeQL checks report as
+skipped. Full changes run the complete backend suite in the Docker test jobs. The production Docker job checks the running
 image over HTTP and verifies its runtime privileges. Main and release commits
 still run the full profile.
 

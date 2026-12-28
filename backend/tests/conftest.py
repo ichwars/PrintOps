@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from backend.tests._fixtures.offline import go_offline
 from backend.tests.postgres.suite_databases import configure_postgres_suite
 
 # IMPORTANT: Set environment variables BEFORE any app imports
@@ -23,7 +24,16 @@ os.environ["DEBUG"] = "false"
 # would dominate runtime — tests log in constantly). Must be set before the
 # app modules are imported so CryptContext picks it up at creation time.
 os.environ.setdefault("PASSWORD_HASH_ROUNDS", "1000")
+# The app would keep matplotlib's font cache under the per-run DATA_DIR; rebuilding it takes seconds on macOS.
+# Shared by all xdist workers and persisted across runs.
+_mpl_cache = Path.home() / ".cache" / "printops-test-matplotlib"
+_mpl_cache.mkdir(parents=True, exist_ok=True)
+os.environ.setdefault("MPLCONFIGDIR", str(_mpl_cache))
 TEST_PG_URL = configure_postgres_suite()
+# The PostgreSQL suite brings its own database (loopback only per suite_databases);
+# keep the network untouched there and stay close to its production-like run.
+if TEST_PG_URL is None:
+    go_offline()
 _pg_data_dir = tempfile.TemporaryDirectory(prefix="printops_test_pg_") if TEST_PG_URL else None
 if _pg_data_dir is not None:
     os.environ["DATA_DIR"] = str(Path(_pg_data_dir.name) / "data")
@@ -51,6 +61,7 @@ def _cleanup_test_plate_cal_dir():
 atexit.register(_cleanup_test_plate_cal_dir)
 
 from backend.app.core.database import Base, _create_engine, load_all_models  # noqa: E402
+from backend.tests._fixtures.sqlite_schema import create_schema  # noqa: E402
 from backend.tests.postgres.fixture_schema import FixtureSchema  # noqa: E402
 
 _pg_fixture_schema = FixtureSchema()
@@ -251,19 +262,13 @@ async def test_engine(request, tmp_path_factory):
             if TEST_PG_URL:
                 await _pg_fixture_schema.reset(conn)
             else:
-                await conn.run_sync(Base.metadata.create_all)
+                await conn.run_sync(create_schema)
 
         yield engine
     finally:
         await _stop_test_background_tasks()
-        if TEST_PG_URL is None:
-            async with engine.begin() as conn:
-                await conn.run_sync(Base.metadata.drop_all)
         await engine.dispose()
         await _finish_query_cancellations()
-        if TEST_PG_URL is None:
-            # Give the aiosqlite worker thread time to finish closing.
-            await asyncio.sleep(0.1)
 
 
 @pytest.fixture

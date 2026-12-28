@@ -28,6 +28,7 @@ from backend.app.models.print_queue import PrintQueueItem
 from backend.app.models.printer import Printer
 from backend.app.services.filament_deficit import FilamentDeficit
 from backend.app.services.print_scheduler import PrintScheduler
+from backend.tests._fixtures.sqlite_schema import create_schema
 
 _DEFICIT = [
     FilamentDeficit(
@@ -46,7 +47,7 @@ async def queue_db():
     """Three X1Cs, in id order, so "the first idle printer" is well defined."""
     engine = create_async_engine("sqlite+aiosqlite:///:memory:", echo=False)
     async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+        await conn.run_sync(create_schema)
     session_maker = async_sessionmaker(engine, expire_on_commit=False)
 
     async with session_maker() as db:

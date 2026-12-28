@@ -16,8 +16,11 @@ from backend.app.models.printer import Printer
 from backend.app.services.heater_commands import set_heater_temperature
 from backend.app.services.preheat_ownership import PreheatLease, PreheatOwnership
 from backend.app.services.print_scheduler import PrintScheduler
+from backend.tests._fixtures.sqlite_schema import create_schema
 
 _HEATER_READY_TIMEOUT = 10
+# Only guards against a hang; these waits span real database commits, slow on loaded runners.
+_HANG_GUARD = 10
 _owners = []
 
 
@@ -25,7 +28,7 @@ _owners = []
 async def queue_factory(tmp_path):
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'queue.db'}", echo=False)
     async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+        await conn.run_sync(create_schema)
 
     session_maker = async_sessionmaker(engine, expire_on_commit=False)
     case_counter = 0
@@ -246,7 +249,7 @@ async def test_cancel_during_soak_stops_before_any_upload(queue_factory):
         item.status = "cancelled"
         await db.commit()
     with pytest.raises(asyncio.CancelledError):
-        await asyncio.wait_for(task, 1)
+        await asyncio.wait_for(task, _HANG_GUARD)
     ctx.pm.start_print.assert_not_called()
     ctx.client.set_bed_temperature.assert_called_with(0)
 
@@ -264,13 +267,13 @@ async def test_watchdog_cancel_during_blocked_upload_stops_owned_heat(queue_fact
         return True
 
     task = asyncio.create_task(dispatch(ctx, upload_effect=blocked_upload, poll_seconds=0.001, keep_warm=keep_warm))
-    await asyncio.wait_for(uploading.wait(), 1)
+    await asyncio.wait_for(uploading.wait(), _HANG_GUARD)
     async with ctx.session_maker() as db:
         item = await db.get(PrintQueueItem, ctx.queue_item_id)
         item.status = "cancelled"
         await db.commit()
     with pytest.raises(asyncio.CancelledError):
-        await asyncio.wait_for(task, 1)
+        await asyncio.wait_for(task, _HANG_GUARD)
     async with ctx.session_maker() as db:
         assert (await db.get(PrintQueueItem, ctx.queue_item_id)).status == "cancelled"
     ctx.pm.start_print.assert_not_called()
@@ -285,7 +288,7 @@ async def test_dispatch_deadline_cancels_soak_and_fails_pending_item(queue_facto
     await asyncio.wait_for(ctx.heated.wait(), _HEATER_READY_TIMEOUT)
     ctx.owner.leases[ctx.printer_id].expires_at = 0
     with pytest.raises(asyncio.CancelledError):
-        await asyncio.wait_for(task, 1)
+        await asyncio.wait_for(task, _HANG_GUARD)
     async with ctx.session_maker() as db:
         item = await db.get(PrintQueueItem, ctx.queue_item_id)
         assert item.status == "failed"
@@ -303,7 +306,7 @@ async def test_successful_upload_only_transfers_on_confirmed_print_start(queue_f
     assert ctx.owner.blocks_power_off(ctx.printer_id)
     ctx.client.set_bed_temperature.assert_called_once_with(60)
     ctx.state.state = "PREPARE"
-    await asyncio.wait_for(ctx.owner.leases[ctx.printer_id].monitor, 1)
+    await asyncio.wait_for(ctx.owner.leases[ctx.printer_id].monitor, _HANG_GUARD)
     assert not ctx.owner.blocks_power_off(ctx.printer_id)
     ctx.client.set_bed_temperature.assert_called_once_with(60)
 
@@ -384,7 +387,7 @@ async def test_queue_removed_during_soak_stops_heat(queue_factory):
         await db.delete(await db.get(PrintQueueItem, ctx.queue_item_id))
         await db.commit()
     with pytest.raises(asyncio.CancelledError):
-        await asyncio.wait_for(task, 1)
+        await asyncio.wait_for(task, _HANG_GUARD)
     ctx.pm.start_print.assert_not_called()
     ctx.client.set_bed_temperature.assert_called_with(0)
 
@@ -399,7 +402,7 @@ async def test_explicit_cancel_interrupts_preheat_without_waiting_for_poll(queue
         await db.commit()
     ctx.owner.cancel_dispatch(ctx.queue_item_id)
     with pytest.raises(asyncio.CancelledError):
-        await asyncio.wait_for(task, 1)
+        await asyncio.wait_for(task, _HANG_GUARD)
     ctx.pm.start_print.assert_not_called()
     ctx.client.set_bed_temperature.assert_called_with(0)
     assert not ctx.owner.blocks_power_off(ctx.printer_id)

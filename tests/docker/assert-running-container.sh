@@ -21,7 +21,7 @@ else
   exit 1
 fi
 
-python - "$container" "$docker_mode" "$expected_uid" "$expected_gid" <<'PY'
+python3 - "$container" "$docker_mode" "$expected_uid" "$expected_gid" <<'PY'
 import json
 import subprocess
 import sys

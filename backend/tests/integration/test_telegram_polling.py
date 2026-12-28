@@ -13,6 +13,7 @@ from backend.app.core.database import Base
 from backend.app.models.telegram_quality import TelegramPollState
 from backend.app.services import telegram_polling as polling
 from backend.app.services.telegram_quality import now
+from backend.tests._fixtures.sqlite_schema import create_schema
 from backend.tests.conftest import test_engine as model_engine
 from backend.tests.integration.test_telegram_quality import context, reaction
 
@@ -21,7 +22,7 @@ from backend.tests.integration.test_telegram_quality import context, reaction
 async def test_engine(model_engine, tmp_path):
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'telegram.db'}", connect_args={"timeout": 30})
     async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+        await conn.run_sync(create_schema)
     yield engine
     await engine.dispose()
 

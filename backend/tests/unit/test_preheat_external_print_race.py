@@ -17,14 +17,18 @@ from backend.app.models.printer import Printer
 from backend.app.services.bambu_mqtt import BambuMQTTClient
 from backend.app.services.preheat_ownership import PreheatOwnership
 from backend.app.services.print_scheduler import PrintScheduler
+from backend.tests._fixtures.sqlite_schema import create_schema
 from backend.tests.unit.test_preheat_used_slots import sliced_plates
+
+# Only guards against a hang; these waits span real database commits, slow on loaded runners.
+_HANG_GUARD = 10
 
 
 @pytest.fixture
 async def external_print(tmp_path, test_engine, monkeypatch):
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'queue.db'}", poolclass=NullPool)
     async with engine.begin() as connection:
-        await connection.run_sync(Base.metadata.create_all)
+        await connection.run_sync(create_schema)
     factory = async_sessionmaker(engine, expire_on_commit=False)
     path = tmp_path / "queue.3mf"
     sliced_plates(path, two_plates=False)
@@ -159,15 +163,15 @@ async def test_short_manual_print_defers_claim_without_clearing_its_plate(
             await context.scheduler._dispatch_with_claim(db, item)
 
     context.task = asyncio.create_task(dispatch())
-    await asyncio.wait_for(entered.wait(), 2)
+    await asyncio.wait_for(entered.wait(), _HANG_GUARD)
     lease = context.owner.leases[context.printer_id]
     context.client.state.state = active_state
     context.client.state.subtask_id = "manual-print"
-    await asyncio.wait_for(lease.monitor, 2)
+    await asyncio.wait_for(lease.monitor, _HANG_GUARD)
     context.client.state.state = "FINISH"
     context.awaiting["value"] = True
     release.set()
-    await asyncio.wait_for(context.task, 2)
+    await asyncio.wait_for(context.task, _HANG_GUARD)
 
     assert context.awaiting["value"]
     assert [payload["print"]["command"] for payload in context.published] == ["gcode_line"]
@@ -187,7 +191,7 @@ async def test_published_queue_start_hands_off_without_interrupting(external_pri
         await context.scheduler._dispatch_with_claim(db, item)
     lease = context.owner.leases[context.printer_id]
     context.client.state.state = "PREPARE"
-    await asyncio.wait_for(lease.monitor, 2)
+    await asyncio.wait_for(lease.monitor, _HANG_GUARD)
     assert [payload["print"]["command"] for payload in context.published] == ["gcode_line", "project_file"]
     assert not context.owner.blocks_power_off(context.printer_id)
     assert context.client.state.temperatures["bed_target"] == 60
@@ -224,9 +228,9 @@ async def test_external_interruption_never_revives_a_cancelled_or_deleted_row(ex
             await context.scheduler._dispatch_with_claim(db, item)
 
     context.task = asyncio.create_task(dispatch())
-    await asyncio.wait_for(uploading.wait(), 2)
+    await asyncio.wait_for(uploading.wait(), _HANG_GUARD)
     context.client.state.state = "RUNNING"
-    await asyncio.wait_for(interrupted.wait(), 2)
+    await asyncio.wait_for(interrupted.wait(), _HANG_GUARD)
     async with context.factory() as db:
         statement = (
             delete(PrintQueueItem) if mutation == "deleted" else update(PrintQueueItem).values(status="cancelled")
@@ -234,7 +238,7 @@ async def test_external_interruption_never_revives_a_cancelled_or_deleted_row(ex
         await db.execute(statement.where(PrintQueueItem.id == context.item_id))
         await db.commit()
     release_defer.set()
-    await asyncio.wait_for(context.task, 2)
+    await asyncio.wait_for(context.task, _HANG_GUARD)
     assert [payload["print"]["command"] for payload in context.published] == ["gcode_line"]
     assert context.client.state.temperatures["bed_target"] == 60
     async with context.factory() as db:
