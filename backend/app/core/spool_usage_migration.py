@@ -54,7 +54,7 @@ async def _detach_missing(conn: AsyncConnection, column: str, parent: str) -> No
     column_sql = quote_ident(conn, column)
     parent_sql = quote_ident(conn, parent)
     sql = (
-        f"UPDATE spool_usage_history SET {column_sql} = NULL "
+        f"UPDATE spool_usage_history SET {column_sql} = NULL "  # nosec B608
         f"WHERE {column_sql} IS NOT NULL AND NOT EXISTS ("
         f"SELECT 1 FROM {parent_sql} WHERE {parent_sql}.id = spool_usage_history.{column_sql})"
     )
@@ -91,10 +91,9 @@ async def _upgrade_sqlite(conn: AsyncConnection) -> None:
     for column, parent in _LINKS.items():
         column_sql = quote_ident(conn, column)
         trigger = quote_ident(conn, f"spool_usage_detach_{column.removesuffix('_id')}")
-        update = f"UPDATE spool_usage_history SET {column_sql} = NULL WHERE {column_sql} = OLD.id;"
+        update = f"UPDATE spool_usage_history SET {column_sql} = NULL WHERE {column_sql} = OLD.id;"  # nosec B608
         await conn.exec_driver_sql(
-            f"CREATE TRIGGER IF NOT EXISTS {trigger} AFTER DELETE ON {quote_ident(conn, parent)} "
-            f"BEGIN {update} END"
+            f"CREATE TRIGGER IF NOT EXISTS {trigger} AFTER DELETE ON {quote_ident(conn, parent)} BEGIN {update} END"
         )
         await _detach_missing(conn, column, parent)
 

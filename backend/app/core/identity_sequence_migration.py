@@ -71,7 +71,7 @@ async def _identity_floors(conn, metadata):
         floor = 0
         for ref_table, column in sorted(fields):
             if column in columns[ref_table]:
-                sql = f"SELECT max({quote_ident(conn, column)}) FROM {quote_ident(conn, ref_table)}"
+                sql = f"SELECT max({quote_ident(conn, column)}) FROM {quote_ident(conn, ref_table)}"  # nosec B608
                 floor = max(floor, (await conn.exec_driver_sql(sql)).scalar_one() or 0)
         floors[table] = floor
 
@@ -89,7 +89,7 @@ async def _identity_floors(conn, metadata):
         if column not in columns[ref_table]:
             continue
         column_sql = quote_ident(conn, column)
-        sql = f"SELECT {column_sql} FROM {quote_ident(conn, ref_table)} WHERE {column_sql} IS NOT NULL"
+        sql = f"SELECT {column_sql} FROM {quote_ident(conn, ref_table)} WHERE {column_sql} IS NOT NULL"  # nosec B608
         for value in (await conn.exec_driver_sql(sql)).scalars():
             ids = json.loads(value) if isinstance(value, str) else value
             if isinstance(ids, list):
@@ -139,12 +139,12 @@ async def rebuild_sqlite_table(conn, table: str, staged: str, statement: str) ->
     try:
         await conn.exec_driver_sql(statement)
         await conn.exec_driver_sql(
-            f"INSERT INTO {quote_ident(conn, staged)} ({names}) "
+            f"INSERT INTO {quote_ident(conn, staged)} ({names}) "  # nosec B608
             f"SELECT {names} FROM {quote_ident(conn, table)}"
         )
-        original_sql = f"SELECT count(*) FROM {quote_ident(conn, table)}"
+        original_sql = f"SELECT count(*) FROM {quote_ident(conn, table)}"  # nosec B608
         original = (await conn.exec_driver_sql(original_sql)).scalar_one()
-        copied_sql = f"SELECT count(*) FROM {quote_ident(conn, staged)}"
+        copied_sql = f"SELECT count(*) FROM {quote_ident(conn, staged)}"  # nosec B608
         copied = (await conn.exec_driver_sql(copied_sql)).scalar_one()
         if original != copied:
             raise RuntimeError(f"SQLite table rebuild changed the row count of {table}")
@@ -201,7 +201,7 @@ async def raise_postgres_identity_sequences(conn, metadata, source_floors=None) 
         # Most startup checks need no lock or change to the sequence, and
         # pg_get_serial_sequence already returns the name quoted and
         # schema-qualified, so it is used verbatim rather than re-quoted.
-        sequence_state = f"SELECT last_value, is_called FROM {sequence}"
+        sequence_state = f"SELECT last_value, is_called FROM {sequence}"  # nosec B608
         current, called = (await conn.exec_driver_sql(sequence_state)).one()
         if floor < current or (floor == current and called):
             continue

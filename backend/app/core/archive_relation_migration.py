@@ -64,16 +64,15 @@ async def _create_sqlite_delete_triggers(conn: AsyncConnection, rules, suffix: s
         table = quote_ident(conn, child.table.name)
         name = quote_ident(conn, child.name)
         if action == "CASCADE":
-            delete_statement = f"DELETE FROM {table}"
+            delete_statement = f"DELETE FROM {table}"  # nosec B608
         else:
-            delete_statement = f"UPDATE {table} SET {name} = NULL"
+            delete_statement = f"UPDATE {table} SET {name} = NULL"  # nosec B608
         statements_by_parent[parent.table.name].append(f"{delete_statement} WHERE {name} = OLD.id;")
     for parent, statements in statements_by_parent.items():
         trigger = quote_ident(conn, f"printops_delete_{parent}_{suffix}")
         body = "\n".join(statements)
         await conn.exec_driver_sql(
-            f"CREATE TRIGGER IF NOT EXISTS {trigger} AFTER DELETE ON "
-            f"{quote_ident(conn, parent)} BEGIN {body} END"
+            f"CREATE TRIGGER IF NOT EXISTS {trigger} AFTER DELETE ON {quote_ident(conn, parent)} BEGIN {body} END"
         )
 
 

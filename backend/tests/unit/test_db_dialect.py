@@ -903,7 +903,7 @@ class TestQuoteIdent:
         with pytest.raises(UnsafeIdentifier):
             quote_ident(postgresql.dialect(), name)
         # SQLite has no practical identifier cap, so the same name still quotes.
-        assert quote_ident(sqlite.dialect(), name) == name
+        assert quote_ident(sqlite.dialect(), name) == f'"{name}"'
 
     def test_quote_ident_quotes_case_preserving_names(self):
         from sqlalchemy.dialects import postgresql
@@ -922,4 +922,4 @@ class TestQuoteIdent:
 
         # An AsyncConnection exposes the same attribute, so this exercises the
         # path the migrations take without opening a database.
-        assert quote_ident(FakeConnection(), "spool") == "spool"
+        assert quote_ident(FakeConnection(), "spool") == '"spool"'

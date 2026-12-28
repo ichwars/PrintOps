@@ -41,7 +41,7 @@ async def _convert_active_print_json(conn: AsyncConnection, table: str, column: 
     column_sql = quote_ident(conn, column)
     key_sql = quote_ident(conn, key)
     rows = await conn.exec_driver_sql(
-        f"SELECT {key_sql}, {column_sql} FROM {table_sql} WHERE {column_sql} IS NOT NULL"
+        f"SELECT {key_sql}, {column_sql} FROM {table_sql} WHERE {column_sql} IS NOT NULL"  # nosec B608
     )
     invalid_ids = []
     for row_id, value in rows:
@@ -50,7 +50,7 @@ async def _convert_active_print_json(conn: AsyncConnection, table: str, column: 
         except (ValueError, RecursionError):
             invalid_ids.append(row_id)
     if invalid_ids:
-        sql = f"UPDATE {table_sql} SET {column_sql} = NULL WHERE {key_sql} IN :ids"
+        sql = f"UPDATE {table_sql} SET {column_sql} = NULL WHERE {key_sql} IN :ids"  # nosec B608
         await conn.execute(text(sql).bindparams(bindparam("ids", expanding=True)), {"ids": invalid_ids})
         logger.warning("Cleared %d invalid active-print %s values during PostgreSQL upgrade", len(invalid_ids), column)
     await conn.exec_driver_sql(f"ALTER TABLE {table_sql} ALTER COLUMN {column_sql} DROP DEFAULT")

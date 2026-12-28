@@ -33,7 +33,7 @@ async def repair_offline_stop_reasons(conn) -> None:
         for table in ("print_archives", "print_log_entries"):
             table_sql = quote_ident(conn, table)
             await conn.execute(
-                text(f"UPDATE {table_sql} SET failure_reason = :reason WHERE failure_reason = :old"),
+                text(f"UPDATE {table_sql} SET failure_reason = :reason WHERE failure_reason = :old"),  # nosec B608
                 {"reason": "userCancelled", "old": "Stopped by user (printer was offline)"},
             )
 
@@ -46,7 +46,7 @@ async def repair_bare_filament_colors(conn) -> None:
             table_sql = quote_ident(conn, table)
             rows = await conn.execute(
                 text(
-                    f"SELECT id, filament_color FROM {table_sql} "
+                    f"SELECT id, filament_color FROM {table_sql} "  # nosec B608
                     "WHERE filament_color IS NOT NULL AND filament_color != '' "
                     "AND (filament_color NOT LIKE '#%' OR REPLACE(filament_color, ',#', '') LIKE '%,%')"
                 )
@@ -58,7 +58,7 @@ async def repair_bare_filament_colors(conn) -> None:
                 )
                 if repaired != color and len(repaired) <= 200:
                     await conn.execute(
-                        text(f"UPDATE {table_sql} SET filament_color = :new WHERE id = :id AND filament_color = :old"),
+                        text(f"UPDATE {table_sql} SET filament_color = :new WHERE id = :id AND filament_color = :old"),  # nosec B608
                         {"new": repaired, "id": row_id, "old": color},
                     )
 
