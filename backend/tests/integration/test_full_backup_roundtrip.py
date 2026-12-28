@@ -96,7 +96,7 @@ async def test_full_backup_roundtrips_wal_and_custom_archive_off_event_loop(tmp_
             writer.execute("CREATE TABLE backup_sample (name TEXT)")
             writer.execute("INSERT INTO backup_sample VALUES ('committed in WAL')")
             writer.commit()
-            backup_path, _ = await create_backup_zip(tmp_path)
+            backup_path, _, _ = await create_backup_zip(tmp_path)
 
         await engine.dispose()
         source.unlink()
@@ -230,7 +230,7 @@ async def test_postgres_backup_and_restore_preserves_cyclic_archive_links(
             {"value": checked_at.isoformat()},
         )
 
-    zip_path, _ = await create_backup_zip(tmp_path)
+    zip_path, _, _ = await create_backup_zip(tmp_path)
     with zipfile.ZipFile(zip_path) as backup:
         portable_db = tmp_path / "portable.db"
         portable_db.write_bytes(backup.read("printops.db"))
@@ -566,7 +566,7 @@ async def test_restore_keeps_sent_provider_attempts_observable_and_resolvable(tm
             await db.commit()
             operator_id = operator.id
 
-        backup_path, _ = await create_backup_zip(tmp_path)
+        backup_path, _, _ = await create_backup_zip(tmp_path)
         with backup_path.open("rb") as backup:
             restored = await restore_backup(file=UploadFile(backup, filename=backup_path.name))
         assert restored["success"] is True

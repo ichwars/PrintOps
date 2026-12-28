@@ -26,6 +26,7 @@ from backend.app.utils.safe_path import safe_join_under
 
 logger = logging.getLogger(__name__)
 _WEEKLY_NEXT_RUN_KEY = "local_backup_weekly_next_run"
+_INCOMPLETE_BACKUP_MARKER = "-incomplete-"
 
 
 def _ruleset_manifest() -> dict:
@@ -590,13 +591,25 @@ class LocalBackupService:
 
             from backend.app.api.routes.settings import create_backup_zip
 
-            zip_path, filename = await create_backup_zip(output_path=backup_dir)
+            zip_path, filename, missing = await create_backup_zip(output_path=backup_dir)
 
-            # Prune old backups
+            # Prune old backups; an incomplete one must not push out complete ones.
             retention = max(1, settings["retention"])
-            self._prune_backups(backup_dir, retention)
+            self._prune_backups(backup_dir, retention, prune_complete=not missing)
 
             self._last_backup_at = datetime.now(timezone.utc).isoformat()
+            if missing:
+                sample = ", ".join(missing[:5])
+                if len(missing) > 5:
+                    sample += ", ..."
+                self._last_status = "failed"
+                self._last_message = (
+                    f"Incomplete backup: {len(missing)} file(s) could not be copied ({sample}). "
+                    "The backup was kept but is not a full copy."
+                )
+                logger.warning("Local backup incomplete: %s", zip_path)
+                return {"success": False, "message": self._last_message, "filename": filename}
+
             self._last_status = "success"
             self._last_message = filename
             logger.info("Local backup created: %s", zip_path)
@@ -611,14 +624,23 @@ class LocalBackupService:
         finally:
             self._running = False
 
-    def _prune_backups(self, backup_dir: Path, retention: int):
-        """Delete oldest backups exceeding the retention count."""
+    def _prune_backups(self, backup_dir: Path, retention: int, *, prune_complete: bool = True):
+        """Delete oldest backups exceeding the retention count.
+
+        Only the newest incomplete backup is kept, and incomplete backups never
+        count as one of the retained complete ones.
+        """
         backups = sorted(
             backup_dir.glob("printops-backup-*.zip"),
             key=lambda p: p.stat().st_mtime,
             reverse=True,
         )
-        for old_backup in backups[retention:]:
+        complete = [path for path in backups if _INCOMPLETE_BACKUP_MARKER not in path.name]
+        incomplete = [path for path in backups if _INCOMPLETE_BACKUP_MARKER in path.name]
+        doomed = incomplete[1:]
+        if prune_complete:
+            doomed += complete[retention:]
+        for old_backup in doomed:
             try:
                 old_backup.unlink()
                 logger.info("Pruned old backup: %s", old_backup.name)

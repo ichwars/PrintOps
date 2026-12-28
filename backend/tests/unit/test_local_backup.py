@@ -1,5 +1,9 @@
 """Unit tests for scheduled local backup service (#884)."""
 
+import errno
+import json
+import os
+import shutil
 import tempfile
 import zipfile
 from datetime import datetime, timedelta, timezone
@@ -8,6 +12,11 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
+from backend.app.services.full_backup_files import (
+    INCOMPLETE_BACKUP_MANIFEST,
+    extract_backup_zip,
+    write_backup_zip,
+)
 from backend.app.services.local_backup import LocalBackupService
 
 
@@ -455,3 +464,187 @@ class TestGetStatus:
         assert status["last_backup_at"] is None
         assert status["last_status"] is None
         assert status["next_run"] is None
+
+
+def _backup_source(tmp_path: Path) -> Path:
+    source = tmp_path / "archive"
+    source.mkdir()
+    (source / "ok.gcode").write_text("ok")
+    return source
+
+
+class TestIncompleteBackupGaps:
+    """A backup with gaps must be recognisable and must not abort the whole copy."""
+
+    @pytest.mark.skipif(os.name != "posix", reason="POSIX mode bits required")
+    def test_unreadable_file_is_reported_and_recorded_in_zip(self, tmp_path):
+        if os.geteuid() == 0:
+            pytest.skip("root can read every file")
+        source = _backup_source(tmp_path)
+        unreadable = source / "secret.gcode"
+        unreadable.write_text("secret")
+        unreadable.chmod(0)
+        staging = tmp_path / "staging"
+        staging.mkdir()
+        try:
+            zip_path, missing = write_backup_zip(staging, tmp_path, [("archive", source)], None, "backup.zip")
+        finally:
+            unreadable.chmod(0o600)
+
+        assert missing == ["archive/secret.gcode"]
+        with zipfile.ZipFile(zip_path) as archive:
+            manifest = json.loads(archive.read(INCOMPLETE_BACKUP_MANIFEST))
+            assert (source / "ok.gcode").read_text() not in archive.namelist()
+        assert manifest["missing_paths"] == ["archive/secret.gcode"]
+        assert manifest["incomplete"] is True
+
+        # A restore tolerates the unknown root entry and restores nothing from it.
+        restored = tmp_path / "restored"
+        restored.mkdir()
+        with zip_path.open("rb") as source_file:
+            extract_backup_zip(source_file, restored)
+        assert (restored / "archive" / "ok.gcode").is_file()
+
+    def test_vanished_file_is_not_a_gap(self, tmp_path, monkeypatch):
+        source = _backup_source(tmp_path)
+        vanished = source / "gone.gcode"
+        vanished.write_text("x")
+        original_copy2 = shutil.copy2
+
+        def copy2(src, dst, *args, **kwargs):
+            if Path(src).name == "gone.gcode":
+                raise FileNotFoundError(errno.ENOENT, "No such file or directory", str(src))
+            return original_copy2(src, dst, *args, **kwargs)
+
+        monkeypatch.setattr(shutil, "copy2", copy2)
+        staging = tmp_path / "staging"
+        staging.mkdir()
+        zip_path, missing = write_backup_zip(staging, tmp_path, [("archive", source)], None, "backup.zip")
+
+        assert missing == []
+        with zipfile.ZipFile(zip_path) as archive:
+            assert INCOMPLETE_BACKUP_MANIFEST not in archive.namelist()
+
+    def test_full_target_aborts_the_backup(self, tmp_path, monkeypatch):
+        source = _backup_source(tmp_path)
+
+        def copy2(src, dst, *args, **kwargs):
+            raise OSError(errno.ENOSPC, "No space left on device", str(dst))
+
+        monkeypatch.setattr(shutil, "copy2", copy2)
+        staging = tmp_path / "staging"
+        staging.mkdir()
+        output_dir = tmp_path / "out"
+        output_dir.mkdir()
+        with pytest.raises(OSError) as error:
+            write_backup_zip(staging, tmp_path, [("archive", source)], output_dir, "backup.zip")
+        assert error.value.errno == errno.ENOSPC
+        assert list(output_dir.iterdir()) == []
+
+    def test_vanished_folder_is_not_a_gap(self, tmp_path, monkeypatch):
+        source = _backup_source(tmp_path)
+        vanished = source / "sub"
+        vanished.mkdir()
+        (vanished / "old.gcode").write_text("x")
+        original_scandir = os.scandir
+
+        def scandir(path="."):
+            if isinstance(path, (str, os.PathLike)) and Path(path) == vanished:
+                shutil.rmtree(vanished)
+            return original_scandir(path)
+
+        monkeypatch.setattr(os, "scandir", scandir)
+        staging = tmp_path / "staging"
+        staging.mkdir()
+        zip_path, missing = write_backup_zip(staging, tmp_path, [("archive", source)], None, "backup.zip")
+
+        assert missing == []
+        with zipfile.ZipFile(zip_path) as archive:
+            assert INCOMPLETE_BACKUP_MANIFEST not in archive.namelist()
+
+    def test_full_target_while_creating_directories_aborts(self, tmp_path, monkeypatch):
+        source = _backup_source(tmp_path)
+        (source / "sub").mkdir()
+        (source / "sub" / "file.gcode").write_text("x")
+        original_mkdir = os.mkdir
+
+        def mkdir(path, *args, **kwargs):
+            if Path(path).name == "sub":
+                raise OSError(errno.ENOSPC, "No space left on device", str(path))
+            return original_mkdir(path, *args, **kwargs)
+
+        monkeypatch.setattr(os, "mkdir", mkdir)
+        staging = tmp_path / "staging"
+        staging.mkdir()
+        with pytest.raises(OSError) as error:
+            write_backup_zip(staging, tmp_path, [("archive", source)], None, "backup.zip")
+
+        assert error.value.errno == errno.ENOSPC
+
+
+class TestRunBackupWithGaps:
+    """An incomplete local backup fails visibly and keeps complete backups."""
+
+    @staticmethod
+    def _patch_create_backup_zip(monkeypatch, missing: list[str], filename: str):
+        async def fake_create_backup_zip(output_path=None):
+            path = output_path / filename
+            path.write_text("zip")
+            return path, filename, missing
+
+        monkeypatch.setattr("backend.app.api.routes.settings.create_backup_zip", fake_create_backup_zip)
+
+    @pytest.mark.asyncio
+    async def test_gaps_fail_and_do_not_prune_complete_backups(self, tmp_path, monkeypatch):
+        complete = tmp_path / "printops-backup-20260101-000000.zip"
+        complete.write_text("complete")
+        os.utime(complete, (1_000_000_000, 1_000_000_000))
+        filename = "printops-backup-incomplete-20260102-000000.zip"
+        self._patch_create_backup_zip(monkeypatch, ["archive/secret.gcode"], filename)
+
+        service = LocalBackupService()
+        result = await service.run_backup({"path": str(tmp_path), "retention": 1})
+
+        assert result["success"] is False
+        assert result["filename"] == filename
+        assert "1 file(s) could not be copied" in result["message"]
+        assert "archive/secret.gcode" in result["message"]
+        assert service.get_status()["last_status"] == "failed"
+        assert complete.exists()
+        assert (tmp_path / filename).exists()
+
+    @pytest.mark.asyncio
+    async def test_only_the_newest_incomplete_backup_is_kept(self, tmp_path, monkeypatch):
+        older = tmp_path / "printops-backup-incomplete-20260101-000000.zip"
+        older.write_text("old incomplete")
+        os.utime(older, (1_000_000_000, 1_000_000_000))
+        filename = "printops-backup-incomplete-20260102-000000.zip"
+        self._patch_create_backup_zip(monkeypatch, ["icons/logo.png"], filename)
+
+        service = LocalBackupService()
+        await service.run_backup({"path": str(tmp_path), "retention": 5})
+
+        assert not older.exists()
+        assert (tmp_path / filename).exists()
+
+    @pytest.mark.asyncio
+    async def test_clean_backup_prunes_as_before_and_ignores_incomplete_files(self, tmp_path, monkeypatch):
+        for index in range(3):
+            old = tmp_path / f"printops-backup-2026010{index + 1}-000000.zip"
+            old.write_text("complete")
+            os.utime(old, (1_000_000_000 + index, 1_000_000_000 + index))
+        leftover = tmp_path / "printops-backup-incomplete-20251201-000000.zip"
+        leftover.write_text("incomplete")
+        os.utime(leftover, (900_000_000, 900_000_000))
+        self._patch_create_backup_zip(monkeypatch, [], "printops-backup-20260109-000000.zip")
+
+        service = LocalBackupService()
+        result = await service.run_backup({"path": str(tmp_path), "retention": 2})
+
+        assert result["success"] is True
+        assert service.get_status()["last_status"] == "success"
+        remaining = sorted(
+            path.name for path in tmp_path.glob("printops-backup-*.zip") if "-incomplete-" not in path.name
+        )
+        assert remaining == ["printops-backup-20260103-000000.zip", "printops-backup-20260109-000000.zip"]
+        assert leftover.exists()
