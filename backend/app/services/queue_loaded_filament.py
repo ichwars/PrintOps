@@ -20,7 +20,7 @@ from backend.app.services.queue_filament_mapping import creator_printer_ids, fil
 from backend.app.services.queue_material_policy import material_allowlist
 from backend.app.services.queue_model_candidates import known_nozzle_mismatch, scoped_model_printer_query
 from backend.app.utils.calibration_values import diameter
-from backend.app.utils.color_utils import forced_colors_match
+from backend.app.utils.color_utils import forced_colors_match, forced_variants_match
 from backend.app.utils.local_time import to_naive_utc, utcnow_naive
 from backend.app.utils.printer_models import (
     PRINTER_MODEL_MAP,
@@ -240,7 +240,7 @@ def _mapping_confirms_filament(scheduler, required, loaded, mapping, switch_inst
         if nozzle is not None and not switch_installed and nozzle != tray["extruder_id"]:
             return False
         preset = filament.get("tray_info_idx")
-        if preset and tray["tray_info_idx"] and preset != tray["tray_info_idx"]:
+        if not forced_variants_match(preset, tray["tray_info_idx"]):
             return False
         wanted, actual = reported_rgb(filament.get("color")), tray["reported_color"]
         if filament.get("force_color_match"):
