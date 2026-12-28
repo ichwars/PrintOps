@@ -131,3 +131,46 @@ async def test_a_failing_recheck_is_logged_not_raised():
         await grace._run_recheck(7, -1)
 
     log.assert_called_once()
+
+
+def test_forget_printer_drops_every_hold_on_that_printer_only(clock):
+    grace.removal_confirmed(7, KEY)
+    grace.removal_confirmed(7, ("spoolman", 1, 2, 41))
+    grace.removal_confirmed(8, KEY)
+
+    grace.forget_printer(7)
+
+    assert grace.is_held(7, KEY) is False
+    assert grace.is_held(7, ("spoolman", 1, 2, 41)) is False
+    assert grace.is_held(8, KEY) is True
+
+
+def test_a_reconnect_starts_the_grace_period_over(clock):
+    """A slot seen empty before the printer went away says nothing about it after (#4040)."""
+    grace.removal_confirmed(7, KEY)
+    clock[0] += grace.GRACE_SECONDS - 1
+
+    grace.forget_printer(7)
+
+    clock[0] += 1
+    assert grace.removal_confirmed(7, KEY) is False
+    clock[0] += grace.GRACE_SECONDS - 1
+    assert grace.removal_confirmed(7, KEY) is False, "the reconnect must not confirm the old hold"
+    clock[0] += 1
+    assert grace.removal_confirmed(7, KEY) is True
+
+
+@pytest.mark.asyncio
+async def test_forget_printer_cancels_the_pending_recheck(clock):
+    async def recheck(printer_id: int) -> None:
+        pass
+
+    with patch.object(grace, "_recheck", recheck):
+        grace.removal_confirmed(7, KEY)
+
+    task = grace._recheck_tasks[7]
+    grace.forget_printer(7)
+    await asyncio.gather(task, return_exceptions=True)
+
+    assert grace._recheck_tasks == {}
+    assert task.cancelled() is True

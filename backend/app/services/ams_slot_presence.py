@@ -38,8 +38,11 @@ doomed, the unlink pass wants to know whether a spool was removed, and a state
 of 26 ("unloaded", mid-runout) answers those two questions differently.
 """
 
+import logging
 from collections.abc import Mapping
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 
 def spool_present(tray: Mapping[str, Any] | None) -> bool | None:
@@ -108,11 +111,39 @@ def unit_reported_absent(ams_id, ams_list: list, ams_exist_bits) -> bool:
     return 0 <= unit <= 3 and not bits >> unit & 1
 
 
+def unit_listed(ams_data: object, ams_id) -> bool:
+    """Whether this push lists AMS unit ``ams_id`` at all.
+
+    A push that omits a whole unit says nothing about that unit's slots: an X2D
+    reports its units absent after every power-on, once for an hour, while the
+    spools sit where they were (#4040). Only a push that lists the unit may
+    decide about its slots, so callers keep their assignment while this is
+    False. An empty list is "nothing listed", not "unit gone".
+    """
+    if isinstance(ams_data, Mapping):
+        units = ams_data.get("ams", [])
+    elif isinstance(ams_data, list):
+        units = ams_data
+    else:
+        return False
+    if not isinstance(units, list):
+        return False
+    return any(isinstance(unit, dict) and str(unit.get("id")) == str(ams_id) for unit in units)
+
+
 def attached_ams_units(existing_by_id: dict, ams_list: list, ams_data: object) -> list:
     """Merge completion: drop only units explicitly reported unplugged."""
     if isinstance(ams_data, dict):
         listed = {str(unit.get("id")) for unit in ams_list if isinstance(unit, dict)}
         for ams_id in list(existing_by_id):
             if str(ams_id) not in listed and unit_reported_absent(ams_id, ams_list, ams_data.get("ams_exist_bits")):
+                # The bits and the unit count are what makes this line useful
+                # when a printer reports a whole unit absent (#4040).
+                logger.info(
+                    "AMS %s no longer attached, removing it (ams_exist_bits=%s, units listed=%d)",
+                    ams_id,
+                    ams_data.get("ams_exist_bits"),
+                    len(ams_list),
+                )
                 del existing_by_id[ams_id]
     return sorted(existing_by_id.values(), key=lambda unit: int(unit.get("id", 0)))
