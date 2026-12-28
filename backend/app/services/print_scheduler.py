@@ -1777,7 +1777,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
                 key=lambda r: (
                     not r.get("inventory_spool_id"),
                     not r.get("force_color_match"),
-                    bool(r.get("force_color_match")) and not r.get("tray_info_idx"),
+                    bool(r.get("force_color_match")) and not forced_variant(r.get("tray_info_idx")),
                 ),
             )
         ]

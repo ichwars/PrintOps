@@ -113,3 +113,21 @@ class TestStoredMappingConfirmsFilament:
         assert not _mapping_confirms_filament(
             PrintScheduler(), self._filament(color="#000000"), self._loaded("GFA00"), [3], switch_installed=False
         )
+
+
+class TestGenericSlotYieldsToAVariant:
+    """A generic slot asks for no brand, so a variant-specific slot goes first (#4036)."""
+
+    def test_the_specific_slot_takes_its_variant_first(self):
+        scheduler = PrintScheduler()
+        required = [
+            {"slot_id": 1, "type": "PLA", "color": "#FFFFFF", "tray_info_idx": "GFL99", "force_color_match": True},
+            {"slot_id": 2, "type": "PLA", "color": "#FFFFFF", "tray_info_idx": "GFA01", "force_color_match": True},
+        ]
+        loaded = [
+            {"global_tray_id": 0, "type": "PLA", "color": "#FFFFFF", "tray_info_idx": "GFA00"},
+            {"global_tray_id": 1, "type": "PLA", "color": "#FFFFFF", "tray_info_idx": "GFA01"},
+        ]
+
+        # Matte (GFA01) can only go on tray 1, so the generic slot takes tray 0.
+        assert scheduler._match_filaments_to_slots(required, loaded) == [0, 1]
