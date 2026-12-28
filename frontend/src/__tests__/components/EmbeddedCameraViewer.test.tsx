@@ -193,6 +193,72 @@ describe('EmbeddedCameraViewer camera defaults', () => {
     await waitFor(() => expect(document.querySelector('img')).toBeInTheDocument());
   });
 
+  describe('safe area', () => {
+    // jsdom resolves neither env() nor var(), so answer for the inset probe.
+    function stubInsets(top: number, right: number, bottom: number, left: number) {
+      const real = window.getComputedStyle.bind(window);
+      vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) =>
+        element instanceof HTMLElement && 'safeAreaProbe' in element.dataset
+          ? { paddingTop: `${top}px`, paddingRight: `${right}px`, paddingBottom: `${bottom}px`, paddingLeft: `${left}px` } as CSSStyleDeclaration
+          : real(element, pseudo));
+    }
+    function renderSaved(x: number, y: number) {
+      vi.stubGlobal('innerWidth', 390);
+      vi.stubGlobal('innerHeight', 844);
+      vi.mocked(localStorage.getItem).mockImplementation(key => key === 'embeddedCameraState_1'
+        ? JSON.stringify({ x, y, width: 300, height: 300 }) : null);
+      render(<EmbeddedCameraViewer printerId={1} printerName="Workshop" onClose={() => {}} />);
+      const viewer = screen.getByTitle('Close').closest('div.fixed') as HTMLElement;
+      return { viewer, header: screen.getByTitle('Close').parentElement!.parentElement! };
+    }
+    afterEach(() => vi.restoreAllMocks());
+
+    it('moves a saved position out from under the status bar', () => {
+      stubInsets(59, 0, 34, 0);
+      const { viewer } = renderSaved(0, 0);
+      expect(viewer.style.top).toBe('59px');
+    });
+
+    it('keeps new windows staggered below the status bar', () => {
+      stubInsets(59, 0, 34, 0);
+      vi.stubGlobal('innerWidth', 390);
+      vi.stubGlobal('innerHeight', 844);
+      render(<EmbeddedCameraViewer printerId={1} printerName="Workshop" viewerIndex={1} onClose={() => {}} />);
+      const viewer = screen.getByTitle('Close').closest('div.fixed') as HTMLElement;
+      expect(viewer.style.top).toBe('109px');
+    });
+
+    it('keeps mouse and touch drags and resizing inside the insets', () => {
+      stubInsets(59, 20, 34, 10);
+      const { viewer, header } = renderSaved(50, 100);
+
+      fireEvent.mouseDown(header, { clientX: 60, clientY: 110 });
+      fireEvent.mouseMove(document, { clientX: -500, clientY: -500 });
+      fireEvent.mouseUp(document);
+      expect([viewer.style.left, viewer.style.top]).toEqual(['10px', '59px']);
+
+      fireEvent.touchStart(header, { touches: [{ clientX: 20, clientY: 70 }] });
+      fireEvent.touchMove(document, { touches: [{ clientX: 900, clientY: 900 }] });
+      fireEvent.touchEnd(document);
+      expect([viewer.style.left, viewer.style.top]).toEqual(['70px', '510px']);
+
+      fireEvent.mouseDown(screen.getByTitle(/resize/i));
+      fireEvent.mouseMove(document, { clientX: 900, clientY: 900 });
+      fireEvent.mouseUp(document);
+      expect([viewer.style.width, viewer.style.height]).toEqual(['290px', '290px']);
+    });
+
+    it('clamps to the plain viewport when all insets are zero', () => {
+      stubInsets(0, 0, 0, 0);
+      const { viewer, header } = renderSaved(0, 0);
+      expect([viewer.style.left, viewer.style.top]).toEqual(['0px', '0px']);
+      fireEvent.mouseDown(header, { clientX: 0, clientY: 0 });
+      fireEvent.mouseMove(document, { clientX: 900, clientY: 900 });
+      fireEvent.mouseUp(document);
+      expect([viewer.style.left, viewer.style.top]).toEqual(['90px', '544px']);
+    });
+  });
+
   it('keeps failed snapshots out of the automatic live-stream retry loop', async () => {
     render(<EmbeddedCameraViewer printerId={1} printerName="Workshop" onClose={() => {}} />);
     await waitFor(() => {
