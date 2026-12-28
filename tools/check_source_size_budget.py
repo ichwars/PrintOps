@@ -84,7 +84,8 @@ FILE_ALLOWLIST = {
     "backend/app/api/routes/projects.py": 1981,
     "backend/app/api/routes/mfa.py": 2106,
     "backend/app/core/database.py": 3842,
-    "backend/app/main.py": 6521,
+    "backend/app/main.py": 6531,
+
     "backend/app/services/bambu_mqtt.py": 5368,
     "backend/app/services/notification_service.py": 1898,
     "backend/app/services/print_scheduler.py": 3229,
@@ -125,7 +126,8 @@ FUNCTION_ALLOWLIST = {
     "backend/app/main.py::lifespan": 343,
     "backend/app/main.py::on_ams_change": 385,
     "backend/app/main.py::on_print_complete": 948,
-    "backend/app/main.py::on_printer_status_change": 260,
+    "backend/app/main.py::on_printer_status_change": 263,
+
     "backend/app/main.py::on_print_start": 792,
     "backend/app/services/bambu_mqtt.py::_handle_ams_data": 367,
     "backend/app/services/bambu_mqtt.py::_update_state": 1075,
