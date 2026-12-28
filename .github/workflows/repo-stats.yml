@@ -29,19 +29,31 @@ jobs:
         uses: actions/checkout@v4
         with:
           path: source
+          persist-credentials: false
 
-      # jgehrcke/github-repo-stats commits to the `github-repo-stats`
-      # branch by default (NOT gh-pages — Pages is configured to serve
-      # from that branch). Direct git clone with the PAT surfaces real
-      # git stderr if anything fails, unlike actions/checkout@v4 which
-      # swallows errors as opaque "exit code 1".
+      # Pages is configured to serve from the github-repo-stats branch.
+      # Git reads the token from the step environment through a repo-scoped helper.
       - name: checkout-data-branch
-        env:
+        env: &repo-stats-git-auth
           GH_PAT: ${{ secrets.GHRS_GITHUB_API_TOKEN }}
+          GIT_TERMINAL_PROMPT: "0"
+          GIT_CONFIG_COUNT: "4"
+          GIT_CONFIG_KEY_0: credential.helper
+          GIT_CONFIG_VALUE_0: ""
+          GIT_CONFIG_KEY_1: credential.useHttpPath
+          GIT_CONFIG_VALUE_1: "true"
+          GIT_CONFIG_KEY_2: credential.https://github.com/${{ github.repository }}.git.helper
+          GIT_CONFIG_VALUE_2: >-
+            !f() {
+              if [ "$1" = get ] && [ -n "$GH_PAT" ]; then
+                printf 'username=x-access-token\npassword=%s\n\n' "$GH_PAT";
+              fi;
+            }; f
+          GIT_CONFIG_KEY_3: http.https://github.com/${{ github.repository }}.git.followRedirects
+          GIT_CONFIG_VALUE_3: "false"
         run: |
-          git clone --branch github-repo-stats --depth 1 \
-            "https://x-access-token:${GH_PAT}@github.com/${{ github.repository }}.git" \
-            data
+          : "${GH_PAT:?GHRS_GITHUB_API_TOKEN is required to clone the statistics branch}"
+          git clone --branch github-repo-stats --depth 1 "https://github.com/${GITHUB_REPOSITORY}.git" data
           cd data
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -56,11 +68,13 @@ jobs:
 
       - name: commit-and-push
         working-directory: data
+        env: *repo-stats-git-auth
         run: |
           if [ -z "$(git status --porcelain)" ]; then
             echo "no changes — skipping commit"
             exit 0
           fi
+          : "${GH_PAT:?GHRS_GITHUB_API_TOKEN is required to push statistics}"
           git add ichwars/PrintOps/latest-report/report.html \
                   ichwars/PrintOps/ghcr-pulls.csv
           git commit -m "ghcr-pulls: refresh container downloads chart"

@@ -7,6 +7,7 @@ All notable changes to PrintOps will be documented in this file.
 ### Printers and print jobs
 
 - With the PrusaLink beta enabled, the managed file library can validate, store and download binary G-code (`.bgcode`) without changing its bytes. Staging, manual dispatch, archive reprints and separate profile approval were verified with a simulator. Binary dispatch to physical printers remains disabled pending device approval and acceptance.
+- In the installed iOS web app, the floating camera window and its fullscreen view stay clear of the status bar, Dynamic Island and home indicator, so the title bar and close button can be reached.
 - The virtual printer proxy keeps a slicer's MQTT stream whole when a read ends one byte into a packet. A read that ended right after a message's first byte dropped that byte or sent it on as an empty message, and everything after it on that connection was misread until the slicer reconnected. Incomplete messages now wait for the rest, whatever point a read ends at. [#693](https://github.com/ichwars/PrintOps/issues/693)
 
 ## [1.2.8.8] - 2026-12-28
