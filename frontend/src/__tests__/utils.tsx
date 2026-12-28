@@ -31,7 +31,8 @@ interface AllProvidersProps {
 }
 
 function AllProviders({ children }: AllProvidersProps) {
-  const queryClient = createTestQueryClient();
+  // One client per test, as in the app: a rerender must not swap it.
+  const [queryClient] = React.useState(createTestQueryClient);
 
   return (
     <QueryClientProvider client={queryClient}>
