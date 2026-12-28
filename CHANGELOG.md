@@ -8,6 +8,10 @@ All notable changes to PrintOps will be documented in this file.
 
 - With the PrusaLink beta enabled, the managed file library can validate, store and download binary G-code (`.bgcode`) without changing its bytes. Staging, manual dispatch, archive reprints and separate profile approval were verified with a simulator. Binary dispatch to physical printers remains disabled pending device approval and acceptance.
 
+### Filament and inventory
+
+- An AMS unit that the printer's report does not list at all keeps its spool assignments instead of losing them. An X2D reports its units absent after every power-on, once for an hour, and every slot of a missing unit read as an empty slot although no spool had moved. A unit that is reported with an empty slot is still unlinked after the grace period. A slot seen empty before a disconnect gets the full grace period again after the reconnect, and the "AMS n no longer attached" log line now names the existence bits and the number of reported units. [#734](https://github.com/ichwars/PrintOps/issues/734)
+
 ## [1.2.8.8] - 2026-12-28
 
 ### Cameras and print jobs
