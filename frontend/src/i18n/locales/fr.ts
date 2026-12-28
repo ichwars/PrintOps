@@ -329,6 +329,10 @@ export default {
     installApp: "Installer l'application",
     installAppSuccess: 'PrintOps a été installé',
     installAppIosHint: "Pour installer PrintOps sur votre iPhone ou iPad : touchez le bouton Partager dans Safari, puis choisissez « Sur l’écran d’accueil ».",
+    more: 'Plus',
+    swUpdateReady: 'Une nouvelle version de l’application est prête.',
+    swUpdateReload: 'Recharger',
+    offlineBanner: 'Pas de connexion — PrintOps est hors ligne et affiche des données en cache.',
   },
 
   printops: {
@@ -6091,6 +6095,7 @@ export default {
       verifyingButton: 'Vérification en cours...',
       backToLogin: '← Retour à la connexion',
       orContinueWith: 'ou continuer avec',
+      oidcStandaloneHint: 'Si la page de connexion s’ouvre dans Safari, terminez la connexion là-bas, puis revenez à PrintOps.',
       signInWith: 'Se connecter avec {{provider}}',
       enterCode: 'Veuillez entrer le code de vérification',
       sendCodeFailed: 'Échec de l\'envoi du code de vérification',
@@ -8353,7 +8358,8 @@ useEmbeddedHint: 'Découpe comme le concepteur l\'a configuré (parois, rempliss
       confirmTitle: 'Restaurer depuis la sauvegarde ?',
       confirmMessage: 'Les catégories sélectionnées seront restaurées depuis ce commit. Les entrées manquantes sont ajoutées, les existantes restent inchangées.',
       confirmMessageOverwrite: 'Les catégories sélectionnées seront restaurées depuis ce commit et les entrées déjà présentes localement seront écrasées. Cette action est irréversible.',
-      kprofilesOverwriteCaveat: "Les profils K sont l'exception : écrire un emplacement remplace toujours la calibration sur l'imprimante.",
+      kprofilesOverwriteCaveat: "Les profils K sont l'exception : écrire un emplacement remplace toujours la calibration sur l'imprimante.",
+      cloudProfilesNotRestored: 'Les profils cloud sont sauvegardés mais jamais restaurés : les écrire dans un compte Bambu ou Orca est une opération distincte. Après une restauration, il faut les recréer dans le compte.',
       tally: '{{restored}} restaurés, {{skipped}} ignorés, {{failed}} en échec',
       reloadHint: 'Rechargez PrintOps pour que les données restaurées apparaissent partout.',
       partialHint: "Les catégories listées ci-dessus sont terminées et enregistrées. Celles qui manquent n'ont pas été exécutées.",

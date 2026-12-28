@@ -329,6 +329,10 @@ export default {
     installApp: 'Uygulamayı yükle',
     installAppSuccess: 'PrintOps yüklendi',
     installAppIosHint: 'PrintOps’u iPhone veya iPad’inize yüklemek için: Safari’deki Paylaş düğmesine dokunun ve “Ana Ekrana Ekle”yi seçin.',
+    more: 'Daha fazla',
+    swUpdateReady: 'Yeni bir uygulama sürümü hazır.',
+    swUpdateReload: 'Yeniden yükle',
+    offlineBanner: 'Bağlantı yok — PrintOps çevrimdışı ve önbelleğe alınmış verileri gösteriyor.',
   },
 
   printops: {
@@ -6119,6 +6123,7 @@ export default {
       verifyingButton: 'Doğrulanıyor...',
       backToLogin: '← Girişe dön',
       orContinueWith: 'veya şununla devam edin',
+      oidcStandaloneHint: 'Oturum açma sayfası Safari’de açılırsa orada oturum açmayı tamamlayın, ardından PrintOps’a geri dönün.',
       signInWith: '{{provider}} ile giriş yap',
       enterCode: 'Lütfen doğrulama kodunu girin',
       sendCodeFailed: 'Doğrulama kodu gönderilemedi',
@@ -8341,7 +8346,8 @@ useEmbeddedHint: 'Yukarıdaki profiller yerine tasarımcının ayarlarıyla (duv
       confirmTitle: 'Yedekten geri yüklensin mi?',
       confirmMessage: 'Seçilen kategoriler bu commit\'ten geri yüklenecek. Eksik kayıtlar eklenir, mevcut kayıtlar olduğu gibi kalır.',
       confirmMessageOverwrite: 'Seçilen kategoriler bu commit\'ten geri yüklenecek ve yerelde bulunan kayıtların üzerine yazılacak. Bu işlem geri alınamaz.',
-      kprofilesOverwriteCaveat: 'K profilleri istisnadır: bir yuvaya yazmak yazıcıdaki kalibrasyonu her zaman değiştirir.',
+      kprofilesOverwriteCaveat: 'K profilleri istisnadır: bir yuvaya yazmak yazıcıdaki kalibrasyonu her zaman değiştirir.',
+      cloudProfilesNotRestored: 'Bulut profilleri yedeklenir ancak geri yüklenmez: bunları bir Bambu veya Orca hesabına yazmak ayrı bir işlemdir. Geri yüklemeden sonra hesapta yeniden oluşturulmaları gerekir.',
       tally: '{{restored}} geri yüklendi, {{skipped}} atlandı, {{failed}} başarısız',
       reloadHint: 'Geri yüklenen verilerin her yerde görünmesi için PrintOps\'yi yeniden yükleyin.',
       partialHint: 'Yukarıda listelenen kategoriler tamamlandı ve kaydedildi. Eksik olanlar hiç çalıştırılmadı.',

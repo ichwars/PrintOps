@@ -331,6 +331,10 @@ export default {
     installApp: "App installeren",
     installAppSuccess: "PrintOps is geïnstalleerd",
     installAppIosHint: "Om PrintOps op je iPhone of iPad te installeren: tik in Safari op de deelknop en kies “Voeg toe aan beginscherm”.",
+    more: 'Meer',
+    swUpdateReady: 'Er staat een nieuwe app-versie klaar.',
+    swUpdateReload: 'Herladen',
+    offlineBanner: 'Geen verbinding — PrintOps is offline en toont gecachte gegevens.',
   },
 
   printops: {
@@ -6184,6 +6188,7 @@ export default {
       verifyingButton: "Verifiëren...",
       backToLogin: "← Terug naar login",
       orContinueWith: "of doorgaan met",
+      oidcStandaloneHint: 'Als de aanmeldpagina in Safari opent, rond de aanmelding daar af en keer daarna terug naar PrintOps.',
       signInWith: "Inloggen met {{provider}}",
       enterCode: "Voer de verificatiecode in",
       sendCodeFailed: "Verificatiecode verzenden mislukt",
@@ -8447,7 +8452,8 @@ export default {
       confirmTitle: "Herstellen vanuit back-up?",
       confirmMessage: "De geselecteerde categorieën worden uit deze commit hersteld. Ontbrekende items worden toegevoegd; bestaande blijven zoals ze zijn.",
       confirmMessageOverwrite: "De geselecteerde categorieën worden uit deze commit hersteld en bestaande lokale items worden overschreven. Dit kan niet ongedaan worden gemaakt.",
-      kprofilesOverwriteCaveat: "K-profielen zijn de uitzondering: het schrijven van een sleuf vervangt altijd de kalibratie op de printer.",
+      kprofilesOverwriteCaveat: "K-profielen zijn de uitzondering: het schrijven van een sleuf vervangt altijd de kalibratie op de printer.",
+      cloudProfilesNotRestored: 'Cloudprofielen worden geback-upt maar nooit teruggezet: ze naar een Bambu- of Orca-account schrijven is een aparte handeling. Na een herstel moet je ze in het account opnieuw aanmaken.',
       tally: "{{restored}} hersteld, {{skipped}} overgeslagen, {{failed}} mislukt",
       reloadHint: "Herlaad PrintOps zodat de herstelde gegevens overal verschijnen.",
       partialHint: "De hierboven vermelde categorieën zijn voltooid en staan op schijf. Ontbrekende categorieën zijn niet uitgevoerd.",

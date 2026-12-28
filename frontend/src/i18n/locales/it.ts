@@ -329,6 +329,10 @@ export default {
     installApp: 'Installa app',
     installAppSuccess: 'PrintOps è stato installato',
     installAppIosHint: 'Per installare PrintOps su iPhone o iPad: tocca il pulsante Condividi in Safari e scegli “Aggiungi a Home”.',
+    more: 'Altro',
+    swUpdateReady: 'È disponibile una nuova versione dell’app.',
+    swUpdateReload: 'Ricarica',
+    offlineBanner: 'Nessuna connessione: PrintOps è offline e mostra dati salvati in cache.',
   },
 
   printops: {
@@ -6090,6 +6094,7 @@ export default {
       verifyingButton: 'Verifica in corso...',
       backToLogin: '← Torna alla pagina di accesso',
       orContinueWith: 'oppure accedi con',
+      oidcStandaloneHint: 'Se la pagina di accesso si apre in Safari, completa l’accesso lì, poi torna a PrintOps.',
       signInWith: 'Accedi con {{provider}}',
       enterCode: 'Inserisci il codice di verifica',
       sendCodeFailed: 'Invio del codice di verifica non riuscito',
@@ -8352,7 +8357,8 @@ useEmbeddedHint: 'Esegue lo slicing come impostato dal designer (pareti, riempim
       confirmTitle: 'Ripristinare dal backup?',
       confirmMessage: 'Le categorie selezionate verranno ripristinate da questo commit. Le voci mancanti vengono aggiunte, quelle esistenti restano invariate.',
       confirmMessageOverwrite: 'Le categorie selezionate verranno ripristinate da questo commit sovrascrivendo le voci già presenti in locale. Operazione non annullabile.',
-      kprofilesOverwriteCaveat: "I profili K sono l'eccezione: scrivere uno slot sostituisce sempre la calibrazione sulla stampante.",
+      kprofilesOverwriteCaveat: "I profili K sono l'eccezione: scrivere uno slot sostituisce sempre la calibrazione sulla stampante.",
+      cloudProfilesNotRestored: "I profili cloud vengono salvati ma non ripristinati: scriverli in un account Bambu o Orca è un'operazione separata. Dopo un ripristino vanno ricreati nell'account.",
       tally: '{{restored}} ripristinati, {{skipped}} saltati, {{failed}} non riusciti',
       reloadHint: 'Ricarica PrintOps per vedere i dati ripristinati in tutte le sezioni.',
       partialHint: 'Le categorie elencate sopra sono state completate e salvate. Quelle mancanti non sono state eseguite.',
