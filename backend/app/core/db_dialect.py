@@ -4,10 +4,49 @@ PrintOps defaults to SQLite (zero-config). When DATABASE_URL points to PostgreSQ
 these helpers ensure dialect-specific operations use the correct SQL.
 """
 
+import re
+
 from sqlalchemy import func, text
 
 _PG_ALREADY_APPLIED = frozenset({"42701", "42P07", "42710", "23505"})
 _PG_UNDEFINED_COLUMN = "42703"
+
+# PostgreSQL truncates identifiers at NAMEDATALEN - 1. SQLite has no practical
+# cap, so anything above the PostgreSQL limit still has to stay quotable there.
+_IDENTIFIER_LIMITS = {"postgresql": 63}
+_DEFAULT_IDENTIFIER_LIMIT = 255
+_PLAIN_IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
+
+
+class UnsafeIdentifier(ValueError):
+    """Raised instead of interpolating a name that is not a plain identifier."""
+
+
+def checked_identifier(name: str, limit: int = _DEFAULT_IDENTIFIER_LIMIT) -> str:
+    """Return ``name`` when it is a plain SQL identifier.
+
+    DDL cannot bind identifiers as parameters, so every name that reaches an
+    f-string statement passes through here first. A name outside
+    ``[A-Za-z_][A-Za-z0-9_]*`` stops the migration rather than silently
+    changing the statement's meaning, which is the failure mode a quoted
+    f-string hides. Case is left alone: the quoting step decides whether the
+    dialect has to preserve it.
+    """
+    if not isinstance(name, str) or _PLAIN_IDENTIFIER.fullmatch(name) is None or len(name) > limit:
+        raise UnsafeIdentifier(f"refusing to interpolate {name!r} as a SQL identifier")
+    return name
+
+
+def quote_ident(target, name: str) -> str:
+    """Quote ``name`` for the dialect of ``target`` after validating it.
+
+    ``target`` is an AsyncConnection, an Engine, or a Dialect. The identifier is
+    checked against the dialect's own length limit before quoting, so callers
+    keep one call site instead of a preparer lookup plus an unchecked name.
+    """
+    dialect = getattr(target, "dialect", target)
+    limit = _IDENTIFIER_LIMITS.get(dialect.name, _DEFAULT_IDENTIFIER_LIMIT)
+    return dialect.identifier_preparer.quote_identifier(checked_identifier(name, limit))
 
 
 def is_postgres() -> bool:

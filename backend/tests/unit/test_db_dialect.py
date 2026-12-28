@@ -859,3 +859,67 @@ class TestAutoLinkConstraintMigration:
             pytest.raises(RuntimeError, match="mismatch"),
         ):
             await _migrate_update_auto_link_constraint(mock_conn)
+
+
+class TestQuoteIdent:
+    """Test the checked identifier helper used by the DDL migrations."""
+
+    @pytest.mark.parametrize(
+        "name",
+        ["users", "spool_usage_history", "printops_delete_spool_refs", "_private", "column2"],
+    )
+    def test_plain_identifier_is_returned_unchanged(self, name):
+        from backend.app.core.db_dialect import checked_identifier
+
+        assert checked_identifier(name) == name
+
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "",
+            "1users",
+            "user name",
+            'users"',
+            "users;DROP TABLE spool",
+            "users--",
+            "spool.public",
+            "users\x00",
+            None,
+            42,
+        ],
+    )
+    def test_unsafe_identifier_raises(self, name):
+        from backend.app.core.db_dialect import UnsafeIdentifier, checked_identifier
+
+        with pytest.raises(UnsafeIdentifier):
+            checked_identifier(name)
+
+    def test_length_limit_follows_the_dialect(self):
+        from sqlalchemy.dialects import postgresql, sqlite
+
+        from backend.app.core.db_dialect import UnsafeIdentifier, quote_ident
+
+        name = "a" * 64
+        with pytest.raises(UnsafeIdentifier):
+            quote_ident(postgresql.dialect(), name)
+        # SQLite has no practical identifier cap, so the same name still quotes.
+        assert quote_ident(sqlite.dialect(), name) == name
+
+    def test_quote_ident_quotes_case_preserving_names(self):
+        from sqlalchemy.dialects import postgresql
+
+        from backend.app.core.db_dialect import quote_ident
+
+        assert quote_ident(postgresql.dialect(), "Users") == '"Users"'
+
+    def test_quote_ident_reads_the_dialect_off_the_connection(self):
+        from sqlalchemy.dialects import sqlite
+
+        from backend.app.core.db_dialect import quote_ident
+
+        class FakeConnection:
+            dialect = sqlite.dialect()
+
+        # An AsyncConnection exposes the same attribute, so this exercises the
+        # path the migrations take without opening a database.
+        assert quote_ident(FakeConnection(), "spool") == "spool"

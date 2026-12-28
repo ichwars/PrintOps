@@ -2,6 +2,8 @@ from collections.abc import Awaitable, Callable
 
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 
+from backend.app.core.db_dialect import quote_ident
+
 
 async def migrate_inventory_fields(
     conn: AsyncConnection, safe_execute: Callable[[AsyncConnection, str], Awaitable[None]]
@@ -23,8 +25,11 @@ async def migrate_inventory_fields(
         ("small_part_ledger_entries", "receipt_number"),
         ("warehouse_article_ledger_entries", "receipt_number"),
     ):
-        await safe_execute(conn, f"ALTER TABLE {table} ADD COLUMN {column} VARCHAR(100)")
-        await conn.exec_driver_sql(f"CREATE UNIQUE INDEX IF NOT EXISTS ix_{table}_{column} ON {table} ({column})")
+        table_sql = quote_ident(conn, table)
+        column_sql = quote_ident(conn, column)
+        await safe_execute(conn, f"ALTER TABLE {table_sql} ADD COLUMN {column_sql} VARCHAR(100)")
+        index_sql = quote_ident(conn, f"ix_{table}_{column}")
+        await conn.exec_driver_sql(f"CREATE UNIQUE INDEX IF NOT EXISTS {index_sql} ON {table_sql} ({column_sql})")
 
     await safe_execute(
         conn,

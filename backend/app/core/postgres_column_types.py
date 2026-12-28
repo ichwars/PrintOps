@@ -6,6 +6,8 @@ import logging
 from sqlalchemy import bindparam, text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from backend.app.core.db_dialect import quote_ident
+
 logger = logging.getLogger(__name__)
 
 _TYPES = (
@@ -35,8 +37,11 @@ def _invalid_constant(value: str):
 async def _convert_active_print_json(conn: AsyncConnection, table: str, column: str) -> None:
     # Identifiers are selected only from _TYPES and _JSON_KEYS.
     key = _JSON_KEYS[table]
+    table_sql = quote_ident(conn, table)
+    column_sql = quote_ident(conn, column)
+    key_sql = quote_ident(conn, key)
     rows = await conn.exec_driver_sql(
-        f"SELECT {key}, {column} FROM {table} WHERE {column} IS NOT NULL"  # noqa: S608  # nosec B608
+        f"SELECT {key_sql}, {column_sql} FROM {table_sql} WHERE {column_sql} IS NOT NULL"
     )
     invalid_ids = []
     for row_id, value in rows:
@@ -45,14 +50,16 @@ async def _convert_active_print_json(conn: AsyncConnection, table: str, column: 
         except (ValueError, RecursionError):
             invalid_ids.append(row_id)
     if invalid_ids:
-        sql = f"UPDATE {table} SET {column} = NULL WHERE {key} IN :ids"  # noqa: S608  # nosec B608
+        sql = f"UPDATE {table_sql} SET {column_sql} = NULL WHERE {key_sql} IN :ids"
         await conn.execute(text(sql).bindparams(bindparam("ids", expanding=True)), {"ids": invalid_ids})
         logger.warning("Cleared %d invalid active-print %s values during PostgreSQL upgrade", len(invalid_ids), column)
-    await conn.exec_driver_sql(f"ALTER TABLE {table} ALTER COLUMN {column} DROP DEFAULT")
-    await conn.exec_driver_sql(f"ALTER TABLE {table} ALTER COLUMN {column} TYPE JSON USING {column}::json")
+    await conn.exec_driver_sql(f"ALTER TABLE {table_sql} ALTER COLUMN {column_sql} DROP DEFAULT")
+    await conn.exec_driver_sql(f"ALTER TABLE {table_sql} ALTER COLUMN {column_sql} TYPE JSON USING {column_sql}::json")
 
 
 async def _widen_float(conn: AsyncConnection, table: str, column: str, new_type: str) -> None:
+    table_sql = quote_ident(conn, table)
+    column_sql = quote_ident(conn, column)
     previous = await conn.scalar(text("SHOW extra_float_digits"))
     await conn.exec_driver_sql("SET LOCAL extra_float_digits = 1")
     try:
@@ -60,7 +67,8 @@ async def _widen_float(conn: AsyncConnection, table: str, column: str, new_type:
         # same float4. Widen from that decimal without exposing float4 noise.
         async with conn.begin_nested():
             await conn.exec_driver_sql(
-                f"ALTER TABLE {table} ALTER COLUMN {column} TYPE {new_type} USING {column}::text::double precision"
+                f"ALTER TABLE {table_sql} ALTER COLUMN {column_sql} "
+                f"TYPE {new_type} USING {column_sql}::text::double precision"
             )
     finally:
         await conn.execute(text("SELECT set_config('extra_float_digits', :previous, true)"), {"previous": previous})
@@ -74,12 +82,14 @@ async def migrate_postgres_column_types(conn: AsyncConnection) -> None:
         if await conn.scalar(_GET_TYPE, params) != old_type:
             continue
         # Another startup can finish the type change while this one waits.
-        await conn.exec_driver_sql(f"LOCK TABLE {table} IN ACCESS EXCLUSIVE MODE")
+        table_sql = quote_ident(conn, table)
+        column_sql = quote_ident(conn, column)
+        await conn.exec_driver_sql(f"LOCK TABLE {table_sql} IN ACCESS EXCLUSIVE MODE")
         if await conn.scalar(_GET_TYPE, params) != old_type:
             continue
         if new_type == "JSON":
             await _convert_active_print_json(conn, table, column)
         elif new_type == "TEXT":
-            await conn.exec_driver_sql(f"ALTER TABLE {table} ALTER COLUMN {column} TYPE TEXT")
+            await conn.exec_driver_sql(f"ALTER TABLE {table_sql} ALTER COLUMN {column_sql} TYPE TEXT")
         else:
             await _widen_float(conn, table, column, new_type)

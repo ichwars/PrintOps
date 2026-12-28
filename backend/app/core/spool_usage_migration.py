@@ -5,6 +5,7 @@ import re
 from sqlalchemy import inspect, text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from backend.app.core.db_dialect import checked_identifier, quote_ident
 from backend.app.core.identity_sequence_migration import rebuild_sqlite_table
 
 _LINKS = {"spool_id": "spool", "archive_id": "print_archives"}
@@ -30,6 +31,8 @@ async def _sqlite_changes(conn: AsyncConnection) -> dict[str, bool]:
 
 
 def _sqlite_link_ddl(body: str, column: str, parent: str, has_key: bool) -> str:
+    column = checked_identifier(column)
+    parent = checked_identifier(parent)
     name = rf'"?{column}"?'
     body = re.sub(rf"({name}\s+INTEGER)\s+NOT\s+NULL\b", r"\1", body, flags=re.IGNORECASE)
     reference = (
@@ -48,10 +51,12 @@ def _sqlite_link_ddl(body: str, column: str, parent: str, has_key: bool) -> str:
 
 async def _detach_missing(conn: AsyncConnection, column: str, parent: str) -> None:
     # Identifiers come from the fixed _LINKS mapping.
+    column_sql = quote_ident(conn, column)
+    parent_sql = quote_ident(conn, parent)
     sql = (
-        f"UPDATE spool_usage_history SET {column} = NULL "  # noqa: S608  # nosec B608
-        f"WHERE {column} IS NOT NULL AND NOT EXISTS ("
-        f"SELECT 1 FROM {parent} WHERE {parent}.id = spool_usage_history.{column})"
+        f"UPDATE spool_usage_history SET {column_sql} = NULL "
+        f"WHERE {column_sql} IS NOT NULL AND NOT EXISTS ("
+        f"SELECT 1 FROM {parent_sql} WHERE {parent_sql}.id = spool_usage_history.{column_sql})"
     )
     await conn.exec_driver_sql(sql)
 
@@ -84,10 +89,12 @@ async def _upgrade_sqlite(conn: AsyncConnection) -> None:
 
     # SQLite runs without FK enforcement. Triggers cover both ORM and SQL deletion.
     for column, parent in _LINKS.items():
-        trigger = f"spool_usage_detach_{column.removesuffix('_id')}"
-        update = f"UPDATE spool_usage_history SET {column} = NULL WHERE {column} = OLD.id;"  # nosec B608
+        column_sql = quote_ident(conn, column)
+        trigger = quote_ident(conn, f"spool_usage_detach_{column.removesuffix('_id')}")
+        update = f"UPDATE spool_usage_history SET {column_sql} = NULL WHERE {column_sql} = OLD.id;"
         await conn.exec_driver_sql(
-            f"CREATE TRIGGER IF NOT EXISTS {trigger} AFTER DELETE ON {parent} BEGIN {update} END"
+            f"CREATE TRIGGER IF NOT EXISTS {trigger} AFTER DELETE ON {quote_ident(conn, parent)} "
+            f"BEGIN {update} END"
         )
         await _detach_missing(conn, column, parent)
 
@@ -114,19 +121,22 @@ async def _upgrade_postgres(conn: AsyncConnection) -> None:
     if not await conn.run_sync(_postgres_changes):
         return
     await conn.exec_driver_sql("LOCK TABLE spool_usage_history IN ACCESS EXCLUSIVE MODE")
-    quote = conn.dialect.identifier_preparer.quote_identifier
     for column, (required, old_keys) in (await conn.run_sync(_postgres_changes)).items():
+        column_sql = quote_ident(conn, column)
         if required:
-            await conn.exec_driver_sql(f"ALTER TABLE spool_usage_history ALTER COLUMN {column} DROP NOT NULL")
+            await conn.exec_driver_sql(f"ALTER TABLE spool_usage_history ALTER COLUMN {column_sql} DROP NOT NULL")
         if old_keys is None:
             continue
         for key in old_keys:
-            await conn.exec_driver_sql(f"ALTER TABLE spool_usage_history DROP CONSTRAINT {quote(key['name'])}")
+            await conn.exec_driver_sql(
+                f"ALTER TABLE spool_usage_history DROP CONSTRAINT {quote_ident(conn, key['name'])}"
+            )
         parent = _LINKS[column]
         await _detach_missing(conn, column, parent)
-        await conn.exec_driver_sql(f"""
-            ALTER TABLE spool_usage_history ADD FOREIGN KEY ({column}) REFERENCES {parent}(id) ON DELETE SET NULL
-        """)
+        await conn.exec_driver_sql(
+            f"ALTER TABLE spool_usage_history ADD FOREIGN KEY ({column_sql}) "
+            f"REFERENCES {quote_ident(conn, parent)}(id) ON DELETE SET NULL"
+        )
 
 
 async def migrate_spool_usage_history(conn: AsyncConnection) -> None:
@@ -137,6 +147,7 @@ async def migrate_spool_usage_history(conn: AsyncConnection) -> None:
         elif conn.dialect.name == "postgresql":
             await _upgrade_postgres(conn)
         for column in _LINKS:
+            index_name = quote_ident(conn, f"ix_spool_usage_history_{column}")
             await conn.exec_driver_sql(
-                f"CREATE INDEX IF NOT EXISTS ix_spool_usage_history_{column} ON spool_usage_history ({column})"
+                f"CREATE INDEX IF NOT EXISTS {index_name} ON spool_usage_history ({quote_ident(conn, column)})"
             )
