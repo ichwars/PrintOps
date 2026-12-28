@@ -56,13 +56,15 @@ async def test_an_order_whose_last_run_is_closed_by_the_sweep_is_completed(
     scheduler = PrintScheduler()
     recovery = scheduler._stranded_print_recovery
     recovery._session_factory = database.async_session
-    recovery._status_getter = lambda _pid: SimpleNamespace(state="FINISH", connected=True)
+    # The printer reports this job's name, so the sweep has proof that it ran.
+    finished = SimpleNamespace(state="FINISH", connected=True, subtask_name="Test_Print")
+    recovery._status_getter = lambda _pid: finished
     recovery._terminal_since[printer.id] = -10_000.0
     with (
         patch("backend.app.services.print_scheduler.async_session", database.async_session),
         patch(
             "backend.app.services.print_scheduler.printer_manager.get_status",
-            MagicMock(return_value=SimpleNamespace(state="FINISH", connected=True)),
+            MagicMock(return_value=finished),
         ),
     ):
         await recovery.tick()
