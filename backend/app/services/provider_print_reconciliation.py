@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 from math import isfinite
 
 import httpx
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import case, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from backend.app.core.encryption import mfa_decrypt
@@ -231,7 +231,11 @@ async def reconcile_provider_attempt(
         if preview is None:
             return None
         encrypted_key = preview.encrypted_key
-        connection = PrinterTarget(preview.url, preview.address)
+        connection = PrinterTarget(
+            preview.url,
+            preview.address,
+            prusalink_bgcode=attempt.provider == "prusalink" and attempt.is_bgcode,
+        )
         key = mfa_decrypt(preview.encrypted_key) if preview.encrypted_key else None
 
     sampled_at = datetime.now(UTC).replace(tzinfo=None)
@@ -462,7 +466,11 @@ async def _reconciliation_cycle(sessions: async_sessionmaker[AsyncSession]) -> l
                 PrinterPreview.provider == ProviderDispatchAttempt.provider,
                 ProviderDispatchAttempt.provider.in_(BETA_SETTING_KEYS),
                 or_(
-                    PrinterPreview.approved_dispatch_profile_sha256 == ProviderDispatchAttempt.profile_sha256,
+                    case(
+                        (ProviderDispatchAttempt.is_bgcode, PrinterPreview.approved_bgcode_profile_sha256),
+                        else_=PrinterPreview.approved_dispatch_profile_sha256,
+                    )
+                    == ProviderDispatchAttempt.profile_sha256,
                     ProviderDispatchAttempt.approval_revoked.is_(True),
                 ),
             )

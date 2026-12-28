@@ -127,6 +127,8 @@ export function LibraryFileDetailsModal({ file, canEdit, canStageRawGcode, canAt
     saveMutation.mutate();
   };
 
+  const rawGcodeType = details?.file_type === 'bgcode' && details.metadata?.bgcode ? 'bgcode'
+    : details?.file_type === 'gcode' && details.metadata?.raw_gcode ? 'gcode' : undefined;
   const trimmedUrl = /^https?:\/\//i.test(externalUrl.trim()) ? externalUrl.trim() : '';
   const facts: Array<{ label: string; value: React.ReactNode }> = [
     { label: t('fileManager.details.size'), value: formatFileSize(file.file_size) },
@@ -205,8 +207,9 @@ export function LibraryFileDetailsModal({ file, canEdit, canStageRawGcode, canAt
             ))}
           </dl>
 
-          {canStageRawGcode && !!details?.metadata?.raw_gcode && details.file_hash && (
-            <RawGcodeQueueForm source={{ library_file_id: file.id }} sha256={details.file_hash} canAttest={!!canAttestRawGcode} onQueued={onClose} />
+          {canStageRawGcode && rawGcodeType && details?.file_hash && (
+            <RawGcodeQueueForm source={{ library_file_id: file.id }} fileType={rawGcodeType} sha256={details.file_hash}
+              canAttest={!!canAttestRawGcode} onQueued={onClose} />
           )}
 
           {/* Notes */}

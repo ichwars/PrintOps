@@ -17,12 +17,18 @@ Die erweiterte Druckerkarte bietet [Druckerinformationen, Aktualisieren und Verb
 ## Roh-G-Code vormerken
 
 1. Hinterlege in den Druckerdetails ein **G-Code-Profil** mit Slicer-Profilname, Druckermodell und Düsendurchmesser.
-2. Lade die passende `.gcode`-Textdatei in der verwalteten Bibliothek mit der Option **Rohen G-Code für die Drucker-Beta speichern** hoch. Die derzeit geprüfte Dateistrecke umfasst einzelne Rohdateien und den USB-Speicher. `.bgcode` bleibt außerhalb dieses Ablaufs.
+2. Lade die passende `.gcode`-Textdatei in der verwalteten Bibliothek mit der Option **Rohen G-Code für die Drucker-Beta speichern** hoch. Für Binärdateien gilt der folgende Abschnitt.
 3. Wähle **G-Code vormerken**, den konkreten Drucker und das Material. Bestätige die freie Druckplatte. Fehlende Slicer-Metadaten dürfen Konten mit Änderungsrecht für den Drucker bestätigen. Derselbe Ablauf steht für archivierte Rohdateien über **Wiederholen** zur Verfügung.
 
 Die Queue speichert die Datei- und Profilbindung. Für einen Gerätestart braucht der konkrete Profilstand eine Schreibfreigabe. Eine physische Geräteabnahme findet für diese Beta nicht statt, weil kein Referenzgerät verfügbar ist; maßgeblich sind die Softwareprüfungen. Bis zur Freigabe des Profilstands steht das Vormerken zur Verfügung.
 
 Die [administrative Profilfreigabe und ihr Widerruf](moonraker-beta.md#profilfreigabe-erteilen-und-widerrufen) laufen über **Drucker → Bearbeiten**. Der Widerruf hält den Abgleich bereits gestarteter und ungeklärter Aufträge aufrecht.
+
+## Binärer G-Code (.bgcode)
+
+Aktiviere die PrusaLink-Beta. Öffne im Dateimanager **Dateien hochladen**, wähle die `.bgcode`-Datei und aktiviere **Rohen G-Code für die Drucker-Beta speichern**. PrintOps prüft den Dateicontainer und legt die Originalbytes in der verwalteten Bibliothek ab. Beim Download erhältst du dieselbe Datei.
+
+Das Vormerken aus den Dateidetails, der manuelle Start aus der Warteschlange und **Archiv → Drucken** mit der archivierten Originaldatei wurden mit einem Simulator geprüft. Für echte Drucker bleibt der Binärpfad gesperrt. Die Geräteabnahme wurde nicht durchgeführt. Unter **Drucker → Bearbeiten** hat `.bgcode` eine eigene Profilfreigabe. Während die Gerätefreigabe aussteht, kannst du eine gespeicherte Binärfreigabe widerrufen. Starten setzt eine separate Freigabe des konkreten gespeicherten Profils voraus.
 
 ## Auftragsstatus und Rückkehr
 

@@ -28,6 +28,11 @@ export default {
     profileUnapproved: "Démarrage d’impression bloqué",
     approveProfilePrompt: "Autoriser le démarrage et le contrôle des tâches avec le profil enregistré « {{name}} » ?",
     revokeProfilePrompt: "Bloquer les nouveaux démarrages et les commandes avec « {{name}} » ? Le suivi des tâches en cours ou non résolues continue.",
+    approveBgcodeProfile: "Autoriser .bgcode",
+    revokeBgcodeProfile: "Révoquer l’autorisation .bgcode",
+    bgcodeReleasePending: "En attente de validation sur imprimante réelle",
+    approveBgcodePrompt: "Autoriser le lancement d’impressions .bgcode avec le profil enregistré « {{name}} » ?",
+    revokeBgcodePrompt: "Bloquer les nouveaux démarrages et la reprise des travaux .bgcode avec « {{name}} » ? Le suivi des travaux déjà envoyés se poursuit.",
   },
   prusalinkPreview: {
     enable: "Activer la bêta de PrusaLink",

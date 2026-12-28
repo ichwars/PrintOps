@@ -28,6 +28,11 @@ export default {
     profileUnapproved: "印刷開始を禁止",
     approveProfilePrompt: "保存済みプロファイル「{{name}}」で印刷開始とジョブ操作を許可しますか？",
     revokeProfilePrompt: "「{{name}}」で新しい印刷開始と操作を禁止しますか？開始済みや未解決のジョブの状態確認は続行します。",
+    approveBgcodeProfile: ".bgcode を許可",
+    revokeBgcodeProfile: ".bgcode の許可を取り消す",
+    bgcodeReleasePending: "実機での利用は承認待ち",
+    approveBgcodePrompt: "保存済みのプロファイル「{{name}}」で .bgcode の印刷開始を許可しますか？",
+    revokeBgcodePrompt: "「{{name}}」で .bgcode の新規開始と再開を禁止しますか？送信済みのジョブの照合は継続されます。",
   },
   prusalinkPreview: {
     enable: "PrusaLink ベータを有効にする",

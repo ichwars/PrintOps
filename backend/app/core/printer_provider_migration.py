@@ -36,6 +36,7 @@ async def migrate_printer_provider_columns(conn: AsyncConnection, safe_execute) 
     )
     await safe_execute(conn, "ALTER TABLE printer_previews ADD COLUMN raw_gcode_profile JSON")
     await safe_execute(conn, "ALTER TABLE printer_previews ADD COLUMN approved_dispatch_profile_sha256 VARCHAR(64)")
+    await safe_execute(conn, "ALTER TABLE printer_previews ADD COLUMN approved_bgcode_profile_sha256 VARCHAR(64)")
     await safe_execute(conn, "ALTER TABLE provider_dispatch_attempts ADD COLUMN remote_file_alias VARCHAR(20)")
     await safe_execute(
         conn, "ALTER TABLE provider_dispatch_attempts ADD COLUMN approval_revoked BOOLEAN NOT NULL DEFAULT FALSE"

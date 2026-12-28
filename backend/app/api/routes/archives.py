@@ -2009,7 +2009,7 @@ async def download_archive(
         )
     ),
 ):
-    """Download the 3MF file."""
+    """Download the original archived file."""
     service = ArchiveService(db)
     archive = await _ensure_archive_history_visible(db, await service.get_archive(archive_id), auth_result)
 
@@ -2017,14 +2017,14 @@ async def download_archive(
     if not file_path.is_file():
         raise HTTPException(404, "File not found")
 
-    # Use inline disposition to let browser/OS handle file association
-    content_disposition = "inline" if inline else "attachment"
-
+    is_bgcode = archive.filename.lower().endswith(".bgcode")
     return FileResponse(
         path=file_path,
         filename=archive.filename,
-        media_type="application/vnd.ms-package.3dmanufacturing-3dmodel+xml",
-        content_disposition_type=content_disposition,
+        media_type="application/octet-stream"
+        if is_bgcode
+        else "application/vnd.ms-package.3dmanufacturing-3dmodel+xml",
+        content_disposition_type="inline" if inline else "attachment",
     )
 
 

@@ -36,6 +36,7 @@ from backend.app.services.printer_providers.beta import (
     enabled_beta_providers,
     preview_printer_query,
     provider_beta_enabled,
+    raw_gcode_format_allowed,
 )
 from backend.app.services.printer_providers.monitor import MonitorConnection, printer_preview_monitor
 from backend.app.services.printer_providers.observation import PrinterObservation
@@ -341,6 +342,7 @@ def _view_fields(
     camera: tuple[str, str] | None,
     raw_profile: dict | None,
     approved_profile: str | None,
+    approved_bgcode_profile: str | None,
     can_manage: bool,
 ) -> dict:
     status = printer_preview_monitor.status(printer_id, connection)
@@ -366,6 +368,9 @@ def _view_fields(
         # The dashboard must keep working and offer a fresh save, not show a
         # profile that cannot be dispatched with.
         result["profile_invalid"] = True
+    bgcode_available = raw_gcode_format_allowed(connection.provider, "bgcode")
+    if bgcode_available:
+        result["bgcode_staging_available"] = True
     if can_manage:
         result.update(
             url=connection.target.url,
@@ -373,6 +378,13 @@ def _view_fields(
             has_api_key=connection.encrypted_key is not None,
             camera={"url": camera[0], "kind": camera[1]} if camera else None,
         )
+        if connection.provider == "prusalink":
+            approved = profile_sha256 is not None and approved_bgcode_profile == profile_sha256
+            result.update(
+                bgcode_approval_available=bgcode_available,
+                bgcode_profile_approved=approved,
+                can_dispatch_bgcode=bgcode_available and approved,
+            )
     return result
 
 
@@ -386,6 +398,7 @@ def _view(printer: PrinterIdentity, preview: PrinterPreview, *, can_manage: bool
         camera=_camera_source(printer),
         raw_profile=preview.raw_gcode_profile,
         approved_profile=preview.approved_dispatch_profile_sha256,
+        approved_bgcode_profile=preview.approved_bgcode_profile_sha256,
         can_manage=can_manage,
     )
 
@@ -442,6 +455,7 @@ async def read_preview_overview(
             PrinterPreview.encrypted_key,
             PrinterPreview.raw_gcode_profile,
             PrinterPreview.approved_dispatch_profile_sha256,
+            PrinterPreview.approved_bgcode_profile_sha256,
         )
         .select_from(gate)
         .outerjoin(PrinterPreview, link)
@@ -472,6 +486,7 @@ async def read_preview_overview(
             key,
             profile,
             approval,
+            bgcode_approval,
         ) = row[len(BETA_SETTING_KEYS) :]
         if printer_id is None:
             continue
@@ -488,6 +503,7 @@ async def read_preview_overview(
                 camera=camera,
                 raw_profile=profile,
                 approved_profile=approval,
+                approved_bgcode_profile=bgcode_approval,
                 can_manage=can_manage,
             )
         )
@@ -729,6 +745,7 @@ async def update_preview(
         if replacing_key:
             preview.raw_gcode_profile = None
             preview.approved_dispatch_profile_sha256 = None
+            preview.approved_bgcode_profile_sha256 = None
         printer.name = preview.name = name
         if "model" in data.model_fields_set:
             printer.model = model
@@ -762,6 +779,7 @@ async def set_gcode_profile(
             if await active_for_printer(db, printer_id):
                 raise HTTPException(409, detail={"code": "dispatch_active"})
             preview.approved_dispatch_profile_sha256 = None
+            preview.approved_bgcode_profile_sha256 = None
             preview.raw_gcode_profile = StoredRawGcodePrinterProfile(
                 **data.model_dump(), binding_id=uuid4()
             ).model_dump(mode="json")
@@ -772,7 +790,11 @@ async def set_gcode_profile(
 
 @router.put("/{printer_id}/gcode-profile/approval")
 async def set_gcode_profile_approval(
-    printer_id: int, data: DispatchProfileApproval, admin: Admin, db: AsyncSession = DB_SESSION
+    printer_id: int,
+    data: DispatchProfileApproval,
+    admin: Admin,
+    db: AsyncSession = DB_SESSION,
+    file_type: Literal["gcode", "bgcode"] = "gcode",
 ) -> DispatchProfileApproval:
     if admin is None:
         raise _disabled()
@@ -785,7 +807,11 @@ async def set_gcode_profile_approval(
             raise HTTPException(403, "Administrator access is required.")
         if not user_can_access_printer(current_admin, printer_id):
             raise _missing()
+        if file_type == "bgcode" and preview.provider != "prusalink":
+            raise _missing()
         if data.approved:
+            if not raw_gcode_format_allowed(preview.provider, file_type):
+                raise _disabled()
             await _require_enabled(db, True, preview.provider)
         # A drifted profile is as unusable as a missing one and must be saved again.
         profile = _stored_profile(preview.raw_gcode_profile, printer_id=printer_id)
@@ -794,17 +820,21 @@ async def set_gcode_profile_approval(
         if profile.sha256 != data.profile_sha256:
             raise HTTPException(409, detail={"code": "profile_changed"})
 
-        previous = preview.approved_dispatch_profile_sha256
+        previous = preview.approved_profile_for(file_type)
         approved = profile.sha256 if data.approved else None
         if previous == approved:
             return data
-        preview.approved_dispatch_profile_sha256 = approved
+        if file_type == "bgcode":
+            preview.approved_bgcode_profile_sha256 = approved
+        else:
+            preview.approved_dispatch_profile_sha256 = approved
         if previous == profile.sha256 and approved is None:
-            await revoke_profile_attempts(db, preview, profile.sha256)
+            await revoke_profile_attempts(db, preview, profile.sha256, file_type=file_type)
         await _commit(db)
     _logger.info(
-        "Dispatch profile approval changed: printer_id=%s profile_sha256=%s approved=%s actor_id=%s",
+        "Dispatch profile approval changed: printer_id=%s file_type=%s profile_sha256=%s approved=%s actor_id=%s",
         printer_id,
+        file_type,
         data.profile_sha256,
         data.approved,
         admin_id,

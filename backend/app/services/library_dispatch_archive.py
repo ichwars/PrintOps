@@ -12,6 +12,7 @@ from backend.app.core.config import settings
 from backend.app.models.archive import PrintArchive
 from backend.app.models.printer import PrinterIdentity
 from backend.app.services.archive import ArchiveService
+from backend.app.services.printer_providers.beta import raw_gcode_format_allowed
 from backend.app.services.queue_source_metadata import resolve_verified_raw_gcode
 from backend.app.utils.library_files import RawGcodeError
 from backend.app.utils.safe_path import PathTraversalError, safe_join_under
@@ -55,7 +56,14 @@ async def archive_raw_gcode_dispatch(db, item, expected_sha256: str) -> PrintArc
     """Reuse a verified original only for the same source, owner, project and printer."""
     if item.printer_id is None or item.created_by_id is None:
         raise RawGcodeError("Raw G-code dispatch requires an explicit printer and owner.")
-    source = await resolve_verified_raw_gcode(db, item, expected_sha256)
+    file_type = (item.raw_gcode_binding or {}).get("file_type", "gcode")
+    if file_type == "bgcode":
+        target_provider = await db.scalar(select(PrinterIdentity.provider).where(PrinterIdentity.id == item.printer_id))
+        if not raw_gcode_format_allowed(target_provider or "", file_type):
+            raise RawGcodeError("The target has no binary G-code provider.")
+    source = await resolve_verified_raw_gcode(db, item, expected_sha256, allow_bgcode=file_type == "bgcode")
+    if source.file_type != file_type:
+        raise RawGcodeError("The selected G-code source format has changed.")
     if source.archive_id is not None:
         provider = await db.scalar(select(PrinterIdentity.provider).where(PrinterIdentity.id == item.printer_id))
         if provider in (None, "bambu"):
@@ -65,7 +73,14 @@ async def archive_raw_gcode_dispatch(db, item, expected_sha256: str) -> PrintArc
             raise RawGcodeError("The raw G-code archive no longer exists.")
         return archive
 
-    identity = "raw-gcode", source.sha256, source.library_file_id, item.printer_id, item.created_by_id, item.project_id
+    identity = (
+        "raw-gcode" if source.file_type == "gcode" else "bgcode",
+        source.sha256,
+        source.library_file_id,
+        item.printer_id,
+        item.created_by_id,
+        item.project_id,
+    )
     lock = _locks.setdefault(identity, asyncio.Lock())
     async with lock:
         if db.get_bind().dialect.name == "postgresql":
@@ -86,8 +101,12 @@ async def archive_raw_gcode_dispatch(db, item, expected_sha256: str) -> PrintArc
             .with_for_update()
         )
         for archive in candidates:
-            if "raw_gcode" in (archive.extra_data or {}) and await asyncio.to_thread(
-                _matches_archived_bytes, archive.file_path, source.sha256, len(source.content)
+            if (
+                source.metadata_key in (archive.extra_data or {})
+                and Path(archive.file_path).suffix.lower() == f".{source.file_type}"
+                and await asyncio.to_thread(
+                    _matches_archived_bytes, archive.file_path, source.sha256, len(source.content)
+                )
             ):
                 await db.commit()
                 return archive

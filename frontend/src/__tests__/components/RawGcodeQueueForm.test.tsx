@@ -107,6 +107,22 @@ describe('raw G-code queue form', () => {
     expect(bodies[0]).not.toHaveProperty('library_file_id');
   });
 
+  it('offers only released PrusaLink targets for a binary source and uses the bound profile', async () => {
+    serveTargets([
+      { ...staged, bgcode_staging_available: true },
+      { ...staged, id: 8, provider: 'prusalink', name: 'Prusa fixture', bgcode_staging_available: true },
+      { ...staged, id: 10, provider: 'prusalink', name: 'Prusa unavailable' },
+    ]);
+    const bodies = recordStaging();
+    render(<RawGcodeQueueForm source={{ library_file_id: 12 }} fileType="bgcode" sha256={sourceSha} canAttest onQueued={vi.fn()} />);
+    await screen.findByRole('combobox', { name: 'Target printer' });
+    expectSingleProfileTarget('Prusa fixture (PLA 0.4)');
+    fillMaterialAndPlate();
+    fireEvent.click(screen.getByRole('button', { name: 'Stage G-code' }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toMatchObject({ library_file_id: 12, printer_id: 8, source_sha256: sourceSha, profile_sha256: profileSha });
+  });
+
   it('stays locked while the target printer is still 0', async () => {
     serveTargets([staged]);
     const bodies = recordStaging();

@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { ApiError, getAuthSessionId } from '../../api/client/core';
-import { previewProviderNames, printerOverviewKey, printerPreviews, rawGcodeTargetsKey, type PreviewCamera, type PreviewPrinter, type PreviewProvider, type RawGcodeApproval } from '../../api/client/printer-previews';
+import { previewProviderNames, printerOverviewKey, printerPreviews, rawGcodeTargetsKey, type PreviewCamera, type PreviewPrinter, type PreviewProvider, type RawGcodeApproval, type RawGcodeFileType } from '../../api/client/printer-previews';
 import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
 import { printerCostsKey } from '../../api/client/printers-files';
@@ -257,14 +257,16 @@ export function PreviewForm({ provider, printer, onClose, onSaved, onBusyChange 
   );
 }
 
+type ProfileApprovalConfirmation = RawGcodeApproval & { fileType: RawGcodeFileType; name: string };
+
 function RawGcodeProfileForm({ printer, onUpdated }: {
   printer: PreviewPrinter;
-  onUpdated: (updated: PreviewPrinter) => void;
+  onUpdated: (update: (current: PreviewPrinter) => PreviewPrinter) => void;
 }) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const [open, setOpen] = useState(false);
-  const [confirmation, setConfirmation] = useState<(RawGcodeApproval & { name: string }) | null>(null);
+  const [confirmation, setConfirmation] = useState<ProfileApprovalConfirmation | null>(null);
   const profile = printer.raw_gcode_profile;
   const [name, setName] = useState(profile?.name ?? '');
   const [model, setModel] = useState(printer.raw_gcode_profile?.printer_model ?? printer.model ?? '');
@@ -279,15 +281,20 @@ function RawGcodeProfileForm({ printer, onUpdated }: {
       name: name.trim(), printer_model: model.trim(), nozzle_mm: Number(nozzle),
     }),
     onSuccess: (updated) => {
-      onUpdated(updated);
+      onUpdated(() => updated);
       refresh();
     },
   });
   const approval = useMutation({
-    mutationFn: ({ profile_sha256, approved }: RawGcodeApproval) =>
-      printerPreviews.setRawGcodeApproval(printer.id, { profile_sha256, approved }),
-    onSuccess: ({ approved }) => {
-      onUpdated({ ...printer, can_dispatch_raw_gcode: approved });
+    mutationFn: ({ profile_sha256, approved, fileType }: ProfileApprovalConfirmation) =>
+      printerPreviews.setRawGcodeApproval(printer.id, { profile_sha256, approved }, fileType),
+    onSuccess: ({ profile_sha256, approved }, { fileType }) => {
+      onUpdated(current => {
+        if (current.raw_gcode_profile?.sha256 !== profile_sha256) return current;
+        return fileType === 'bgcode'
+          ? { ...current, bgcode_profile_approved: approved }
+          : { ...current, can_dispatch_raw_gcode: approved };
+      });
       setConfirmation(null);
       refresh();
     },
@@ -296,48 +303,64 @@ function RawGcodeProfileForm({ printer, onUpdated }: {
       refresh();
     },
   });
-  const approved = printer.can_dispatch_raw_gcode === true;
-  const approvalAction = (grant: boolean) => t(grant ? 'rawGcodeBeta.approveProfile' : 'rawGcodeBeta.revokeProfile');
+  const busy = save.isPending || approval.isPending;
+  const formats: { fileType: RawGcodeFileType; approved: boolean; available: boolean }[] = [
+    { fileType: 'gcode', approved: printer.can_dispatch_raw_gcode === true, available: true },
+  ];
+  if (printer.provider === 'prusalink') {
+    formats.push({
+      fileType: 'bgcode',
+      approved: printer.bgcode_profile_approved === true,
+      available: printer.bgcode_approval_available === true,
+    });
+  }
+  const approvalAction = (fileType: RawGcodeFileType, grant: boolean) => fileType === 'bgcode'
+    ? t(grant ? 'rawGcodeBeta.approveBgcodeProfile' : 'rawGcodeBeta.revokeBgcodeProfile')
+    : t(grant ? 'rawGcodeBeta.approveProfile' : 'rawGcodeBeta.revokeProfile');
 
   return (
     <div className="space-y-3">
       {!open && <Button type="button" variant="secondary" onClick={() => setOpen(true)}>{t('rawGcodeBeta.profile')}</Button>}
       {open && <form className="space-y-3 rounded-lg border border-bambu-dark-tertiary p-4" onSubmit={(event) => {
         event.preventDefault();
-        save.mutate();
+        if (!busy && !confirmation) save.mutate();
       }}>
         <h3 className="text-sm font-medium">{t('rawGcodeBeta.profile')}</h3>
         <TextField label={t('rawGcodeBeta.profile')} value={name} onValueChange={setName} maxLength={100} required />
         <TextField label={t('rawGcodeBeta.model')} value={model} onValueChange={setModel} maxLength={100} required />
         <NumberField label={t('rawGcodeBeta.nozzle')} value={nozzle} onValueChange={setNozzle}
           min="0.001" max="5" step="any" required />
-        <Button type="submit" disabled={save.isPending || !name.trim() || !model.trim() || !nozzle}>{t('common.save')}</Button>
+        <Button type="submit" disabled={busy || confirmation !== null || !name.trim() || !model.trim() || !nozzle}>{t('common.save')}</Button>
         <Button type="button" variant="ghost" onClick={() => setOpen(false)} disabled={save.isPending}>{t('common.close')}</Button>
         {save.isSuccess && <p role="status">{t('rawGcodeBeta.profileSaved')}</p>}
         {save.isError && <p role="alert" className="text-sm text-red-500">{t('common.error')}</p>}
       </form>}
-      {profile && (
-        <div className="flex flex-wrap items-center gap-3">
+      {profile && formats.map(({ fileType, approved, available }) => (
+        <div key={fileType} className="flex flex-wrap items-center gap-3">
           <p role="status" className="text-sm text-bambu-gray">
-            {profile.name} · {t(approved ? 'rawGcodeBeta.profileApproved' : 'rawGcodeBeta.profileUnapproved')}
+            {fileType === 'bgcode' ? '.bgcode' : profile.name} · {available
+              ? t(approved ? 'rawGcodeBeta.profileApproved' : 'rawGcodeBeta.profileUnapproved')
+              : t('rawGcodeBeta.bgcodeReleasePending')}
           </p>
-          <Button type="button" variant="secondary" disabled={save.isPending || approval.isPending}
+          <Button type="button" variant="secondary" disabled={busy || (!available && !approved)}
             onClick={() => {
               approval.reset();
-              setConfirmation({ profile_sha256: profile.sha256, approved: !approved, name: profile.name });
+              setConfirmation({ profile_sha256: profile.sha256, approved: !approved, fileType, name: profile.name });
             }}>
-            {approvalAction(!approved)}
+            {approvalAction(fileType, !approved)}
           </Button>
         </div>
-      )}
+      ))}
       {approval.isError && <p role="alert" className="text-sm text-red-500">{t('common.error')}</p>}
       {confirmation && (
         <ConfirmModal
-          title={approvalAction(confirmation.approved)}
-          message={t(confirmation.approved ? 'rawGcodeBeta.approveProfilePrompt' : 'rawGcodeBeta.revokeProfilePrompt', {
+          title={approvalAction(confirmation.fileType, confirmation.approved)}
+          message={t(confirmation.fileType === 'bgcode'
+            ? (confirmation.approved ? 'rawGcodeBeta.approveBgcodePrompt' : 'rawGcodeBeta.revokeBgcodePrompt')
+            : (confirmation.approved ? 'rawGcodeBeta.approveProfilePrompt' : 'rawGcodeBeta.revokeProfilePrompt'), {
             name: confirmation.name,
           })}
-          confirmText={approvalAction(confirmation.approved)}
+          confirmText={approvalAction(confirmation.fileType, confirmation.approved)}
           overlayZIndex="z-[110]"
           variant={confirmation.approved ? 'warning' : 'default'}
           isLoading={approval.isPending}
@@ -464,7 +487,8 @@ export function PrinterProviderCard({ printer, canManage, canViewCamera, cardSiz
           onBusyChange={setEditingBusy} onSaved={(updated) => { setEditing(updated); refresh(); }} />
         {/* The profile form seeds its fields on mount, so it has to remount
             when the dialog saves a different model. */}
-        <div className="mt-4"><RawGcodeProfileForm key={`${editing.id}-${editing.model ?? ''}`} printer={editing} onUpdated={setEditing} /></div>
+        <div className="mt-4"><RawGcodeProfileForm key={`${editing.id}-${editing.model ?? ''}`} printer={editing}
+          onUpdated={update => setEditing(current => current?.id === editing.id ? update(current) : current)} /></div>
       </Modal>}
       {remove.isError && <p role="alert" className="text-sm text-status-error">{t('moonrakerPreview.errors.generic')}</p>}
       {removing && <ConfirmModal

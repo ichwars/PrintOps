@@ -22,12 +22,16 @@ export const previewConfigurationAllKey = ['preview-configuration'] as const;
 export type PreviewCamera = { url: string; kind: 'snapshot' | 'mjpeg' };
 
 export type RawGcodeProfile = { name: string; printer_model: string; nozzle_mm: number };
+export type RawGcodeFileType = 'gcode' | 'bgcode';
 export type RawGcodeApproval = { profile_sha256: string; approved: boolean };
 export const rawGcodeTargetsKey = ['raw-gcode-targets'] as const;
 export const rawGcodeConfigurationKey = ['raw-gcode-preview-configuration'] as const;
 
 export interface PreviewPrinter {
   can_dispatch_raw_gcode?: boolean;
+  bgcode_staging_available?: boolean;
+  bgcode_approval_available?: boolean;
+  bgcode_profile_approved?: boolean;
   raw_gcode_profile?: RawGcodeProfile & { sha256: string };
   id: number;
   name: string;
@@ -108,9 +112,11 @@ export const printerPreviews = {
     request<PreviewPrinter>(`/printer-previews/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
   setRawGcodeProfile: (id: number, profile: RawGcodeProfile) =>
     request<PreviewPrinter>(`/printer-previews/${id}/gcode-profile`, { method: 'PUT', body: JSON.stringify(profile) }),
-  setRawGcodeApproval: (id: number, approval: RawGcodeApproval) =>
-    request<RawGcodeApproval>(`/printer-previews/${id}/gcode-profile/approval`, {
-      method: 'PUT', body: JSON.stringify(approval),
-    }),
+  setRawGcodeApproval: (id: number, approval: RawGcodeApproval, fileType: RawGcodeFileType = 'gcode') =>
+    request<RawGcodeApproval>(
+      `/printer-previews/${id}/gcode-profile/approval${fileType === 'bgcode' ? '?file_type=bgcode' : ''}`, {
+        method: 'PUT', body: JSON.stringify(approval),
+      },
+    ),
   remove: (id: number) => request<void>(`/printer-previews/${id}`, { method: 'DELETE' }),
 };

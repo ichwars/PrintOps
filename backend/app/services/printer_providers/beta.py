@@ -20,6 +20,14 @@ BETA_SETTING_KEYS: dict[str, str] = {
 }
 
 
+# Only overridden by the simulator tests until binary dispatch is approved.
+_PRUSALINK_BGCODE_RELEASED = False
+
+
+def raw_gcode_format_allowed(provider: str, file_type: object) -> bool:
+    return file_type == "gcode" or (file_type == "bgcode" and provider == "prusalink" and _PRUSALINK_BGCODE_RELEASED)
+
+
 async def provider_beta_enabled(db: AsyncSession, provider: str) -> bool:
     key = BETA_SETTING_KEYS.get(provider)
     return key is not None and await db.scalar(select(Settings.value).where(Settings.key == key)) == "true"

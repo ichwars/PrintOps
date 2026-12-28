@@ -28,6 +28,11 @@ export default {
     profileUnapproved: "禁止啟動列印",
     approveProfilePrompt: "允許使用已儲存的設定檔「{{name}}」啟動列印並控制工作嗎？",
     revokeProfilePrompt: "禁止使用「{{name}}」啟動新列印或傳送控制指令嗎？已啟動和待確認的工作仍會繼續核對。",
+    approveBgcodeProfile: "核准 .bgcode",
+    revokeBgcodeProfile: "撤銷 .bgcode 核准",
+    bgcodeReleasePending: "尚未核准用於實體印表機",
+    approveBgcodePrompt: "允許使用已儲存的設定檔「{{name}}」開始 .bgcode 列印嗎？",
+    revokeBgcodePrompt: "禁止使用「{{name}}」開始新的 .bgcode 列印或繼續暫停的工作嗎？已傳送的工作仍會繼續核對。",
   },
   prusalinkPreview: {
     enable: "啟用 PrusaLink 測試版",

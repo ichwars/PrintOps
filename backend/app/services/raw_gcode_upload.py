@@ -13,7 +13,18 @@ from backend.app.schemas.library import FileUploadResponse
 from backend.app.services.printer_providers.beta import enabled_beta_providers
 from backend.app.services.printer_providers.monitor import printer_preview_monitor
 from backend.app.utils.archive_budget import ArchiveBudgetError, read_upload_limited
+from backend.app.utils.bgcode import BgcodeError, inspect_bgcode
 from backend.app.utils.library_files import MAX_RAW_GCODE_BYTES, RawGcodeError, inspect_raw_gcode
+
+
+async def require_beta_gcode_upload(db: AsyncSession, extension: str) -> None:
+    providers = await enabled_beta_providers(db)
+    if extension == ".bgcode" and "prusalink" not in providers:
+        raise HTTPException(403, "Binary G-code storage requires the active PrusaLink beta.")
+    if not providers:
+        raise HTTPException(403, "Raw G-code upload requires the active printer beta.")
+    if extension not in {".gcode", ".bgcode"}:
+        raise HTTPException(400, "Use a .gcode or .bgcode file for the G-code beta upload.")
 
 
 async def store_beta_gcode(
@@ -25,18 +36,22 @@ async def store_beta_gcode(
     owner_id: int,
     stored_path: str,
 ) -> FileUploadResponse:
+    extension = Path(filename).suffix.lower()
+    file_type = extension.removeprefix(".")
     await db.rollback()
     try:
         content = await read_upload_limited(upload, max_bytes=MAX_RAW_GCODE_BYTES)
-        metadata = {"raw_gcode": await asyncio.to_thread(inspect_raw_gcode, content)}
+        if extension == ".bgcode":
+            metadata = {"bgcode": await asyncio.to_thread(inspect_bgcode, content)}
+        else:
+            metadata = {"raw_gcode": await asyncio.to_thread(inspect_raw_gcode, content)}
     except ArchiveBudgetError as exc:
         raise HTTPException(413, str(exc)) from exc
-    except RawGcodeError as exc:
+    except (BgcodeError, RawGcodeError) as exc:
         raise HTTPException(400, str(exc)) from exc
     file_hash = hashlib.sha256(content).hexdigest()
     async with printer_preview_monitor.activation_lock:
-        if not await enabled_beta_providers(db):
-            raise HTTPException(403, "Raw G-code upload requires the active printer beta.")
+        await require_beta_gcode_upload(db, extension)
         duplicate_of = await db.scalar(
             select(LibraryFile.id).where(LibraryFile.file_hash == file_hash, LibraryFile.deleted_at.is_(None)).limit(1)
         )
@@ -45,7 +60,7 @@ async def store_beta_gcode(
             is_external=False,
             filename=filename,
             file_path=stored_path,
-            file_type="gcode",
+            file_type=file_type,
             file_size=len(content),
             file_hash=file_hash,
             file_metadata=metadata,
@@ -69,7 +84,7 @@ async def store_beta_gcode(
     return FileUploadResponse(
         id=library_file.id,
         filename=filename,
-        file_type="gcode",
+        file_type=file_type,
         file_size=len(content),
         thumbnail_path=None,
         duplicate_of=duplicate_of,

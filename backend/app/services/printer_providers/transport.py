@@ -51,8 +51,20 @@ _JOB_FILE_ENDPOINT = re.compile(r"server/files/gcodes/printops-[a-f0-9]{32}\.gco
 _OCTOPRINT_READ_ENDPOINTS = frozenset({"api/version", "api/job", "api/printer"})
 _OCTOPRINT_POST_ENDPOINTS = frozenset({"api/job", "api/files/local", "api/login"})
 _OCTOPRINT_FILE = re.compile(r"(?:api|downloads)/files/local/printops-[a-f0-9]{32}\.gcode")
-_PRUSALINK_ATTEMPT_FILE = re.compile(r"api/v1/files/[A-Za-z0-9_-]{1,63}/printops-[a-f0-9]{32}\.gcode")
-_PRUSALINK_USB_DOWNLOAD = re.compile(r"usb/[A-Za-z0-9_~-]{1,8}\.[Gg][Cc][Oo]")
+_PRUSALINK_ATTEMPT_NAME = (
+    re.compile(r"printops-[a-f0-9]{32}\.gcode"),
+    re.compile(r"printops-[a-f0-9]{32}\.bgcode"),
+)
+_PRUSALINK_ATTEMPT_FILE = (
+    re.compile(rf"api/v1/files/[A-Za-z0-9_-]{{1,63}}/{_PRUSALINK_ATTEMPT_NAME[0].pattern}"),
+    re.compile(rf"api/v1/files/usb/{_PRUSALINK_ATTEMPT_NAME[1].pattern}"),
+)
+_PRUSALINK_USB_ALIAS = (
+    re.compile(r"[A-Za-z0-9_~-]{1,8}\.[Gg][Cc][Oo]"),
+    # A binary attempt uses the alias reported by the printer. Its exact link,
+    # long name and bytes are checked before the alias can be bound to a job.
+    re.compile(r"[A-Za-z0-9_~-]{1,8}\.[A-Za-z0-9]{1,3}"),
+)
 _PRUSALINK_JOB_ACTION = re.compile(r"api/v1/job/[1-9][0-9]{0,9}/(?:pause|resume)")
 _PRUSALINK_JOB_CANCEL = re.compile(r"api/v1/job/[1-9][0-9]{0,9}")
 
@@ -112,20 +124,29 @@ class ProviderError(Exception):
 class PrinterTarget:
     url: str
     address: str
+    # Binary dispatch callers must opt in after checking the format release gate.
+    prusalink_bgcode: bool = False
 
     @property
     def host(self) -> str:
         return urlsplit(self.url).hostname or ""
 
+    def accepts_prusalink_attempt(self, filename: str) -> bool:
+        return bool(_PRUSALINK_ATTEMPT_NAME[self.prusalink_bgcode].fullmatch(filename))
+
+    def accepts_prusalink_usb_alias(self, filename: str) -> bool:
+        return bool(_PRUSALINK_USB_ALIAS[self.prusalink_bgcode].fullmatch(filename))
+
     def request_url(self, endpoint: str, *, method: str = "GET") -> httpx.URL:
+        prusalink_file = _PRUSALINK_ATTEMPT_FILE[self.prusalink_bgcode].fullmatch(endpoint)
         permitted = (
             method == "GET"
             and (
                 endpoint in _READ_ENDPOINTS
                 or endpoint in _PRUSALINK_READ_ENDPOINTS
                 or endpoint in _OCTOPRINT_READ_ENDPOINTS
-                or _PRUSALINK_ATTEMPT_FILE.fullmatch(endpoint)
-                or _PRUSALINK_USB_DOWNLOAD.fullmatch(endpoint)
+                or prusalink_file
+                or (endpoint.startswith("usb/") and self.accepts_prusalink_usb_alias(endpoint[4:]))
                 or _OCTOPRINT_FILE.fullmatch(endpoint)
                 or _JOB_FILE_ENDPOINT.fullmatch(endpoint)
             )
@@ -134,16 +155,13 @@ class PrinterTarget:
             and (
                 endpoint in _JOB_POST_ENDPOINTS
                 or endpoint in _OCTOPRINT_POST_ENDPOINTS
-                or (endpoint.startswith("api/v1/files/usb/") and _PRUSALINK_ATTEMPT_FILE.fullmatch(endpoint))
+                or (endpoint.startswith("api/v1/files/usb/") and prusalink_file)
                 or (endpoint.startswith("api/") and _OCTOPRINT_FILE.fullmatch(endpoint))
             )
         )
         permitted = (
             permitted
-            or (
-                method == "PUT"
-                and (_PRUSALINK_ATTEMPT_FILE.fullmatch(endpoint) or _PRUSALINK_JOB_ACTION.fullmatch(endpoint))
-            )
+            or (method == "PUT" and (prusalink_file or _PRUSALINK_JOB_ACTION.fullmatch(endpoint)))
             or (method == "DELETE" and _PRUSALINK_JOB_CANCEL.fullmatch(endpoint))
         )
         if not permitted:

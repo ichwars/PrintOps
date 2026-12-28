@@ -491,7 +491,7 @@ def _print_source_path(stored_path: str) -> Path:
 
 
 def _ensure_sliced_3mf(file_path: Path, filename: str) -> None:
-    if filename.lower().endswith(".gcode") or file_path.suffix.lower() == ".gcode":
+    if filename.lower().endswith((".gcode", ".bgcode")) or file_path.suffix.lower() in {".gcode", ".bgcode"}:
         raise HTTPException(400, "Raw G-code requires a compatible beta dispatch path.")
     if (filename.lower().endswith(".3mf") or file_path.suffix.lower() == ".3mf") and (
         inspect_3mf_gcode(file_path) is False

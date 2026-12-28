@@ -93,6 +93,19 @@ describe('LibraryFileDetailsModal', () => {
     expect(photo.src).toContain('/library/files/7/photos/abc123.jpg');
   });
 
+  it('shows the existing staging form for verified binary files and respects printer format eligibility', async () => {
+    const file = { ...listItem, filename: 'benchy.bgcode', file_type: 'bgcode' };
+    server.use(
+      http.get('/api/v1/library/files/7', () => HttpResponse.json({
+        ...details, ...file, file_hash: 'a'.repeat(64), metadata: { bgcode: { version: 1 } },
+      })),
+      http.get('/api/v1/printer-previews/', () => HttpResponse.json([{ id: 11, provider: 'prusalink' }])),
+    );
+    render(<LibraryFileDetailsModal file={file} canEdit canStageRawGcode onClose={onClose} />);
+    expect(await screen.findByText('Device release pending')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Stage G-code' })).toBeNull();
+  });
+
   it('saves edited notes and link through updateLibraryFile', async () => {
     const user = userEvent.setup();
     render(<LibraryFileDetailsModal file={listItem} canEdit onClose={onClose} />);

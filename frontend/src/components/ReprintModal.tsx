@@ -4,6 +4,7 @@ import { api, type Archive, type PrintQueueItem } from '../api/client';
 import { getAuthSessionId } from '../api/client/core';
 import { printerPreviews, rawGcodeConfigurationKey } from '../api/client/printer-previews';
 import { useAuth } from '../contexts/AuthContext';
+import { isBgcodeFilename } from '../utils/file';
 import { queueItemDisplayName } from '../utils/queueItemName';
 import { PrintModal } from './PrintModal';
 import { RawGcodeQueueForm } from './PrintModal/RawGcodeQueueForm';
@@ -31,12 +32,14 @@ function RawArchiveReprint({ archive, onClose, initialOrderLabel }: {
     retry: false,
   });
   const loading = canStage && (beta.isPending || (beta.data?.enabled && source.isPending));
-  const contentHash = source.data?.extra_data?.raw_gcode && source.data.content_hash;
+  const fileType = isBgcodeFilename(source.data?.filename ?? archive.filename) ? 'bgcode' : 'gcode';
+  const verified = source.data?.extra_data?.[fileType === 'bgcode' ? 'bgcode' : 'raw_gcode'];
+  const contentHash = verified && source.data?.content_hash;
   return (
     <Modal open onClose={onClose} title={t('rawGcodeBeta.queue')} description={archive.print_name || archive.filename}
       closeLabel={t('common.close')}>
       {canStage && beta.data?.enabled && typeof contentHash === 'string'
-        ? <RawGcodeQueueForm source={{ archive_id: archive.id }} sha256={contentHash}
+        ? <RawGcodeQueueForm source={{ archive_id: archive.id }} fileType={fileType} sha256={contentHash}
             canAttest={hasPermission('printers:update')} onQueued={onClose} initialOrderLabel={initialOrderLabel} />
         : <p role={loading ? 'status' : 'alert'}>{t(loading ? 'common.loading' : 'rawGcodeBeta.refused')}</p>}
     </Modal>
@@ -46,7 +49,9 @@ function RawArchiveReprint({ archive, onClose, initialOrderLabel }: {
 export function ArchiveReprintModal({ archive, onClose, projectId }: {
   archive: ArchiveSource; onClose: () => void; projectId?: number;
 }) {
-  if (archive.filename.toLowerCase().endsWith('.gcode')) return <RawArchiveReprint archive={archive} onClose={onClose} />;
+  if (isBgcodeFilename(archive.filename) || archive.filename.toLowerCase().endsWith('.gcode')) {
+    return <RawArchiveReprint archive={archive} onClose={onClose} />;
+  }
   return <PrintModal mode="create" archiveId={archive.id} archiveName={archive.print_name || archive.filename}
     preselectPlateId={archive.plate_id} projectId={projectId} onClose={onClose} />;
 }

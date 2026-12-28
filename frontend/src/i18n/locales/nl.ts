@@ -30,6 +30,11 @@ export default {
     profileUnapproved: "Geblokkeerd voor printstarts",
     approveProfilePrompt: "Printstarts en taakbediening met het opgeslagen profiel ‘{{name}}’ toestaan?",
     revokeProfilePrompt: "Nieuwe starts en bediening met ‘{{name}}’ blokkeren? De statuscontrole van gestarte en onopgeloste taken gaat door.",
+    approveBgcodeProfile: ".bgcode goedkeuren",
+    revokeBgcodeProfile: ".bgcode-goedkeuring intrekken",
+    bgcodeReleasePending: "Vrijgave voor echte printers in afwachting",
+    approveBgcodePrompt: ".bgcode-afdrukken toestaan met het opgeslagen profiel ‘{{name}}’?",
+    revokeBgcodePrompt: "Nieuwe .bgcode-afdrukken en het hervatten met ‘{{name}}’ blokkeren? Reeds verzonden taken worden verder gevolgd.",
   },
   prusalinkPreview: {
     enable: "PrusaLink-bèta inschakelen",

@@ -27,6 +27,7 @@ from backend.app.services.printer_providers.beta import (
     enabled_beta_providers,
     preview_printer_query,
     provider_beta_enabled,
+    raw_gcode_format_allowed,
 )
 from backend.app.services.printer_providers.monitor import printer_preview_monitor
 from backend.app.services.queue_material_policy import material_allowlist
@@ -45,7 +46,7 @@ router = APIRouter()
 
 async def _raw_queue_access(
     db: AsyncSession, access: OwnershipAccess, data: RawGcodeQueueCreate
-) -> tuple[RowVisibility, User]:
+) -> tuple[RowVisibility, User, str]:
     visibility = await require_queue_creation(db, access.user, access.api_key)
     user = visibility.user
     if user is None:
@@ -65,7 +66,7 @@ async def _raw_queue_access(
         await require_archive_source(db, data.archive_id, visibility)
     elif data.library_file_id is not None:
         await require_library_source(db, data.library_file_id, visibility)
-    return visibility, user
+    return visibility, user, provider
 
 
 @router.post("/raw-gcode", status_code=201)
@@ -75,7 +76,7 @@ async def stage_raw_gcode(
     access: OwnershipAccess = Depends(require_permission_with_key(Permission.QUEUE_CREATE)),
 ) -> dict[str, int]:
     """Bind one vetted raw source to one configured device, pending write support."""
-    _, caller = await _raw_queue_access(db, access, data)
+    _, caller, provider = await _raw_queue_access(db, access, data)
     caller_id = caller.id
     api_key_id = access.api_key.id if access.api_key is not None else None
     if not data.plate_ready:
@@ -96,7 +97,9 @@ async def stage_raw_gcode(
         waiting_reason="raw_gcode_staged",
     )
     try:
-        source = await resolve_verified_raw_gcode(db, item, data.source_sha256)
+        source = await resolve_verified_raw_gcode(
+            db, item, data.source_sha256, allow_bgcode=raw_gcode_format_allowed(provider, "bgcode")
+        )
     except RawGcodeError as exc:
         raise HTTPException(409, str(exc)) from exc
 
@@ -106,7 +109,9 @@ async def stage_raw_gcode(
         key = await db.get(APIKey, api_key_id, populate_existing=True) if api_key_id is not None else None
         if user is None or not user.is_active or (api_key_id is not None and key is None):
             raise HTTPException(403, "The staging account is unavailable.")
-        visibility, caller = await _raw_queue_access(db, OwnershipAccess(user, False, key), data)
+        visibility, caller, provider = await _raw_queue_access(db, OwnershipAccess(user, False, key), data)
+        if not raw_gcode_format_allowed(provider, source.file_type):
+            raise HTTPException(409, "The selected G-code source format is unavailable.")
         result = await db.execute(
             preview_printer_query().where(PrinterIdentity.id == data.printer_id).with_for_update()
         )
@@ -128,7 +133,7 @@ async def stage_raw_gcode(
         if allowed is not None and material not in allowed:
             raise HTTPException(403, detail={"code": "material_policy_restricted"})
         try:
-            missing = missing_compatibility_fields(source.metadata, profile, material)
+            missing = missing_compatibility_fields(source.compatibility_metadata, profile, material)
         except RawGcodeError as exc:
             raise HTTPException(409, str(exc)) from exc
         if missing and not data.confirm_missing_metadata:
@@ -138,6 +143,7 @@ async def stage_raw_gcode(
         item.created_by_id = caller.id
         item.raw_gcode_binding = {
             "source_sha256": source.sha256,
+            "file_type": source.file_type,
             "profile_sha256": profile.sha256,
             "printer_id": printer.id,
             "printer_name": printer.name,
@@ -177,14 +183,26 @@ async def enrich_raw_gcode_phases(db: AsyncSession, items, responses: list[Print
         enabled_providers = await enabled_beta_providers(db) if staged else set()
         if enabled_providers:
             result = await db.execute(
-                select(PrinterPreview.printer_id, PrinterPreview.approved_dispatch_profile_sha256).where(
+                select(
+                    PrinterPreview.printer_id,
+                    PrinterPreview.provider,
+                    PrinterPreview.approved_dispatch_profile_sha256,
+                    PrinterPreview.approved_bgcode_profile_sha256,
+                ).where(
                     PrinterPreview.printer_id.in_({view.printer_id for view in staged}),
                     PrinterPreview.provider.in_(enabled_providers),
                 )
             )
-            approvals = dict(result.tuples().all())
+            approvals = {
+                printer_id: (provider, text_digest, binary_digest)
+                for printer_id, provider, text_digest, binary_digest in result
+            }
             binding_by_id = {item.id: item.raw_gcode_binding for item in items if item.id in raw_jobs}
             for view in staged:
-                view.raw_gcode_dispatch_available = (
-                    approvals.get(view.printer_id) == binding_by_id[view.id]["profile_sha256"]
+                provider, text_digest, binary_digest = approvals.get(view.printer_id, ("", None, None))
+                binding = binding_by_id[view.id]
+                file_type = binding.get("file_type", "gcode")
+                approved = binary_digest if file_type == "bgcode" else text_digest
+                view.raw_gcode_dispatch_available = approved == binding["profile_sha256"] and raw_gcode_format_allowed(
+                    provider, file_type
                 )

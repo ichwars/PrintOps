@@ -28,6 +28,11 @@ export default {
     profileUnapproved: "Baskı başlatma engellendi",
     approveProfilePrompt: "Kayıtlı “{{name}}” profiliyle baskı başlatmaya ve işleri yönetmeye izin verilsin mi?",
     revokeProfilePrompt: "“{{name}}” ile yeni baskı başlatma ve kontrol komutları engellensin mi? Başlatılan ve durumu belirsiz işler izlenmeye devam eder.",
+    approveBgcodeProfile: ".bgcode onayı ver",
+    revokeBgcodeProfile: ".bgcode onayını geri al",
+    bgcodeReleasePending: "Gerçek yazıcılar için kullanım onayı bekleniyor",
+    approveBgcodePrompt: "Kayıtlı “{{name}}” profiliyle .bgcode baskılarının başlatılmasına izin verilsin mi?",
+    revokeBgcodePrompt: "“{{name}}” ile yeni .bgcode işleri başlatmak ve duraklatılmış işleri sürdürmek engellensin mi? Gönderilmiş işler izlenmeye devam eder.",
   },
   prusalinkPreview: {
     enable: "PrusaLink beta sürümünü etkinleştir",
