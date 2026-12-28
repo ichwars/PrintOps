@@ -109,7 +109,7 @@ FILE_ALLOWLIST = {
     "frontend/src/pages/QueuePage.tsx": 2612,
     "frontend/src/pages/SettingsPage.tsx": 6140,
     "install/install.sh": 1044,
-    "spoolbuddy/install/install.sh": 1666,
+    "spoolbuddy/install/install.sh": 1665,
 }
 
 FUNCTION_ALLOWLIST = {
