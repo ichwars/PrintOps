@@ -36,15 +36,41 @@ interface CameraState {
   height: number;
 }
 
+/** Viewport rectangle clear of the status bar, Dynamic Island and home indicator. */
+function safeBounds() {
+  // Custom properties do not resolve env() to pixels, a padding using them does.
+  const probe = document.createElement('div');
+  probe.dataset.safeAreaProbe = '';
+  probe.style.cssText = 'position:fixed;visibility:hidden;padding:var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left)';
+  document.body.appendChild(probe);
+  const style = getComputedStyle(probe);
+  const inset = (value: string) => parseFloat(value) || 0;
+  const bounds = {
+    left: inset(style.paddingLeft),
+    top: inset(style.paddingTop),
+    right: window.innerWidth - inset(style.paddingRight),
+    bottom: window.innerHeight - inset(style.paddingBottom),
+  };
+  probe.remove();
+  return bounds;
+}
+
+function clampPosition(x: number, y: number, width: number, height: number, bounds = safeBounds()) {
+  return {
+    x: Math.max(bounds.left, Math.min(x, bounds.right - width)),
+    y: Math.max(bounds.top, Math.min(y, bounds.bottom - height)),
+  };
+}
+
 function fitToViewport(candidate: Partial<CameraState>): CameraState {
   const finite = (value: unknown, fallback: number) => typeof value === 'number' && Number.isFinite(value) ? value : fallback;
-  const width = Math.min(Math.max(200, finite(candidate.width, 400)), Math.max(1, window.innerWidth - 20));
-  const height = Math.min(Math.max(150, finite(candidate.height, 300)), Math.max(1, window.innerHeight - 20));
+  const bounds = safeBounds();
+  const width = Math.min(Math.max(200, finite(candidate.width, 400)), Math.max(1, bounds.right - bounds.left - 20));
+  const height = Math.min(Math.max(150, finite(candidate.height, 300)), Math.max(1, bounds.bottom - bounds.top - 20));
   return {
     width,
     height,
-    x: Math.min(Math.max(0, finite(candidate.x, window.innerWidth - 420)), Math.max(0, window.innerWidth - width)),
-    y: Math.min(Math.max(0, finite(candidate.y, 20)), Math.max(0, window.innerHeight - height)),
+    ...clampPosition(finite(candidate.x, window.innerWidth - 420), finite(candidate.y, 20), width, height, bounds),
   };
 }
 
@@ -79,7 +105,7 @@ export function EmbeddedCameraViewer({ printerId, printerName, viewerIndex = 0, 
     }
     // Offset new viewers so they don't stack exactly on top of each other
     const offset = viewerIndex * 30;
-    return fitToViewport({ x: window.innerWidth - 420 - offset, y: 20 + offset });
+    return fitToViewport({ x: window.innerWidth - 420 - offset, y: safeBounds().top + 20 + offset });
   };
 
   const [state, setState] = useState<CameraState>(loadState);
@@ -604,15 +630,15 @@ export function EmbeddedCameraViewer({ printerId, printerName, viewerIndex = 0, 
       if (isDragging) {
         setState((prev) => ({
           ...prev,
-          x: Math.max(0, Math.min(e.clientX - dragOffset.x, window.innerWidth - prev.width)),
-          y: Math.max(0, Math.min(e.clientY - dragOffset.y, window.innerHeight - prev.height)),
+          ...clampPosition(e.clientX - dragOffset.x, e.clientY - dragOffset.y, prev.width, prev.height),
         }));
       } else if (isResizing && containerRef.current) {
         const rect = containerRef.current.getBoundingClientRect();
+        const bounds = safeBounds();
         setState((prev) => ({
           ...prev,
-          width: Math.max(200, Math.min(e.clientX - rect.left, window.innerWidth - prev.x - 10)),
-          height: Math.max(150, Math.min(e.clientY - rect.top, window.innerHeight - prev.y - 10)),
+          width: Math.max(200, Math.min(e.clientX - rect.left, bounds.right - prev.x - 10)),
+          height: Math.max(150, Math.min(e.clientY - rect.top, bounds.bottom - prev.y - 10)),
         }));
       }
     };
@@ -624,15 +650,15 @@ export function EmbeddedCameraViewer({ printerId, printerName, viewerIndex = 0, 
       if (isDragging) {
         setState((prev) => ({
           ...prev,
-          x: Math.max(0, Math.min(touch.clientX - dragOffset.x, window.innerWidth - prev.width)),
-          y: Math.max(0, Math.min(touch.clientY - dragOffset.y, window.innerHeight - prev.height)),
+          ...clampPosition(touch.clientX - dragOffset.x, touch.clientY - dragOffset.y, prev.width, prev.height),
         }));
       } else if (isResizing && containerRef.current) {
         const rect = containerRef.current.getBoundingClientRect();
+        const bounds = safeBounds();
         setState((prev) => ({
           ...prev,
-          width: Math.max(200, Math.min(touch.clientX - rect.left, window.innerWidth - prev.x - 10)),
-          height: Math.max(150, Math.min(touch.clientY - rect.top, window.innerHeight - prev.y - 10)),
+          width: Math.max(200, Math.min(touch.clientX - rect.left, bounds.right - prev.x - 10)),
+          height: Math.max(150, Math.min(touch.clientY - rect.top, bounds.bottom - prev.y - 10)),
         }));
       }
     };
@@ -666,7 +692,7 @@ export function EmbeddedCameraViewer({ printerId, printerName, viewerIndex = 0, 
   return (
     <div
       ref={containerRef}
-      className={`${isFullscreen ? 'fixed inset-0 z-[100]' : 'fixed z-40 rounded-lg shadow-lg border border-bambu-dark-tertiary'} flex flex-col bg-bambu-dark-secondary overflow-hidden`}
+      className={`${isFullscreen ? 'fixed inset-0 z-[100] pt-[var(--safe-top)] pr-[var(--safe-right)] pb-[var(--safe-bottom)] pl-[var(--safe-left)]' : 'fixed z-40 rounded-lg shadow-lg border border-bambu-dark-tertiary'} flex flex-col bg-bambu-dark-secondary overflow-hidden`}
       style={isFullscreen ? undefined : {
         left: state.x,
         top: state.y,
