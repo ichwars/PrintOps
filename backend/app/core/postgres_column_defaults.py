@@ -6,6 +6,8 @@ from sqlalchemy import Boolean, Numeric, inspect
 from sqlalchemy.ext.asyncio import AsyncConnection
 from sqlalchemy.sql.schema import MetaData
 
+from backend.app.core.db_dialect import quote_ident
+
 _COLUMNS = {
     "api_keys": (
         "can_access_cloud",
@@ -88,8 +90,7 @@ def _matches(column, default: str, installed: dict | None) -> bool:
 
 
 async def _align_table(conn: AsyncConnection, table: str, desired, compiler) -> None:
-    quote = conn.dialect.identifier_preparer.quote_identifier
-    table_sql = quote(table)
+    table_sql = quote_ident(conn, table)
     await conn.exec_driver_sql(f"LOCK TABLE {table_sql} IN ACCESS EXCLUSIVE MODE")
     existing = await conn.run_sync(lambda sync: inspect(sync).get_columns(table))
     installed = {item["name"]: item for item in existing}
@@ -97,8 +98,10 @@ async def _align_table(conn: AsyncConnection, table: str, desired, compiler) -> 
         current = installed.get(column.name)
         if _matches(column, default, current):
             continue
-        name = quote(column.name)
+        name = quote_ident(conn, column.name)
         if current is None:
+            # Type and default expressions are SQL fragments compiled from the
+            # model definitions; only identifiers go through quote_ident.
             type_sql = compiler.dialect.type_compiler_instance.process(column.type)
             await conn.exec_driver_sql(f"ALTER TABLE {table_sql} ADD COLUMN {name} {type_sql}")
             current = {"nullable": True, "default": None}
@@ -110,8 +113,7 @@ async def _align_table(conn: AsyncConnection, table: str, desired, compiler) -> 
                 # An absent email claim could not link an account. Retain that
                 # behavior when giving the provider its new default claim.
                 assignments += ", auto_link_existing_accounts = false"
-            # Identifiers and server defaults come from the compiled model metadata.
-            sql = f"UPDATE {table_sql} SET {assignments} WHERE {name} IS NULL"  # noqa: S608  # nosec B608
+            sql = f"UPDATE {table_sql} SET {assignments} WHERE {name} IS NULL"  # nosec B608
             await conn.exec_driver_sql(sql)
             await conn.exec_driver_sql(f"ALTER TABLE {table_sql} ALTER COLUMN {name} SET NOT NULL")
         elif not current["nullable"] and column.nullable:
