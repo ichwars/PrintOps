@@ -8410,7 +8410,7 @@ export default {
     cloudProfiles: 'Cloud Profiles',
     cloudProfilesDescription: 'Filament, printer, and process presets from Bambu Cloud',
     appSettings: 'App Settings',
-    appSettingsDescription: 'PrintOps configuration (complete database)',
+    appSettingsDescription: 'PrintOps settings and document evidence. Documents, customers and orders cannot be restored from it; use the full backup for that.',
     spoolInventory: 'Spool Inventory',
     spoolInventoryDescription: 'Filament spools, usage history, and cost tracking',
     printArchives: 'Print Archives',

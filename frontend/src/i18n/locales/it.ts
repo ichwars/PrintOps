@@ -8317,7 +8317,7 @@ useEmbeddedHint: 'Esegue lo slicing come impostato dal designer (pareti, riempim
     cloudProfiles: 'Profili Cloud',
     cloudProfilesDescription: 'Preset di filamento, stampante e processo da Bambu Cloud',
     appSettings: 'Impostazioni App',
-    appSettingsDescription: 'Configurazione PrintOps (database completo)',
+    appSettingsDescription: 'Impostazioni di PrintOps e riscontri dei documenti. Documenti, clienti e ordini non possono essere ripristinati da qui; per questo serve il backup completo.',
     spoolInventory: 'Inventario bobine',
     spoolInventoryDescription: 'Bobine di filamento, cronologia utilizzo e tracciamento costi',
     printArchives: 'Archivi di stampa',

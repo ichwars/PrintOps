@@ -8318,7 +8318,7 @@ useEmbeddedHint: 'Découpe comme le concepteur l\'a configuré (parois, rempliss
     cloudProfiles: 'Profils Cloud',
     cloudProfilesDescription: 'Préréglages de filament, imprimante et processus depuis Bambu Cloud',
     appSettings: 'Paramètres de l\'application',
-    appSettingsDescription: 'Configuration PrintOps (base de données complète)',
+    appSettingsDescription: 'Paramètres de PrintOps et preuves documentaires. Les documents, clients et commandes ne peuvent pas en être restaurés ; utilisez la sauvegarde complète pour cela.',
     spoolInventory: 'Inventaire des bobines',
     spoolInventoryDescription: 'Bobines de filament, historique d\'utilisation et suivi des coûts',
     printArchives: 'Archives d\'impression',

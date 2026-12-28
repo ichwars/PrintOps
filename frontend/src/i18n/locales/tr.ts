@@ -8306,7 +8306,7 @@ useEmbeddedHint: 'Yukarıdaki profiller yerine tasarımcının ayarlarıyla (duv
     cloudProfiles: 'Bulut Profilleri',
     cloudProfilesDescription: 'Bambu Cloud\'dan filament, yazıcı ve işlem ön ayarları',
     appSettings: 'Uygulama Ayarları',
-    appSettingsDescription: 'PrintOps yapılandırması (tam veritabanı)',
+    appSettingsDescription: 'PrintOps ayarları ve belge kanıtları. Belgeler, müşteriler ve siparişler buradan geri yüklenemez; bunun için tam yedekleme kullanılmalıdır.',
     spoolInventory: 'Makara Envanteri',
     spoolInventoryDescription: 'Filament makaraları, kullanım geçmişi ve maliyet takibi',
     printArchives: 'Baskı Arşivleri',

@@ -8412,7 +8412,7 @@ export default {
     cloudProfiles: "Cloudprofielen",
     cloudProfilesDescription: "Filament-, printer- en procesvoorinstellingen uit Bambu Cloud",
     appSettings: "App-instellingen",
-    appSettingsDescription: "PrintOps-configuratie (volledige database)",
+    appSettingsDescription: 'PrintOps-instellingen en documentbewijs. Documenten, klanten en bestellingen kunnen hieruit niet worden hersteld; gebruik daarvoor de volledige back-up.',
     spoolInventory: "Spoelvoorraad",
     spoolInventoryDescription: "Filamentspoelen, verbruiksgeschiedenis en kostentracking",
     printArchives: "Afdrukarchieven",
