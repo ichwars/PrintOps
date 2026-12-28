@@ -8362,7 +8362,7 @@ useEmbeddedHint: 'Esegue lo slicing come impostato dal designer (pareti, riempim
       confirmTitle: 'Ripristinare dal backup?',
       confirmMessage: 'Le categorie selezionate verranno ripristinate da questo commit. Le voci mancanti vengono aggiunte, quelle esistenti restano invariate.',
       confirmMessageOverwrite: 'Le categorie selezionate verranno ripristinate da questo commit sovrascrivendo le voci già presenti in locale. Operazione non annullabile.',
-      kprofilesOverwriteCaveat: "I profili K sono l'eccezione: scrivere uno slot sostituisce sempre la calibrazione sulla stampante.",
+      kprofilesOverwriteCaveat: "I profili K sono l'eccezione: scrivere uno slot sostituisce sempre la calibrazione sulla stampante.",
       cloudProfilesNotRestored: "I profili cloud vengono salvati ma non ripristinati: scriverli in un account Bambu o Orca è un'operazione separata. Dopo un ripristino vanno ricreati nell'account.",
       tally: '{{restored}} ripristinati, {{skipped}} saltati, {{failed}} non riusciti',
       reloadHint: 'Ricarica PrintOps per vedere i dati ripristinati in tutte le sezioni.',
@@ -9931,6 +9931,8 @@ useEmbeddedHint: 'Esegue lo slicing come impostato dal designer (pareti, riempim
       deviceOffline: 'Dispositivo offline',
       waitingConnection: 'In attesa della connessione...',
       systemReady: 'Sistema pronto',
+      lookupFailed: 'Ricerca della bobina non riuscita — riprova',
+      spoolmanUrlBlocked: 'URL di Spoolman bloccato per motivi di sicurezza — controllalo nelle Impostazioni',
       status: 'Stato',
 
       "backend": "Backend",

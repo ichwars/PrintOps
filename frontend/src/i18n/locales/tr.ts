@@ -8351,7 +8351,7 @@ useEmbeddedHint: 'Yukarıdaki profiller yerine tasarımcının ayarlarıyla (duv
       confirmTitle: 'Yedekten geri yüklensin mi?',
       confirmMessage: 'Seçilen kategoriler bu commit\'ten geri yüklenecek. Eksik kayıtlar eklenir, mevcut kayıtlar olduğu gibi kalır.',
       confirmMessageOverwrite: 'Seçilen kategoriler bu commit\'ten geri yüklenecek ve yerelde bulunan kayıtların üzerine yazılacak. Bu işlem geri alınamaz.',
-      kprofilesOverwriteCaveat: 'K profilleri istisnadır: bir yuvaya yazmak yazıcıdaki kalibrasyonu her zaman değiştirir.',
+      kprofilesOverwriteCaveat: 'K profilleri istisnadır: bir yuvaya yazmak yazıcıdaki kalibrasyonu her zaman değiştirir.',
       cloudProfilesNotRestored: 'Bulut profilleri yedeklenir ancak geri yüklenmez: bunları bir Bambu veya Orca hesabına yazmak ayrı bir işlemdir. Geri yüklemeden sonra hesapta yeniden oluşturulmaları gerekir.',
       tally: '{{restored}} geri yüklendi, {{skipped}} atlandı, {{failed}} başarısız',
       reloadHint: 'Geri yüklenen verilerin her yerde görünmesi için PrintOps\'yi yeniden yükleyin.',
@@ -9886,6 +9886,8 @@ useEmbeddedHint: 'Yukarıdaki profiller yerine tasarımcının ayarlarıyla (duv
       deviceOffline: 'Cihaz Çevrimdışı',
       waitingConnection: 'Cihaz bağlantısı bekleniyor...',
       systemReady: 'Sistem Hazır',
+      lookupFailed: 'Makara araması başarısız — lütfen tekrar deneyin',
+      spoolmanUrlBlocked: 'Spoolman URL’si güvenlik nedeniyle engellendi — Ayarlar’dan kontrol edin',
       status: 'Durum',
 
       "backend": "Backend",

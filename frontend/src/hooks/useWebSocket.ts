@@ -490,6 +490,18 @@ export function useWebSocket() {
         window.dispatchEvent(new CustomEvent('spoolbuddy-unknown-tag', { detail: message }));
         break;
 
+      case 'spoolman_unavailable':
+        window.dispatchEvent(new CustomEvent('spoolman-unavailable', { detail: message }));
+        break;
+
+      case 'spoolbuddy_lookup_error':
+        window.dispatchEvent(new CustomEvent('spoolbuddy-lookup-error', { detail: message }));
+        break;
+
+      case 'spoolman_ssrf_blocked':
+        window.dispatchEvent(new CustomEvent('spoolman-ssrf-blocked', { detail: message }));
+        break;
+
       case 'spoolbuddy_tag_removed':
         window.dispatchEvent(new CustomEvent('spoolbuddy-tag-removed', { detail: message }));
         break;
@@ -512,6 +524,10 @@ export function useWebSocket() {
 
       case 'spoolbuddy_offline':
         window.dispatchEvent(new CustomEvent('spoolbuddy-offline', { detail: message }));
+        debouncedInvalidate('spoolbuddy-devices');
+        break;
+
+      case 'spoolbuddy_unregistered':
         debouncedInvalidate('spoolbuddy-devices');
         break;
 

@@ -8363,7 +8363,7 @@ useEmbeddedHint: 'Découpe comme le concepteur l\'a configuré (parois, rempliss
       confirmTitle: 'Restaurer depuis la sauvegarde ?',
       confirmMessage: 'Les catégories sélectionnées seront restaurées depuis ce commit. Les entrées manquantes sont ajoutées, les existantes restent inchangées.',
       confirmMessageOverwrite: 'Les catégories sélectionnées seront restaurées depuis ce commit et les entrées déjà présentes localement seront écrasées. Cette action est irréversible.',
-      kprofilesOverwriteCaveat: "Les profils K sont l'exception : écrire un emplacement remplace toujours la calibration sur l'imprimante.",
+      kprofilesOverwriteCaveat: "Les profils K sont l'exception : écrire un emplacement remplace toujours la calibration sur l'imprimante.",
       cloudProfilesNotRestored: 'Les profils cloud sont sauvegardés mais jamais restaurés : les écrire dans un compte Bambu ou Orca est une opération distincte. Après une restauration, il faut les recréer dans le compte.',
       tally: '{{restored}} restaurés, {{skipped}} ignorés, {{failed}} en échec',
       reloadHint: 'Rechargez PrintOps pour que les données restaurées apparaissent partout.',
@@ -9932,6 +9932,8 @@ useEmbeddedHint: 'Découpe comme le concepteur l\'a configuré (parois, rempliss
       deviceOffline: 'Appareil hors ligne',
       waitingConnection: 'En attente de connexion...',
       systemReady: 'Système prêt',
+      lookupFailed: 'Échec de la recherche de la bobine — veuillez réessayer',
+      spoolmanUrlBlocked: 'L’URL de Spoolman est bloquée pour des raisons de sécurité — vérifiez-la dans les paramètres',
       status: 'Statut',
 
       "backend": "Backend",

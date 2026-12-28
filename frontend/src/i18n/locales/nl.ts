@@ -8457,7 +8457,7 @@ export default {
       confirmTitle: "Herstellen vanuit back-up?",
       confirmMessage: "De geselecteerde categorieën worden uit deze commit hersteld. Ontbrekende items worden toegevoegd; bestaande blijven zoals ze zijn.",
       confirmMessageOverwrite: "De geselecteerde categorieën worden uit deze commit hersteld en bestaande lokale items worden overschreven. Dit kan niet ongedaan worden gemaakt.",
-      kprofilesOverwriteCaveat: "K-profielen zijn de uitzondering: het schrijven van een sleuf vervangt altijd de kalibratie op de printer.",
+      kprofilesOverwriteCaveat: "K-profielen zijn de uitzondering: het schrijven van een sleuf vervangt altijd de kalibratie op de printer.",
       cloudProfilesNotRestored: 'Cloudprofielen worden geback-upt maar nooit teruggezet: ze naar een Bambu- of Orca-account schrijven is een aparte handeling. Na een herstel moet je ze in het account opnieuw aanmaken.',
       tally: "{{restored}} hersteld, {{skipped}} overgeslagen, {{failed}} mislukt",
       reloadHint: "Herlaad PrintOps zodat de herstelde gegevens overal verschijnen.",
@@ -10031,6 +10031,8 @@ export default {
       deviceOffline: "Apparaat offline",
       waitingConnection: "Wachten op apparaatverbinding...",
       systemReady: "Systeem gereed",
+      lookupFailed: "Zoeken naar de spoel is mislukt — probeer het opnieuw",
+      spoolmanUrlBlocked: "Spoolman-URL is om veiligheidsredenen geblokkeerd — controleer deze in Instellingen",
       status: "Status",
 
       "backend": "Backend",

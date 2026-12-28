@@ -8455,7 +8455,7 @@ export default {
       confirmTitle: 'Restore from backup?',
       confirmMessage: 'The selected categories will be restored from this commit. Missing entries are added; existing entries stay as they are.',
       confirmMessageOverwrite: 'The selected categories will be restored from this commit, overwriting entries that already exist locally. This cannot be undone.',
-      kprofilesOverwriteCaveat: 'K-profiles are the exception: writing a slot always replaces the calibration on the printer.',
+      kprofilesOverwriteCaveat: 'K-profiles are the exception: writing a slot always replaces the calibration on the printer.',
       cloudProfilesNotRestored: 'Cloud profiles are backed up but never restored: writing them into a Bambu or Orca account is a separate operation. After a restore you have to recreate them in the account.',
       tally: '{{restored}} restored, {{skipped}} skipped, {{failed}} failed',
       reloadHint: 'Reload PrintOps so the restored data appears everywhere.',
@@ -10029,6 +10029,8 @@ export default {
       deviceOffline: 'Device Offline',
       waitingConnection: 'Waiting for device connection...',
       systemReady: 'System Ready',
+      lookupFailed: 'Spool lookup failed — please try again',
+      spoolmanUrlBlocked: 'Spoolman URL blocked for security reasons — check Settings',
       status: 'Status',
 
       "backend": "Backend",
