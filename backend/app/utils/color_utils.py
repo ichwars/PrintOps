@@ -195,3 +195,35 @@ def forced_colors_match(color1: str | None, color2: str | None) -> bool:
         return re.fullmatch(r"[a-f0-9]{6}", key1) is not None
     distance = perceptual_color_distance(key1, key2)
     return distance is not None and distance < FORCED_COLOR_MAX_DELTA_E
+
+
+def _generic_variant_ids() -> frozenset[str]:
+    """Every preset id the generic catalog names (Generic PLA = GFL99, ...)."""
+    from backend.app.utils.generic_filament_catalog import GENERIC_FILAMENT_IDS
+
+    return frozenset(GENERIC_FILAMENT_IDS.values())
+
+
+def forced_variant(tray_info_idx: str | None) -> str:
+    """The variant a forced colour match holds a slot to: the preset id, or "" for none (#4036).
+
+    A generic preset (Generic PLA GFL99 ...) names no variant: a file sliced
+    with it asks for no brand, and PrintOps gives such a slot to every spool
+    that has no preset of its own. Counting the generic id as one turned away a
+    SUNLU spool for a file sliced with Generic PLA. The "99" suffix covers the
+    generic ids the catalog does not list.
+    """
+    idx = (tray_info_idx or "").strip()
+    if idx.startswith("GF") and idx.endswith("99"):
+        return ""
+    return "" if idx in _generic_variant_ids() else idx
+
+
+def forced_variants_match(a_idx: str | None, b_idx: str | None) -> bool:
+    """True unless both sides name a variant and the variants differ (#2650, #4036).
+
+    Shared by every place that checks a forced slot against a loaded tray, so a
+    generic preset cannot match like a brand in one of them and not the other.
+    """
+    a, b = forced_variant(a_idx), forced_variant(b_idx)
+    return not (a and b and a != b)
