@@ -260,6 +260,7 @@ async def test_poll_io_refuses_to_schedule_on_a_closed_loop():
     # A caller still holding the retired handle must fail with a stable code
     # instead of scheduling a coroutine that holds the decrypted API key.
     poll_io._loop = loop
+    gc.collect()  # Coroutines leaked by earlier tests must not be reported as this test's.
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         coroutine = _work()

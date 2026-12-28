@@ -1,6 +1,13 @@
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
+import os from 'node:os';
 import { fileURLToPath } from 'node:url';
+
+// Unbounded jsdom workers exhaust memory on many-core hosts, so budget ~4 GiB
+// each (a 4-vCPU/16 GB CI runner still gets 4). Containers may allow less than
+// the host reports.
+const memoryGiB = Math.min(os.totalmem(), process.constrainedMemory() || Infinity) / 2 ** 30;
+const maxWorkers = Math.max(1, Math.min(os.availableParallelism(), Math.round(memoryGiB / 4), 8));
 
 export default defineConfig({
   plugins: [react()],
@@ -18,9 +25,7 @@ export default defineConfig({
     // workers. Tests use jsdom's browser storage instead, so disable Node's
     // copy to avoid one warning per worker and two competing storage owners.
     execArgv: ['--no-experimental-webstorage'],
-    // Large-core developer machines otherwise spawn enough jsdom workers to
-    // exhaust memory and turn healthy tests into timeouts or spawn failures.
-    maxWorkers: 4,
+    maxWorkers,
     testTimeout: 10000,
     include: ['src/**/*.{test,spec}.{js,mjs,cjs,ts,mts,cts,jsx,tsx}'],
     exclude: ['node_modules', 'dist'],

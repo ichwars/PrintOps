@@ -23,14 +23,18 @@ from backend.app.services.print_scheduler import PrintScheduler
 from backend.app.services.queue_keep_warm import QueueKeepWarm
 from backend.app.services.scheduled_drying import ScheduledDryingService
 from backend.app.services.smart_plug_manager import SmartPlugManager
+from backend.tests._fixtures.sqlite_schema import create_schema
 from backend.tests.unit.services.test_scheduled_drying import NOW, fresh_state
+
+# Only guards against a hang; these waits span real database commits, slow on loaded runners.
+_HANG_GUARD = 10
 
 
 @pytest.fixture
 async def crossflow(tmp_path, test_engine, monkeypatch):
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'admission.db'}", poolclass=NullPool)
     async with engine.begin() as connection:
-        await connection.run_sync(Base.metadata.create_all)
+        await connection.run_sync(create_schema)
     factory = async_sessionmaker(engine, expire_on_commit=False)
     async with factory() as db:
         printer = Printer(
@@ -128,7 +132,7 @@ async def test_simultaneous_admission_has_one_owner_in_either_order(crossflow, m
     first_module = keep_warm_module if first == "keep_warm" else drying_module
     monkeypatch.setattr(first_module, "printer_operation", pause_after_actual_row_lock)
     first_task = asyncio.create_task(refresh(crossflow) if first == "keep_warm" else crossflow.drying.tick(NOW))
-    await asyncio.wait_for(entered.wait(), 2)
+    await asyncio.wait_for(entered.wait(), _HANG_GUARD)
     second_task = asyncio.create_task(crossflow.drying.tick(NOW) if first == "keep_warm" else refresh(crossflow))
     await asyncio.sleep(0)
     release.set()
@@ -206,7 +210,7 @@ async def test_power_off_finishing_ahead_of_daily_admission_invalidates_old_idle
 
     power = SimpleNamespace(turn_off=AsyncMock(side_effect=turn_off))
     off_task = asyncio.create_task(SmartPlugManager()._turn_off_if_safe(power, object(), crossflow.printer.id))
-    await asyncio.wait_for(entered.wait(), 2)
+    await asyncio.wait_for(entered.wait(), _HANG_GUARD)
     assert crossflow.printer.id in crossflow.owner.power_off_in_progress
     daily_task = asyncio.create_task(crossflow.drying.tick(NOW))
     await asyncio.sleep(0)

@@ -18,6 +18,7 @@ from backend.app.models.spool import Spool
 from backend.app.models.spool_usage_history import SpoolUsageHistory
 from backend.app.services.notification_service import notification_service
 from backend.app.services.print_scheduler import PrintScheduler
+from backend.tests._fixtures.sqlite_schema import create_schema
 from backend.tests.conftest import test_engine as model_engine  # noqa: F401
 
 
@@ -27,7 +28,7 @@ async def test_engine(model_engine, tmp_path):
     # them independent connections instead of one shared :memory: transaction.
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path}/stock-alerts.db")
     async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+        await conn.run_sync(create_schema)
     yield engine
     await engine.dispose()
 
