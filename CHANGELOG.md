@@ -7,6 +7,7 @@ All notable changes to PrintOps will be documented in this file.
 ### Printers and print jobs
 
 - With the PrusaLink beta enabled, the managed file library can validate, store and download binary G-code (`.bgcode`) without changing its bytes. Staging, manual dispatch, archive reprints and separate profile approval were verified with a simulator. Binary dispatch to physical printers remains disabled pending device approval and acceptance.
+- In the installed iOS web app, the floating camera window and its fullscreen view stay clear of the status bar, Dynamic Island and home indicator, so the title bar and close button can be reached.
 
 ### Filament and inventory
 
