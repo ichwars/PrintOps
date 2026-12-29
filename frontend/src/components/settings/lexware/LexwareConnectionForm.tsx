@@ -6,6 +6,7 @@ import { useToast } from '../../../contexts/ToastContext';
 import { Button, Select, TextField } from '../../ui';
 import { lexwareError, useLexwareMessages } from './lexwareMessages';
 import { useLexwareConnectionMessages } from './lexwareConnectionMessages';
+import { NO_AUTOFILL_SECRET } from '../../../utils/noAutofill';
 
 interface Props {
   profiles: Pick<BusinessProfileOption, 'id' | 'name'>[];
@@ -68,7 +69,7 @@ export function LexwareConnectionForm({ profiles, connection, onSaved, onBusyCha
       <Select label={text.profile} value={profileId} disabled={Boolean(connection) || busy !== null}
         options={[{ value: 0, label: text.selectProfile }, ...profiles.map((profile) => ({ value: profile.id, label: profile.name }))]}
         onValueChange={(id) => { setProfileId(id); setVerified(null); setError(null); }} />
-      <TextField type="password" label={text.key} value={apiKey} autoComplete="off" spellCheck={false}
+      <TextField type="password" label={text.key} value={apiKey} {...NO_AUTOFILL_SECRET} spellCheck={false}
         disabled={busy !== null}
         onValueChange={(value) => { setApiKey(value); setVerified(null); setError(null); }} />
       <div className="flex gap-3 rounded-lg border border-bambu-dark-tertiary bg-bambu-dark p-3 text-sm">

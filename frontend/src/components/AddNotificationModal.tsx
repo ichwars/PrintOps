@@ -9,6 +9,7 @@ import { Button } from './Button';
 import { Checkbox, LegacySelect, Modal, NumberField, TextField, TimeField } from './ui';
 import { Toggle } from './Toggle';
 import { SECRET_PLACEHOLDER, selectPlaceholderOnFocus } from '../utils/secrets';
+import { NO_AUTOFILL_SECRET } from '../utils/noAutofill';
 
 interface AddNotificationModalProps {
   provider?: NotificationProvider | null;
@@ -489,6 +490,7 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
                 ) : (
                   <TextField
                     type={config[field.key] === SECRET_PLACEHOLDER ? 'password' : field.type}
+                    {...NO_AUTOFILL_SECRET}
                     value={config[field.key] || ''}
                     onFocus={selectPlaceholderOnFocus}
                     onChange={(e) => {
