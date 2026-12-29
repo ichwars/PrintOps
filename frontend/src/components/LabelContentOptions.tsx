@@ -57,7 +57,7 @@ export function LabelContentOptions({ source, id, preferences, onChange, sheetLa
       </LegacySelect></label>}
       {sheetLayout === undefined && <label>{t('inventory.labels.preview')} <LegacySelect aria-label={t('inventory.labels.preview')} value={template} className="bg-bambu-dark"
         onChange={event => setTemplate(event.target.value as SpoolLabelTemplate)}>
-        {([['ams_holder_74x33', 'amsHolderSmall'], ['ams_holder_75x55', 'amsHolderLarge'], ['box_40x30', 'box40x30'], ['box_62x29', 'box'], ['avery_l7160', 'averyL7160'], ['avery_5160', 'avery5160']] as const).map(([value, key]) => <option key={value} value={value}>{t(`inventory.labels.templates.${key}.label`)}</option>)}
+        {([['ams_holder_74x33', 'amsHolderSmall'], ['ams_holder_75x55', 'amsHolderLarge'], ['box_40x30', 'box40x30'], ['box_62x29', 'box'], ['dymo_11352', 'dymo11352'], ['dymo_99012', 'dymo99012'], ['avery_l7160', 'averyL7160'], ['avery_5160', 'avery5160']] as const).map(([value, key]) => <option key={value} value={value}>{t(`inventory.labels.templates.${key}.label`)}</option>)}
       </LegacySelect></label>}
     </div>
     {preview && <img src={preview} alt={t('inventory.labels.previewAlt')} className="max-h-40 max-w-full bg-white rounded" />}

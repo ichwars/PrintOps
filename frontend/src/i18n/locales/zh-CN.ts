@@ -7831,6 +7831,14 @@ useEmbedded: '使用文件内置设置',
           label: 'Box label (62 × 29 mm)',
           hint: '每页一个标签；适配 Brother PT/QL 和 Dymo 小标签。',
         },
+        dymo11352: {
+          label: 'DYMO 11352 寄件人标签（54 × 25 mm）',
+          hint: '每页一张；DYMO 寄件人标签。请在 DYMO 驱动中选择 11352 标签后打印 PDF。',
+        },
+        dymo99012: {
+          label: 'DYMO 99012 / 99013 大号地址标签（89 × 36 mm）',
+          hint: '每页一张；DYMO 大号地址标签，白色或透明。请在 DYMO 驱动中选择 99012 标签后打印 PDF。',
+        },
         averyL7160: {
           label: 'Avery L7160 — A4 sheet (38.1 × 63.5 mm × 21)',
           hint: '欧洲规格纸张；每张 A4 页 21 个标签。',
