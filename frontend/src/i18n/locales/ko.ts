@@ -2529,6 +2529,7 @@ export default {
     },
   },
   common: {
+    webglUnavailable: '이 브라우저는 WebGL을 시작할 수 없어 3D 보기가 비어 있습니다. 하드웨어 가속을 켜거나 다른 브라우저에서 PrintOps를 여십시오.',
     stockChecked: "확인됨",
     confirmStockCheck: "재고 실사 확인",
     stockCheckDescription: "선택한 재고를 세거나 무게를 측정했는지 확인합니다.",
@@ -5886,6 +5887,8 @@ export default {
     usernameOrEmailPlaceholder: '사용자명 또는 @ 이메일',
     password: '비밀번호',
     passwordPlaceholder: '비밀번호를 입력하세요',
+    showPassword: '비밀번호 표시',
+    hidePassword: '비밀번호 숨기기',
     signIn: '로그인',
     signingIn: '로그인 중...',
     rememberMe: '로그인 유지',
@@ -7549,6 +7552,7 @@ useEmbedded: '파일의 내장 설정 사용',
         savedGroup: "저장된 라벨 템플릿",
         page: "용지 크기",
         pageLetter: "미국 레터 (215.9 × 279.4 mm)",
+        page4x6: '4 × 6인치 감열 (101.6 × 152.4 mm)',
         label_w_mm: "라벨 너비 (mm)",
         label_h_mm: "라벨 높이 (mm)",
         cols: "열 수",
@@ -7614,6 +7618,14 @@ useEmbedded: '파일의 내장 설정 사용',
         box: {
           label: '박스 라벨 (62 × 29 mm)',
           hint: '페이지당 단일 라벨; Brother PT/QL 및 Dymo 소형 라벨에 맞는 크기.'
+        },
+        dymo11352: {
+          label: 'DYMO 11352 반송 주소 라벨(54 × 25 mm)',
+          hint: '페이지당 한 장, DYMO 반송 주소 라벨용. DYMO 드라이버에서 11352를 선택해 PDF를 인쇄하십시오.',
+        },
+        dymo99012: {
+          label: 'DYMO 99012 / 99013 대형 주소 라벨(89 × 36 mm)',
+          hint: '페이지당 한 장, DYMO 대형 주소 라벨(흰색 또는 투명)용. DYMO 드라이버에서 99012를 선택해 PDF를 인쇄하십시오.',
         },
         averyL7160: {
           label: 'Avery L7160 — A4 시트 (38.1 × 63.5 mm × 21)',
@@ -10440,8 +10452,10 @@ useEmbedded: '파일의 내장 설정 사용',
     running: '설정 확인 실행 중...',
     runFailed: '설정 확인을 실행할 수 없습니다: {{error}}',
     retry: '다시 실행',
+    downloadCa: 'CA 인증서 다운로드',
+    setupGuide: '설정 가이드',
     overall: {
-      ok: '모든 확인이 통과됐습니다 — 이 가상 프린터가 올바르게 설정되었습니다.',
+      ok: '모든 검사 통과 — 이 가상 프린터의 PrintOps 쪽 설정이 올바릅니다.',
       warnings: '가상 프린터가 작동하지만 일부 항목에 주의가 필요합니다.',
       problems: '슬라이서가 이 가상 프린터를 인식하거나 사용할 수 없는 원인이 되는 문제가 발견되었습니다.'
     },
@@ -10480,9 +10494,15 @@ useEmbedded: '파일의 내장 설정 사용',
         fail: '바인드 IP의 포트 {{port}}에서 수신 중인 서비스가 없어 슬라이서의 검색 핸드셰이크가 실패합니다.'
       },
       certificate: {
-        title: 'TLS 인증서',
-        pass: '인증서가 준비됐습니다. PrintOps CA 인증서(위)가 슬라이서의 신뢰 저장소에 가져와져 있는지 확인하세요.',
+        title: '서버 인증서',
+        pass: '이 가상 프린터의 인증서가 준비되어 있습니다. 슬라이서가 이를 신뢰하는지는 다음 검사에서 확인됩니다.',
         fail: '이 가상 프린터의 TLS 인증서가 없습니다. PrintOps 데이터 디렉터리가 쓰기 가능한지 확인하세요.'
+      },
+      slicer_trust: {
+        title: '슬라이서가 인증서를 신뢰함',
+        pass: '{{client}}의 슬라이서가 {{at}}에 안전하게 연결했으므로 PrintOps CA를 신뢰합니다.',
+        fail: '{{client}}의 슬라이서가 {{at}}에 인증서를 거부했습니다. PrintOps CA가 없거나 해당 컴퓨터의 시계가 틀립니다. 이때 슬라이서는 "Connect … failed (code=-1)"를 표시합니다. CA 인증서를 슬라이서로 가져온 뒤 다시 연결하세요.',
+        skip: 'PrintOps가 시작된 이후 연결한 슬라이서가 없어 아직 확인할 수 없습니다. 슬라이서가 "Connect … failed (code=-1)"를 표시하면 PrintOps CA 인증서를 가져오세요.',
       }
     }
   },

@@ -78,6 +78,7 @@ import {
   DryerManagementCard,
   PrinterManagementCard,
 } from '../components/settings/DeviceManagement';
+import { NO_AUTOFILL_SECRET } from '../utils/noAutofill';
 import { GitHubBackupSettings } from '../components/GitHubBackupSettings';
 import { FailureDetectionSettings } from '../components/FailureDetectionSettings';
 import { WLEDSettings } from '../components/WLEDSettings';
@@ -2659,6 +2660,7 @@ export function SettingsPage() {
             <div>
               <TextField
                 type="password"
+                {...NO_AUTOFILL_SECRET}
                 label={t('settings.bearerTokenOptional')}
                 helperText={<Trans i18nKey="settings.bearerTokenHint" shouldUnescape components={{ code: <code className="wrap-anywhere" /> }} />}
                 value={localSettings.prometheus_token ?? ''}
@@ -3303,6 +3305,7 @@ export function SettingsPage() {
 
                     <TextField
                       type="password"
+                      {...NO_AUTOFILL_SECRET}
                       label={<>
                         {t('settings.longLivedAccessToken')}
                         {localSettings.ha_token_from_env && <span className="ml-2 text-xs text-accent-foreground">{t('settings.environmentManagedLabel')}</span>}
@@ -3405,6 +3408,7 @@ export function SettingsPage() {
                     />
                     <TextField
                       type="password"
+                      {...NO_AUTOFILL_SECRET}
                       label={t(secretsPendingReentry.includes('mqtt_password') ? 'common.secretReenter' : 'settings.passwordOptional')}
                       value={localSettings.mqtt_password ?? ''}
                       onFocus={selectPlaceholderOnFocus}

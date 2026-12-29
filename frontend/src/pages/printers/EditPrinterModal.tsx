@@ -11,6 +11,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../../contexts/ToastContext';
 import { DiagnosticChecklist } from '../../components/ConnectionDiagnostic';
 import { PrinterModelFields } from '../../components/PrinterModelFields';
+import { NO_AUTOFILL_SECRET } from '../../utils/noAutofill';
 
 export function EditPrinterModal({
   printer,
@@ -173,6 +174,7 @@ export function EditPrinterModal({
               <label className="block text-sm text-bambu-gray mb-1">{t('printers.accessCode')}</label>
               <TextField
                 type="password"
+                {...NO_AUTOFILL_SECRET}
                 className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
                 value={form.access_code}
                 disabled={isBusy}

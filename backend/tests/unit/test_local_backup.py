@@ -11,6 +11,7 @@ from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from fastapi import HTTPException
 from pydantic import ValidationError
 
 from backend.app.schemas.settings import AppSettingsUpdate
@@ -521,24 +522,31 @@ class TestIncompleteBackupGaps:
         unreadable.chmod(0)
         staging = tmp_path / "staging"
         staging.mkdir()
+        output_dir = tmp_path / "backups"
+        output_dir.mkdir()
+        previous = output_dir / "printops-backup-20260101-000000.zip"
+        previous.write_bytes(b"complete backup")
         try:
-            zip_path, missing = write_backup_zip(staging, tmp_path, [("archive", source)], None, "backup.zip")
+            zip_path, missing = write_backup_zip(staging, tmp_path, [("archive", source)], output_dir, previous.name)
         finally:
             unreadable.chmod(0o600)
 
         assert missing == ["archive/secret.gcode"]
+        assert zip_path.name == "printops-backup-incomplete-20260101-000000.zip"
+        assert previous.read_bytes() == b"complete backup"
         with zipfile.ZipFile(zip_path) as archive:
             manifest = json.loads(archive.read(INCOMPLETE_BACKUP_MANIFEST))
-            assert (source / "ok.gcode").read_text() not in archive.namelist()
+            assert archive.read("archive/ok.gcode") == b"ok"
         assert manifest["missing_paths"] == ["archive/secret.gcode"]
         assert manifest["incomplete"] is True
 
-        # A restore tolerates the unknown root entry and restores nothing from it.
         restored = tmp_path / "restored"
         restored.mkdir()
-        with zip_path.open("rb") as source_file:
+        with zip_path.open("rb") as source_file, pytest.raises(HTTPException) as error:
             extract_backup_zip(source_file, restored)
-        assert (restored / "archive" / "ok.gcode").is_file()
+        assert error.value.status_code == 400
+        assert "incomplete" in error.value.detail
+        assert not list(restored.iterdir())
 
     def test_vanished_file_is_not_a_gap(self, tmp_path, monkeypatch):
         source = _backup_source(tmp_path)

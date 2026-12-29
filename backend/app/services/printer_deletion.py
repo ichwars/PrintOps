@@ -13,6 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.models.printer import PrinterIdentity
+from backend.app.services.archive_folder_references import archive_folder_in_use
 
 
 async def forget_deleted_printer(printer_id: int) -> None:
@@ -307,7 +308,6 @@ async def delete_printer_identity_rows(
     )
 
     archive_dirs: list[Path] = []
-    deleted_archive_ids: list[int] = []
     if delete_archives:
         doomed = (await db.scalars(select(PrintArchive).where(exclusive_archives))).all()
         deleted_archive_ids = [archive.id for archive in doomed]
@@ -354,37 +354,15 @@ async def delete_printer_identity_rows(
     await clear_legacy_virtual_printer_target(db, deleting=printer_id)
     await db.delete(printer)
     await db.commit()
-    await remove_archive_dirs(db, archive_dirs, deleted_archive_ids)
+    await remove_archive_dirs(db, archive_dirs)
     return deletion
 
 
-async def remove_archive_dirs(db: AsyncSession, dirs: Sequence[Path], deleted_archive_ids: Sequence[int]) -> None:
-    """Remove archive folders after the deletion committed.
-
-    A failing removal is logged and never fails the request. Folders that a
-    surviving archive row or library file still uses are left alone.
-    """
-    from backend.app.core.config import settings
-    from backend.app.models.archive import PrintArchive
-    from backend.app.models.library import LibraryFile
-
-    for directory in dirs:
+async def remove_archive_dirs(db: AsyncSession, dirs: Sequence[Path]) -> None:
+    """Remove unreferenced archive folders after the deletion commits."""
+    for directory in dict.fromkeys(dirs):
         try:
-            prefix = directory.resolve().relative_to(settings.base_dir.resolve()).as_posix() + "/"
-            in_use = await db.scalar(
-                select(PrintArchive.id)
-                .where(
-                    PrintArchive.id.not_in(deleted_archive_ids),
-                    PrintArchive.file_path.startswith(prefix, autoescape=True),
-                )
-                .limit(1)
-            )
-            if in_use is None:
-                in_use = await db.scalar(
-                    select(LibraryFile.id).where(LibraryFile.file_path.startswith(prefix, autoescape=True)).limit(1)
-                )
-            if in_use is not None:
-                continue
-            await asyncio.to_thread(shutil.rmtree, directory)
+            if not await archive_folder_in_use(db, directory):
+                await asyncio.to_thread(shutil.rmtree, directory)
         except Exception:
             logging.getLogger(__name__).warning("Could not remove archive directory %s", directory, exc_info=True)

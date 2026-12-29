@@ -165,8 +165,9 @@ def _archive_folder(root, name: str, filename: str):
     return folder
 
 
+@pytest.mark.parametrize("shared_reference", ["relative", "absolute", "windows", "run-media"])
 async def test_delete_printer_with_archives_removes_files_and_keeps_runs(
-    async_client, db_session, printer_factory, monkeypatch, tmp_path
+    async_client, db_session, printer_factory, monkeypatch, tmp_path, shared_reference
 ):
     """Deleting a printer with its archives must remove their files (but never
     a folder another row uses) and keep finished runs without a dangling link."""
@@ -185,8 +186,14 @@ async def test_delete_printer_with_archives_removes_files_and_keeps_runs(
         printer_id=removed.id, filename="shared.3mf", file_path="archive/shared/shared.3mf", file_size=1
     )
     doomed_own = PrintArchive(printer_id=removed.id, filename="own.3mf", file_path="archive/own/own.3mf", file_size=1)
+    survivor_paths = {
+        "relative": "archive/shared/survivor.3mf",
+        "absolute": str(shared_folder / "survivor.3mf"),
+        "windows": r"archive\shared\survivor.3mf",
+        "run-media": "archive/unrelated/survivor.3mf",
+    }
     survivor = PrintArchive(
-        printer_id=other.id, filename="survivor.3mf", file_path="archive/shared/survivor.3mf", file_size=1
+        printer_id=other.id, filename="survivor.3mf", file_path=survivor_paths[shared_reference], file_size=1
     )
     kept = PrintArchive(printer_id=removed.id, filename="kept.3mf", file_path="archive/kept/kept.3mf", file_size=1)
     db_session.add_all([doomed_shared, doomed_own, survivor, kept])
@@ -195,6 +202,16 @@ async def test_delete_printer_with_archives_removes_files_and_keeps_runs(
         archive_id=doomed_own.id, printer_id=removed.id, status="completed", print_name="Own print"
     )
     keeps_archive = PrintLogEntry(archive_id=kept.id, printer_id=other.id, status="completed", print_name="Elsewhere")
+    if shared_reference == "run-media":
+        db_session.add(
+            PrintLogEntry(
+                archive_id=survivor.id,
+                printer_id=other.id,
+                status="completed",
+                print_name="Surviving print",
+                thumbnail_path="archive/shared/frame.jpg",
+            )
+        )
     db_session.add_all([finished, keeps_archive])
     await db_session.commit()
 

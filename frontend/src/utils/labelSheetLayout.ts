@@ -6,7 +6,7 @@ export const SHEET_DIMENSIONS = [
 type Dimension = typeof SHEET_DIMENSIONS[number];
 export type SheetDraft = Record<Dimension, string> & Pick<LabelSheetLayout, 'page'>;
 
-export const PAPER_MM = { a4: [210, 297], letter: [215.9, 279.4] } as const;
+export const PAPER_MM = { a4: [210, 297], letter: [215.9, 279.4], '4x6': [101.6, 152.4] } as const;
 
 export const DEFAULT_SHEET: LabelSheetLayout = {
   page: 'a4', label_w_mm: 63.5, label_h_mm: 38.1, cols: 3, rows: 7,
@@ -22,7 +22,7 @@ export const DEFAULT_SHEET_DRAFT = toSheetDraft(DEFAULT_SHEET);
 export function isSheetDraft(value: unknown): value is SheetDraft {
   if (!value || typeof value !== 'object') return false;
   const draft = value as Partial<SheetDraft>;
-  return (draft.page === 'a4' || draft.page === 'letter')
+  return (draft.page === 'a4' || draft.page === 'letter' || draft.page === '4x6')
     && SHEET_DIMENSIONS.every(key => typeof draft[key] === 'string' && draft[key].length <= 30);
 }
 

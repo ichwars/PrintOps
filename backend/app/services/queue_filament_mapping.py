@@ -20,7 +20,7 @@ from backend.app.services.queue_color_substitutions import reported_rgb
 from backend.app.services.queue_dispatch_state import edited_since_loaded
 from backend.app.services.queue_item_printer import drop_printer_resolved
 from backend.app.services.queue_spool_selection import PINNED_SPOOL_UNAVAILABLE, queue_spool_ids
-from backend.app.utils.color_utils import forced_colors_match
+from backend.app.utils.color_utils import forced_colors_match, forced_variants_match
 from backend.app.utils.printer_models import is_dual_nozzle_model
 from backend.app.utils.tray_ids import TrayLayout
 
@@ -553,10 +553,8 @@ class QueueFilamentMapping:
 
             # A forced slot fits only a tray the matcher would give it (#3280).
             if req.get("force_color_match"):
-                want_idx = req.get("tray_info_idx") or ""
-                have_idx = loaded_tray.get("tray_info_idx") or ""
-                if not forced_colors_match(req.get("color"), loaded_tray.get("color")) or (
-                    want_idx and have_idx and want_idx != have_idx
+                if not forced_colors_match(req.get("color"), loaded_tray.get("color")) or not forced_variants_match(
+                    req.get("tray_info_idx"), loaded_tray.get("tray_info_idx")
                 ):
                     return (
                         f"slot {slot_id} is forced to {req.get('type')} {req.get('color')} "

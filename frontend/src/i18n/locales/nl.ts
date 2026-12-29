@@ -2572,6 +2572,7 @@ export default {
 
   // Common
   common: {
+    webglUnavailable: 'Deze browser kan WebGL niet starten, daarom blijft de 3D-weergave leeg. Schakel hardwareversnelling in of open PrintOps in een andere browser.',
     stockChecked: "Gecontroleerd",
     confirmStockCheck: "Inventarisatie bevestigen",
     stockCheckDescription: "Bevestig dat de geselecteerde voorraad is geteld of gewogen.",
@@ -6113,6 +6114,8 @@ export default {
     usernameOrEmailPlaceholder: "Gebruikersnaam of @ e-mail",
     password: "Wachtwoord",
     passwordPlaceholder: "Voer je wachtwoord in",
+    showPassword: 'Wachtwoord tonen',
+    hidePassword: 'Wachtwoord verbergen',
     signIn: "Inloggen",
     signingIn: "Inloggen...",
     rememberMe: "Onthoud mij",
@@ -7835,6 +7838,7 @@ export default {
         savedGroup: "Opgeslagen etiketsjablonen",
         page: "Papierformaat",
         pageLetter: "Amerikaans Letter (215,9 × 279,4 mm)",
+        page4x6: '4 × 6 inch thermisch (101,6 × 152,4 mm)',
         label_w_mm: "Etiketbreedte (mm)",
         label_h_mm: "Etikethoogte (mm)",
         cols: "Kolommen",
@@ -7913,6 +7917,14 @@ export default {
         box: {
           label: "Dooslabel (62 × 29 mm)",
           hint: "Eén label per pagina; formaat voor kleine labels van Brother PT/QL en Dymo.",
+        },
+        dymo11352: {
+          label: 'DYMO 11352 afzenderlabel (54 × 25 mm)',
+          hint: 'Eén label per pagina; DYMO afzenderlabels. Druk de PDF via het DYMO-stuurprogramma met label 11352 geselecteerd.',
+        },
+        dymo99012: {
+          label: 'DYMO 99012 / 99013 groot adreslabel (89 × 36 mm)',
+          hint: 'Eén label per pagina; grote DYMO adreslabels, wit of transparant. Druk de PDF via het DYMO-stuurprogramma met label 99012 geselecteerd.',
         },
         averyL7160: {
           label: "Avery L7160 — A4-vel (38,1 × 63,5 mm × 21)",
@@ -10452,8 +10464,10 @@ export default {
     running: "Installatiecontrole uitvoeren...",
     runFailed: "Installatiecontrole kon niet worden uitgevoerd: {{error}}",
     retry: "Opnieuw uitvoeren",
+    downloadCa: "CA-certificaat downloaden",
+    setupGuide: "Installatiehandleiding",
     overall: {
-      ok: "Alle controles geslaagd — deze virtuele printer is correct ingesteld.",
+      ok: "Alle controles geslaagd — de PrintOps-kant van deze virtuele printer is correct ingesteld.",
       warnings: "De virtuele printer zou moeten werken, maar sommige punten vereisen aandacht.",
       problems: "Problemen gevonden die verklaren waarom de slicer deze virtuele printer niet kan zien of gebruiken.",
     },
@@ -10492,9 +10506,15 @@ export default {
         fail: "Niets luistert op poort {{port}} van het bind-IP, waardoor de detectiehandshake van de slicer mislukt.",
       },
       certificate: {
-        title: "TLS-certificaat",
-        pass: "Certificaat gereed. Zorg dat het PrintOps-CA-certificaat (hierboven) is geïmporteerd in de trust store van je slicer.",
+        title: "Servercertificaat",
+        pass: "Het certificaat van deze virtuele printer is aanwezig. Of je slicer het vertrouwt, laat de volgende controle zien.",
         fail: "Het TLS-certificaat voor deze virtuele printer ontbreekt. Controleer of de PrintOps-datamap beschrijfbaar is.",
+      },
+      slicer_trust: {
+        title: "Slicer vertrouwt het certificaat",
+        pass: "De slicer op {{client}} maakte op {{at}} een beveiligde verbinding, dus hij vertrouwt de PrintOps-CA.",
+        fail: 'De slicer op {{client}} weigerde het certificaat op {{at}}: hij heeft de PrintOps-CA niet, of de klok van zijn computer staat verkeerd. De slicer toont dan "Connect … failed (code=-1)". Importeer het CA-certificaat in de slicer en maak opnieuw verbinding.',
+        skip: 'Sinds PrintOps gestart is heeft geen slicer verbinding gemaakt, dus dit is nog niet te controleren. Toont de slicer "Connect … failed (code=-1)", importeer dan het PrintOps-CA-certificaat erin.',
       },
     },
   },

@@ -2532,6 +2532,7 @@ export default {
   },
   // Ortak
   common: {
+    webglUnavailable: 'Bu tarayıcı WebGL başlatamıyor, bu yüzden 3B görünüm boş kalıyor. Donanım hızlandırmayı açın veya PrintOps’u başka bir tarayıcıda açın.',
     stockChecked: "Kontrol edildi",
     confirmStockCheck: "Sayımı onayla",
     stockCheckDescription: "Seçilen stokların sayıldığını veya tartıldığını onaylayın.",
@@ -6048,6 +6049,8 @@ export default {
     usernameOrEmailPlaceholder: 'Kullanıcı adı veya @ E-posta',
     password: 'Parola',
     passwordPlaceholder: 'Parolanızı girin',
+    showPassword: 'Parolayı göster',
+    hidePassword: 'Parolayı gizle',
     signIn: 'Giriş yap',
     signingIn: 'Giriş yapılıyor...',
     rememberMe: 'Beni Hatırla',
@@ -7750,6 +7753,7 @@ useEmbeddedHint: 'Yukarıdaki profiller yerine tasarımcının ayarlarıyla (duv
         savedGroup: "Kayıtlı etiket şablonları",
         page: "Kağıt boyutu",
         pageLetter: "ABD Letter (215,9 × 279,4 mm)",
+        page4x6: '4 × 6 inç termal (101,6 × 152,4 mm)',
         label_w_mm: "Etiket genişliği (mm)",
         label_h_mm: "Etiket yüksekliği (mm)",
         cols: "Sütunlar",
@@ -7828,6 +7832,14 @@ useEmbeddedHint: 'Yukarıdaki profiller yerine tasarımcının ayarlarıyla (duv
         box: {
           label: 'Kutu etiketi (62 × 29 mm)',
           hint: 'Sayfa başına tek etiket; Brother PT/QL ve Dymo küçük etiketleri için boyutlandırılmış.',
+        },
+        dymo11352: {
+          label: 'DYMO 11352 gönderici etiketi (54 × 25 mm)',
+          hint: 'Sayfa başına bir etiket; DYMO gönderici etiketleri. PDF’i DYMO sürücüsünde 11352 etiketini seçerek yazdırın.',
+        },
+        dymo99012: {
+          label: 'DYMO 99012 / 99013 büyük adres etiketi (89 × 36 mm)',
+          hint: 'Sayfa başına bir etiket; DYMO büyük adres etiketleri, beyaz veya şeffaf. PDF’i DYMO sürücüsünde 99012 etiketini seçerek yazdırın.',
         },
         averyL7160: {
           label: 'Avery L7160 — A4 sayfa (38.1 × 63.5 mm × 21)',
@@ -10302,8 +10314,10 @@ useEmbeddedHint: 'Yukarıdaki profiller yerine tasarımcının ayarlarıyla (duv
     running: 'Kurulum kontrolü çalışıyor...',
     runFailed: 'Kurulum kontrolü çalıştırılamadı: {{error}}',
     retry: 'Tekrar çalıştır',
+    downloadCa: 'CA sertifikasını indir',
+    setupGuide: 'Kurulum kılavuzu',
     overall: {
-      ok: 'Tüm kontroller geçti — bu sanal yazıcı doğru şekilde kurulmuş.',
+      ok: 'Tüm kontroller geçti — bu sanal yazıcının PrintOps tarafı doğru ayarlanmış.',
       warnings: 'Sanal yazıcı çalışmalı, ancak bazı şeyler dikkat gerektiriyor.',
       problems: 'Dilimleyicinin bu sanal yazıcıyı neden göremediğini veya kullanamadığını açıklayan sorunlar bulundu.',
     },
@@ -10342,9 +10356,15 @@ useEmbeddedHint: 'Yukarıdaki profiller yerine tasarımcının ayarlarıyla (duv
         fail: 'Bind IP\'sinin {{port}} portunda hiçbir şey dinlemiyor, bu nedenle dilimleyicinin keşif el sıkışması başarısız oluyor.',
       },
       certificate: {
-        title: 'TLS sertifikası',
-        pass: 'Sertifika hazır. PrintOps CA sertifikasının (yukarıda) dilimleyicinizin güven deposuna içe aktarıldığından emin olun.',
+        title: 'Sunucu sertifikası',
+        pass: 'Bu sanal yazıcının sertifikası hazır. Dilimleyicinin ona güvenip güvenmediğini bir sonraki kontrol gösterir.',
         fail: 'Bu sanal yazıcı için TLS sertifikası eksik. PrintOps veri dizininin yazılabilir olduğunu kontrol edin.',
+      },
+      slicer_trust: {
+        title: 'Dilimleyici sertifikaya güveniyor',
+        pass: '{{client}} adresindeki dilimleyici {{at}} tarihinde güvenli bağlandı, yani PrintOps CA\'ya güveniyor.',
+        fail: '{{client}} adresindeki dilimleyici {{at}} tarihinde sertifikayı reddetti: PrintOps CA\'sı yok ya da bilgisayarının saati yanlış. Dilimleyici bu durumda "Connect … failed (code=-1)" gösterir. CA sertifikasını dilimleyiciye aktarın ve yeniden bağlanın.',
+        skip: 'PrintOps başladığından beri hiçbir dilimleyici bağlanmadı, bu yüzden henüz kontrol edilemiyor. Dilimleyici "Connect … failed (code=-1)" gösterirse PrintOps CA sertifikasını ona aktarın.',
       },
     },
   },

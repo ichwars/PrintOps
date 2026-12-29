@@ -7,11 +7,10 @@ from datetime import timedelta
 
 from sqlalchemy import func, or_, select, update
 
-from backend.app.core.config import settings
 from backend.app.models.active_print_spoolman import ActivePrintSpoolman
 from backend.app.models.archive import PrintArchive
 from backend.app.models.archive_alias import ArchiveAlias
-from backend.app.models.library import LibraryFile, LibraryFolder
+from backend.app.models.library import LibraryFolder
 from backend.app.models.pending_upload import PendingUpload
 from backend.app.models.pipeline_run import PipelineRun
 from backend.app.models.print_batch import PrintBatch
@@ -22,6 +21,7 @@ from backend.app.models.project_bom import ProjectBOMItem
 from backend.app.models.spool_usage_history import SpoolUsageHistory
 from backend.app.models.telegram_quality import TelegramQualityMessage
 from backend.app.services.archive import ArchiveService, lock_archive_queue_for_deletion
+from backend.app.services.archive_folder_references import archive_folder_in_use
 from backend.app.services.archive_merge_media import ArchiveMergeConflict, StagedArchiveMedia
 from backend.app.services.archive_scope import whole_archive_conditions
 from backend.app.services.print_log_run import project_latest_finished_run
@@ -307,44 +307,14 @@ async def _commit(db) -> bool:
 
 
 async def _obsolete_folders(db, rows, survivor, archive_service):
-    candidates = {archive_service._resolve_archive_dir_for_delete(row) for row in rows if row.id != survivor.id}
+    obsolete = [row for row in rows if row.id != survivor.id]
+    obsolete_ids = [row.id for row in obsolete]
+    candidates = {archive_service._resolve_archive_dir_for_delete(row) for row in obsolete}
     for folder in candidates - {None}:
         folder = folder.resolve()
         if folder == archive_service._resolve_archive_dir_for_delete(survivor):
             continue
-        relative = folder.relative_to(settings.base_dir.resolve()).as_posix()
-        absolute = folder.as_posix()
-        prefixes = (relative + "/", absolute + "/", relative.replace("/", "\\") + "\\")
-
-        def uses_folder(*columns, prefixes=prefixes):
-            return or_(*(column.startswith(prefix, autoescape=True) for column in columns for prefix in prefixes))
-
-        remaining_archives = await db.scalar(
-            select(PrintArchive.id)
-            .where(
-                PrintArchive.id.not_in({row.id for row in rows if row.id != survivor.id}),
-                uses_folder(
-                    PrintArchive.file_path,
-                    PrintArchive.thumbnail_path,
-                    PrintArchive.timelapse_path,
-                    PrintArchive.layer_timelapse_path,
-                    PrintArchive.source_3mf_path,
-                    PrintArchive.f3d_path,
-                ),
-            )
-            .limit(1)
-        )
-        remaining_runs = await db.scalar(
-            select(PrintLogEntry.id)
-            .where(
-                uses_folder(
-                    PrintLogEntry.thumbnail_path, PrintLogEntry.timelapse_path, PrintLogEntry.layer_timelapse_path
-                )
-            )
-            .limit(1)
-        )
-        library = await db.scalar(select(LibraryFile.id).where(uses_folder(LibraryFile.file_path)).limit(1))
-        if remaining_archives is None and remaining_runs is None and library is None:
+        if not await archive_folder_in_use(db, folder, excluded_archive_ids=obsolete_ids):
             yield folder
 
 

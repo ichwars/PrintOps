@@ -418,6 +418,27 @@ async def test_portable_backup_preserves_previous_archive_if_decimal_would_round
 
 
 @pytest.mark.usefixtures("setup_completed_without_auth")
+async def test_incomplete_manual_backup_reports_failure_and_removes_temporary_zip(async_client, tmp_path, monkeypatch):
+    from backend.app.api.routes import settings as routes
+
+    backup_path = tmp_path / "backup.zip"
+    backup_path.write_bytes(b"incomplete backup fixture")
+    monkeypatch.setattr(
+        routes,
+        "create_backup_zip",
+        AsyncMock(return_value=(backup_path, "printops-backup.zip", ["archive/unreadable.gcode"])),
+    )
+
+    response = await async_client.get(f"{settings.api_prefix}/settings/backup")
+
+    assert response.status_code == 500
+    assert response.json()["success"] is False
+    assert "incomplete" in response.json()["message"].lower()
+    assert "unreadable.gcode" not in response.text
+    assert not backup_path.exists()
+
+
+@pytest.mark.usefixtures("setup_completed_without_auth")
 async def test_saved_backup_route_passes_an_open_file_through_restore_guard(async_client, tmp_path, monkeypatch):
     from backend.app.api.routes import settings as routes
     from backend.app.core.restore_api_guard import pause_api_requests

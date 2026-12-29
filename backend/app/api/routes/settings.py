@@ -829,12 +829,7 @@ async def create_backup_zip(output_path: Path | None = None) -> tuple[Path, str,
             write_backup_zip, temp_path, resolve_data_dir(), backup_directories(), output_path, filename
         )
 
-    if missing and output_path is not None:
-        incomplete_filename = filename.replace("printops-backup-", "printops-backup-incomplete-", 1)
-        zip_file = zip_file.replace(zip_file.with_name(incomplete_filename))
-        filename = incomplete_filename
-
-    return zip_file, filename, missing
+    return zip_file, zip_file.name if output_path is not None else filename, missing
 
 
 @router.get("/backup")
@@ -847,7 +842,13 @@ async def create_backup(
     from starlette.background import BackgroundTask
 
     try:
-        zip_file, filename, _missing = await create_backup_zip()
+        zip_file, filename, missing = await create_backup_zip()
+        if missing:
+            zip_file.unlink(missing_ok=True)
+            return JSONResponse(
+                status_code=500,
+                content={"success": False, "message": "Backup incomplete. Check server logs for details."},
+            )
         return FileResponse(
             path=zip_file,
             filename=filename,

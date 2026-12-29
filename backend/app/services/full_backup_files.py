@@ -156,7 +156,7 @@ def write_backup_zip(
 
     An unreadable file leaves a gap instead of making every backup impossible.
     The ZIP then carries ``backup-incomplete.json`` so that it cannot be mistaken
-    for a complete backup; restores ignore that root entry.
+    for a complete backup; automatic restores reject marked archives.
     """
     missing: list[str] = []
     for name, source in directories:
@@ -216,6 +216,8 @@ def write_backup_zip(
                 if path.is_file() or path.is_dir():
                     backup.write(path, path.relative_to(staging))
         if output_dir is not None:
+            if missing:
+                filename = filename.replace("printops-backup-", "printops-backup-incomplete-", 1)
             target = safe_join_under(output_dir, filename)
             zip_path.replace(target)
             return target, missing
@@ -244,6 +246,8 @@ def extract_backup_zip(source: BinaryIO, staging: Path) -> None:
     source.seek(0)
     try:
         with zipfile.ZipFile(source) as backup:
+            if INCOMPLETE_BACKUP_MANIFEST in backup.namelist():
+                raise HTTPException(400, "This backup is incomplete. Select a complete backup to restore.")
             for info in backup.infolist():
                 mode = info.external_attr >> 16
                 # ``writestr``-produced entries (and Windows-made ZIPs) carry

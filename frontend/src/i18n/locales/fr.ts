@@ -2533,6 +2533,7 @@ export default {
   },
   // Common
   common: {
+    webglUnavailable: 'Ce navigateur ne peut pas démarrer WebGL, la vue 3D reste donc vide. Activez l’accélération matérielle ou ouvrez PrintOps dans un autre navigateur.',
     stockChecked: "Vérifié",
     confirmStockCheck: "Confirmer l’inventaire",
     stockCheckDescription: "Confirmez que les stocks sélectionnés ont été comptés ou pesés.",
@@ -6034,6 +6035,8 @@ export default {
     usernameOrEmailPlaceholder: 'Utilisateur ou @ Email',
     password: 'Mot de passe',
     passwordPlaceholder: 'Entrez votre mot de passe',
+    showPassword: 'Afficher le mot de passe',
+    hidePassword: 'Masquer le mot de passe',
     signIn: 'Se connecter',
     signingIn: 'Connexion...',
     rememberMe: 'Se souvenir de moi',
@@ -7750,6 +7753,7 @@ useEmbeddedHint: 'Découpe comme le concepteur l\'a configuré (parois, rempliss
         savedGroup: "Modèles d’étiquettes enregistrés",
         page: "Format du papier",
         pageLetter: "Lettre US (215,9 × 279,4 mm)",
+        page4x6: '4 × 6 po thermique (101,6 × 152,4 mm)',
         label_w_mm: "Largeur de l’étiquette (mm)",
         label_h_mm: "Hauteur de l’étiquette (mm)",
         cols: "Colonnes",
@@ -7828,6 +7832,14 @@ useEmbeddedHint: 'Découpe comme le concepteur l\'a configuré (parois, rempliss
         box: {
           label: 'Box label (62 × 29 mm)',
           hint: 'Une étiquette par page ; dimensionnée pour Brother PT/QL et petites étiquettes Dymo.',
+        },
+        dymo11352: {
+          label: 'Étiquette d’expéditeur DYMO 11352 (54 × 25 mm)',
+          hint: 'Une étiquette par page ; étiquettes d’expéditeur DYMO. Imprimez le PDF via le pilote DYMO avec l’étiquette 11352 sélectionnée.',
+        },
+        dymo99012: {
+          label: 'Grande étiquette d’adresse DYMO 99012 / 99013 (89 × 36 mm)',
+          hint: 'Une étiquette par page ; grandes étiquettes d’adresse DYMO, blanches ou transparentes. Imprimez le PDF via le pilote DYMO avec l’étiquette 99012 sélectionnée.',
         },
         averyL7160: {
           label: 'Avery L7160 — A4 sheet (38.1 × 63.5 mm × 21)',
@@ -10353,8 +10365,10 @@ useEmbeddedHint: 'Découpe comme le concepteur l\'a configuré (parois, rempliss
     running: 'Vérification de configuration en cours...',
     runFailed: 'Impossible de lancer la vérification de configuration : {{error}}',
     retry: 'Relancer',
+    downloadCa: 'Télécharger le certificat de l\'autorité',
+    setupGuide: 'Guide de configuration',
     overall: {
-      ok: 'Toutes les vérifications ont réussi — cette imprimante virtuelle est correctement configurée.',
+      ok: 'Toutes les vérifications sont réussies — le côté PrintOps de cette imprimante virtuelle est correctement configuré.',
       warnings: 'L\'imprimante virtuelle devrait fonctionner, mais certains points nécessitent votre attention.',
       problems: 'Des problèmes ont été trouvés qui expliquent pourquoi le slicer ne voit pas ou ne peut pas utiliser cette imprimante virtuelle.',
     },
@@ -10393,9 +10407,15 @@ useEmbeddedHint: 'Découpe comme le concepteur l\'a configuré (parois, rempliss
         fail: 'Rien n\'écoute sur le port {{port}} de l\'IP de liaison, la poignée de main de détection du slicer échoue donc.',
       },
       certificate: {
-        title: 'Certificat TLS',
-        pass: 'Certificat prêt. Assurez-vous que le certificat CA PrintOps (ci-dessus) est importé dans le magasin de confiance de votre slicer.',
+        title: 'Certificat du serveur',
+        pass: 'Le certificat de cette imprimante virtuelle est en place. La vérification suivante indique si votre slicer lui fait confiance.',
         fail: 'Le certificat TLS de cette imprimante virtuelle est manquant. Vérifiez que le répertoire de données PrintOps est accessible en écriture.',
+      },
+      slicer_trust: {
+        title: 'Le slicer fait confiance au certificat',
+        pass: 'Le slicer à {{client}} s\'est connecté de façon sécurisée le {{at}} : il fait donc confiance à l\'autorité de certification PrintOps.',
+        fail: 'Le slicer à {{client}} a refusé le certificat le {{at}} : il n\'a pas l\'autorité de certification PrintOps, ou l\'horloge de son ordinateur est fausse. Le slicer affiche alors "Connect … failed (code=-1)". Importez le certificat de l\'autorité dans le slicer, puis reconnectez-vous.',
+        skip: 'Aucun slicer ne s\'est connecté depuis le démarrage de PrintOps, cela ne peut donc pas encore être vérifié. Si le slicer affiche "Connect … failed (code=-1)", importez-y le certificat de l\'autorité PrintOps.',
       },
     },
   },

@@ -2533,6 +2533,7 @@ export default {
   },
   // Common
   common: {
+    webglUnavailable: 'Questo browser non riesce ad avviare WebGL, quindi la vista 3D resta vuota. Attiva l’accelerazione hardware o apri PrintOps in un altro browser.',
     stockChecked: "Verificato",
     confirmStockCheck: "Conferma inventario",
     stockCheckDescription: "Conferma che le scorte selezionate sono state contate o pesate.",
@@ -6033,6 +6034,8 @@ export default {
     usernameOrEmailPlaceholder: 'Nome utente o @ Email',
     password: 'Password',
     passwordPlaceholder: 'Inserisci la password',
+    showPassword: 'Mostra password',
+    hidePassword: 'Nascondi password',
     signIn: 'Accedi',
     signingIn: 'Accesso in corso...',
     rememberMe: 'Ricordami',
@@ -7749,6 +7752,7 @@ useEmbeddedHint: 'Esegue lo slicing come impostato dal designer (pareti, riempim
         savedGroup: "Modelli di etichette salvati",
         page: "Formato carta",
         pageLetter: "Lettera USA (215,9 × 279,4 mm)",
+        page4x6: '4 × 6 in termico (101,6 × 152,4 mm)',
         label_w_mm: "Larghezza etichetta (mm)",
         label_h_mm: "Altezza etichetta (mm)",
         cols: "Colonne",
@@ -7827,6 +7831,14 @@ useEmbeddedHint: 'Esegue lo slicing come impostato dal designer (pareti, riempim
         box: {
           label: 'Box label (62 × 29 mm)',
           hint: 'Una etichetta per pagina; dimensionata per Brother PT/QL e piccole etichette Dymo.',
+        },
+        dymo11352: {
+          label: 'Etichetta mittente DYMO 11352 (54 × 25 mm)',
+          hint: 'Un’etichetta per pagina; etichette mittente DYMO. Stampa il PDF con il driver DYMO e l’etichetta 11352 selezionata.',
+        },
+        dymo99012: {
+          label: 'Etichetta indirizzo grande DYMO 99012 / 99013 (89 × 36 mm)',
+          hint: 'Un’etichetta per pagina; etichette indirizzo grandi DYMO, bianche o trasparenti. Stampa il PDF con il driver DYMO e l’etichetta 99012 selezionata.',
         },
         averyL7160: {
           label: 'Avery L7160 — A4 sheet (38.1 × 63.5 mm × 21)',
@@ -10352,8 +10364,10 @@ useEmbeddedHint: 'Esegue lo slicing come impostato dal designer (pareti, riempim
     running: 'Controllo configurazione in corso...',
     runFailed: 'Impossibile eseguire il controllo della configurazione: {{error}}',
     retry: 'Esegui di nuovo',
+    downloadCa: 'Scarica il certificato della CA',
+    setupGuide: 'Guida alla configurazione',
     overall: {
-      ok: 'Tutti i controlli superati — questa stampante virtuale è configurata correttamente.',
+      ok: 'Tutti i controlli superati — il lato PrintOps di questa stampante virtuale è configurato correttamente.',
       warnings: 'La stampante virtuale dovrebbe funzionare, ma alcuni aspetti richiedono attenzione.',
       problems: 'Sono stati trovati problemi che spiegano perché lo slicer non riesce a vedere o usare questa stampante virtuale.',
     },
@@ -10392,9 +10406,15 @@ useEmbeddedHint: 'Esegue lo slicing come impostato dal designer (pareti, riempim
         fail: 'Nulla è in ascolto sulla porta {{port}} dell\'IP di binding, quindi l\'handshake di rilevamento dello slicer fallisce.',
       },
       certificate: {
-        title: 'Certificato TLS',
-        pass: 'Certificato pronto. Assicurati che il certificato CA di PrintOps (sopra) sia importato nell\'archivio attendibile del tuo slicer.',
+        title: 'Certificato del server',
+        pass: 'Il certificato di questa stampante virtuale è presente. Il controllo successivo mostra se lo slicer lo considera attendibile.',
         fail: 'Il certificato TLS per questa stampante virtuale è mancante. Verifica che la directory dei dati di PrintOps sia scrivibile.',
+      },
+      slicer_trust: {
+        title: 'Lo slicer considera attendibile il certificato',
+        pass: 'Lo slicer su {{client}} si è connesso in modo sicuro il {{at}}, quindi considera attendibile la CA di PrintOps.',
+        fail: 'Lo slicer su {{client}} ha rifiutato il certificato il {{at}}: non ha la CA di PrintOps, oppure l\'orologio del suo computer è sbagliato. Lo slicer mostra allora "Connect … failed (code=-1)". Importa il certificato della CA nello slicer, poi connettiti di nuovo.',
+        skip: 'Nessuno slicer si è connesso dall\'avvio di PrintOps, quindi non è ancora verificabile. Se lo slicer mostra "Connect … failed (code=-1)", importa al suo interno il certificato della CA di PrintOps.',
       },
     },
   },

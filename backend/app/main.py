@@ -1228,6 +1228,9 @@ async def on_printer_status_change(printer_id: int, state: PrinterState):
     prev_connected = _printer_last_connected.get(printer_id)
     _printer_last_connected[printer_id] = state.connected
     if prev_connected is True and not state.connected:
+        # A slot seen empty before the printer went away is no evidence about
+        # it after the reconnect: held unlinks start over (#4040).
+        slot_unlink_grace.forget_printer(printer_id)
         existing = _printer_offline_notify_tasks.get(printer_id)
         if existing is None or existing.done():
             logging.getLogger(__name__).info(
@@ -1494,6 +1497,7 @@ async def _unlink_stale_assignments(printer_id: int, ams_data: list, _print_acti
             from backend.app.api.routes.inventory import _find_tray_in_ams_data
             from backend.app.models.spool import Spool as _Spool
             from backend.app.models.spool_assignment import SpoolAssignment as SA
+            from backend.app.services.ams_slot_presence import unit_listed
             from backend.app.services.inventory_mode import spoolman_owns_assignments
 
             assignments = []
@@ -1522,6 +1526,12 @@ async def _unlink_stale_assignments(printer_id: int, ams_data: list, _print_acti
                         continue
                 else:
                     current_tray = _find_tray_in_ams_data(ams_data, assignment.ams_id, assignment.tray_id)
+                    if not current_tray and not unit_listed(ams_data, assignment.ams_id):
+                        # The whole unit is missing, which an X2D reports after
+                        # every power-on and sometimes for an hour. That says
+                        # nothing about its slots: keep the assignment and let
+                        # the first push that lists the unit decide (#4040).
+                        continue
                 hold_key = ("inventory", assignment.ams_id, assignment.tray_id, assignment.spool_id)
                 if not current_tray:
                     if not _print_active:

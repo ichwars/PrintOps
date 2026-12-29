@@ -130,7 +130,12 @@ from backend.app.services.smart_plug_selection import (
 )
 from backend.app.services.spoolman_sku_reconciliation import SpoolmanSkuReconciler
 from backend.app.services.stock_alert_monitor import StockAlertMonitor
-from backend.app.utils.color_utils import forced_colors_match, perceptual_color_distance
+from backend.app.utils.color_utils import (
+    forced_colors_match,
+    forced_variant,
+    forced_variants_match,
+    perceptual_color_distance,
+)
 from backend.app.utils.filename import InvalidFilenameError, derive_remote_filename, validate_print_filename
 from backend.app.utils.printer_models import is_gcode_compatible, normalize_printer_model, normalize_printer_model_id
 
@@ -1317,17 +1322,17 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
         # a slot open to any variant cannot use up the one a later slot needs.
         missing = []
         taken: set[int] = set()
-        for o in sorted(force_overrides, key=lambda o: not o.get("tray_info_idx")):
+        for o in sorted(force_overrides, key=lambda o: not forced_variant(o.get("tray_info_idx"))):
             o_type = _canonical_filament_type(o.get("type") or "")
             o_color = (o.get("color") or "").replace("#", "").lower()[:6]
-            o_idx = o.get("tray_info_idx") or ""
+            o_idx = forced_variant(o.get("tray_info_idx"))
             fits = [
                 i
                 for i, (t_type, t_color, t_idx) in enumerate(loaded)
                 if i not in taken
                 and t_type == o_type
                 and forced_colors_match(t_color, o_color)
-                and (not o_idx or not t_idx or o_idx == t_idx)
+                and forced_variants_match(o_idx, t_idx)
             ]
             pick = next((i for i in fits if o_idx and loaded[i][2] == o_idx), fits[0] if fits else None)
             if pick is not None:
@@ -1772,7 +1777,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
                 key=lambda r: (
                     not r.get("inventory_spool_id"),
                     not r.get("force_color_match"),
-                    bool(r.get("force_color_match")) and not r.get("tray_info_idx"),
+                    bool(r.get("force_color_match")) and not forced_variant(r.get("tray_info_idx")),
                 ),
             )
         ]
@@ -1782,6 +1787,8 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
             preset = requirement.get("tray_info_idx")
             nozzle = requirement.get("nozzle_id")
             forced = bool(requirement.get("force_color_match"))
+            # A generic preset asks for no brand, so it holds the slot to no variant (#4036).
+            wanted_variant = forced_variant(preset)
             available = [
                 tray
                 for tray in loaded
@@ -1803,9 +1810,11 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
                 preset_matches = bool(preset and preset == tray_preset)
                 exact = self._normalize_color_for_compare(color) == self._normalize_color_for_compare(tray_color)
                 if forced:
-                    if (preset and tray_preset and not preset_matches) or not forced_colors_match(color, tray_color):
+                    if not forced_variants_match(wanted_variant, tray_preset) or not forced_colors_match(
+                        color, tray_color
+                    ):
                         continue
-                    priority = 0 if preset_matches else 1
+                    priority = 0 if wanted_variant and wanted_variant == forced_variant(tray_preset) else 1
                 elif preset_matches and (not color or exact or self._colors_are_similar(color, tray_color)):
                     priority = 0
                 elif exact:

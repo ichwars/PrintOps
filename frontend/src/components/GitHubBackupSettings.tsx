@@ -53,6 +53,7 @@ import { ConfirmModal } from './ConfirmModal';
 import { GitHubRestoreModal } from './GitHubRestoreModal';
 import { useToast } from '../contexts/ToastContext';
 import { formatRelativeTime, parseUTCDate } from '../utils/date';
+import { NO_AUTOFILL_SECRET } from '../utils/noAutofill';
 
 function formatDateTime(dateStr: string | null): string {
   if (!dateStr) return '-';
@@ -211,12 +212,9 @@ export function GitHubBackupSettings() {
     }
   }, [localBackupStatus?.path]);
 
-  // Sync the stored backup time unless the input is being edited (unchanged value).
   useEffect(() => {
-    if (localBackupStatus?.time !== undefined) {
-      setLocalBackupTime(localBackupStatus.time);
-      setLocalBackupTimeError(null);
-    }
+    setLocalBackupTime(localBackupStatus?.time ?? '03:00');
+    setLocalBackupTimeError(null);
   }, [localBackupStatus?.time]);
 
   const saveLocalBackupTime = async () => {
@@ -723,6 +721,7 @@ export function GitHubBackupSettings() {
                   <TextField
                     id="git-backup-token"
                     type="password"
+                    {...NO_AUTOFILL_SECRET}
                     value={accessToken}
                     onChange={(e) => { setAccessToken(e.target.value); setTestResult(null); setSaveError(null); }}
                     placeholder={config?.has_token ? t('backup.enterNewToken') : PROVIDER_TOKEN_PLACEHOLDER[provider]}

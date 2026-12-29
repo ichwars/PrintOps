@@ -6,6 +6,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { CopyButton } from '../PrinterInfoModal';
 import { Button, Checkbox, NumberField, Select, TextField } from '../ui';
 import { buildOverlayUrl, overlayFields, parseOverlayConfig, type OverlayConfig } from '../../utils/streamOverlay';
+import { NO_AUTOFILL_SECRET } from '../../utils/noAutofill';
 
 /** Share an OBS URL without opening a camera connection until explicitly requested. */
 export function StreamOverlayBuilder() {
@@ -46,7 +47,7 @@ export function StreamOverlayBuilder() {
             onCheckedChange={checked => update({ fields: checked ? [...config.fields, field] : config.fields.filter(value => value !== field) })} />
         ))}
       </div>
-      <TextField label={t(authEnabled ? 'streamOverlay.builder.tokenRequired' : 'streamOverlay.builder.token')} aria-label={t(authEnabled ? 'streamOverlay.builder.tokenRequired' : 'streamOverlay.builder.token')} value={token} type="password" autoComplete="off"
+      <TextField label={t(authEnabled ? 'streamOverlay.builder.tokenRequired' : 'streamOverlay.builder.token')} aria-label={t(authEnabled ? 'streamOverlay.builder.tokenRequired' : 'streamOverlay.builder.token')} value={token} type="password" {...NO_AUTOFILL_SECRET}
         placeholder={t(authEnabled ? 'streamOverlay.builder.tokenRequired' : 'streamOverlay.builder.token')} aria-invalid={!validToken}
         className="w-full bg-bambu-dark rounded p-2 text-white border border-bambu-dark-tertiary"
         onChange={event => { setToken(event.target.value.trim()); setPreviewUrl(null); }} />

@@ -2570,6 +2570,7 @@ export default {
 
   // Common
   common: {
+    webglUnavailable: 'This browser cannot start WebGL, so the 3D view stays empty. Enable hardware acceleration or open PrintOps in another browser.',
     stockChecked: "Checked",
     confirmStockCheck: "Confirm stocktake",
     stockCheckDescription: "Confirm that the selected stock was counted or weighed.",
@@ -6111,6 +6112,8 @@ export default {
     usernameOrEmailPlaceholder: 'Username or @ Email',
     password: 'Password',
     passwordPlaceholder: 'Enter your password',
+    showPassword: 'Show password',
+    hidePassword: 'Hide password',
     signIn: 'Sign in',
     signingIn: 'Logging in...',
     rememberMe: 'Remember Me',
@@ -7833,6 +7836,7 @@ export default {
         savedGroup: "Saved label templates",
         page: "Paper size",
         pageLetter: "US Letter (215.9 × 279.4 mm)",
+        page4x6: '4 × 6 in thermal (101.6 × 152.4 mm)',
         label_w_mm: "Label width (mm)",
         label_h_mm: "Label height (mm)",
         cols: "Columns",
@@ -7911,6 +7915,14 @@ export default {
         box: {
           label: 'Box label (62 × 29 mm)',
           hint: 'Single label per page; sized for Brother PT/QL and Dymo small labels.',
+        },
+        dymo11352: {
+          label: 'DYMO 11352 return address label (54 × 25 mm)',
+          hint: 'Single label per page; DYMO return address labels. Print the PDF through the DYMO driver with the 11352 label selected.',
+        },
+        dymo99012: {
+          label: 'DYMO 99012 / 99013 large address label (89 × 36 mm)',
+          hint: 'Single label per page; DYMO large address labels, white or transparent. Print the PDF through the DYMO driver with the 99012 label selected.',
         },
         averyL7160: {
           label: 'Avery L7160 — A4 sheet (38.1 × 63.5 mm × 21)',
@@ -10450,8 +10462,10 @@ export default {
     running: 'Running setup check...',
     runFailed: 'Could not run the setup check: {{error}}',
     retry: 'Run again',
+    downloadCa: 'Download CA certificate',
+    setupGuide: 'Setup guide',
     overall: {
-      ok: 'All checks passed — this virtual printer is set up correctly.',
+      ok: 'All checks passed — PrintOps\'s side of this virtual printer is set up correctly.',
       warnings: 'The virtual printer should work, but some things need attention.',
       problems: 'Found problems that explain why the slicer can\'t see or use this virtual printer.',
     },
@@ -10490,9 +10504,15 @@ export default {
         fail: 'Nothing is listening on port {{port}} of the bind IP, so the slicer\'s discovery handshake fails.',
       },
       certificate: {
-        title: 'TLS certificate',
-        pass: 'Certificate ready. Make sure the PrintOps CA certificate (above) is imported into your slicer\'s trust store.',
+        title: 'Server certificate',
+        pass: 'This virtual printer\'s certificate is in place. Whether your slicer trusts it shows in the next check.',
         fail: 'The TLS certificate for this virtual printer is missing. Check that the PrintOps data directory is writable.',
+      },
+      slicer_trust: {
+        title: 'Slicer trusts the certificate',
+        pass: 'The slicer at {{client}} connected securely at {{at}}, so it trusts the PrintOps CA.',
+        fail: 'The slicer at {{client}} refused the certificate at {{at}}: it doesn\'t have the PrintOps CA, or its computer\'s clock is wrong. The slicer then shows "Connect … failed (code=-1)". Import the CA certificate into the slicer, then connect again.',
+        skip: 'No slicer has connected since PrintOps started, so this can\'t be checked yet. If the slicer shows "Connect … failed (code=-1)", import the PrintOps CA certificate into it.',
       },
     },
   },
