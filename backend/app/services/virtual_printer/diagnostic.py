@@ -15,10 +15,12 @@ id + status.
 
 import asyncio
 import logging
+from datetime import UTC, datetime
 
 from backend.app.models.virtual_printer import VirtualPrinter
 from backend.app.schemas.printer import DiagnosticCheck
 from backend.app.schemas.virtual_printer import VPDiagnosticResult
+from backend.app.services.virtual_printer import tls_trust
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +45,31 @@ async def _check_port(ip: str, port: int, timeout: float = _PORT_PROBE_TIMEOUT) 
         return True
     except Exception:
         return False
+
+
+def _iso(at: float) -> str:
+    return datetime.fromtimestamp(at, tz=UTC).isoformat()
+
+
+def slicer_trust_check(bind_ip: str | None) -> DiagnosticCheck:
+    """Whether the last slicer to connect accepted the certificate (#4030)."""
+    if not bind_ip:
+        return DiagnosticCheck(id="slicer_trust", status="skip")
+    refused = tls_trust.last_refused(bind_ip)
+    completed = tls_trust.last_completed(bind_ip)
+    if refused and (completed is None or refused.at > completed.at):
+        return DiagnosticCheck(
+            id="slicer_trust",
+            status="fail",
+            params={"client": refused.client_ip, "at": _iso(refused.at)},
+        )
+    if completed:
+        return DiagnosticCheck(
+            id="slicer_trust",
+            status="pass",
+            params={"client": completed.client_ip, "at": _iso(completed.at)},
+        )
+    return DiagnosticCheck(id="slicer_trust", status="skip")
 
 
 async def run_vp_diagnostic(vp: VirtualPrinter, instance) -> VPDiagnosticResult:
@@ -158,13 +185,20 @@ async def run_vp_diagnostic(vp: VirtualPrinter, instance) -> VPDiagnosticResult:
 
     # --- TLS certificate ---
     # When running, the cert chain must exist on disk for the slicer's TLS
-    # handshake to succeed. This is a pass/fail on the file; the localized
-    # detail text reminds the user to import the CA into the slicer.
+    # handshake to succeed. This is a pass/fail on the file; whether the slicer
+    # trusts it is the next check.
     if not running:
         checks.append(DiagnosticCheck(id="certificate", status="skip"))
     else:
         cert_ok = bool(instance and instance.cert_path.exists())
         checks.append(DiagnosticCheck(id="certificate", status="pass" if cert_ok else "fail"))
+
+    # --- Slicer trusts the certificate (#4030) ---
+    # The file check above cannot tell whether the slicer has the PrintOps CA:
+    # the last handshakes on the bind address can. A refusal newer than the
+    # last completed handshake fails; one that completed since passes; with
+    # neither since PrintOps started, nothing is known (skip).
+    checks.append(slicer_trust_check(vp.bind_ip if running else None))
 
     statuses = {c.status for c in checks}
     if "fail" in statuses:
