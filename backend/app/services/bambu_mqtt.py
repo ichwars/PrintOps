@@ -2355,6 +2355,10 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
                 self.state.sdcard = "HAS_SDCARD" in raw_sdcard.upper() or raw_sdcard.lower() in ("true", "normal", "1")
             else:
                 self.state.sdcard = bool(raw_sdcard)
+            # Only a printer that said something about the slot can be held for
+            # an empty one — the default `sdcard=False` means "not reported"
+            # (#3993, see reports_no_card).
+            self.state.sdcard_reported = True
 
         if home_flag is not None:
             store_to_sdcard = bool((home_flag >> 11) & 1)

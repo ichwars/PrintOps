@@ -137,7 +137,12 @@ from backend.app.utils.color_utils import (
     perceptual_color_distance,
 )
 from backend.app.utils.filename import InvalidFilenameError, derive_remote_filename, validate_print_filename
-from backend.app.utils.printer_models import is_gcode_compatible, normalize_printer_model, normalize_printer_model_id
+from backend.app.utils.printer_models import (
+    is_gcode_compatible,
+    normalize_printer_model,
+    normalize_printer_model_id,
+    reports_no_card,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -164,6 +169,11 @@ _UPLOAD_REQUEUE_KINDS = frozenset(
 )
 UPLOAD_FAILURE_BACKOFF_SECONDS = 300
 UPLOAD_FAILURE_BACKOFF_MAX_SECONDS = 3600
+
+# A job pinned to a printer that says its card slot is empty waits with this
+# prefix and the printer's name (#3993). Nothing can be uploaded to such a
+# printer, so sending the job only spent its retries and failed.
+NO_SD_CARD_HOLD_PREFIX = "No SD card:"
 
 
 def _upload_backoff_seconds(refusals: int) -> int:
@@ -525,10 +535,26 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
     async def _refresh_keep_warm(self, db, items, dispatch_ids, interlocked, require_plate_clear):
         try:
             await self._keep_warm.refresh(
-                self, db, items, dispatch_ids, interlocked, require_plate_clear, printer_manager
+                self,
+                db,
+                items,
+                dispatch_ids,
+                interlocked,
+                require_plate_clear,
+                printer_manager,
+                no_card_ids=await self._no_card_printer_ids(db),
             )
         except Exception as exc:
             logger.warning("Keep-warm pass failed, continuing queue dispatch: %s", exc)
+
+    async def _no_card_printer_ids(self, db) -> set[int]:
+        """Connected printers that say their card slot is empty (#3993)."""
+        rows = (await db.execute(select(Printer.id, Printer.model).where(Printer.is_active.is_(True)))).all()
+        return {
+            pid
+            for pid, model in rows
+            if printer_manager.is_connected(pid) and reports_no_card(printer_manager.get_status(pid), model)
+        }
 
     async def _busy_printers_for_pass(self, db) -> set[int]:
         # Seed busy_printers with printers that already have an item in 'printing'
@@ -657,6 +683,13 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
                             await db.commit()
                         skip_reasons["upload_backoff"] = skip_reasons.get("upload_backoff", 0) + 1
                         continue
+                    # No card in its slot (#3993): every upload would be refused.
+                    if await self._hold_for_no_sd_card(db, item, skip_reasons):
+                        continue
+                    if (item.waiting_reason or "").startswith(NO_SD_CARD_HOLD_PREFIX):
+                        # The card is back; drop the hold this check wrote.
+                        item.waiting_reason = None
+                        await db.commit()
                     # Expose sensor holds before the busy check and clear them when lifted.
                     interlock_reason = interlocked.get(item.printer_id)
                     reason = (
@@ -723,6 +756,10 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
                                         logger.warning("Failed to power on extra plug '%s': %s", extra_plug.name, e)
                                 printer_connected = True
                                 printer_idle = self._is_printer_idle(item.printer_id, require_plate_clear)
+                                # The card can be missing in a report that only
+                                # arrives now that the printer is awake (#3993).
+                                if await self._hold_for_no_sd_card(db, item, skip_reasons):
+                                    continue
                             else:
                                 logger.warning("Could not power on printer %s via smart plug", item.printer_id)
                                 busy_printers.add(item.printer_id)
@@ -1099,6 +1136,30 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
                     return True
         return False
 
+    @staticmethod
+    def _no_sd_card_hold_reason(printer) -> str | None:
+        """Why a job pinned to this printer cannot go: it says its card slot is empty (#3993)."""
+        if printer is None or not printer_manager.is_connected(printer.id):
+            return None
+        if not reports_no_card(printer_manager.get_status(printer.id), printer.model):
+            return None
+        return f"{NO_SD_CARD_HOLD_PREFIX} {printer.name}"
+
+    async def _hold_for_no_sd_card(self, db, item, skip_reasons: dict[str, int]) -> bool:
+        """Hold a pinned job whose printer reports an empty card slot (#3993).
+
+        Checked before a printer is woken and again once it is: the report that
+        carries the empty slot may only arrive after it connected.
+        """
+        reason = self._no_sd_card_hold_reason(await self._get_printer(db, item.printer_id))
+        if reason is None:
+            return False
+        if item.waiting_reason != reason:
+            item.waiting_reason = reason
+            await db.commit()
+        skip_reasons["no_sd_card"] = skip_reasons.get("no_sd_card", 0) + 1
+        return True
+
     async def _find_idle_printer_for_model(
         self,
         db: AsyncSession,
@@ -1138,6 +1199,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
         printers_busy = []
         printers_refused = []
         printers_offline = []
+        printers_no_card: list[str] = []
         wrong_nozzle: list[str] = []
         printers_missing_filament: list[tuple[str, list[str]]] = []
         candidates: list[tuple[int, int]] = []  # (printer_id, color_match_count)
@@ -1170,6 +1232,11 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
 
             if not is_connected:
                 printers_offline.append(printer.name)
+                continue
+
+            # No card in its slot (#3993): every upload to it would be refused.
+            if reports_no_card(printer_manager.get_status(printer.id), printer.model):
+                printers_no_card.append(printer.name)
                 continue
 
             if not is_idle:
@@ -1279,6 +1346,9 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
                 ]
                 reasons.append(f"Waiting for filament: {'; '.join(names_and_missing)}")
         reasons.extend(printers_refused)
+        if printers_no_card:
+            # Needs someone at the printer, so it never reads as "Busy".
+            reasons.append(f"{NO_SD_CARD_HOLD_PREFIX} {', '.join(printers_no_card)}")
         if printers_busy:
             reasons.append(f"Busy: {', '.join(printers_busy)}")
         if printers_offline:
@@ -2553,7 +2623,10 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
         printer_file_cache.forget(printer.id, remote_path)
         toast_uid = await queue_owner_id(db, item.id) or toast_uid
         if not uploaded:
-            error_msg = upload_error or describe_upload_failure(upload_failure.failure)
+            error_msg = upload_error or describe_upload_failure(
+                upload_failure.failure,
+                no_card=reports_no_card(printer_manager.get_status(printer.id), printer.model),
+            )
             failure = upload_failure.failure
             if failure is not None and failure.kind is FtpFailureKind.STORAGE:
                 try:
