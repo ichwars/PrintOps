@@ -3248,8 +3248,9 @@ async def _run_slicer_with_fallback(
     # #2548: the user can also ask for either layout pass per-slice. Arrange
     # is a union with the cross-class decision above — a user opt-out must
     # not be able to switch off the flag that keeps a class-crossing slice
-    # from crashing — while orient is user-driven only.
-    arrange_flag = cross_class_arrange or request.auto_arrange
+    # from crashing — while orient is user-driven only. Copies sit on top of
+    # each other until they are arranged, so they need it too (#680).
+    arrange_flag = cross_class_arrange or request.auto_arrange or request.copies > 1
     orient_flag = request.auto_orient
     progress_request_id, progress_callback = slicer_job_progress(job_id)
     # SliceModal lets the user pick a filament profile per slot, but each
@@ -3273,9 +3274,27 @@ async def _run_slicer_with_fallback(
             process_profile_json=presets.get("process"),
         )
 
+    # Copies of the plate (#680): one more build item per copy, laid out by the
+    # slicer's own arrange, which is forced on above. Last, so every copy carries
+    # what the steps before changed in the file.
+    if request.copies > 1:
+        from backend.app.services.plate_copies import PlateCopiesError, repeat_plate
+
+        if not is_3mf:
+            raise HTTPException(
+                status_code=400,
+                detail="Copies are for 3MF files. Use Combine to 3MF to put copies of an STL on one plate.",
+            )
+        try:
+            primary_bytes = await asyncio.to_thread(repeat_plate, primary_bytes, request.plate or 1, request.copies)
+        except PlateCopiesError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     async def run_slice(slice_call, **kwargs):
         return await slice_preserving_layout(
-            slice_call, allow_arrange_retry=cross_class_arrange and not request.auto_arrange, **kwargs
+            slice_call,
+            allow_arrange_retry=cross_class_arrange and not request.auto_arrange and request.copies <= 1,
+            **kwargs,
         )
 
     # Per-plate calls keep project-wide rearrangement from collapsing every plate.

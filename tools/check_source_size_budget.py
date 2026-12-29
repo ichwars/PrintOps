@@ -79,7 +79,7 @@ COMMENT_CHECK_PREFIXES = (
 FILE_ALLOWLIST = {
     "backend/app/api/routes/archives.py": 4584,
     "backend/app/api/routes/inventory.py": 2486,
-    "backend/app/api/routes/library.py": 4809,
+    "backend/app/api/routes/library.py": 4828,
     "backend/app/api/routes/print_queue.py": 1602,
     "backend/app/api/routes/projects.py": 1981,
     "backend/app/api/routes/mfa.py": 2106,
@@ -113,7 +113,7 @@ FILE_ALLOWLIST = {
 }
 
 FUNCTION_ALLOWLIST = {
-    "backend/app/api/routes/library.py::_run_slicer_with_fallback": 380,
+    "backend/app/api/routes/library.py::_run_slicer_with_fallback": 399,
     "backend/app/api/routes/metrics.py::get_metrics": 370,
     "backend/app/api/routes/mfa.py::oidc_callback": 401,
     "backend/app/api/routes/printers_ams.py::configure_ams_slot": 343,
