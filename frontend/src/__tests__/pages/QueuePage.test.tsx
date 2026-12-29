@@ -1110,6 +1110,8 @@ describe('QueuePage: jobs held by failed prints on every printer of their model'
             target_model: 'X1C',
             require_previous_success: true,
             waiting_reason: 'The last print failed on every free matching printer',
+            // The scheduler names the model (#3965); the banner reads this.
+            gate_failed_models: ['X1C'],
           },
         ]),
       ),
@@ -1123,6 +1125,40 @@ describe('QueuePage: jobs held by failed prints on every printer of their model'
 
     await user.click(await screen.findByRole('button', { name: /resume after failure/i }));
     // The confirm dialog's own button carries the same label.
+    await waitFor(() => expect(screen.getAllByRole('button', { name: /resume after failure/i })).toHaveLength(2));
+    await user.click(screen.getAllByRole('button', { name: /resume after failure/i })[1]);
+
+    await waitFor(() => expect(resumed).toBe('X1C'));
+  });
+
+  it('still offers Resume when the job also waits for filament', async () => {
+    // The waiting text then names both, so only the scheduler's model list says
+    // the gate is the reason (#3965).
+    let resumed: string | null = null;
+    server.use(
+      http.get('/api/v1/queue/', () =>
+        HttpResponse.json([
+          {
+            ...mockQueueItems[0],
+            printer_id: null,
+            printer_name: null,
+            target_model: 'X1C',
+            require_previous_success: true,
+            waiting_reason:
+              'Waiting for filament: X1C-2 (needs PLA) | Last print failed: X1C-1',
+            gate_failed_models: ['X1C'],
+          },
+        ]),
+      ),
+      http.post('/api/v1/queue/model/:model/resume', ({ params }) => {
+        resumed = params.model as string;
+        return HttpResponse.json({ acknowledged: 2, printers: 2 });
+      }),
+    );
+    const user = userEvent.setup();
+    render(<QueuePage />);
+
+    await user.click(await screen.findByRole('button', { name: /resume after failure/i }));
     await waitFor(() => expect(screen.getAllByRole('button', { name: /resume after failure/i })).toHaveLength(2));
     await user.click(screen.getAllByRole('button', { name: /resume after failure/i })[1]);
 

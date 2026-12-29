@@ -14,6 +14,8 @@ from backend.app.services.notification_service import notification_service
 
 logger = logging.getLogger(__name__)
 MODEL_GATE_WAIT_REASON = "The last print failed on every free matching printer"
+# Names those printers next to what else a model job waits for (#3965).
+LAST_PRINT_FAILED_PREFIX = "Last print failed: "
 
 
 async def inactive_pinned_printer_ids(db: AsyncSession, items: list[PrintQueueItem]) -> set[int]:
@@ -197,17 +199,40 @@ async def skip_after_previous_failure(scheduler, db, item, printer_id) -> bool:
     return True
 
 
+async def failed_printers_for_model(scheduler, db, item, model, target_location, printer_scope) -> set[int]:
+    """The printers of ``model`` ``item`` could go to whose last print failed (#3965)."""
+    from backend.app.services.queue_model_candidates import scoped_model_printer_query
+    from backend.app.utils.printer_models import normalize_printer_model
+
+    normalized = normalize_printer_model(model) or model
+    printers = (
+        (await db.execute(scoped_model_printer_query(normalized, target_location, printer_scope))).scalars().all()
+    )
+    return {
+        printer.id
+        for printer in printers
+        if not await scheduler._check_previous_success(db, item, printer_id=printer.id)
+    }
+
+
 async def find_ungated_printer(scheduler, db, item, gate_blocked, model, exclude_ids, *args, **kwargs):
-    """Pass over failed predecessors on the actual printer, retaining alternative models."""
+    """Pass over failed predecessors on the actual printer, retaining alternative models.
+
+    ``gate_blocked`` collects the printers this check found a failed last print
+    on; they are handed to the matcher as ``failed_printers`` so it names them
+    next to the job's other waits instead of calling them busy (#3965). The
+    caller still uses the set to keep them out of the smart-plug wake.
+    """
     while True:
         printer_id, reason = await scheduler._find_idle_printer_for_model(
-            db, model, exclude_ids | gate_blocked, *args, **kwargs
+            db, model, exclude_ids, *args, failed_printers=gate_blocked, **kwargs
         )
-        if (
-            printer_id
-            and item.require_previous_success
-            and not await scheduler._check_previous_success(db, item, printer_id=printer_id)
-        ):
-            gate_blocked.add(printer_id)
-            continue
-        return printer_id, reason
+        if printer_id is None or not item.require_previous_success:
+            return printer_id, reason
+        if await scheduler._check_previous_success(db, item, printer_id=printer_id):
+            return printer_id, reason
+        if printer_id in gate_blocked:
+            # The matcher handed back a printer it was told to pass over: stop
+            # rather than loop on it.
+            return None, reason
+        gate_blocked.add(printer_id)

@@ -85,11 +85,11 @@ async def _model_job(farm) -> int:
 
 
 async def _run(farm, item_id: int, waiting=None) -> PrintQueueItem:
-    async def matcher(db, model, exclude, *args, **kwargs):
+    async def matcher(db, model, exclude, *args, failed_printers=None, **kwargs):
         for printer_id in (farm.ids.a, farm.ids.b):
-            if printer_id not in exclude:
+            if printer_id not in exclude and printer_id not in (failed_printers or ()):
                 return printer_id, None
-        return None, "All matching printers are busy"
+        return None, MODEL_GATE_WAIT_REASON
 
     async with _scheduler(farm, idle=True) as scheduler:
         with (

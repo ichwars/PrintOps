@@ -151,6 +151,20 @@ def _variant_summaries(item: PrintQueueItem) -> list[QueueVariantSummary]:
     ]
 
 
+def _gate_failed_models(item: PrintQueueItem) -> list[str]:
+    """The models the scheduler's last pass found holding this waiting model job (#3965).
+
+    Kept by the scheduler rather than read from the waiting text: a job that
+    also waits for filament names both, so the words alone no longer say
+    whether a failed print is the reason.
+    """
+    if item.status != "pending" or item.printer_id is not None:
+        return []
+    from backend.app.services.print_scheduler import scheduler as _scheduler
+
+    return list(_scheduler._gate_models.get(item.id, ()))
+
+
 def _extract_filament_types_from_3mf(file_path: Path, plate_id: int | None = None) -> list[str]:
     """Extract unique filament types from a 3MF file.
 
@@ -305,6 +319,7 @@ def _enrich_response(item: PrintQueueItem, shortest_first: bool | None = None) -
         # Cross-model alternatives (#671); the helper avoids async lazy loads
         # if a caller forgets to eagerly load variants.
         "variants": _variant_summaries(item),
+        "gate_failed_models": _gate_failed_models(item),
     }
     response = PrintQueueItemResponse(**item_dict)
     if item.archive:
