@@ -362,22 +362,6 @@ class QueueFilamentMapping:
                 filled = True
         return merged if filled else None
 
-    def start_mapping_unjudged(self, item: PrintQueueItem) -> bool:
-        """Whether Start cannot see the trays a pinned item would print from (#4022).
-
-        True for an item on a printer, not yet released with "Print Anyway",
-        whose printer reports no status or no trays: switched off, or not heard
-        from since a restart. ``missing_filament_for_start`` then has nothing to
-        judge, and a "Print Anyway" given now would keep a stored mapping
-        nobody could check, which dispatch trusts unchecked. Start releases
-        such an item without asking; dispatch checks its mapping once the trays
-        are known and holds it again if anything is short or missing.
-        """
-        if item.skip_filament_check or not item.printer_id:
-            return False
-        status = self._filament_printer_status(item.printer_id)
-        return status is None or not self._build_loaded_filaments(status)
-
     async def missing_filament_for_start(self, db: AsyncSession, item: PrintQueueItem) -> list[str] | None:
         """What a staged item would be held for if it were started now (#2799).
 
