@@ -2570,6 +2570,7 @@ export default {
 
   // Common
   common: {
+    webglUnavailable: 'This browser cannot start WebGL, so the 3D view stays empty. Enable hardware acceleration or open PrintOps in another browser.',
     stockChecked: "Checked",
     confirmStockCheck: "Confirm stocktake",
     stockCheckDescription: "Confirm that the selected stock was counted or weighed.",

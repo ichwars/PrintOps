@@ -2529,6 +2529,7 @@ export default {
     },
   },
   common: {
+    webglUnavailable: '이 브라우저는 WebGL을 시작할 수 없어 3D 보기가 비어 있습니다. 하드웨어 가속을 켜거나 다른 브라우저에서 PrintOps를 여십시오.',
     stockChecked: "확인됨",
     confirmStockCheck: "재고 실사 확인",
     stockCheckDescription: "선택한 재고를 세거나 무게를 측정했는지 확인합니다.",

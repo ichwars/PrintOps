@@ -4,6 +4,7 @@ import { WebGLPreview } from 'gcode-preview';
 import { Loader2, Layers, ChevronLeft, ChevronRight, FileWarning } from 'lucide-react';
 import { getAuthToken } from '../api/client';
 import { Slider } from './ui';
+import { isWebGLAvailable } from '../utils/webglSupport';
 
 interface GcodeViewerProps {
   gcodeUrl: string;
@@ -26,6 +27,9 @@ export function GcodeViewer({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notSliced, setNotSliced] = useState(false);
+  // The browser has no WebGL: the message lives in the markup, where the
+  // translation is in scope of the render (#704).
+  const [webglMissing, setWebglMissing] = useState(false);
   const [currentLayer, setCurrentLayer] = useState(0);
   const [totalLayers, setTotalLayers] = useState(0);
 
@@ -37,6 +41,13 @@ export function GcodeViewer({
     initRef.current = true;
 
     const canvas = canvasRef.current;
+    // Without WebGL the library cannot start and the toolpath would never
+    // appear behind a spinner (#704).
+    if (!isWebGLAvailable()) {
+      setWebglMissing(true);
+      setLoading(false);
+      return;
+    }
 
     // Set canvas size before creating preview
     const rect = canvas.parentElement?.getBoundingClientRect();
@@ -224,6 +235,14 @@ export function GcodeViewer({
               <p className="text-bambu-gray text-sm">
                 {translateInterface("orders.runtimeInterface.thisFileHasnTBeenSlicedYetGCodePreviewIsOnlyAvailableAfterSlicingInBam")}
               </p>
+            </div>
+          </div>
+        )}
+
+        {webglMissing && (
+          <div className="absolute inset-0 flex items-center justify-center bg-bambu-dark/80">
+            <div className="text-center text-bambu-gray max-w-sm px-4">
+              <p className="text-sm">{translateInterface('common.webglUnavailable')}</p>
             </div>
           </div>
         )}

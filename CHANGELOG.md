@@ -12,6 +12,7 @@ All notable changes to PrintOps will be documented in this file.
 - After a smart-plug power-on the filament match waits for the AMS to report its loaded slots instead of a fixed 5 s. A printer that connects before its AMS sends the slots no longer staged the job as "Needs <filament>" with that filament loaded. The wait is capped at 60 s, 15 s for a printer without an AMS, and the match runs as before when a slot stays blank. [#717](https://github.com/ichwars/PrintOps/issues/717)
 - Setting a nozzle temperature on a single-nozzle printer sends the plain `M104 S<temp>` its slicer profile sends. The H3C ignored `M104 T0 S<temp>`, so a temperature set from PrintOps did not take effect there. Two-nozzle printers keep the `T` form. [#752](https://github.com/ichwars/PrintOps/issues/752)
 - The cost row of an archive card wraps inside its cell instead of running over the neighbouring card. On a phone, where two cards share the width, a long currency and both amounts ran past the card edge. [#751](https://github.com/ichwars/PrintOps/issues/751)
+- The model viewer and the G-code preview say so when the browser cannot start WebGL. Without it both stayed an empty area behind a spinner; the message names the cause and what helps, hardware acceleration or another browser. [#704](https://github.com/ichwars/PrintOps/issues/704)
 
 ### Filament and inventory
 
