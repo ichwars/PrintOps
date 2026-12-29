@@ -59,6 +59,7 @@ function Harness() {
   return (
     <PrinterCardMenu open={open} onOpenChange={setOpen}>
       <button type="button">Edit</button>
+      <button type="button">Delete</button>
     </PrinterCardMenu>
   );
 }
@@ -110,6 +111,31 @@ describe('printer card More menu (#4025)', () => {
     const menu = await openMenu();
 
     expect(menu.style.left).toBe(`${window.innerWidth - MENU_WIDTH - MARGIN}px`);
+  });
+
+  it('follows its button when the window changes size', async () => {
+    place(60);
+    const menu = await openMenu();
+    expect(menu.style.top).toBe('100px');
+
+    place(600);
+    fireEvent(window, new Event('resize'));
+
+    await waitFor(() => expect(menu.style.top).toBe(`${600 - MARGIN - MENU_HEIGHT}px`));
+  });
+
+  it('moves focus into the menu and keeps Tab inside it', async () => {
+    place(60);
+    const menu = await openMenu();
+    const items = Array.from(menu.querySelectorAll<HTMLElement>('button'));
+
+    await waitFor(() => expect(document.activeElement).toBe(items[0]));
+
+    fireEvent.keyDown(items[items.length - 1], { key: 'Tab' });
+    expect(document.activeElement).toBe(items[0]);
+
+    fireEvent.keyDown(items[0], { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(items[items.length - 1]);
   });
 
   it('closes on a click outside and when the page scrolls', async () => {

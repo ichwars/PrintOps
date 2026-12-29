@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { MoreVertical } from 'lucide-react';
 import { Button } from '../../components/Button';
@@ -50,6 +50,14 @@ export function PrinterCardFooter({ menu, children }: { menu?: ReactNode; childr
   );
 }
 
+/** The items of an open menu, in the order Tab visits them. */
+function menuItems(panel: HTMLElement | null): HTMLElement[] {
+  if (!panel) return [];
+  return Array.from(panel.querySelectorAll<HTMLElement>(
+    'button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
+  ));
+}
+
 export function PrinterCardMenu({ open, onOpenChange, children }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -65,11 +73,10 @@ export function PrinterCardMenu({ open, onOpenChange, children }: {
   // pinned to the window with its own scrollbar when neither side has room.
   const [menuPos, setMenuPos] = useState<{ left: number; top: number; maxHeight?: number } | null>(null);
 
-  useLayoutEffect(() => {
-    if (!open) {
-      setMenuPos(null);
-      return;
-    }
+  // Above the button when it fits, below it when not, and pinned to the window
+  // (scrolling in itself) when neither side has room. Recomputed on resize,
+  // because fixed coordinates do not follow a reflowing card.
+  const placeMenu = useCallback(() => {
     const anchor = trigger.current?.getBoundingClientRect();
     const box = panel.current;
     if (!anchor || !box) return;
@@ -84,7 +91,31 @@ export function PrinterCardMenu({ open, onOpenChange, children }: {
     } else {
       setMenuPos({ left, top: margin, maxHeight: window.innerHeight - 2 * margin });
     }
-  }, [open]);
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!open) {
+      setMenuPos(null);
+      return;
+    }
+    placeMenu();
+    window.addEventListener('resize', placeMenu);
+    return () => window.removeEventListener('resize', placeMenu);
+  }, [placeMenu, open]);
+
+  // The items hang off the end of the body, past every other card, so focus has
+  // to be brought into the menu once it is placed and shown — Tab would
+  // otherwise wander through the rest of the page.
+  const focusMoved = useRef(false);
+  useEffect(() => {
+    if (!open) {
+      focusMoved.current = false;
+      return;
+    }
+    if (!menuPos || focusMoved.current) return;
+    focusMoved.current = true;
+    menuItems(panel.current)[0]?.focus();
+  }, [menuPos, open]);
 
   useEffect(() => {
     if (!open) return;
@@ -125,6 +156,19 @@ export function PrinterCardMenu({ open, onOpenChange, children }: {
             maxHeight: menuPos?.maxHeight,
             // Placed before it is shown, so it never flashes at the corner.
             visibility: menuPos ? 'visible' : 'hidden',
+          }}
+          // Tab stays among the items: they hang off the end of the body, so
+          // without this it would wander off into the next printer card.
+          onKeyDown={(event) => {
+            if (event.key !== 'Tab') return;
+            const items = menuItems(panel.current);
+            if (items.length === 0) return;
+            const first = items[0];
+            const last = items[items.length - 1];
+            const atEdge = event.shiftKey ? document.activeElement === first : document.activeElement === last;
+            if (!atEdge) return;
+            event.preventDefault();
+            (event.shiftKey ? last : first).focus();
           }}>
           {children}
         </div>,
