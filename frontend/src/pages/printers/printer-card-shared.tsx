@@ -98,10 +98,10 @@ export function PrinterCardMenu({ open, onOpenChange, children }: {
       if (!(target instanceof Node) || !panel.current?.contains(target)) onOpenChange(false);
     };
     document.addEventListener('mousedown', closeOutside);
-    document.addEventListener('scroll', closeOnScroll, true);
+    window.addEventListener('scroll', closeOnScroll, true);
     return () => {
       document.removeEventListener('mousedown', closeOutside);
-      document.removeEventListener('scroll', closeOnScroll, true);
+      window.removeEventListener('scroll', closeOnScroll, true);
     };
   }, [onOpenChange, open]);
 
