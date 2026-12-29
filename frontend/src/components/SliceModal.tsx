@@ -41,7 +41,7 @@ import {
   statesDifferentMaterial,
   type Slot,
 } from '../utils/slicePresetPicker';
-import { Checkbox, ColorInput, LegacySelect, TextField } from './ui';
+import { Checkbox, ColorInput, LegacySelect, NumberField, TextField } from './ui';
 
 export type SliceSource =
   | { kind: 'libraryFile'; id: number; filename: string }
@@ -986,13 +986,12 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
                 />
                 {canCopy && (
                   <label className="flex items-start gap-2 text-sm text-bambu-gray select-none">
-                    <input
-                      type="number"
+                    <NumberField
                       min={1}
                       max={100}
                       step={1}
                       value={copiesText}
-                      onChange={(e) => setCopiesText(e.target.value)}
+                      onValueChange={setCopiesText}
                       onBlur={() => setCopiesText(String(copies))}
                       disabled={isEnqueuing || sliceAllPlates}
                       className="w-16 px-2 py-0.5 rounded bg-bambu-dark border border-bambu-dark-tertiary text-white text-sm disabled:opacity-50"
