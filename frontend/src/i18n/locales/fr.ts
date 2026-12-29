@@ -6034,6 +6034,8 @@ export default {
     usernameOrEmailPlaceholder: 'Utilisateur ou @ Email',
     password: 'Mot de passe',
     passwordPlaceholder: 'Entrez votre mot de passe',
+    showPassword: 'Afficher le mot de passe',
+    hidePassword: 'Masquer le mot de passe',
     signIn: 'Se connecter',
     signingIn: 'Connexion...',
     rememberMe: 'Se souvenir de moi',

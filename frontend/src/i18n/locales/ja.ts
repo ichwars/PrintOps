@@ -6045,6 +6045,8 @@ export default {
     usernameOrEmailPlaceholder: 'ユーザー名または @ メール',
     password: 'パスワード',
     passwordPlaceholder: 'パスワードを入力',
+    showPassword: 'パスワードを表示',
+    hidePassword: 'パスワードを隠す',
     signIn: 'サインイン',
     signingIn: 'ログイン中...',
     rememberMe: 'ログイン状態を保持する',

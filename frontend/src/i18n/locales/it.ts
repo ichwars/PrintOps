@@ -6033,6 +6033,8 @@ export default {
     usernameOrEmailPlaceholder: 'Nome utente o @ Email',
     password: 'Password',
     passwordPlaceholder: 'Inserisci la password',
+    showPassword: 'Mostra password',
+    hidePassword: 'Nascondi password',
     signIn: 'Accedi',
     signingIn: 'Accesso in corso...',
     rememberMe: 'Ricordami',

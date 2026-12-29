@@ -5886,6 +5886,8 @@ export default {
     usernameOrEmailPlaceholder: '사용자명 또는 @ 이메일',
     password: '비밀번호',
     passwordPlaceholder: '비밀번호를 입력하세요',
+    showPassword: '비밀번호 표시',
+    hidePassword: '비밀번호 숨기기',
     signIn: '로그인',
     signingIn: '로그인 중...',
     rememberMe: '로그인 유지',
