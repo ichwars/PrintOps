@@ -234,6 +234,7 @@ async def test_poll_io_rejects_work_while_its_loop_is_stopping(monkeypatch):
     closing = asyncio.create_task(poll_io.close())
     try:
         assert await asyncio.to_thread(opening.wait, 5)
+        gc.collect()  # Coroutines leaked by earlier tests must not be reported as this test's.
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
             coroutine = _work()
