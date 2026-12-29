@@ -45,8 +45,11 @@ async def test_exports_each_run_and_applies_inclusive_end_date(
         ["", "", "archived"],
     ]
 
+    # The inclusive end day resolves in the selected zone, so pin UTC and keep
+    # the test independent of the machine's time zone.
     filtered = await async_client.get(
-        export, params={"fields": fields, "status": "failed,aborted", "date_to": "2026-11-10"}
+        export,
+        params={"fields": fields, "status": "failed,aborted", "date_to": "2026-11-10", "tz": "UTC"},
     )
     assert filtered.status_code == 200
     assert list(csv.reader(filtered.text.splitlines())) == [rows[0], *rows[2:4]]
