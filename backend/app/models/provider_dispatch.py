@@ -4,7 +4,9 @@ from datetime import datetime
 from enum import StrEnum
 
 from sqlalchemy import CheckConstraint, DateTime, Float, ForeignKey, Index, Integer, String, Text, false, text
+from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.sql.elements import ColumnElement
 
 from backend.app.core.database import Base
 
@@ -86,3 +88,16 @@ class ProviderDispatchAttempt(Base):
     resolution_note: Mapped[str | None] = mapped_column(Text)
     resolved_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     closed_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+    @hybrid_property
+    def is_bgcode(self) -> bool:
+        return self.remote_path.endswith(".bgcode")
+
+    @is_bgcode.inplace.expression
+    @classmethod
+    def _is_bgcode_expression(cls) -> ColumnElement[bool]:
+        return cls.remote_path.endswith(".bgcode")
+
+    @property
+    def file_type(self) -> str:
+        return "bgcode" if self.is_bgcode else "gcode"

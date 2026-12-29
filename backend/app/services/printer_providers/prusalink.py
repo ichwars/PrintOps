@@ -1,5 +1,6 @@
 """Bound the modern local PrusaLink API to a pinned printer connection."""
 
+import asyncio
 import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
@@ -8,6 +9,7 @@ from typing import Literal
 
 import httpx
 
+from backend.app.utils.bgcode import BgcodeError, inspect_bgcode
 from backend.app.utils.library_files import MAX_RAW_GCODE_BYTES
 
 from .observation import PrinterActivity, PrinterObservation
@@ -35,8 +37,6 @@ _STATES: dict[str, PrinterActivity] = {
 _CONTROL_STATES = {"pause": {"PRINTING"}, "resume": {"PAUSED"}, "cancel": {"PRINTING", "PAUSED"}}
 PrusaLinkControl = Literal["pause", "resume", "cancel"]
 _STORAGE_PATH = re.compile(r"/[A-Za-z0-9_-]{1,63}")
-_ATTEMPT_NAME = re.compile(r"printops-[a-f0-9]{32}\.gcode")
-_USB_SHORT_NAME = re.compile(r"[A-Za-z0-9_~-]{1,8}\.[Gg][Cc][Oo]")
 PrusaLinkEnd = Literal["completed", "stopped"]
 
 
@@ -80,15 +80,15 @@ def _job_id(value: object) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) and 0 < value <= 2**31 - 1 else None
 
 
-def _usb_file(value: object) -> PrusaLinkUsbFile | None:
+def _usb_file(value: object, target: PrinterTarget) -> PrusaLinkUsbFile | None:
     if not isinstance(value, dict) or value.get("path") not in ("/usb", "/usb/"):
         return None
     long_name, short_name = value.get("display_name"), value.get("name")
     if (
         isinstance(long_name, str)
-        and _ATTEMPT_NAME.fullmatch(long_name)
+        and target.accepts_prusalink_attempt(long_name)
         and isinstance(short_name, str)
-        and _USB_SHORT_NAME.fullmatch(short_name)
+        and target.accepts_prusalink_usb_alias(short_name)
     ):
         return PrusaLinkUsbFile(long_name, short_name)
     return None
@@ -142,7 +142,7 @@ class PrusaLinkClient:
                 actual_id = observed_id
                 actual_state = _label(detail.get("state"))
                 file = detail.get("file")
-                usb_file = _usb_file(file)
+                usb_file = _usb_file(file, self._target)
                 if isinstance(file, dict):
                     filename = _label(file.get("display_name") or file.get("name"), 255)
                 progress = _number(telemetry.get("progress"))
@@ -187,11 +187,21 @@ class PrusaLinkClient:
 
     async def upload(self, storage: str, remote_name: str, content: bytes) -> None:
         """Acknowledge upload only. Start and content verification are separate."""
-        if not _STORAGE_PATH.fullmatch(storage) or not _ATTEMPT_NAME.fullmatch(remote_name):
+        if not _STORAGE_PATH.fullmatch(storage) or not self._target.accepts_prusalink_attempt(remote_name):
             raise ProviderError("invalid_attempt_path")
         if not 0 < len(content) <= MAX_RAW_GCODE_BYTES:
             raise ProviderError("invalid_upload_size")
-        if not any(item.path == storage and item.writable for item in await self.storages()):
+        if self._target.prusalink_bgcode:
+            if storage != "/usb":
+                raise ProviderError("invalid_attempt_path")
+            try:
+                await asyncio.to_thread(inspect_bgcode, content)
+            except BgcodeError as exc:
+                raise ProviderError("unverified_source") from exc
+        if not any(
+            item.path == storage and item.writable and (not self._target.prusalink_bgcode or item.kind == "USB")
+            for item in await self.storages()
+        ):
             raise ProviderError("storage_unavailable")
         async with stream_response(
             self._client,
@@ -209,11 +219,14 @@ class PrusaLinkClient:
 
     async def verify_usb_file(self, remote_name: str, sha256: str, size: int) -> str:
         """Return the verified FAT short name for the uploaded root-level attempt file."""
-        if not _ATTEMPT_NAME.fullmatch(remote_name):
+        if not self._target.accepts_prusalink_attempt(remote_name):
             raise ProviderError("invalid_attempt_path")
         if not 0 < size <= MAX_RAW_GCODE_BYTES:
             raise ProviderError("invalid_upload_size")
-        if not any(item.path == "/usb" and item.kind == "USB" for item in await self.storages()):
+        if not any(
+            item.path == "/usb" and item.kind == "USB" and (not self._target.prusalink_bgcode or item.writable)
+            for item in await self.storages()
+        ):
             raise ProviderError("storage_unavailable")
         metadata = await self._get(f"api/v1/files/usb/{remote_name}")
         short_name = metadata.get("name")
@@ -225,7 +238,7 @@ class PrusaLinkClient:
             or type(metadata.get("size")) is not int
             or metadata["size"] != size
             or not isinstance(short_name, str)
-            or not _USB_SHORT_NAME.fullmatch(short_name)
+            or not self._target.accepts_prusalink_usb_alias(short_name)
             or not isinstance(refs, dict)
             or refs.get("download") != f"/usb/{short_name}"
         ):
@@ -275,12 +288,13 @@ class PrusaLinkClient:
         """Return a terminal state while the exact previously observed job is still available."""
         if (
             _job_id(expected_job_id) is None
-            or not _ATTEMPT_NAME.fullmatch(remote_name)
-            or not _USB_SHORT_NAME.fullmatch(expected_short_name)
+            or not self._target.accepts_prusalink_attempt(remote_name)
+            or not self._target.accepts_prusalink_usb_alias(expected_short_name)
         ):
             raise ProviderError("different_device_job")
         detail = await self._get("api/v1/job", allow_empty=True)
-        if _job_id(detail.get("id")) != expected_job_id or _usb_file(detail.get("file")) != PrusaLinkUsbFile(
+        observed_file = _usb_file(detail.get("file"), self._target)
+        if _job_id(detail.get("id")) != expected_job_id or observed_file != PrusaLinkUsbFile(
             remote_name, expected_short_name
         ):
             return None

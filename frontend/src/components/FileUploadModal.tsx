@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api/client';
 import type { LibraryFileUploadResponse } from '../api/client';
+import { isBgcodeFilename } from '../utils/file';
 import { Button } from './Button';
 import { Checkbox, FileInput } from './ui';
 
@@ -40,9 +41,10 @@ interface FileUploadModalProps {
   /** Pre-seed the modal with files (e.g. from a page-wide drop) on first mount. */
   initialFiles?: File[];
   allowBetaRawGcode?: boolean;
+  allowBetaBgcode?: boolean;
 }
 
-export function FileUploadModal({ folderId, onClose, onUploadComplete, onFileUploaded, autoUpload, validateFile, accept, initialFiles, allowBetaRawGcode = false }: FileUploadModalProps) {
+export function FileUploadModal({ folderId, onClose, onUploadComplete, onFileUploaded, autoUpload, validateFile, accept, initialFiles, allowBetaRawGcode = false, allowBetaBgcode = false }: FileUploadModalProps) {
   const { t } = useTranslation();
   const [files, setFiles] = useState<UploadFile[]>([]);
   const [isDragging, setIsDragging] = useState(false);
@@ -80,6 +82,10 @@ export function FileUploadModal({ folderId, onClose, onUploadComplete, onFileUpl
     setFiles((prev) => prev.map((f) => (f.file === file ? { ...f, ...update } : f)));
   };
 
+  const supportsBetaUpload = (file: File) => allowBetaRawGcode && (
+    file.name.toLowerCase().endsWith('.gcode') || (allowBetaBgcode && isBgcodeFilename(file.name))
+  );
+
   const uploadFiles = async (filesToUpload: UploadFile[]) => {
     setIsUploading(true);
 
@@ -97,7 +103,7 @@ export function FileUploadModal({ folderId, onClose, onUploadComplete, onFileUpl
             error: result.errors.length > 0 ? t('fileManager.zipFilesFailed', '{{count}} files failed', { count: result.errors.length }) : undefined,
           });
         } else {
-          const useBeta = allowBetaRawGcode && betaRawGcode && uf.file.name.toLowerCase().endsWith('.gcode');
+          const useBeta = betaRawGcode && supportsBetaUpload(uf.file);
           const result = useBeta
             ? await api.uploadLibraryFile(uf.file, folderId, generateStlThumbnails, true)
             : await api.uploadLibraryFile(uf.file, folderId, generateStlThumbnails);
@@ -173,8 +179,7 @@ export function FileUploadModal({ folderId, onClose, onUploadComplete, onFileUpl
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const showBetaOption = allowBetaRawGcode
-    && files.some((f) => f.status === 'pending' && f.file.name.toLowerCase().endsWith('.gcode'));
+  const showBetaOption = files.some((f) => f.status === 'pending' && supportsBetaUpload(f.file));
   const hasZipFiles = files.some((f) => f.isZip && f.status === 'pending');
   const hasStlFiles = files.some((f) => f.file.name.toLowerCase().endsWith('.stl') && f.status === 'pending');
   const has3mfFiles = files.some((f) => f.is3mf && f.status === 'pending');

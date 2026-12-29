@@ -78,7 +78,7 @@ def resolve_display_stem(filename: str) -> str:
     """
     name = Path(filename).name  # drop any path components
     lower = name.lower()
-    for suffix in (".gcode.3mf", ".3mf", ".gcode"):
+    for suffix in (".gcode.3mf", ".3mf", ".gcode", ".bgcode"):
         if lower.endswith(suffix):
             return name[: -len(suffix)]
     return Path(name).stem
@@ -1590,7 +1590,7 @@ class ArchiveService:
             raise RawGcodeError("Raw G-code requires a non-Bambu printer identity.")
         directory = safe_join_under(settings.archive_dir, str(printer_id), uuid4().hex, http=False)
         directory.mkdir(parents=True)
-        destination = safe_join_under(directory, "source.gcode", http=False)
+        destination = safe_join_under(directory, f"source.{source.file_type}", http=False)
         archive = PrintArchive(
             printer_id=printer_id,
             filename=source.filename,
@@ -1599,7 +1599,7 @@ class ArchiveService:
             content_hash=source.sha256,
             print_name=resolve_display_stem(source.filename),
             status="archived",
-            extra_data={"raw_gcode": source.metadata},
+            extra_data={source.metadata_key: source.metadata},
             project_id=project_id,
             created_by_id=owner_id,
             source_library_file_id=source.library_file_id,

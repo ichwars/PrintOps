@@ -28,6 +28,11 @@ export default {
     profileUnapproved: "Avvio di stampa bloccato",
     approveProfilePrompt: "Consentire l’avvio e il controllo dei lavori con il profilo salvato «{{name}}»?",
     revokeProfilePrompt: "Bloccare nuovi avvii e comandi con «{{name}}»? I lavori avviati e quelli non risolti continueranno a essere monitorati.",
+    approveBgcodeProfile: "Autorizza .bgcode",
+    revokeBgcodeProfile: "Revoca l’autorizzazione .bgcode",
+    bgcodeReleasePending: "Abilitazione sulle stampanti reali in sospeso",
+    approveBgcodePrompt: "Consentire l’avvio di stampe .bgcode con il profilo salvato «{{name}}»?",
+    revokeBgcodePrompt: "Bloccare i nuovi avvii e la ripresa dei lavori .bgcode con «{{name}}»? Il monitoraggio dei lavori già inviati continuerà.",
   },
   prusalinkPreview: {
     enable: "Attiva la beta di PrusaLink",
@@ -329,6 +334,10 @@ export default {
     installApp: 'Installa app',
     installAppSuccess: 'PrintOps è stato installato',
     installAppIosHint: 'Per installare PrintOps su iPhone o iPad: tocca il pulsante Condividi in Safari e scegli “Aggiungi a Home”.',
+    more: 'Altro',
+    swUpdateReady: 'È disponibile una nuova versione dell’app.',
+    swUpdateReload: 'Ricarica',
+    offlineBanner: 'Nessuna connessione: PrintOps è offline e mostra dati salvati in cache.',
   },
 
   printops: {
@@ -1730,6 +1739,20 @@ export default {
         "loadSuppliersFailed": "Suppliers could not be loaded. The spool can still be saved without changing procurement sources.",
         "offersNotReady": "Procurement sources are not fully loaded yet.",
         "saveOffersFailed": "Procurement sources could not be saved."
+      },
+      "materialDemand": {
+        "title": "Fabbisogno materiale",
+        "originOffer": "Offerta",
+        "originOrder": "Ordine",
+        "position": "Voce",
+        "required": "Fabbisogno",
+        "covered": "Coperto",
+        "shortage": "Carenza",
+        "handoff": "Aggiungi la carenza alla lista della spesa",
+        "handoffSuccess": "La carenza è stata aggiunta alla lista della spesa.",
+        "openShoppingList": "Apri la lista della spesa",
+        "noShortage": "Nessuna carenza trasferibile.",
+        "loadError": "Il fabbisogno materiale non può essere caricato."
       },
       "warehouseReorder": {
         "preparePurchaseOrder": "Crea bozza di ordine",
@@ -3771,6 +3794,10 @@ export default {
 
   // Queue page
   queue: {
+    orderLabel: 'Numero d’ordine',
+    filterOrderLabel: 'Filtra per numero d’ordine',
+    changeOrderLabel: 'Modifica il numero d’ordine',
+    clearOrderLabelHint: 'Lascia vuoto per rimuovere il numero d’ordine.',
     preheatProgress: {
       preheating: 'Preriscaldamento',
       heatSoak: 'Stabilizzazione termica',
@@ -6072,6 +6099,7 @@ export default {
       verifyingButton: 'Verifica in corso...',
       backToLogin: '← Torna alla pagina di accesso',
       orContinueWith: 'oppure accedi con',
+      oidcStandaloneHint: 'Se la pagina di accesso si apre in Safari, completa l’accesso lì, poi torna a PrintOps.',
       signInWith: 'Accedi con {{provider}}',
       enterCode: 'Inserisci il codice di verifica',
       sendCodeFailed: 'Invio del codice di verifica non riuscito',
@@ -7401,6 +7429,17 @@ export default {
 
   // Slice (slicer-API integration via SliceModal)
   slice: {
+    mixedRecipes: {
+      title: "Ricette di miscelazione",
+      hint: "Lo slicing sul server con Bambu Studio usa i profili incorporati. Le percentuali modificate vengono salvate in un nuovo 3MF.",
+      recipe: "Slot miscela {{slot}}",
+      component: "Slot filamento {{slot}} (%)",
+      start: "Percentuale iniziale dello slot {{slot}} (%)",
+      end: "Percentuale finale dello slot {{slot}} (%)",
+      invalidGradient: "Inserisci un valore tra 0 e 100% per ogni estremo.",
+      invalidShares: "Ogni percentuale deve essere maggiore di zero e il totale deve essere 100%.",
+      unreadable: "Impossibile leggere le ricette di miscelazione del progetto.",
+    },
     addSupportInterfaceFilament: 'Aggiungi filamento per l’interfaccia di supporto',
     supportInterfaceFilament: 'Filamento per l’interfaccia di supporto (slot 2)',
     searchPresets: "Cerca profili",
@@ -8323,7 +8362,8 @@ useEmbeddedHint: 'Esegue lo slicing come impostato dal designer (pareti, riempim
       confirmTitle: 'Ripristinare dal backup?',
       confirmMessage: 'Le categorie selezionate verranno ripristinate da questo commit. Le voci mancanti vengono aggiunte, quelle esistenti restano invariate.',
       confirmMessageOverwrite: 'Le categorie selezionate verranno ripristinate da questo commit sovrascrivendo le voci già presenti in locale. Operazione non annullabile.',
-      kprofilesOverwriteCaveat: "I profili K sono l'eccezione: scrivere uno slot sostituisce sempre la calibrazione sulla stampante.",
+      kprofilesOverwriteCaveat: "I profili K sono l'eccezione: scrivere uno slot sostituisce sempre la calibrazione sulla stampante.",
+      cloudProfilesNotRestored: "I profili cloud vengono salvati ma non ripristinati: scriverli in un account Bambu o Orca è un'operazione separata. Dopo un ripristino vanno ricreati nell'account.",
       tally: '{{restored}} ripristinati, {{skipped}} saltati, {{failed}} non riusciti',
       reloadHint: 'Ricarica PrintOps per vedere i dati ripristinati in tutte le sezioni.',
       partialHint: 'Le categorie elencate sopra sono state completate e salvate. Quelle mancanti non sono state eseguite.',

@@ -21,7 +21,11 @@ from backend.app.models.provider_dispatch import DispatchPhase, ProviderDispatch
 from backend.app.models.settings import Settings
 from backend.app.models.user import User
 from backend.app.services.library_dispatch_archive import archive_raw_gcode_dispatch
-from backend.app.services.printer_providers.beta import BETA_SETTING_KEYS, preview_printer_query
+from backend.app.services.printer_providers.beta import (
+    BETA_SETTING_KEYS,
+    preview_printer_query,
+    raw_gcode_format_allowed,
+)
 from backend.app.services.printer_providers.monitor import printer_preview_monitor
 from backend.app.services.printer_providers.moonraker_jobs import JobControl, MoonrakerJobClient
 from backend.app.services.printer_providers.octoprint import OctoPrintClient
@@ -125,7 +129,10 @@ async def _check_current_job(
         raise ProviderError("printer_not_ready")
     if binding["printer_id"] != printer_id or binding["profile_sha256"] != profile.sha256:
         raise ProviderError("profile_changed")
-    if preview.approved_dispatch_profile_sha256 != profile.sha256:
+    file_type = binding.get("file_type", "gcode")
+    if not raw_gcode_format_allowed(preview.provider, file_type):
+        raise ProviderError("unverified_source")
+    if preview.approved_profile_for(file_type) != profile.sha256:
         raise ProviderError("provider_dispatch_unapproved")
     allowed = await material_allowlist(db, owner.id)
     if allowed is not None and binding["material"] not in allowed:
@@ -178,17 +185,22 @@ async def dispatch_staged_raw_job(
     try:
         async with sessions() as db:
             _, preview, binding = await _check_current_job(db, queue_id, printer_id, operator_id)
-            source = await resolve_verified_raw_gcode(db, PrintQueueItem(archive_id=archive_id), attempt.source_sha256)
+            file_type = binding.get("file_type", "gcode")
+            source = await resolve_verified_raw_gcode(
+                db, PrintQueueItem(archive_id=archive_id), attempt.source_sha256, allow_bgcode=file_type == "bgcode"
+            )
+            if source.file_type != file_type or not attempt.remote_path.endswith(f".{file_type}"):
+                raise ProviderError("unverified_source")
             profile = parse_stored_profile(preview.raw_gcode_profile, printer_id=printer_id)
             if profile is None:
                 # The stored profile changed between the two reads of this dispatch.
                 raise ProviderError("profile_changed")
             if (
-                missing_compatibility_fields(source.metadata, profile, binding["material"])
+                missing_compatibility_fields(source.compatibility_metadata, profile, binding["material"])
                 != binding["confirmed_metadata_fields"]
             ):
                 raise ProviderError("unverified_source")
-            target = PrinterTarget(preview.url, preview.address)
+            target = PrinterTarget(preview.url, preview.address, prusalink_bgcode=file_type == "bgcode")
             key = _provider_key(preview)
             provider = preview.provider
             encrypted_key = preview.encrypted_key
@@ -200,12 +212,15 @@ async def dispatch_staged_raw_job(
         if octoprint is not None:
             await octoprint.identify()
         async with printer_preview_monitor.activation_lock, sessions() as db:
-            _, current, _ = await _check_current_job(db, queue_id, printer_id, operator_id, lock_switch=True)
-            if (current.provider, PrinterTarget(current.url, current.address), current.encrypted_key) != (
+            _, current, current_binding = await _check_current_job(
+                db, queue_id, printer_id, operator_id, lock_switch=True
+            )
+            if (current.provider, current.url, current.address, current.encrypted_key) != (
                 provider,
-                target,
+                target.url,
+                target.address,
                 encrypted_key,
-            ):
+            ) or current_binding.get("file_type", "gcode") != file_type:
                 raise ProviderError("profile_changed")
             revoked = await db.scalar(
                 select(ProviderDispatchAttempt.approval_revoked).where(ProviderDispatchAttempt.id == attempt.id)
@@ -229,12 +244,15 @@ async def dispatch_staged_raw_job(
         async def open_window(remote_file_alias: str | None = None) -> bool:
             nonlocal sent
             async with printer_preview_monitor.activation_lock, sessions() as db:
-                _, current, _ = await _check_current_job(db, queue_id, printer_id, operator_id, lock_switch=True)
-                if (current.provider, PrinterTarget(current.url, current.address), current.encrypted_key) != (
+                _, current, current_binding = await _check_current_job(
+                    db, queue_id, printer_id, operator_id, lock_switch=True
+                )
+                if (current.provider, current.url, current.address, current.encrypted_key) != (
                     provider,
-                    target,
+                    target.url,
+                    target.address,
                     encrypted_key,
-                ):
+                ) or current_binding.get("file_type", "gcode") != file_type:
                     raise ProviderError("profile_changed")
                 sent = await open_start_window(db, attempt.id, remote_file_alias=remote_file_alias)
                 return sent
@@ -306,9 +324,14 @@ async def control_active_raw_job(
         preview = await db.scalar(select(PrinterPreview).where(PrinterPreview.printer_id == printer_id))
         if attempt is None or preview is None or not _matches_preview_device(preview, attempt):
             raise ProviderError("different_device_job")
-        if action == "resume" and preview.approved_dispatch_profile_sha256 != attempt.profile_sha256:
+        if action == "resume" and (
+            preview.approved_profile_for(attempt.file_type) != attempt.profile_sha256
+            or not raw_gcode_format_allowed(preview.provider, attempt.file_type)
+        ):
             raise ProviderError("different_device_job")
-        target = PrinterTarget(preview.url, preview.address)
+        target = PrinterTarget(
+            preview.url, preview.address, prusalink_bgcode=attempt.provider == "prusalink" and attempt.is_bgcode
+        )
         key = _provider_key(preview)
 
     async def authorize() -> None:
@@ -335,7 +358,10 @@ async def control_active_raw_job(
             )
             if current is None or not _matches_preview_device(current, attempt):
                 raise ProviderError("different_device_job")
-            if action == "resume" and current.approved_dispatch_profile_sha256 != attempt.profile_sha256:
+            if action == "resume" and (
+                current.approved_profile_for(attempt.file_type) != attempt.profile_sha256
+                or not raw_gcode_format_allowed(current.provider, attempt.file_type)
+            ):
                 raise ProviderError("different_device_job")
 
     if attempt.provider == "prusalink":

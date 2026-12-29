@@ -21,3 +21,11 @@ class PrinterPreview(Base):
     encrypted_key: Mapped[str | None] = mapped_column(Text)
     raw_gcode_profile: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
     approved_dispatch_profile_sha256: Mapped[str | None] = mapped_column(String(64))
+    approved_bgcode_profile_sha256: Mapped[str | None] = mapped_column(String(64))
+
+    def approved_profile_for(self, file_type: str) -> str | None:
+        if file_type == "bgcode" and self.provider == "prusalink":
+            return self.approved_bgcode_profile_sha256
+        if file_type == "gcode":
+            return self.approved_dispatch_profile_sha256
+        return None

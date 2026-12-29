@@ -205,6 +205,68 @@ it('lets an admin grant and revoke only the saved profile version', async () => 
   ]);
 });
 
+const binaryApprovalPrinter: PreviewPrinter = {
+  ...scopedCameraPrinter,
+  provider: 'prusalink',
+  url: 'http://printer.local',
+  raw_gcode_profile: { name: 'Saved profile', printer_model: 'Test', nozzle_mm: 0.4, sha256: 'a'.repeat(64) },
+  can_dispatch_raw_gcode: true,
+  bgcode_approval_available: true,
+  bgcode_profile_approved: false,
+};
+
+it('grants and revokes only the binary approval in the existing PrusaLink editor', async () => {
+  const submitted: unknown[] = [];
+  server.use(http.put('/api/v1/printer-previews/52/gcode-profile/approval', async ({ request }) => {
+    expect(new URL(request.url).searchParams.get('file_type')).toBe('bgcode');
+    const payload = await request.json();
+    submitted.push(payload);
+    return HttpResponse.json(payload);
+  }));
+  render(renderCard(binaryApprovalPrinter));
+  openEditor();
+
+  for (const action of ['Approve .bgcode', 'Revoke .bgcode approval']) {
+    fireEvent.click(await screen.findByRole('button', { name: action, exact: true }));
+    const dialog = screen.getByRole('dialog', { name: action });
+    expect(within(dialog).getByText(/Saved profile/)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: action, exact: true }));
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(screen.getByRole('button', { name: 'Revoke profile approval', exact: true })).toBeVisible();
+  }
+  expect(screen.getByRole('button', { name: 'Approve .bgcode', exact: true })).toBeEnabled();
+  expect(submitted).toEqual([
+    { profile_sha256: 'a'.repeat(64), approved: true },
+    { profile_sha256: 'a'.repeat(64), approved: false },
+  ]);
+});
+
+it('blocks binary approval when the device release is unavailable', () => {
+  render(renderCard({ ...binaryApprovalPrinter, bgcode_approval_available: false }));
+  openEditor();
+  expect(screen.getByText(/Device release pending/)).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Approve .bgcode', exact: true })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Revoke profile approval', exact: true })).toBeEnabled();
+});
+
+it('can revoke a saved binary approval even while the device release is unavailable', async () => {
+  server.use(http.put('/api/v1/printer-previews/52/gcode-profile/approval', async ({ request }) => {
+    expect(new URL(request.url).searchParams.get('file_type')).toBe('bgcode');
+    const payload = await request.json();
+    expect(payload).toEqual({ profile_sha256: 'a'.repeat(64), approved: false });
+    return HttpResponse.json(payload);
+  }));
+  render(renderCard({ ...binaryApprovalPrinter, bgcode_approval_available: false, bgcode_profile_approved: true }));
+  openEditor();
+  const action = 'Revoke .bgcode approval';
+  fireEvent.click(screen.getByRole('button', { name: action, exact: true }));
+  const dialog = screen.getByRole('dialog', { name: action });
+  fireEvent.click(within(dialog).getByRole('button', { name: action, exact: true }));
+  await waitFor(() => expect(dialog).not.toBeInTheDocument());
+  expect(screen.getByRole('button', { name: 'Approve .bgcode', exact: true })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Revoke profile approval', exact: true })).toBeEnabled();
+});
+
 it('requests the scoped camera image on demand and releases it on close', async () => {
   const create = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:preview-snapshot');
   const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});

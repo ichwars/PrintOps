@@ -17,11 +17,13 @@ from backend.app.models.archive import PrintArchive
 from backend.app.models.library import LibraryFile
 from backend.app.models.print_queue import PrintQueueItem
 from backend.app.models.printer import Printer
+from backend.app.utils.bgcode import BgcodeError, inspect_bgcode
 from backend.app.utils.library_files import MAX_RAW_GCODE_BYTES, RawGcodeError, inspect_raw_gcode
 from backend.app.utils.safe_path import PathTraversalError, safe_join_under
 from backend.app.utils.threemf_tools import default_plate_number
 
 logger = logging.getLogger(__name__)
+RAW_GCODE_METADATA_KEYS = {"gcode": "raw_gcode", "bgcode": "bgcode"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,9 +34,21 @@ class VerifiedRawGcode:
     metadata: dict
     library_file_id: int | None
     archive_id: int | None = None
+    file_type: str = "gcode"
+
+    @property
+    def metadata_key(self) -> str:
+        return RAW_GCODE_METADATA_KEYS[self.file_type]
+
+    @property
+    def compatibility_metadata(self) -> dict:
+        if self.file_type == "bgcode":
+            # The container check supplies no machine/profile compatibility evidence.
+            return {"declared": {}, "conflicting_fields": [], "observed_tools": []}
+        return self.metadata
 
 
-def _read_verified_gcode(path: Path, expected_sha256: str) -> tuple[bytes, dict]:
+def _read_verified_gcode(path: Path, expected_sha256: str, file_type: str) -> tuple[bytes, dict]:
     try:
         with path.open("rb") as handle:
             content = handle.read(MAX_RAW_GCODE_BYTES + 1)
@@ -42,10 +56,17 @@ def _read_verified_gcode(path: Path, expected_sha256: str) -> tuple[bytes, dict]
         raise RawGcodeError("The raw G-code source is unavailable.") from None
     if len(content) > MAX_RAW_GCODE_BYTES or hashlib.sha256(content).hexdigest() != expected_sha256:
         raise RawGcodeError("The raw G-code source has changed since it was selected.")
+    if file_type == "bgcode":
+        try:
+            return content, inspect_bgcode(content)
+        except BgcodeError as exc:
+            raise RawGcodeError(str(exc)) from exc
     return content, inspect_raw_gcode(content)
 
 
-async def resolve_verified_raw_gcode(db: AsyncSession, item: PrintQueueItem, expected_sha256: str) -> VerifiedRawGcode:
+async def resolve_verified_raw_gcode(
+    db: AsyncSession, item: PrintQueueItem, expected_sha256: str, *, allow_bgcode: bool = False
+) -> VerifiedRawGcode:
     """Reopen only a managed raw source and validate exactly the bytes to be archived or sent."""
     archive_id = item.archive_id
     library_file_id = item.library_file_id
@@ -53,33 +74,36 @@ async def resolve_verified_raw_gcode(db: AsyncSession, item: PrintQueueItem, exp
         row = await db.scalar(
             select(PrintArchive).where(PrintArchive.id == archive_id, PrintArchive.deleted_at.is_(None))
         )
-        if row is None or row.content_hash != expected_sha256 or "raw_gcode" not in (row.extra_data or {}):
+        if row is None or row.content_hash != expected_sha256:
             raise RawGcodeError("The raw G-code archive is unavailable or has a different hash.")
+        file_type = Path(row.filename).suffix.lower().removeprefix(".")
+        stored_metadata = row.extra_data
         library_file_id = row.source_library_file_id
         archive_root = settings.archive_dir.resolve()
     else:
         if library_file_id is None:
             raise RawGcodeError("A managed raw G-code source is required.")
         row = await db.scalar(LibraryFile.active().where(LibraryFile.id == library_file_id))
-        if (
-            row is None
-            or row.is_external
-            or row.file_type != "gcode"
-            or row.file_hash != expected_sha256
-            or "raw_gcode" not in (row.file_metadata or {})
-        ):
+        if row is None or row.is_external or row.file_hash != expected_sha256:
             raise RawGcodeError("The managed raw G-code source is unavailable or has a different hash.")
+        file_type = row.file_type
+        stored_metadata = row.file_metadata
         archive_root = safe_join_under(settings.archive_dir, "library", "files", http=False)
-    if not row.filename.lower().endswith(".gcode") or Path(row.file_path).is_absolute():
-        raise RawGcodeError("The raw G-code source does not have a managed .gcode path.")
+    if file_type != "gcode" and not (allow_bgcode and file_type == "bgcode"):
+        raise RawGcodeError("The selected G-code source format is unavailable.")
+    if RAW_GCODE_METADATA_KEYS[file_type] not in (stored_metadata or {}):
+        raise RawGcodeError("The G-code source lacks its verified format metadata.")
+    suffix = f".{file_type}"
+    if not row.filename.lower().endswith(suffix) or Path(row.file_path).is_absolute():
+        raise RawGcodeError("The raw G-code source does not have a managed path for its format.")
     try:
         path = safe_join_under(settings.base_dir, row.file_path, http=False)
     except PathTraversalError:
         raise RawGcodeError("The raw G-code source is outside managed storage.") from None
-    if path.suffix.lower() != ".gcode" or not path.is_relative_to(archive_root):
+    if path.suffix.lower() != suffix or not path.is_relative_to(archive_root):
         raise RawGcodeError("The raw G-code source is outside managed storage.")
-    content, metadata = await asyncio.to_thread(_read_verified_gcode, path, expected_sha256)
-    return VerifiedRawGcode(row.filename, content, expected_sha256, metadata, library_file_id, archive_id)
+    content, metadata = await asyncio.to_thread(_read_verified_gcode, path, expected_sha256, file_type)
+    return VerifiedRawGcode(row.filename, content, expected_sha256, metadata, library_file_id, archive_id, file_type)
 
 
 async def resolve_queue_source_path(db: AsyncSession, item: PrintQueueItem) -> Path | None:

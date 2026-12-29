@@ -6,6 +6,8 @@ from sqlalchemy import delete, exists, inspect, select, text, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 from sqlalchemy.sql.schema import MetaData
 
+from backend.app.core.db_dialect import quote_ident
+
 # Only relationships whose deletion behavior matches the application. The queue's
 # direct library-file source is released by the service so runs and batches survive.
 _REFERENCES = {
@@ -57,22 +59,20 @@ async def rebuild_legacy_archive_fts(conn: AsyncConnection) -> None:
 
 
 async def _create_sqlite_delete_triggers(conn: AsyncConnection, rules, suffix: str) -> None:
-    quote = conn.dialect.identifier_preparer.quote_identifier
     statements_by_parent = defaultdict(list)
     for child, parent, action in rules:
-        table = quote(child.table.name)
-        name = quote(child.name)
-        # The identifiers are dialect-quoted ORM metadata.
+        table = quote_ident(conn, child.table.name)
+        name = quote_ident(conn, child.name)
         if action == "CASCADE":
             delete_statement = f"DELETE FROM {table}"  # nosec B608
         else:
             delete_statement = f"UPDATE {table} SET {name} = NULL"  # nosec B608
         statements_by_parent[parent.table.name].append(f"{delete_statement} WHERE {name} = OLD.id;")
     for parent, statements in statements_by_parent.items():
-        name = quote(f"printops_delete_{parent}_{suffix}")
+        trigger = quote_ident(conn, f"printops_delete_{parent}_{suffix}")
         body = "\n".join(statements)
         await conn.exec_driver_sql(
-            f"CREATE TRIGGER IF NOT EXISTS {name} AFTER DELETE ON {quote(parent)} BEGIN {body} END"
+            f"CREATE TRIGGER IF NOT EXISTS {trigger} AFTER DELETE ON {quote_ident(conn, parent)} BEGIN {body} END"
         )
 
 
@@ -126,7 +126,6 @@ def _fk_map(sync):
 
 async def _postgres_rules(conn: AsyncConnection, rules) -> None:
     foreign_keys = await conn.run_sync(_fk_map)
-    quote = conn.dialect.identifier_preparer.quote_identifier
     for child, parent, action in rules:
         if action != "SET NULL":
             continue
@@ -134,7 +133,7 @@ async def _postgres_rules(conn: AsyncConnection, rules) -> None:
         if any(fk["constrained_columns"] == [child.name] for fk in foreign_keys.get((None, table), ())):
             continue
         # A second upgrade process may have added this constraint while we waited.
-        await conn.exec_driver_sql(f"LOCK TABLE {quote(table)} IN SHARE ROW EXCLUSIVE MODE")
+        await conn.exec_driver_sql(f"LOCK TABLE {quote_ident(conn, table)} IN SHARE ROW EXCLUSIVE MODE")
         existing = await conn.run_sync(lambda sync, name=table: inspect(sync).get_foreign_keys(name))
         if any(fk["constrained_columns"] == [child.name] for fk in existing):
             continue
@@ -143,8 +142,8 @@ async def _postgres_rules(conn: AsyncConnection, rules) -> None:
         values[child.key] = None
         await conn.execute(update(child.table).where(missing).values(values))
         await conn.exec_driver_sql(
-            f"ALTER TABLE {quote(table)} ADD FOREIGN KEY ({quote(child.name)}) "
-            f"REFERENCES {quote(parent.table.name)} (id) ON DELETE SET NULL"
+            f"ALTER TABLE {quote_ident(conn, table)} ADD FOREIGN KEY ({quote_ident(conn, child.name)}) "
+            f"REFERENCES {quote_ident(conn, parent.table.name)} (id) ON DELETE SET NULL"
         )
 
 
@@ -169,7 +168,7 @@ async def _postgres_protect_booked_runs(conn: AsyncConnection) -> None:
     if existing is not None and existing["options"].get("ondelete") == "RESTRICT":
         return
     if existing is not None and existing["name"] is not None:
-        name = conn.dialect.identifier_preparer.quote_identifier(existing["name"])
+        name = quote_ident(conn, existing["name"])
         await conn.exec_driver_sql(f"ALTER TABLE project_production_receipts DROP CONSTRAINT {name}")
     await conn.exec_driver_sql("""
         ALTER TABLE project_production_receipts

@@ -28,6 +28,11 @@ export default {
     profileUnapproved: "印刷開始を禁止",
     approveProfilePrompt: "保存済みプロファイル「{{name}}」で印刷開始とジョブ操作を許可しますか？",
     revokeProfilePrompt: "「{{name}}」で新しい印刷開始と操作を禁止しますか？開始済みや未解決のジョブの状態確認は続行します。",
+    approveBgcodeProfile: ".bgcode を許可",
+    revokeBgcodeProfile: ".bgcode の許可を取り消す",
+    bgcodeReleasePending: "実機での利用は承認待ち",
+    approveBgcodePrompt: "保存済みのプロファイル「{{name}}」で .bgcode の印刷開始を許可しますか？",
+    revokeBgcodePrompt: "「{{name}}」で .bgcode の新規開始と再開を禁止しますか？送信済みのジョブの照合は継続されます。",
   },
   prusalinkPreview: {
     enable: "PrusaLink ベータを有効にする",
@@ -329,6 +334,10 @@ export default {
     installApp: 'アプリをインストール',
     installAppSuccess: 'PrintOpsをインストールしました',
     installAppIosHint: 'iPhoneまたはiPadにPrintOpsをインストールするには：Safariの共有ボタンをタップし、「ホーム画面に追加」を選択してください。',
+    more: 'その他',
+    swUpdateReady: '新しいバージョンのアプリが利用可能です。',
+    swUpdateReload: '再読み込み',
+    offlineBanner: '接続がありません。PrintOps はオフラインでキャッシュされたデータを表示しています。',
   },
 
   printops: {
@@ -1730,6 +1739,20 @@ export default {
         "loadSuppliersFailed": "Suppliers could not be loaded. The spool can still be saved without changing procurement sources.",
         "offersNotReady": "Procurement sources are not fully loaded yet.",
         "saveOffersFailed": "Procurement sources could not be saved."
+      },
+      "materialDemand": {
+        "title": "資材需要",
+        "originOffer": "見積",
+        "originOrder": "注文",
+        "position": "明細",
+        "required": "需要",
+        "covered": "充足",
+        "shortage": "不足",
+        "handoff": "不足分を買い物リストに追加",
+        "handoffSuccess": "不足分を買い物リストに追加しました。",
+        "openShoppingList": "買い物リストを開く",
+        "noShortage": "引き継げる不足はありません。",
+        "loadError": "資材需要を読み込めませんでした。"
       },
       "warehouseReorder": {
         "preparePurchaseOrder": "発注書の下書きを作成",
@@ -3770,6 +3793,10 @@ export default {
 
   // Queue page
   queue: {
+    orderLabel: '注文番号',
+    filterOrderLabel: '注文番号で絞り込む',
+    changeOrderLabel: '注文番号を変更',
+    clearOrderLabelHint: '注文番号を削除するには空欄にしてください。',
     preheatProgress: {
       preheating: '予熱中',
       heatSoak: 'ヒートソーク',
@@ -6084,6 +6111,7 @@ export default {
       verifyingButton: '確認中...',
       backToLogin: '← ログイン画面に戻る',
       orContinueWith: 'または以下でログイン',
+      oidcStandaloneHint: 'サインインページが Safari で開いた場合は、そこでサインインを完了してから PrintOps に戻ってください。',
       signInWith: '{{provider}}でログイン',
       enterCode: '確認コードを入力してください',
       sendCodeFailed: '確認コードの送信に失敗しました',
@@ -7413,6 +7441,17 @@ export default {
 
   // Slice (slicer-API integration via SliceModal)
   slice: {
+    mixedRecipes: {
+      title: "混合レシピ",
+      hint: "Bambu Studio でのサーバー側スライスでは、埋め込みプロファイルを使用します。変更した混合比率は新しい 3MF に保存されます。",
+      recipe: "混合スロット {{slot}}",
+      component: "フィラメントスロット {{slot}} (%)",
+      start: "スロット {{slot}} の開始比率 (%)",
+      end: "スロット {{slot}} の終了比率 (%)",
+      invalidGradient: "開始と終了には 0～100% の値を入力してください。",
+      invalidShares: "各比率は 0 より大きく、合計は 100% である必要があります。",
+      unreadable: "プロジェクトの混合レシピを読み取れませんでした。",
+    },
     addSupportInterfaceFilament: 'サポート接触面用のフィラメントを追加',
     supportInterfaceFilament: 'サポート接触面用フィラメント（スロット2）',
     searchPresets: "プロファイルを検索",
@@ -8335,7 +8374,8 @@ useEmbedded: 'ファイル内蔵設定を使用',
       confirmTitle: 'バックアップから復元しますか?',
       confirmMessage: '選択したカテゴリをこのコミットから復元します。不足しているエントリが追加され、既存のエントリはそのまま残ります。',
       confirmMessageOverwrite: '選択したカテゴリをこのコミットから復元し、ローカルに既存のエントリを上書きします。この操作は取り消せません。',
-      kprofilesOverwriteCaveat: 'Kプロファイルは例外です。スロットへの書き込みは、プリンター上のキャリブレーションを常に置き換えます。',
+      kprofilesOverwriteCaveat: 'Kプロファイルは例外です。スロットへの書き込みは、プリンター上のキャリブレーションを常に置き換えます。',
+      cloudProfilesNotRestored: 'クラウドプロファイルはバックアップされますが復元されません。Bambu または Orca のアカウントへの書き込みは別の操作です。復元後はアカウント側で作り直してください。',
       tally: '復元 {{restored}} 件、スキップ {{skipped}} 件、失敗 {{failed}} 件',
       reloadHint: '復元したデータを全体に反映するには PrintOps を再読み込みしてください。',
       partialHint: '上に表示されたカテゴリーは完了し、保存されています。表示されていないカテゴリーは実行されていません。',

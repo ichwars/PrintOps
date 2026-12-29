@@ -54,7 +54,8 @@ async def test_full_backup_roundtrips_wal_and_custom_archive_off_event_loop(tmp_
     loop_thread = threading.get_ident()
     writer_threads = set()
     extractor_threads = set()
-    original_extract = zipfile.ZipFile.extractall
+    original_extract = zipfile.ZipFile.extract
+    original_extractall = zipfile.ZipFile.extractall
     original_write = zipfile.ZipFile.write
 
     def record_writer(zip_file, *args, **kwargs):
@@ -65,8 +66,13 @@ async def test_full_backup_roundtrips_wal_and_custom_archive_off_event_loop(tmp_
         extractor_threads.add(threading.get_ident())
         return original_extract(zip_file, *args, **kwargs)
 
+    def record_extractall(zip_file, *args, **kwargs):
+        extractor_threads.add(threading.get_ident())
+        return original_extractall(zip_file, *args, **kwargs)
+
     monkeypatch.setattr(zipfile.ZipFile, "write", record_writer)
-    monkeypatch.setattr(zipfile.ZipFile, "extractall", record_extract)
+    monkeypatch.setattr(zipfile.ZipFile, "extract", record_extract)
+    monkeypatch.setattr(zipfile.ZipFile, "extractall", record_extractall)
     monkeypatch.setattr(database, "reinitialize_database", AsyncMock())
     monkeypatch.setattr(database, "init_db", AsyncMock())
     monkeypatch.setattr(auth_sessions, "handle_restored_sessions", AsyncMock())
@@ -78,8 +84,10 @@ async def test_full_backup_roundtrips_wal_and_custom_archive_off_event_loop(tmp_
             writer.execute("INSERT INTO settings (key, value) VALUES ('moonraker_beta_enabled', 'true')")
             writer.execute("INSERT INTO settings (key, value) VALUES ('prusalink_beta_enabled', 'true')")
             writer.execute("INSERT INTO settings (key, value) VALUES ('octoprint_beta_enabled', 'true')")
-            writer.execute("CREATE TABLE printer_previews (approved_dispatch_profile_sha256 TEXT)")
-            writer.execute("INSERT INTO printer_previews VALUES ('prior-approval')")
+            writer.execute(
+                "CREATE TABLE printer_previews (approved_dispatch_profile_sha256 TEXT, approved_bgcode_profile_sha256 TEXT)"
+            )
+            writer.execute("INSERT INTO printer_previews VALUES ('prior-approval', 'prior-binary-approval')")
             writer.execute("CREATE TABLE provider_dispatch_attempts (phase TEXT, approval_revoked BOOLEAN)")
             writer.executemany(
                 "INSERT INTO provider_dispatch_attempts VALUES (?, TRUE)",
@@ -110,9 +118,9 @@ async def test_full_backup_roundtrips_wal_and_custom_archive_off_event_loop(tmp_
             assert restored_db.execute(
                 "SELECT phase, approval_revoked FROM provider_dispatch_attempts ORDER BY phase"
             ).fetchall() == [("printing", 1), ("unknown", 1), ("uploaded", 1)]
-            assert restored_db.execute("SELECT approved_dispatch_profile_sha256 FROM printer_previews").fetchone() == (
-                None,
-            )
+            assert restored_db.execute(
+                "SELECT approved_dispatch_profile_sha256, approved_bgcode_profile_sha256 FROM printer_previews"
+            ).fetchone() == (None, None)
             assert (
                 restored_db.execute(
                     "SELECT value FROM settings WHERE key IN ('moonraker_beta_enabled', 'prusalink_beta_enabled', 'octoprint_beta_enabled')"
@@ -522,6 +530,7 @@ async def test_restore_keeps_sent_provider_attempts_observable_and_resolvable(tm
                         address=address,
                         raw_gcode_profile=profile.model_dump(mode="json"),
                         approved_dispatch_profile_sha256=profile.sha256,
+                        approved_bgcode_profile_sha256=profile.sha256,
                     )
                 )
                 item = PrintQueueItem(
@@ -567,6 +576,7 @@ async def test_restore_keeps_sent_provider_attempts_observable_and_resolvable(tm
         async with sessions() as db:
             preview = await db.scalar(select(PrinterPreview).where(PrinterPreview.printer_id == sent_printer_id))
             assert preview.approved_dispatch_profile_sha256 is None
+            assert preview.approved_bgcode_profile_sha256 is None
             sent = await db.get(ProviderDispatchAttempt, sent_id)
             unsent = await db.get(ProviderDispatchAttempt, unsent_id)
             assert sent.approval_revoked is True and unsent.approval_revoked is True

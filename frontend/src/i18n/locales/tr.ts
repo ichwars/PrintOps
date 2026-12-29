@@ -28,6 +28,11 @@ export default {
     profileUnapproved: "Baskı başlatma engellendi",
     approveProfilePrompt: "Kayıtlı “{{name}}” profiliyle baskı başlatmaya ve işleri yönetmeye izin verilsin mi?",
     revokeProfilePrompt: "“{{name}}” ile yeni baskı başlatma ve kontrol komutları engellensin mi? Başlatılan ve durumu belirsiz işler izlenmeye devam eder.",
+    approveBgcodeProfile: ".bgcode onayı ver",
+    revokeBgcodeProfile: ".bgcode onayını geri al",
+    bgcodeReleasePending: "Gerçek yazıcılar için kullanım onayı bekleniyor",
+    approveBgcodePrompt: "Kayıtlı “{{name}}” profiliyle .bgcode baskılarının başlatılmasına izin verilsin mi?",
+    revokeBgcodePrompt: "“{{name}}” ile yeni .bgcode işleri başlatmak ve duraklatılmış işleri sürdürmek engellensin mi? Gönderilmiş işler izlenmeye devam eder.",
   },
   prusalinkPreview: {
     enable: "PrusaLink beta sürümünü etkinleştir",
@@ -329,6 +334,10 @@ export default {
     installApp: 'Uygulamayı yükle',
     installAppSuccess: 'PrintOps yüklendi',
     installAppIosHint: 'PrintOps’u iPhone veya iPad’inize yüklemek için: Safari’deki Paylaş düğmesine dokunun ve “Ana Ekrana Ekle”yi seçin.',
+    more: 'Daha fazla',
+    swUpdateReady: 'Yeni bir uygulama sürümü hazır.',
+    swUpdateReload: 'Yeniden yükle',
+    offlineBanner: 'Bağlantı yok — PrintOps çevrimdışı ve önbelleğe alınmış verileri gösteriyor.',
   },
 
   printops: {
@@ -1729,6 +1738,20 @@ export default {
         "loadSuppliersFailed": "Suppliers could not be loaded. The spool can still be saved without changing procurement sources.",
         "offersNotReady": "Procurement sources are not fully loaded yet.",
         "saveOffersFailed": "Procurement sources could not be saved."
+      },
+      "materialDemand": {
+        "title": "Malzeme ihtiyacı",
+        "originOffer": "Teklif",
+        "originOrder": "Sipariş",
+        "position": "Kalem",
+        "required": "İhtiyaç",
+        "covered": "Karşılanan",
+        "shortage": "Eksik",
+        "handoff": "Eksiği alışveriş listesine ekle",
+        "handoffSuccess": "Eksik alışveriş listesine eklendi.",
+        "openShoppingList": "Alışveriş listesini aç",
+        "noShortage": "Aktarılabilir bir eksik yok.",
+        "loadError": "Malzeme ihtiyacı yüklenemedi."
       },
       "warehouseReorder": {
         "preparePurchaseOrder": "Satın alma siparişi taslağı oluştur",
@@ -3770,6 +3793,10 @@ export default {
   },
 
   queue: {
+    orderLabel: 'Sipariş numarası',
+    filterOrderLabel: 'Sipariş numarasına göre filtrele',
+    changeOrderLabel: 'Sipariş numarasını değiştir',
+    clearOrderLabelHint: 'Sipariş numarasını kaldırmak için boş bırakın.',
     preheatProgress: {
       preheating: 'Ön ısıtılıyor',
       heatSoak: 'Isı dengeleme',
@@ -6101,6 +6128,7 @@ export default {
       verifyingButton: 'Doğrulanıyor...',
       backToLogin: '← Girişe dön',
       orContinueWith: 'veya şununla devam edin',
+      oidcStandaloneHint: 'Oturum açma sayfası Safari’de açılırsa orada oturum açmayı tamamlayın, ardından PrintOps’a geri dönün.',
       signInWith: '{{provider}} ile giriş yap',
       enterCode: 'Lütfen doğrulama kodunu girin',
       sendCodeFailed: 'Doğrulama kodu gönderilemedi',
@@ -7402,6 +7430,17 @@ export default {
 
   // Dilimle (SliceModal ile slicer-API entegrasyonu)
   slice: {
+    mixedRecipes: {
+      title: "Karışım tarifleri",
+      hint: "Bambu Studio ile sunucuda dilimleme, gömülü profilleri kullanır. Düzenlenen oranlar yeni bir 3MF dosyasına kaydedilir.",
+      recipe: "Karışım yuvası {{slot}}",
+      component: "Filament yuvası {{slot}} (%)",
+      start: "{{slot}} yuvasının başlangıç oranı (%)",
+      end: "{{slot}} yuvasının bitiş oranı (%)",
+      invalidGradient: "Her uç için %0 ile %100 arasında bir değer girin.",
+      invalidShares: "Her oran sıfırdan büyük olmalı ve toplam %100 olmalıdır.",
+      unreadable: "Bu projenin karışım tarifleri okunamadı.",
+    },
     addSupportInterfaceFilament: 'Destek arayüzü için filament ekle',
     supportInterfaceFilament: 'Destek arayüzü filamenti (yuva 2)',
     searchPresets: "Profilleri ara",
@@ -8312,7 +8351,8 @@ useEmbeddedHint: 'Yukarıdaki profiller yerine tasarımcının ayarlarıyla (duv
       confirmTitle: 'Yedekten geri yüklensin mi?',
       confirmMessage: 'Seçilen kategoriler bu commit\'ten geri yüklenecek. Eksik kayıtlar eklenir, mevcut kayıtlar olduğu gibi kalır.',
       confirmMessageOverwrite: 'Seçilen kategoriler bu commit\'ten geri yüklenecek ve yerelde bulunan kayıtların üzerine yazılacak. Bu işlem geri alınamaz.',
-      kprofilesOverwriteCaveat: 'K profilleri istisnadır: bir yuvaya yazmak yazıcıdaki kalibrasyonu her zaman değiştirir.',
+      kprofilesOverwriteCaveat: 'K profilleri istisnadır: bir yuvaya yazmak yazıcıdaki kalibrasyonu her zaman değiştirir.',
+      cloudProfilesNotRestored: 'Bulut profilleri yedeklenir ancak geri yüklenmez: bunları bir Bambu veya Orca hesabına yazmak ayrı bir işlemdir. Geri yüklemeden sonra hesapta yeniden oluşturulmaları gerekir.',
       tally: '{{restored}} geri yüklendi, {{skipped}} atlandı, {{failed}} başarısız',
       reloadHint: 'Geri yüklenen verilerin her yerde görünmesi için PrintOps\'yi yeniden yükleyin.',
       partialHint: 'Yukarıda listelenen kategoriler tamamlandı ve kaydedildi. Eksik olanlar hiç çalıştırılmadı.',

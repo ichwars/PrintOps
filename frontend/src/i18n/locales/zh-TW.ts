@@ -28,6 +28,11 @@ export default {
     profileUnapproved: "禁止啟動列印",
     approveProfilePrompt: "允許使用已儲存的設定檔「{{name}}」啟動列印並控制工作嗎？",
     revokeProfilePrompt: "禁止使用「{{name}}」啟動新列印或傳送控制指令嗎？已啟動和待確認的工作仍會繼續核對。",
+    approveBgcodeProfile: "核准 .bgcode",
+    revokeBgcodeProfile: "撤銷 .bgcode 核准",
+    bgcodeReleasePending: "尚未核准用於實體印表機",
+    approveBgcodePrompt: "允許使用已儲存的設定檔「{{name}}」開始 .bgcode 列印嗎？",
+    revokeBgcodePrompt: "禁止使用「{{name}}」開始新的 .bgcode 列印或繼續暫停的工作嗎？已傳送的工作仍會繼續核對。",
   },
   prusalinkPreview: {
     enable: "啟用 PrusaLink 測試版",
@@ -329,6 +334,10 @@ export default {
     installApp: '安裝應用程式',
     installAppSuccess: 'PrintOps 已安裝',
     installAppIosHint: '若要在 iPhone 或 iPad 上安裝 PrintOps：請點一下 Safari 中的分享按鈕，然後選擇「加入主畫面」。',
+    more: '更多',
+    swUpdateReady: '新版本應用程式已就緒。',
+    swUpdateReload: '重新載入',
+    offlineBanner: '沒有網路連線 — PrintOps 離線中，顯示快取資料。',
   },
 
   printops: {
@@ -1730,6 +1739,20 @@ export default {
         "loadSuppliersFailed": "Suppliers could not be loaded. The spool can still be saved without changing procurement sources.",
         "offersNotReady": "Procurement sources are not fully loaded yet.",
         "saveOffersFailed": "Procurement sources could not be saved."
+      },
+      "materialDemand": {
+        "title": "材料需求",
+        "originOffer": "報價",
+        "originOrder": "訂單",
+        "position": "品項",
+        "required": "需求",
+        "covered": "已覆蓋",
+        "shortage": "缺口",
+        "handoff": "將缺口加入採購清單",
+        "handoffSuccess": "缺口已加入採購清單。",
+        "openShoppingList": "開啟採購清單",
+        "noShortage": "沒有可轉移的缺口。",
+        "loadError": "無法載入材料需求。"
       },
       "warehouseReorder": {
         "preparePurchaseOrder": "建立採購訂單草稿",
@@ -3771,6 +3794,10 @@ export default {
 
   // Queue page
   queue: {
+    orderLabel: '訂單編號',
+    filterOrderLabel: '依訂單編號篩選',
+    changeOrderLabel: '變更訂單編號',
+    clearOrderLabelHint: '留空即可移除訂單編號。',
     preheatProgress: {
       preheating: '預熱中',
       heatSoak: '熱浸',
@@ -6086,6 +6113,7 @@ export default {
       verifyingButton: '驗證中...',
       backToLogin: '← 回到登入頁面',
       orContinueWith: '或透過以下方式登入',
+      oidcStandaloneHint: '如果登入頁面在 Safari 中開啟，請在那裡完成登入，然後返回 PrintOps。',
       signInWith: '使用 {{provider}} 登入',
       enterCode: '請輸入驗證碼',
       sendCodeFailed: '驗證碼傳送失敗',
@@ -7401,6 +7429,17 @@ export default {
 
   // Slice (slicer-API integration via SliceModal)
   slice: {
+    mixedRecipes: {
+      title: "混合配方",
+      hint: "伺服器使用 Bambu Studio 和內嵌設定進行切片。修改後的比例會儲存於新的 3MF 檔案。",
+      recipe: "混合槽位 {{slot}}",
+      component: "線材槽位 {{slot}} (%)",
+      start: "槽位 {{slot}} 的起始比例 (%)",
+      end: "槽位 {{slot}} 的結束比例 (%)",
+      invalidGradient: "請輸入介於 0 與 100% 之間的起始和結束比例。",
+      invalidShares: "各項比例都必須大於零，總和必須為 100%。",
+      unreadable: "無法讀取此專案中的混合配方。",
+    },
     addSupportInterfaceFilament: '新增支撐接觸面線材',
     supportInterfaceFilament: '支撐接觸面線材（槽位 2）',
     searchPresets: "搜尋設定檔",
@@ -8323,7 +8362,8 @@ useEmbedded: '使用檔案內建設定',
       confirmTitle: '要從備份還原嗎？',
       confirmMessage: '將從此提交還原所選類別。缺少的項目會被新增，既有項目保持不變。',
       confirmMessageOverwrite: '將從此提交還原所選類別，並覆寫本機已存在的項目。此操作無法復原。',
-      kprofilesOverwriteCaveat: 'K 值設定檔是例外：寫入插槽一定會取代印表機上的校準資料。',
+      kprofilesOverwriteCaveat: 'K 值設定檔是例外：寫入插槽一定會取代印表機上的校準資料。',
+      cloudProfilesNotRestored: '雲端設定檔會被備份，但不會被還原：寫入 Bambu 或 Orca 帳戶屬於另一項操作。還原後需要在帳戶中重新建立。',
       tally: '已還原 {{restored}} 筆、略過 {{skipped}} 筆、失敗 {{failed}} 筆',
       reloadHint: '請重新載入 PrintOps，讓還原的資料在各處生效。',
       partialHint: '上方列出的類別已完成並已儲存。未列出的類別沒有執行。',
