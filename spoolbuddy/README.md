@@ -66,6 +66,21 @@ The daemon advertises `supports_guarded_writes` on its heartbeat. It checks the 
 > the driver to disable CE0 toggling but tolerates Pi 5's RP1 driver rejecting
 > that request (#1424).
 
+### Timing and a reader that stops answering
+
+Every command waits for BUSY LOW before it starts a frame, and only 1 ms for
+BUSY to go HIGH afterwards: a short command is usually done before the edge
+arrives, and waiting longer only delays every poll. The reset keeps the
+datasheet's minimums (10 µs RESET_N LOW, 2.5 ms boot) instead of 200 ms of
+sleeps.
+
+A poll that fails does not stop the tag search. The reader is reset before the
+next attempt, and while errors keep coming the wait after a failed poll doubles
+from 1 s up to 30 s, so a kiosk without a working reader keeps retrying instead
+of flooding its log: the first error is logged, then every tenth. The same
+reset happens after a missed answer while a tag is present, so a tag that is
+still lying on the reader is not reported as removed.
+
 ### Setup Steps
 
 #### 1. Enable SPI and I2C

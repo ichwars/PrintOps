@@ -22,6 +22,7 @@ All notable changes to PrintOps will be documented in this file.
 
 ### Filament and inventory
 
+- The SpoolBuddy kiosk keeps looking for a tag after a reader error, and no longer reports a tag as removed while it still lies on the reader. A single failed poll set the reader to not-ok, and the poll loop skipped every attempt while it was not-ok, so the tag search stopped until the daemon was restarted; a missed answer after a tag had been seen left the PN5180 in a state where the following tries could not see it either, so three misses in a row ended the tag. The reader is now reset after a miss or an error, a broken reader is retried with a wait that doubles from 1 s up to 30 s instead of once per poll, the first error and every tenth after it are logged, and the PN5180 handshake no longer waits 10 ms for a BUSY edge that a short command never produces. [#678](https://github.com/ichwars/PrintOps/issues/678)
 - A forced colour match no longer counts a generic filament preset as a brand. A slot sliced with Generic PLA now takes the spool loaded in it even when that spool carries another brand's preset, instead of waiting for a Generic PLA spool; two Bambu variants such as PLA Basic and PLA Matte still do not match. [#744](https://github.com/ichwars/PrintOps/issues/744)
 ### Interfaces and integrations
 
