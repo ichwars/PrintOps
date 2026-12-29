@@ -14,7 +14,10 @@ import { describe, expect, it } from 'vitest';
 import { NO_AUTOFILL, NO_AUTOFILL_SECRET } from '../../utils/noAutofill';
 
 const SRC = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const LOGIN_AUTOCOMPLETE = /autoComplete="(current-password|new-password|one-time-code)"/;
+// `loginAutoComplete` is LoginPage's PasswordField prop (#700), typed to the
+// two login values, so TypeScript holds every caller to them.
+const LOGIN_AUTOCOMPLETE =
+  /autoComplete="(current-password|new-password|one-time-code)"|autoComplete=\{loginAutoComplete\}/;
 const PASSWORD_TYPE = /type=("password"|\{[^}]*'password'\})/;
 
 function sourceFiles(dir: string): string[] {

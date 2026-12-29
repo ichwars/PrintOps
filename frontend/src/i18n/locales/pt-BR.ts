@@ -6034,6 +6034,8 @@ export default {
     usernameOrEmailPlaceholder: 'Nome de usuário ou Email',
     password: 'Senha',
     passwordPlaceholder: 'Digite sua senha',
+    showPassword: 'Mostrar senha',
+    hidePassword: 'Ocultar senha',
     signIn: 'Entrar',
     signingIn: 'Entrando...',
     rememberMe: 'Lembrar de mim',

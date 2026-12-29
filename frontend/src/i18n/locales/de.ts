@@ -6083,6 +6083,8 @@ export default {
     usernameOrEmailPlaceholder: 'Benutzername oder @ E-Mail',
     password: 'Passwort',
     passwordPlaceholder: 'Passwort eingeben',
+    showPassword: 'Passwort anzeigen',
+    hidePassword: 'Passwort verbergen',
     signIn: 'Anmelden',
     signingIn: 'Anmeldung läuft...',
     rememberMe: 'Angemeldet bleiben',

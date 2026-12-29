@@ -6049,6 +6049,8 @@ export default {
     usernameOrEmailPlaceholder: 'Kullanıcı adı veya @ E-posta',
     password: 'Parola',
     passwordPlaceholder: 'Parolanızı girin',
+    showPassword: 'Parolayı göster',
+    hidePassword: 'Parolayı gizle',
     signIn: 'Giriş yap',
     signingIn: 'Giriş yapılıyor...',
     rememberMe: 'Beni Hatırla',

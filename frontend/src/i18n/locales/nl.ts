@@ -6114,6 +6114,8 @@ export default {
     usernameOrEmailPlaceholder: "Gebruikersnaam of @ e-mail",
     password: "Wachtwoord",
     passwordPlaceholder: "Voer je wachtwoord in",
+    showPassword: 'Wachtwoord tonen',
+    hidePassword: 'Wachtwoord verbergen',
     signIn: "Inloggen",
     signingIn: "Inloggen...",
     rememberMe: "Onthoud mij",
