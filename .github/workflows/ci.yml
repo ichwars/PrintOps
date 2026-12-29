@@ -186,6 +186,33 @@ jobs:
             --splits ${{ strategy.job-total }} --group ${{ matrix.shard }} \
             --splitting-algorithm least_duration
 
+  spoolbuddy-daemon:
+    name: SpoolBuddy Daemon Tests
+    runs-on: ubuntu-latest
+    needs: change-profile
+    if: ${{ !cancelled() && (vars.PRINTOPS_CI_FAST_PATH != 'enabled' || needs.change-profile.outputs.run_full == 'true') }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install test dependencies
+        run: pip install pytest pytest-asyncio httpx smbus2
+
+      # The daemon talks to the PN5180 over gpiod and spidev, which only exist on
+      # the kiosk. spoolbuddy/tests/conftest.py stubs them, so the reader logic
+      # runs anywhere — before this job the daemon tests ran only by hand.
+      # Both roots are on the path: the modules import ``daemon.*`` while
+      # test_version.py imports ``spoolbuddy.daemon``.
+      - name: Run the daemon tests
+        env:
+          PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/spoolbuddy
+        run: python -m pytest spoolbuddy/tests -q
+
   postgres-migrations:
     name: PostgreSQL Migration Compatibility
     runs-on: ubuntu-latest
@@ -579,6 +606,7 @@ jobs:
       - windows-pdf-security
       - backend-security
       - backend-tests
+      - spoolbuddy-daemon
       - postgres-migrations
       - frontend-lint
       - frontend-security
