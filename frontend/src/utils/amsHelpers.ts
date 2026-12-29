@@ -467,6 +467,16 @@ export function isBambuLabSpool(tray: {
   return false;
 }
 
+/**
+ * Whether a spool brand names Bambu Lab ("Bambu Lab", "BambuLab", "Bambu").
+ *
+ * For the card's BBL badge when no tag was read (#685): the external slot has
+ * no tag reader, so the assigned spool's brand is all there is to go by.
+ */
+export function isBambuLabBrand(brand: string | null | undefined): boolean {
+  return !!brand && /^bambu(\s*lab)?\b/i.test(brand.trim());
+}
+
 export interface AmsTrayLike {
   id: number;
   tray_type: string | null | undefined;
