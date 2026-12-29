@@ -33,9 +33,10 @@ describe('webgl support probe', () => {
   it('does not accept a WebGL 1 context', () => {
     // three.js refuses WebGL 1 since r163: a WebGL 1 browser would make the
     // model viewer throw instead of showing the message.
+    const contexts: Record<string, unknown> = { webgl: { getExtension: () => null } };
     const getContext = vi
       .spyOn(HTMLCanvasElement.prototype, 'getContext')
-      .mockReturnValue({ getExtension: () => null } as unknown as WebGLRenderingContext);
+      .mockImplementation(((type: string) => contexts[type] ?? null) as typeof HTMLCanvasElement.prototype.getContext);
 
     expect(isWebGLAvailable()).toBe(false);
     expect(getContext).toHaveBeenCalledWith('webgl2');
