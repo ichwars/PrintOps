@@ -52,6 +52,10 @@ def _client_context(ca_path: Path) -> ssl.SSLContext:
     # LAN address, not 127.0.0.1, so the name itself is not checked.
     context = ssl.create_default_context(cafile=str(ca_path))
     context.check_hostname = False
+    # The listeners under test only offer TLS 1.2 and above, but CodeQL reads
+    # create_default_context() as insecure without an explicit floor — it
+    # otherwise still permits TLSv1/1.1.
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
     return context
 
 
