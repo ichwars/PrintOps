@@ -66,6 +66,7 @@ from backend.app.services.printer_manager import (
 )
 from backend.app.services.queue_color_substitutions import find_color_substitutions
 from backend.app.services.queue_dispatch_state import (
+    LAST_PRINT_FAILED_PREFIX,
     MODEL_GATE_WAIT_REASON,
     defer_dispatch,
     discard_aborted_upload,
@@ -406,6 +407,10 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
         self._filament_req_memo: dict[tuple, list[dict] | None] = {}
         self._unmatched_memo: dict[tuple, list[str]] = {}
         self._short_hold_checked_at: dict[int, float] = {}
+        # Job id -> the model whose printers hold it, from a failed last print
+        # (#3965). The queue page reads it for the Resume banner instead of
+        # matching the wording of the waiting reason. Rebuilt once per pass.
+        self._gate_models: dict[int, list[str]] = {}
         self._inventory_alerts_stopped = False
 
     @staticmethod
@@ -893,8 +898,10 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
                             scope,
                             require_plate_clear,
                         )
-                    if printer_id is None and gate_blocked:
-                        per_model_reasons = [(item.target_model, MODEL_GATE_WAIT_REASON)]
+                    if gate_blocked and item.target_model:
+                        # The matcher named these printers in its reason; the queue
+                        # page reads the model from here instead of the words (#3965).
+                        self._gate_models[item.id] = [item.target_model]
                     waiting_reason = None if printer_id else _collapse_waiting_reasons(per_model_reasons)
 
                     if await edited_since_loaded(db, item):
@@ -1149,11 +1156,17 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
         unmatched_on: Callable[[int], Awaitable[list[str]]] | None = None,
         drying_ids: set[int] | None = None,
         nozzle_diameter: float | None = None,
+        failed_printers: set[int] | None = None,
     ) -> tuple[int | None, str | None]:
         """Find an eligible idle printer of this model or explain why it waits.
 
         Known nozzle mismatches exclude a printer before filament checks.
         Missing file or printer nozzle data preserves the existing eligibility.
+
+        ``failed_printers`` are printers whose last print failed, for a job that
+        needs it passed (#3965). They are passed over with their own clause
+        instead of being counted as busy, so a job that also waits for filament
+        still says so.
         """
         # Normalize model name and use case-insensitive matching
         normalized_model = normalize_printer_model(model) or model
@@ -1173,6 +1186,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
         printers_busy = []
         printers_refused = []
         printers_offline = []
+        printers_failed: list[str] = []
         printers_no_card: list[str] = []
         wrong_nozzle: list[str] = []
         printers_missing_filament: list[tuple[str, list[str]]] = []
@@ -1184,6 +1198,11 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
             status = printer_manager.get_status(printer.id) if nozzle_diameter is not None else None
             if known_nozzle_mismatch(nozzle_diameter, status, normalized_model):
                 wrong_nozzle.append(printer.name)
+                continue
+            # Its last print failed and this job needs it passed (#3965): named
+            # instead of counted as busy, so the other waits stay visible.
+            if failed_printers and printer.id in failed_printers:
+                printers_failed.append(printer.name)
                 continue
             if printer.id in exclude_ids and refused_uploads and printer.id in refused_uploads:
                 printers_refused.append(hold_reason(printer.name, refused_uploads[printer.id]))
@@ -1310,7 +1329,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
                 # but only if there are no busy printers that DO have the matching color.
                 # If a printer has the right color but is busy, surface "Busy" instead so
                 # the user knows the job will start automatically once that printer is free.
-                if not printers_busy and not printers_refused:
+                if not printers_busy and not printers_refused and not printers_failed:
                     all_missing = sorted({c for _, cols in printers_missing_filament for c in cols})
                     return None, f"No matching material/color. Waiting on {', '.join(all_missing)}"
                 # else: fall through — printers_busy will be appended below
@@ -1320,6 +1339,13 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
                 ]
                 reasons.append(f"Waiting for filament: {'; '.join(names_and_missing)}")
         reasons.extend(printers_refused)
+        if printers_failed:
+            if not reasons and not (printers_busy or printers_offline):
+                # Only failed printers are free: the wording the Resume banner
+                # was built on (#1818), which the page reads from the scheduler
+                # now (#3965).
+                return None, MODEL_GATE_WAIT_REASON
+            reasons.append(f"{LAST_PRINT_FAILED_PREFIX}{', '.join(printers_failed)}")
         if printers_no_card:
             # Needs someone at the printer, so it never reads as "Busy".
             reasons.append(f"{NO_SD_CARD_HOLD_PREFIX} {', '.join(printers_no_card)}")

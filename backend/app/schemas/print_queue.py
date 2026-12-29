@@ -188,6 +188,9 @@ class PrintQueueItemResponse(BaseModel):
     batch_position: int | None = None
     batch_predecessor_name: str | None = None
     waiting_reason: str | None = None  # Why a pending job hasn't started yet
+    # Models whose printers a waiting "any model" job is held from by their
+    # failed last print, for the Resume banner (#3965). Empty otherwise.
+    gate_failed_models: list[str] = []
     wait_requires_attention: bool = False
     queue_preheat: QueuePreheatStatus | None = None
     archive_id: int | None  # None if library_file_id is set (archive created at print start)

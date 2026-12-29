@@ -331,6 +331,9 @@ export interface PrintQueueItem {
   target_location: string | null;  // Target location filter for model-based assignment
   required_filament_types: string[] | null;  // Required filament types for model-based assignment
   waiting_reason: string | null;  // Why a pending job hasn't started yet
+  // Models whose printers hold a waiting "any model" job by their failed last
+  // print (#3965). The Resume banner reads this instead of the wording.
+  gate_failed_models?: string[];
   batch_predecessor_name?: string | null;
   wait_requires_attention?: boolean;
   queue_preheat?: QueuePreheatStatus | null;
