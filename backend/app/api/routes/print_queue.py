@@ -1562,7 +1562,15 @@ async def start_queue_item(
         raise HTTPException(400, f"Can only start pending items, current status: '{item.status}'")
 
     await require_manual_start_materials(db, item, user.id if user else None, _queue_json_list(item.filament_overrides))
-    if not skip_filament_check:
+    # Its printer reports no trays (switched off, or not heard from since a
+    # restart): nothing the questions below could ask about is known, and a
+    # "Print Anyway" would keep a stored mapping nobody checked (#4022). The
+    # job is released as it is; dispatch checks its mapping once the printer
+    # reports its trays, and holds it again, asking then, if anything is short.
+    from backend.app.services.print_scheduler import scheduler
+
+    unjudged = scheduler.start_mapping_unjudged(item)
+    if not skip_filament_check and not unjudged:
         deficit = await compute_deficit_for_queue_item(db, item)
         if deficit:
             raise HTTPException(
@@ -1582,7 +1590,7 @@ async def start_queue_item(
     # immediately re-flag this item on the next tick (#1698-followup). The
     # pre-fix behaviour bounced between "user said anyway" and
     # "scheduler re-blocked on same deficit" forever.
-    if skip_filament_check:
+    if skip_filament_check and not unjudged:
         item.skip_filament_check = True
     # VP-uploaded queue items arrive over FTP unattributed, so without this
     # the print log's User column stays blank even when auth is on
@@ -1595,8 +1603,9 @@ async def start_queue_item(
     await db.refresh(item, ["archive", "printer", "library_file", "created_by", "batch"])
 
     logger.info(
-        "Manually started queue item %s (cleared manual_start; skip_filament_check=%s)",
+        "Manually started queue item %s (cleared manual_start; skip_filament_check=%s%s)",
         item_id,
-        skip_filament_check,
+        item.skip_filament_check,
+        "; printer reports no trays, checked at dispatch" if unjudged else "",
     )
     return _enrich_response(item)
