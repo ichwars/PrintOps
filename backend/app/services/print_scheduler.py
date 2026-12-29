@@ -618,6 +618,9 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
 
             # Match the schema and UI when no global plate-clear setting is stored (#1865).
             require_plate_clear = await self._get_bool_setting(db, "require_plate_clear", default=False)
+            # Off by default: a printer waiting for its plate is not switched on
+            # for a job it cannot start yet (#3345).
+            wake_awaiting_plate = await self._get_bool_setting(db, "queue_wake_awaiting_plate_clear", default=False)
 
             if not items:
                 await self._refresh_keep_warm(db, [], [], {}, require_plate_clear)
@@ -712,6 +715,29 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
                     # Check if printer is idle
                     printer_idle = self._is_printer_idle(item.printer_id, require_plate_clear)
                     printer_connected = printer_manager.is_connected(item.printer_id)
+
+                    # A printer waiting for its plate stays off unless the user wants
+                    # it on anyway, e.g. to check the plate on its camera (#3345).
+                    # Auto Off and a manual off are respected: the plate can be
+                    # confirmed with the printer off, and the next pass then powers
+                    # it on for this job.
+                    if (
+                        not printer_connected
+                        and not wake_awaiting_plate
+                        and plate_clear.applies(item.printer_id, require_plate_clear)
+                        and printer_manager.is_awaiting_plate_clear(item.printer_id)
+                    ):
+                        plate_reason = "Waiting for plate confirmation"
+                        if item.waiting_reason != plate_reason:
+                            logger.info(
+                                "Not powering on printer %s for queue item %s: it awaits plate-clear confirmation",
+                                item.printer_id,
+                                item.id,
+                            )
+                            item.waiting_reason = plate_reason
+                            await db.commit()
+                        skip_reasons["awaiting_plate_clear"] = skip_reasons.get("awaiting_plate_clear", 0) + 1
+                        continue
 
                     # If printer not connected, try to power on via smart plug
                     if not printer_connected:

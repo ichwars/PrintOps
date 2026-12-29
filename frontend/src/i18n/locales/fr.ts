@@ -4925,6 +4925,8 @@ export default {
     requirePlateClear: 'Exiger la confirmation de plateau libre',
     plateClearUseAppSetting: 'Utiliser le réglage de l’application',
     requirePlateClearDescription: 'Si cette option est activée, la file attend la confirmation que le plateau est dégagé avant la prochaine impression. Chaque imprimante peut appliquer son propre réglage.',
+    queueWakeAwaitingPlateClear: "Allumer une imprimante en attente de confirmation du plateau",
+    queueWakeAwaitingPlateClearDescription: "Pour une tâche en file sur une imprimante précise. Désactivé : une imprimante éteinte reste éteinte jusqu'à la confirmation de son plateau ; la file l'allume ensuite via sa prise connectée. Activé : elle est allumée quand même, par exemple pour vérifier le plateau avec sa caméra. Les tâches pour un modèle d'imprimante n'allument jamais une imprimante en attente de son plateau.",
     gcodeInjection: 'Injection de G-code',
     gcodeInjectionDescription: 'Configurez du G-code personnalisé à injecter au début et/ou à la fin des impressions pour les systèmes d\'auto-impression comme Farmloop, SwapMod, AutoClear et Printflow 3D. Les snippets sont configurés par modèle d\'imprimante et appliqués lorsque « Injecter le G-code » est activé sur un élément de file d\'attente.',
     gcodeInjectionNoPrinters: 'Aucune imprimante trouvée. Ajoutez des imprimantes pour configurer les snippets G-code.',
