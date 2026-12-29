@@ -206,9 +206,12 @@ jobs:
       # The daemon talks to the PN5180 over gpiod and spidev, which only exist on
       # the kiosk. spoolbuddy/tests/conftest.py stubs them, so the reader logic
       # runs anywhere — before this job the daemon tests ran only by hand.
+      # Both roots are on the path: the modules import ``daemon.*`` while
+      # test_version.py imports ``spoolbuddy.daemon``.
       - name: Run the daemon tests
-        working-directory: spoolbuddy
-        run: python -m pytest tests -q
+        env:
+          PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/spoolbuddy
+        run: python -m pytest spoolbuddy/tests -q
 
   postgres-migrations:
     name: PostgreSQL Migration Compatibility
