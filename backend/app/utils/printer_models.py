@@ -337,6 +337,20 @@ def has_external_storage(model: str | None) -> bool:
     return normalized not in NO_EXTERNAL_STORAGE_MODELS
 
 
+def reports_no_card(state: object | None, model: str | None) -> bool:
+    """Whether the printer says its card slot is empty, so nothing can be uploaded to it (#3993).
+
+    Measured upstream: a P1S without its card refused every upload with 550,
+    an H2D with 553. The A1 and A1 mini have no slot and print from internal
+    storage, so they never count. A printer that has said nothing about its
+    slot counts as having a card — the default `sdcard=False` means "not
+    reported", not "no card".
+    """
+    if state is None or not has_external_storage(model):
+        return False
+    return bool(getattr(state, "sdcard_reported", False)) and not bool(getattr(state, "sdcard", False))
+
+
 # Chamber heater / airduct coupling: the H3C's heater lives inside the
 # adaptive-airflow unit and only heats with the damper in heating mode (in
 # cooling mode the H3C acks M141 and stays off). The H2 series follows the
