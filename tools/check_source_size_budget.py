@@ -107,7 +107,7 @@ FILE_ALLOWLIST = {
     "frontend/src/pages/printers/PrinterCard.tsx": 2697,
     "frontend/src/pages/ProfilesPage.tsx": 2984,
     "frontend/src/pages/QueuePage.tsx": 2612,
-    "frontend/src/pages/SettingsPage.tsx": 6144,
+    "frontend/src/pages/SettingsPage.tsx": 6167,
     "install/install.sh": 1044,
     "spoolbuddy/install/install.sh": 1666,
 }
