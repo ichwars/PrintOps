@@ -6033,6 +6033,8 @@ export default {
     usernameOrEmailPlaceholder: '用户名或 @ 邮箱',
     password: '密码',
     passwordPlaceholder: '输入您的密码',
+    showPassword: '显示密码',
+    hidePassword: '隐藏密码',
     signIn: '登录',
     signingIn: '登录中...',
     rememberMe: '记住我',

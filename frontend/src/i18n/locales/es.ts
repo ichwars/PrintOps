@@ -6054,6 +6054,8 @@ export default {
     usernameOrEmailPlaceholder: 'Nombre de usuario o @ correo',
     password: 'Contraseña',
     passwordPlaceholder: 'Introduzca su contraseña',
+    showPassword: 'Mostrar contraseña',
+    hidePassword: 'Ocultar contraseña',
     signIn: 'Iniciar sesión',
     signingIn: 'Iniciando sesión...',
     rememberMe: 'Recordarme',

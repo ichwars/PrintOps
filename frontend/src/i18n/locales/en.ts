@@ -6111,6 +6111,8 @@ export default {
     usernameOrEmailPlaceholder: 'Username or @ Email',
     password: 'Password',
     passwordPlaceholder: 'Enter your password',
+    showPassword: 'Show password',
+    hidePassword: 'Hide password',
     signIn: 'Sign in',
     signingIn: 'Logging in...',
     rememberMe: 'Remember Me',
