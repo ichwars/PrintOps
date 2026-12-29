@@ -2532,6 +2532,7 @@ export default {
   },
   // Ortak
   common: {
+    webglUnavailable: 'Bu tarayıcı WebGL başlatamıyor, bu yüzden 3B görünüm boş kalıyor. Donanım hızlandırmayı açın veya PrintOps’u başka bir tarayıcıda açın.',
     stockChecked: "Kontrol edildi",
     confirmStockCheck: "Sayımı onayla",
     stockCheckDescription: "Seçilen stokların sayıldığını veya tartıldığını onaylayın.",

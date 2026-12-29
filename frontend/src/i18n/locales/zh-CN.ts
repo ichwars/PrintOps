@@ -2533,6 +2533,7 @@ export default {
   },
   // Common
   common: {
+    webglUnavailable: '此浏览器无法启动 WebGL，因此 3D 视图保持空白。请启用硬件加速，或用其他浏览器打开 PrintOps。',
     stockChecked: "已盘点",
     confirmStockCheck: "确认盘点",
     stockCheckDescription: "确认所选库存已经计数或称重。",

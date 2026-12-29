@@ -1,6 +1,9 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import * as THREE from 'three';
+// jsdom has no WebGL: the viewer under test must not stop at the probe (#704).
+vi.mock('../../utils/webglSupport', () => ({ isWebGLAvailable: () => true }));
+
 const mocks = vi.hoisted(() => ({ load:vi.fn(), scene:null as import('three').Scene | null }));
 vi.mock('../../utils/stepPreview', () => ({ loadStepPreview:mocks.load }));
 vi.mock('three', async importOriginal => {

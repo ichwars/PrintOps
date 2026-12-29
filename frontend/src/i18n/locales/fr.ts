@@ -2533,6 +2533,7 @@ export default {
   },
   // Common
   common: {
+    webglUnavailable: 'Ce navigateur ne peut pas démarrer WebGL, la vue 3D reste donc vide. Activez l’accélération matérielle ou ouvrez PrintOps dans un autre navigateur.',
     stockChecked: "Vérifié",
     confirmStockCheck: "Confirmer l’inventaire",
     stockCheckDescription: "Confirmez que les stocks sélectionnés ont été comptés ou pesés.",

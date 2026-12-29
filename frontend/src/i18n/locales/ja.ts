@@ -2533,6 +2533,7 @@ export default {
   },
   // Common
   common: {
+    webglUnavailable: 'このブラウザーは WebGL を開始できないため、3D 表示は空のままです。ハードウェアアクセラレーションを有効にするか、別のブラウザーで PrintOps を開いてください。',
     stockChecked: "確認済み",
     confirmStockCheck: "棚卸を確定",
     stockCheckDescription: "選択した在庫を数えた、または計量したことを確認します。",

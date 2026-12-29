@@ -2572,6 +2572,7 @@ export default {
 
   // Common
   common: {
+    webglUnavailable: 'Deze browser kan WebGL niet starten, daarom blijft de 3D-weergave leeg. Schakel hardwareversnelling in of open PrintOps in een andere browser.',
     stockChecked: "Gecontroleerd",
     confirmStockCheck: "Inventarisatie bevestigen",
     stockCheckDescription: "Bevestig dat de geselecteerde voorraad is geteld of gewogen.",

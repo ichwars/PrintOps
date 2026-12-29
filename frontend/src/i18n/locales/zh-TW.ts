@@ -2533,6 +2533,7 @@ export default {
   },
   // Common
   common: {
+    webglUnavailable: '此瀏覽器無法啟動 WebGL，因此 3D 檢視保持空白。請啟用硬體加速，或用其他瀏覽器開啟 PrintOps。',
     stockChecked: "已盤點",
     confirmStockCheck: "確認盤點",
     stockCheckDescription: "確認所選庫存已計數或秤重。",
