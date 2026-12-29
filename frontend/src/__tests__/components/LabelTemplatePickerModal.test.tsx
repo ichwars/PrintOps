@@ -309,7 +309,7 @@ describe('LabelTemplatePickerModal', () => {
     // Header count badge disappears once selection hits 0
     // The hint texts of the templates mention the word "selected" too, so ask
     // for the count badge itself.
-    expect(screen.queryByText(/^d+ selected$/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^\d+ selected$/i)).not.toBeInTheDocument();
   });
 
   it('template buttons disabled when nothing is selected', () => {
