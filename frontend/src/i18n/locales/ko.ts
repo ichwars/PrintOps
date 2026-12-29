@@ -5051,6 +5051,8 @@ export default {
     requirePlateClear: '플레이트 비움 확인 필요',
     plateClearUseAppSetting: '앱 설정 사용',
     requirePlateClearDescription: '이 설정을 켜면 대기열의 다음 인쇄를 시작하기 전에 플레이트가 비워졌는지 확인을 기다립니다. 프린터별로 이 설정을 변경할 수 있습니다.',
+    queueWakeAwaitingPlateClear: "플레이트 확인을 기다리는 프린터 켜기",
+    queueWakeAwaitingPlateClearDescription: "특정 프린터에 대기 중인 작업에 적용됩니다. 끔: 꺼진 프린터는 플레이트가 확인될 때까지 꺼진 상태로 유지되며, 확인 후 대기열이 스마트 플러그로 켭니다. 켬: 그래도 켭니다(예: 카메라로 플레이트를 확인하기 위해). 프린터 모델용 작업은 플레이트 확인을 기다리는 프린터를 켜지 않습니다.",
     gcodeInjection: 'G코드 주입',
     gcodeInjectionDescription: '자동 인쇄 시스템을 위한 인쇄 시작 및/또는 종료 시 주입할 사용자 지정 G코드를 설정하세요.',
     gcodeInjectionNoPrinters: '프린터가 없습니다. G코드 스니펫을 설정하려면 프린터를 추가하세요.',

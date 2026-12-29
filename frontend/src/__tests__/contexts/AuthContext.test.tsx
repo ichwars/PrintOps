@@ -545,7 +545,9 @@ describe('AuthContext', () => {
         } finally {
             clock.mockRestore();
         }
-        expect(refresh).toHaveBeenCalledTimes(2);
+        // The renewed session arrives from a promise the timer callback starts, so
+        // the second call is observed instead of assumed to have happened already.
+        await waitFor(() => expect(refresh).toHaveBeenCalledTimes(2));
         await waitFor(() => expect(getBrowserSessionExpiry()).toBe(now + day));
         expect(queryClient.getQueryData(['invoices'])).toEqual(['alice-invoice']);
       } finally {

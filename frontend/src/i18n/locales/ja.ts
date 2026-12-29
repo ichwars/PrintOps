@@ -5170,6 +5170,8 @@ export default {
     requirePlateClear: 'プレートクリア確認を必須にする',
     plateClearUseAppSetting: 'アプリの設定を使用',
     requirePlateClearDescription: '有効にすると、キュー内の次の印刷を開始する前にプレートの取り外し確認を待ちます。プリンターごとにこの設定を変更できます。',
+    queueWakeAwaitingPlateClear: "プレート確認待ちのプリンターの電源を入れる",
+    queueWakeAwaitingPlateClearDescription: "特定のプリンターにキューされたジョブが対象です。オフ：電源が切れているプリンターは、プレートが確認されるまでオフのままで、確認後にキューがスマートプラグで電源を入れます。オン：それでも電源を入れます（例：カメラでプレートを確認するため）。プリンターモデル向けのジョブは、プレート確認待ちのプリンターの電源を入れることはありません。",
     gcodeInjection: 'G-codeインジェクション',
     gcodeInjectionDescription: 'Farmloop、SwapMod、AutoClear、Printflow 3Dなどの自動印刷システム用に、印刷の開始と終了時にカスタムG-codeを挿入します。スニペットはプリンターモデルごとに設定し、キューアイテム��「G-codeを挿入」を有効にすると適用されます。',
     gcodeInjectionNoPrinters: 'プリンターが見つかりません。G-codeスニペットを設定するにはプリンターを追加してください。',

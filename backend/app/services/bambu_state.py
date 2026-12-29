@@ -181,6 +181,7 @@ class PrinterState:
     kprofile_diameters: set[str] = field(default_factory=set)
     kprofiles: list = field(default_factory=list)  # List of KProfile
     sdcard: bool = False  # SD card inserted
+    sdcard_reported: bool = False  # the printer has said something about its card slot
     store_to_sdcard: bool = False  # Store sent files on SD card (home_flag bit 11)
     timelapse: bool = False  # Timelapse recording active
     ipcam: bool = False  # Live view / camera streaming enabled

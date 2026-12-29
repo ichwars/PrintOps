@@ -347,19 +347,22 @@ async def clear_plate(
     if not printer:
         raise HTTPException(404, "Printer not found")
 
-    if not printer_manager.is_connected(printer_id):
-        raise HTTPException(400, "Printer not connected")
-
     # Accept the acknowledgment whenever the printer is awaiting it — not only when the
     # reported state is FINISH/FAILED. After a power cycle the printer boots into IDLE
     # but the awaiting flag persists, and the user still needs a way to ack it (#961).
-    state = printer_manager.get_status(printer_id)
+    # A printer the queue keeps off while it waits for its plate has no connection at
+    # all, so the persisted flag alone settles it; only a fresh acknowledgment has to
+    # read the reported state (#3345).
     awaiting = printer_manager.is_awaiting_plate_clear(printer_id)
-    if not awaiting and (not state or state.state not in ("FINISH", "FAILED")):
-        raise HTTPException(
-            400,
-            f"Printer is not awaiting plate-clear acknowledgment (state={state.state if state else 'unknown'})",
-        )
+    if not awaiting:
+        if not printer_manager.is_connected(printer_id):
+            raise HTTPException(400, "Printer not connected")
+        state = printer_manager.get_status(printer_id)
+        if not state or state.state not in ("FINISH", "FAILED"):
+            raise HTTPException(
+                400,
+                f"Printer is not awaiting plate-clear acknowledgment (state={state.state if state else 'unknown'})",
+            )
 
     printer_manager.set_awaiting_plate_clear(printer_id, False)
 

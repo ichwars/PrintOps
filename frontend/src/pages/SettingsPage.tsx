@@ -1200,6 +1200,7 @@ export function SettingsPage() {
       (settings.stagger_group_size ?? 2) !== (localSettings.stagger_group_size ?? 2) ||
       (settings.stagger_interval_minutes ?? 5) !== (localSettings.stagger_interval_minutes ?? 5) ||
       (settings.require_plate_clear ?? false) !== (localSettings.require_plate_clear ?? false) ||
+      (settings.queue_wake_awaiting_plate_clear ?? false) !== (localSettings.queue_wake_awaiting_plate_clear ?? false) ||
       (settings.queue_loaded_filament_first ?? false) !== (localSettings.queue_loaded_filament_first ?? false) ||
       (settings.queue_max_wait_hours ?? 48) !== (localSettings.queue_max_wait_hours ?? 48) ||
       (settings.queue_max_concurrent_uploads ?? 4) !== (localSettings.queue_max_concurrent_uploads ?? 4) ||
@@ -1287,6 +1288,7 @@ export function SettingsPage() {
         stagger_group_size: localSettings!.stagger_group_size,
         stagger_interval_minutes: localSettings!.stagger_interval_minutes,
         require_plate_clear: localSettings!.require_plate_clear,
+        queue_wake_awaiting_plate_clear: localSettings!.queue_wake_awaiting_plate_clear ?? false,
         queue_max_concurrent_uploads: localSettings!.queue_max_concurrent_uploads,
         queue_loaded_filament_first: localSettings!.queue_loaded_filament_first,
         queue_max_wait_hours: localSettings!.queue_max_wait_hours,
@@ -4334,6 +4336,27 @@ export function SettingsPage() {
                   <Switch
                     checked={localSettings.require_plate_clear ?? false}
                     onChange={(e) => updateSetting('require_plate_clear', e.target.checked)}
+                  />
+                </label>
+              </div>
+              {/* Whether a printer waiting for its plate is switched on for a
+                  job queued on it (#3345). */}
+              <div className="flex items-center justify-between">
+                <div className="flex-1 mr-4">
+                  <p className="text-sm text-white">
+                    {t('settings.queueWakeAwaitingPlateClear', 'Switch on a printer waiting for plate confirmation')}
+                  </p>
+                  <p className="text-xs text-table-secondary mt-1">
+                    {t(
+                      'settings.queueWakeAwaitingPlateClearDescription',
+                      'For a job queued on one printer. Off: a printer that is switched off stays off until its plate is confirmed, then the queue switches it on through its smart plug. On: it is switched on anyway, for example to check the plate on its camera. Jobs for a printer model never switch on a printer waiting for its plate.'
+                    )}
+                  </p>
+                </div>
+                <label className="relative inline-flex items-center cursor-pointer">
+                  <Switch
+                    checked={localSettings.queue_wake_awaiting_plate_clear ?? false}
+                    onChange={(e) => updateSetting('queue_wake_awaiting_plate_clear', e.target.checked)}
                   />
                 </label>
               </div>

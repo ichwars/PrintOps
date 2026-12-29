@@ -84,7 +84,8 @@ def attempted(engine, label):
 
 async def assert_waiting(task):
     # The scheduling barrier proves the second request reached its printer SQL.
-    # A bounded wait distinguishes SQLite lock exclusion from completed writes.
+    # A bounded wait distinguishes SQLite lock exclusion from completed writes;
+    # it probes unfinished work, so a slow runner cannot turn it into a deadline.
     done, _ = await asyncio.wait({task}, timeout=0.5)
     assert not done, "A competing write finished while the first grant transaction was paused"
 
@@ -131,16 +132,19 @@ async def test_validated_grant_excludes_delete_until_commit(
         grant = asyncio.create_task(labelled("grant", request))
         deletion = None
         try:
-            await asyncio.wait_for(validated.wait(), 5)
+            # No wall-clock deadline on these barriers: the paused transaction is
+            # released below, and a barrier that never fires is a defect that the
+            # per-test timeout reports instead of a load-dependent flake.
+            await validated.wait()
             deletion = asyncio.create_task(
                 labelled("delete", async_client.delete(f"/api/v1/printers/{printer_id}", headers=headers))
             )
-            await asyncio.wait_for(delete_started.wait(), 5)
+            await delete_started.wait()
             await assert_waiting(deletion)
         finally:
             release.set()
-            granted = await asyncio.wait_for(grant, 5)
-            deleted = await asyncio.wait_for(deletion, 5) if deletion else None
+            granted = await grant
+            deleted = await deletion if deletion else None
             event.remove(test_engine.sync_engine, "before_cursor_execute", observer)
     assert granted.status_code == (200 if operation == "update" else 201), granted.text
     assert deleted.status_code == 200, deleted.text
@@ -186,7 +190,7 @@ async def test_delete_excludes_stale_grant_and_revalidates_after_commit(
         )
         grant = None
         try:
-            await asyncio.wait_for(pruned.wait(), 5)
+            await pruned.wait()
             grant = asyncio.create_task(
                 labelled(
                     "grant",
@@ -195,12 +199,12 @@ async def test_delete_excludes_stale_grant_and_revalidates_after_commit(
                     ),
                 )
             )
-            await asyncio.wait_for(grant_started.wait(), 5)
+            await grant_started.wait()
             await assert_waiting(grant)
         finally:
             release.set()
-            deleted = await asyncio.wait_for(deletion, 5)
-            granted = await asyncio.wait_for(grant, 5) if grant else None
+            deleted = await deletion
+            granted = await grant if grant else None
             event.remove(test_engine.sync_engine, "before_cursor_execute", observer)
     assert deleted.status_code == 200, deleted.text
     assert granted.status_code == 400, granted.text

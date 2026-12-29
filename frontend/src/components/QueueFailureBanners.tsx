@@ -7,8 +7,6 @@ import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import { ConfirmModal } from './ConfirmModal';
 
-const MODEL_GATE_WAIT_REASON = 'The last print failed on every free matching printer';
-
 export function QueueFailureBanners({ queue }: { queue: PrintQueueItem[] | undefined }) {
   const { t } = useTranslation();
   const { showToast } = useToast();
@@ -84,18 +82,17 @@ export function QueueFailureBanners({ queue }: { queue: PrintQueueItem[] | undef
       .sort((a, b) => a.printerName.localeCompare(b.printerName));
   }, [queue]);
 
-  // Models whose "any printer" jobs wait because the last print failed on
-  // every free printer of the model (the scheduler's MODEL_GATE_WAIT_REASON).
+  // Models whose "any printer" jobs wait because the last print failed on every
+  // free printer of the model. The scheduler names the model per waiting job
+  // (#3965): the waiting text can also carry a filament hold, so it no longer
+  // identifies this case on its own.
   const gateBlockedModels = useMemo<Array<{ model: string; waitingCount: number }>>(() => {
     const counts = new Map<string, number>();
     queue?.forEach((item) => {
-      if (
-        item.status === 'pending' &&
-        !item.printer_id &&
-        item.target_model &&
-        item.waiting_reason === MODEL_GATE_WAIT_REASON
-      ) {
-        counts.set(item.target_model, (counts.get(item.target_model) ?? 0) + 1);
+      if (item.status === 'pending' && !item.printer_id && item.gate_failed_models?.length) {
+        for (const model of item.gate_failed_models) {
+          counts.set(model, (counts.get(model) ?? 0) + 1);
+        }
       }
     });
     return Array.from(counts.entries())
