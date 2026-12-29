@@ -257,6 +257,12 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
   // them — these act on the geometry, whichever config drives the slice.
   const [autoOrient, setAutoOrient] = useState(false);
   const [autoArrange, setAutoArrange] = useState(false);
+  // Copies of the plate on one bed (#680), 3MF only: the backend repeats the
+  // plate's objects and has the slicer arrange them, so arrange is on — and
+  // shown as on — whenever there is more than one copy. Kept as typed, so the
+  // field can be emptied on the way to another number.
+  const [copiesText, setCopiesText] = useState('1');
+  const copies = Math.min(100, Math.max(1, Math.floor(Number(copiesText)) || 1));
   // Slicer Pipelines (#1425) — apply a saved preset bundle to all four slots
   // with one pick, or save the current selection as a new pipeline.
   const pipelinesQuery = useQuery({
@@ -449,6 +455,10 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
     && filamentReqsQuery.data?.filaments?.length === 1
     && sourceFilamentSlots[0].slot_id === 1;
   const hasExtraFilament = supportsExtraFilament && addSupportInterface;
+  // Copies need one plate and a 3MF: the backend repeats the plate's objects and
+  // slices one bed, so "all plates" is not offered (#680).
+  const canCopy = source.filename.toLowerCase().endsWith('.3mf');
+  const copiesActive = canCopy && copies > 1 && !sliceAllPlates;
   const filamentSlots = useMemo<PlateFilament[]>(() => hasExtraFilament
     ? [...sourceFilamentSlots, { slot_id: 2, type: '', color: '', used_grams: 0, used_meters: 0 }]
     : sourceFilamentSlots, [sourceFilamentSlots, hasExtraFilament]);
@@ -629,6 +639,8 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
       // them keeps the request identical to what older clients send.
       ...(autoOrient ? { auto_orient: true } : {}),
       ...(autoArrange ? { auto_arrange: true } : {}),
+      // Only when there is something to repeat: the backend defaults to one.
+      ...(copiesActive ? { copies } : {}),
     };
   }
 
@@ -960,9 +972,9 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
                   )}
                 />
                 <Checkbox
-                  checked={autoArrange}
+                  checked={autoArrange || copiesActive}
                   onCheckedChange={setAutoArrange}
-                  disabled={isEnqueuing}
+                  disabled={isEnqueuing || copiesActive}
                   label={(
                     <span>
                       {t('slice.autoArrange')}
@@ -972,6 +984,27 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
                     </span>
                   )}
                 />
+                {canCopy && (
+                  <label className="flex items-start gap-2 text-sm text-bambu-gray select-none">
+                    <input
+                      type="number"
+                      min={1}
+                      max={100}
+                      step={1}
+                      value={copiesText}
+                      onChange={(e) => setCopiesText(e.target.value)}
+                      onBlur={() => setCopiesText(String(copies))}
+                      disabled={isEnqueuing || sliceAllPlates}
+                      className="w-16 px-2 py-0.5 rounded bg-bambu-dark border border-bambu-dark-tertiary text-white text-sm disabled:opacity-50"
+                    />
+                    <span>
+                      {t('slice.copies')}
+                      <span className="block text-xs text-bambu-gray/70">
+                        {t('slice.copiesHint')}
+                      </span>
+                    </span>
+                  </label>
+                )}
               </div>
               {/* Filament reqs may need a server-side preview-slice for
                   unsliced project files (single-pass, then cached). Show a
