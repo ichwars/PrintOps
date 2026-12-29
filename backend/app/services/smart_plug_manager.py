@@ -20,6 +20,7 @@ from backend.app.services.smart_plug_selection import can_be_switched, is_script
 from backend.app.services.smart_plug_telemetry import SmartPlugTelemetry
 from backend.app.services.tasmota import tasmota_service
 from backend.app.utils.local_time import next_local_hour, to_naive_utc, utcnow_naive
+from backend.app.utils.minute_clock import minutes_since_last_check, seconds_to_next_minute
 
 if TYPE_CHECKING:
     from backend.app.models.smart_plug import SmartPlug
@@ -39,6 +40,7 @@ class SmartPlugManager:
         self._telemetry_task: asyncio.Task | None = None
         self._telemetry = SmartPlugTelemetry()
         self._last_schedule_check: dict[tuple[int, bool], date] = {}
+        self._last_schedule_scan: datetime | None = None
         self._last_power_scripts: dict[int, tuple[bool, float]] = {}
 
     @staticmethod
@@ -268,8 +270,8 @@ class SmartPlugManager:
             except Exception as e:
                 logger.error("Error in schedule check: %s", e)
 
-            # Wait until the next minute
-            await asyncio.sleep(60)
+            # Sleep to the next minute boundary; the check catches up any minute it missed.
+            await asyncio.sleep(seconds_to_next_minute(datetime.now()))
 
     async def _snapshot_loop(self):
         """Background loop that captures each plug's lifetime energy counter hourly.
@@ -338,12 +340,15 @@ class SmartPlugManager:
                 logger.info("Captured %d energy snapshot(s)", captured)
 
     async def _check_schedules(self):
-        """Check all plugs for scheduled on/off times."""
+        """Check all plugs for the scheduled minutes since the last check."""
         from backend.app.core.database import async_session
         from backend.app.models.smart_plug import SmartPlug
 
         current = datetime.now()
-        current_time, today = current.strftime("%H:%M"), current.date()
+        minutes = minutes_since_last_check(self._last_schedule_scan, current)
+        self._last_schedule_scan = current
+        if not minutes:
+            return
 
         async with async_session() as db:
             result = await db.execute(
@@ -356,35 +361,45 @@ class SmartPlugManager:
             switched = []
 
             for plug in plugs:
-                if plug.plug_type == "mqtt" or current_time not in (plug.schedule_on_time, plug.schedule_off_time):
+                if plug.plug_type == "mqtt":
+                    continue
+                due = [
+                    minute
+                    for minute in minutes
+                    if minute.strftime("%H:%M") in (plug.schedule_on_time, plug.schedule_off_time)
+                ]
+                if not due:
                     continue
                 service = await self.get_service_for_plug(plug, db)
 
-                # Check if we should turn on
-                if plug.schedule_on_time == current_time:
-                    if self._last_schedule_check.get((plug.id, True)) != today:
-                        logger.info("Schedule: Turning on plug '%s' at %s", plug.name, current_time)
-                        if await self.turn_on_plug(plug, db, service=service):
-                            plug.last_state = "ON"
-                            plug.last_checked = utcnow_naive()
-                            self._last_schedule_check[plug.id, True] = today
-                            switched.append((plug, True))
+                # Caught-up minutes are handled oldest first, so an on/off pair
+                # keeps its scheduled order. Each minute carries its own date:
+                # the day marker must not move a 23:59 switch to the next day.
+                for minute in due:
+                    at, day = minute.strftime("%H:%M"), minute.date()
+                    if plug.schedule_on_time == at:
+                        if self._last_schedule_check.get((plug.id, True)) != day:
+                            logger.info("Schedule: Turning on plug '%s' at %s", plug.name, at)
+                            if await self.turn_on_plug(plug, db, service=service):
+                                plug.last_state = "ON"
+                                plug.last_checked = utcnow_naive()
+                                self._last_schedule_check[plug.id, True] = day
+                                switched.append((plug, True))
 
-                # Check if we should turn off
-                if plug.schedule_off_time == current_time and not self._power_off_blocked(plug.printer_id):
-                    if self._last_schedule_check.get((plug.id, False)) != today:
-                        logger.info("Schedule: Turning off plug '%s' at %s", plug.name, current_time)
-                        success = await self._turn_off_if_safe(
-                            service, plug, plug.printer_id, plug.controls_printer_power, db
-                        )
-                        if success:
-                            plug.last_state = "OFF"
-                            plug.last_checked = utcnow_naive()
-                            self._last_schedule_check[plug.id, False] = today
-                            switched.append((plug, False))
-                            # Mark printer offline only if this plug feeds printer power.
-                            if plug.printer_id and plug.controls_printer_power:
-                                printer_manager.mark_printer_offline(plug.printer_id)
+                    if plug.schedule_off_time == at and not self._power_off_blocked(plug.printer_id):
+                        if self._last_schedule_check.get((plug.id, False)) != day:
+                            logger.info("Schedule: Turning off plug '%s' at %s", plug.name, at)
+                            success = await self._turn_off_if_safe(
+                                service, plug, plug.printer_id, plug.controls_printer_power, db
+                            )
+                            if success:
+                                plug.last_state = "OFF"
+                                plug.last_checked = utcnow_naive()
+                                self._last_schedule_check[plug.id, False] = day
+                                switched.append((plug, False))
+                                # Mark printer offline only if this plug feeds printer power.
+                                if plug.printer_id and plug.controls_printer_power:
+                                    printer_manager.mark_printer_offline(plug.printer_id)
 
             await db.commit()
             for plug, on in switched:

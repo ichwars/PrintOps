@@ -2,9 +2,10 @@
  * Tests for the AuthContext permission helpers.
  */
 
+import { useLayoutEffect } from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { act, renderHook, waitFor } from '@testing-library/react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { BrowserRouter } from 'react-router';
 import { http, HttpResponse } from 'msw';
 import { server } from '../mocks/server';
@@ -13,13 +14,11 @@ import { ThemeProvider } from '../../contexts/ThemeContext';
 import { ToastProvider } from '../../contexts/ToastContext';
 import { api, getAuthToken, getBrowserSessionExpiry, setAuthToken, type LoginResponse, type Permission } from '../../api/client';
 
-function createWrapper() {
-  const queryClient = new QueryClient({
-    defaultOptions: {
-      queries: { retry: false },
-    },
-  });
-
+function createWrapper(queryClient = new QueryClient({
+  defaultOptions: {
+    queries: { retry: false },
+  },
+})) {
   return function Wrapper({ children }: { children: React.ReactNode }) {
     return (
       <QueryClientProvider client={queryClient}>
@@ -378,6 +377,100 @@ describe('AuthContext', () => {
     });
   });
 
+  describe('query cache isolation', () => {
+    const alice = {
+      id: 1, sub: 'alice-sub', username: 'alice', role: 'admin', is_active: true,
+      is_admin: true, auth_source: 'local', groups: [], permissions: [], created_at: '2026-01-01T00:00:00Z',
+    };
+    const bob = { ...alice, id: 2, sub: 'bob-sub', username: 'bob', role: 'user', is_admin: false };
+    const expiry = Math.floor(Date.now() / 1000) + 3600;
+
+    beforeEach(() => {
+      setAuthToken('valid-token');
+      server.use(
+        http.get('/api/v1/auth/status', () => HttpResponse.json({ auth_enabled: true, requires_setup: false })),
+        http.get('/api/v1/auth/me', () => HttpResponse.json(alice)),
+      );
+    });
+
+    afterEach(() => setAuthToken(null));
+
+    it('keeps cache on first load but clears it on expiry before another user logs in', async () => {
+      const queryClient = new QueryClient();
+      queryClient.setQueryData(['invoices'], ['alice-invoice']);
+      const { result } = renderHook(() => useAuth(), { wrapper: createWrapper(queryClient) });
+      await waitFor(() => expect(result.current.user?.username).toBe('alice'));
+      expect(queryClient.getQueryData(['invoices'])).toEqual(['alice-invoice']);
+
+      act(() => { window.dispatchEvent(new Event('auth:expired')); });
+      await waitFor(() => expect(result.current.user).toBeNull());
+      act(() => { result.current.completeLogin({ session_expires_at: expiry, user: bob }); });
+
+      expect(result.current.user?.username).toBe('bob');
+      expect(queryClient.getQueryData(['invoices'])).toBeUndefined();
+    });
+
+    it('cancels old-session queries when the identity changes so late results stay absent', async () => {
+      const queryClient = new QueryClient();
+      const { result } = renderHook(() => useAuth(), { wrapper: createWrapper(queryClient) });
+      await waitFor(() => expect(result.current.user?.username).toBe('alice'));
+      queryClient.setQueryData(['invoices'], ['alice-invoice']);
+      let resolveQuery!: (value: string) => void;
+      const lateResult = new Promise<string>(resolve => { resolveQuery = resolve; });
+      void queryClient.prefetchQuery({ queryKey: ['late-invoice'], queryFn: () => lateResult });
+      await waitFor(() => expect(queryClient.getQueryState(['late-invoice'])?.fetchStatus).toBe('fetching'));
+
+      act(() => { result.current.completeLogin({ session_expires_at: expiry, user: bob }); });
+      await act(async () => {
+        resolveQuery('alice-private-invoice');
+        await lateResult;
+      });
+
+      expect(result.current.user?.username).toBe('bob');
+      expect(queryClient.getQueryData(['invoices'])).toBeUndefined();
+      expect(queryClient.getQueryData(['late-invoice'])).toBeUndefined();
+    });
+
+    it('resets a mounted query on identity switch without refetching on expiry', async () => {
+      const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      let identity = 'alice';
+      let resolveBob!: (value: string[]) => void;
+      const queryFn = vi.fn(() => identity === 'alice'
+        ? Promise.resolve(['alice-invoice'])
+        : new Promise<string[]>(resolve => { resolveBob = resolve; }));
+      let completeLogin!: (response: LoginResponse) => void;
+
+      function AuthCapture() {
+        const auth = useAuth();
+        useLayoutEffect(() => { completeLogin = auth.completeLogin; });
+        return <output data-testid="auth-user">{auth.user?.username}</output>;
+      }
+      function MountedInvoices() {
+        const { data } = useQuery({ queryKey: ['mounted-invoices'], queryFn });
+        return <output data-testid="mounted-invoices">{data?.[0] ?? 'no-data'}</output>;
+      }
+
+      render(<><AuthCapture /><MountedInvoices /></>, { wrapper: createWrapper(queryClient) });
+      await waitFor(() => expect(screen.getByTestId('auth-user')).toHaveTextContent('alice'));
+      expect(await screen.findByText('alice-invoice')).toBeInTheDocument();
+      expect(queryFn).toHaveBeenCalledTimes(1);
+
+      identity = 'bob';
+      act(() => { completeLogin({ session_expires_at: expiry, user: bob }); });
+
+      await waitFor(() => expect(screen.getByTestId('mounted-invoices')).toHaveTextContent('no-data'));
+      expect(screen.queryByText('alice-invoice')).not.toBeInTheDocument();
+      expect(queryFn).toHaveBeenCalledTimes(2);
+      await act(async () => { resolveBob(['bob-invoice']); });
+      expect(await screen.findByText('bob-invoice')).toBeInTheDocument();
+
+      act(() => { window.dispatchEvent(new Event('auth:expired')); });
+      await waitFor(() => expect(screen.getByTestId('mounted-invoices')).toHaveTextContent('no-data'));
+      expect(screen.queryByText('bob-invoice')).not.toBeInTheDocument();
+      expect(queryFn).toHaveBeenCalledTimes(2);
+    });
+  });
+
   describe('browser session validation on mount', () => {
     const expiry = Math.floor(Date.now() / 1000) + 3600;
     beforeEach(() => {
@@ -418,6 +511,8 @@ describe('AuthContext', () => {
     it('renews an open session long before it expires and backs off after a failure', async () => {
       const now = Math.floor(Date.now() / 1000);
       const day = 24 * 3600;
+      const queryClient = new QueryClient();
+      queryClient.setQueryData(['invoices'], ['alice-invoice']);
       const refresh = vi.spyOn(api, 'refreshToken')
         .mockRejectedValueOnce(new Error('offline'))
         .mockResolvedValue({ session_expires_at: now + day, session_renew_at: now + day / 12 });
@@ -433,7 +528,7 @@ describe('AuthContext', () => {
         })),
       );
       try {
-        const { result } = renderHook(() => useAuth(), { wrapper: createWrapper() });
+        const { result } = renderHook(() => useAuth(), { wrapper: createWrapper(queryClient) });
         await waitFor(() => expect(result.current.user?.username).toBe('alice'));
         await waitFor(() => expect(scheduled(5000, 5000)).toBeDefined());
         act(() => { scheduled(5000, 5000)!(); });
@@ -454,6 +549,7 @@ describe('AuthContext', () => {
         // the second call is observed instead of assumed to have happened already.
         await waitFor(() => expect(refresh).toHaveBeenCalledTimes(2));
         await waitFor(() => expect(getBrowserSessionExpiry()).toBe(now + day));
+        expect(queryClient.getQueryData(['invoices'])).toEqual(['alice-invoice']);
       } finally {
         timers.mockRestore();
         refresh.mockRestore();

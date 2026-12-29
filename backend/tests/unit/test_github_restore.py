@@ -3269,7 +3269,7 @@ class TestKprofilePhaseFailure:
                 config_id, "a" * 40, [RestoreCategory.SETTINGS, RestoreCategory.KPROFILES]
             )
 
-        assert result["success"] is True
+        assert result["success"] is False, "a failed K-profile item must not read as a success"
         assert result["results"][RestoreCategory.SETTINGS.value]["restored"] == 2
         assert result["results"][RestoreCategory.KPROFILES.value]["failed"] == 1
         relay.configure.assert_awaited_once()

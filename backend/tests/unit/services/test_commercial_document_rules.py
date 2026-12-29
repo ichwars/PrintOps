@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import date
 from decimal import Decimal
 
 import pytest
@@ -8,8 +9,11 @@ from pydantic import ValidationError
 from backend.app.schemas.commercial_document import (
     CommercialDocumentDraft,
     CommercialDocumentLineDraft,
+    IssuedDocumentSnapshot,
+    SnapshotLine,
 )
-from backend.app.services.commercial_documents import validate_document
+from backend.app.services.commercial_documents import _amounts, validate_document
+from backend.app.services.einvoice.canonical import from_snapshot, validate_math
 
 
 def _line(*, net: str = "100.00", tax_rate: str = "19.00") -> CommercialDocumentLineDraft:
@@ -108,3 +112,67 @@ def test_complete_final_invoice_deductions_match_tax_groups():
 def test_document_draft_rejects_duplicate_line_positions():
     with pytest.raises(ValidationError, match="line positions"):
         _draft("invoice", lines=(_line(), _line()))
+
+
+def _amounts_line(position: int, net: str, tax_rate: str) -> CommercialDocumentLineDraft:
+    line = _line(net=net, tax_rate=tax_rate)
+    return line.model_copy(update={"position": position})
+
+
+def test_stored_tax_rounds_each_tax_group_half_up():
+    lines = (_amounts_line(1, "1.50", "19.00"),)
+
+    assert _amounts(lines)[1] == Decimal("0.29")
+
+
+def test_stored_tax_sums_rounded_tax_groups():
+    lines = (_amounts_line(1, "1.50", "19.00"), _amounts_line(2, "0.25", "7.00"))
+
+    assert _amounts(lines)[1] == Decimal("0.31")
+
+
+def test_stored_tax_rounds_once_per_group_not_per_line():
+    lines = tuple(_amounts_line(position, "0.10", "19.00") for position in range(1, 11))
+
+    assert _amounts(lines)[1] == Decimal("0.19")
+
+
+def test_stored_totals_satisfy_einvoice_math_validation():
+    lines = (_amounts_line(1, "1.50", "19.00"), _amounts_line(2, "0.25", "7.00"))
+    subtotal, tax, total = _amounts(lines)
+    snapshot = IssuedDocumentSnapshot(
+        document_type="invoice",
+        number="RE-2026-0001",
+        issue_date=date(2026, 7, 20),
+        language="de-DE",
+        currency="EUR",
+        seller={
+            "name": "Muster & Söhne GmbH",
+            "address": {"line1": "Werkstraße 1", "city": "Berlin", "postal_code": "10115", "country_code": "DE"},
+            "electronic_address": "rechnung@example.de",
+            "electronic_address_scheme": "EM",
+        },
+        buyer={
+            "name": "Atelier Nord GmbH",
+            "address": {"line1": "Hafenweg 3", "city": "Hamburg", "postal_code": "20457", "country_code": "DE"},
+            "electronic_address": "04011000-12345-34",
+            "electronic_address_scheme": "0204",
+        },
+        lines=tuple(
+            SnapshotLine(
+                position=line.position,
+                description=line.description,
+                quantity=line.quantity,
+                unit_code=line.unit_code,
+                unit_price=line.unit_price,
+                net_amount=line.net_amount,
+                tax_category_code=line.tax_category_code,
+                tax_rate=line.tax_rate,
+            )
+            for line in lines
+        ),
+        totals={"line_net": subtotal, "tax": tax, "payable": total},
+        payment={"means_code": "58"},
+    )
+
+    assert validate_math(from_snapshot(snapshot)) == ()

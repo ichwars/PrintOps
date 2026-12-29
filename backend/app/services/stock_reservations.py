@@ -162,7 +162,7 @@ async def reconcile_filament(
     if spool is None:
         raise ResourceNotFoundError(f"Spool {allocation.spool_id} was not found")
     spool.weight_used = float(Decimal(str(spool.weight_used or 0)) + quantity)
-    allocation.consumed_quantity = min(allocation.allocated_quantity, quantity)
+    allocation.consumed_quantity = min(allocation.allocated_quantity, allocation.consumed_quantity + quantity)
     await _complete_reservation_if_consumed(session, reservation)
     session.add(
         StockReservationCommand(

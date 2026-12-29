@@ -197,3 +197,167 @@ async def test_private_git_backup_exports_every_commercial_evidence_table(db_ses
     assert files["documents/ruleset-manifest.json"]["xrechnung"]["bundle_date"] == "2026-01-31"
     assert files["documents/evidence-manifest.json"]["artifact_storage"] == "content-addressed/binary"
     assert files[".gitattributes"] == b"documents/binary/** -text\n"
+
+
+@pytest.mark.asyncio
+async def test_missing_artifact_file_is_manifested_as_missing(db_session, monkeypatch, tmp_path):
+    from backend.app.models.business_profile import BusinessProfile
+    from backend.app.models.commercial_document import CommercialDocument, DocumentArtifact
+
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    profile = BusinessProfile(
+        name="Git backup",
+        legal_name="Git Backup GmbH",
+        country_code="DE",
+        default_currency="EUR",
+    )
+    db_session.add(profile)
+    await db_session.flush()
+    document = CommercialDocument(
+        document_type="invoice",
+        business_profile_id=profile.id,
+        number="RE-404",
+        technical_status="issued",
+        business_status="open",
+        payment_status="unpaid",
+        language="de",
+        currency="EUR",
+    )
+    db_session.add(document)
+    await db_session.flush()
+    missing_digest = "a" * 64
+    artifact = DocumentArtifact(
+        document_id=document.id,
+        kind="zugferd_xml",
+        content_type="application/xml",
+        storage_path=f"document-artifacts/{document.id}/{missing_digest}.xml",
+        sha256=missing_digest,
+        validation_status="valid",
+        validation_report={"valid": True},
+    )
+    db_session.add(artifact)
+    await db_session.flush()
+
+    files: dict = {}
+    await GitHubBackupService()._collect_commercial_evidence(db_session, files)
+
+    manifest = files["documents/evidence-manifest.json"]
+    assert manifest["integrity_status"] == "invalid"
+    assert manifest["missing_count"] == 1
+    (entry,) = manifest["files"]
+    assert entry["missing"] is True
+    assert entry["integrity_status"] == "invalid"
+    assert entry["evidence_type"] == "document_artifact"
+    assert entry["database_id"] == artifact.id
+    assert entry["database_sha256"] == missing_digest
+    assert entry["path"] == f"documents/binary/artifacts/{artifact.id}-{missing_digest}.xml"
+
+
+@pytest.mark.asyncio
+async def test_private_git_backup_exports_document_payments(db_session):
+    from datetime import date
+    from decimal import Decimal
+
+    from backend.app.models.business_profile import BusinessProfile
+    from backend.app.models.commercial_document import CommercialDocument, DocumentPayment
+
+    profile = BusinessProfile(
+        name="Git backup",
+        legal_name="Git Backup GmbH",
+        country_code="DE",
+        default_currency="EUR",
+    )
+    db_session.add(profile)
+    await db_session.flush()
+    document = CommercialDocument(
+        document_type="invoice",
+        business_profile_id=profile.id,
+        number="RE-405",
+        technical_status="issued",
+        business_status="open",
+        payment_status="paid",
+        language="de",
+        currency="EUR",
+    )
+    db_session.add(document)
+    await db_session.flush()
+    db_session.add(
+        DocumentPayment(
+            document_id=document.id,
+            amount=Decimal("12.50"),
+            currency="EUR",
+            paid_at=date(2026, 2, 3),
+            method="bank_transfer",
+            reference="RE-405/1",
+        )
+    )
+    await db_session.flush()
+
+    files: dict = {}
+    await GitHubBackupService()._collect_commercial_evidence(db_session, files)
+
+    rows = files["documents/tables/document_payments.json"]["rows"]
+    assert [(row["document_id"], row["amount"], row["paid_at"]) for row in rows] == [
+        (document.id, "12.50", "2026-02-03")
+    ]
+
+
+@pytest.mark.asyncio
+async def test_backup_result_and_log_report_missing_document_files(db_session, test_engine):
+    from unittest.mock import AsyncMock, patch
+
+    from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+    from backend.app.models.github_backup import GitHubBackupConfig, GitHubBackupLog
+
+    config = GitHubBackupConfig(
+        repository_url="https://github.example.test/team/backup",
+        enabled=True,
+        backup_settings=True,
+        backup_kprofiles=False,
+        backup_cloud_profiles=False,
+        backup_spools=False,
+        backup_archives=False,
+    )
+    config.access_token = "fixture-token"
+    db_session.add(config)
+    await db_session.commit()
+    await db_session.refresh(config)
+
+    service = GitHubBackupService()
+    with (
+        patch.object(
+            service,
+            "test_connection",
+            AsyncMock(return_value={"success": True, "is_private": True}),
+        ),
+        patch.object(
+            service,
+            "_collect_backup_data",
+            AsyncMock(return_value={"documents/evidence-manifest.json": {"missing_count": 2}}),
+        ),
+        patch.object(
+            service,
+            "_push_to_provider",
+            AsyncMock(
+                return_value={
+                    "status": "success",
+                    "message": "Backup completed",
+                    "commit_sha": "b" * 40,
+                    "files_changed": 4,
+                }
+            ),
+        ),
+        patch(
+            "backend.app.services.github_backup.async_session",
+            async_sessionmaker(test_engine, class_=AsyncSession, expire_on_commit=False),
+        ),
+    ):
+        result = await service.run_backup(config.id, trigger="manual")
+
+    assert result["success"] is True
+    assert "2" in result["message"]
+    log = await db_session.get(GitHubBackupLog, result["log_id"])
+    assert log is not None
+    assert log.status == "success"
+    assert "2" in (log.error_message or "")

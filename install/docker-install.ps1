@@ -236,7 +236,8 @@ function Update-ComposeForDockerDesktop {
 
     $content = $content -replace '(?m)^(\s*)network_mode: host', '#$1network_mode: host'
     $content = $content -replace '(?m)^(\s*)#ports:', '$1ports:'
-    $content = $content -replace '(?m)^(\s*)#(\s*)- "\$\{PORT:-8000\}:8000"', '$1$2- "$${PORT:-8000}:8000"'
+    $content = $content -replace '(?m)^(\s*)#?(\s*)- "\$\{PORT:-8000\}:\$\{PORT:-8000\}"', '$1$2- "$${PORT:-8000}:$${PORT:-8000}"'
+    $content = $content -replace '(?m)^(\s*)#?(\s*)- "\$\{PORT:-8000\}:8000"', '$1$2- "$${PORT:-8000}:$${PORT:-8000}"'
 
     [System.IO.File]::WriteAllText($path, $content)
     Warn 'Printer auto-discovery (SSDP) does NOT work on Docker Desktop. Add printers manually by IP.'

@@ -77,7 +77,7 @@ COMMENT_CHECK_PREFIXES = (
 )
 
 FILE_ALLOWLIST = {
-    "backend/app/api/routes/archives.py": 4589,
+    "backend/app/api/routes/archives.py": 4584,
     "backend/app/api/routes/inventory.py": 2486,
     "backend/app/api/routes/library.py": 4809,
     "backend/app/api/routes/print_queue.py": 1602,
@@ -99,7 +99,7 @@ FILE_ALLOWLIST = {
     "frontend/src/components/ForecastPanel.tsx": 1949,
     "frontend/src/components/KProfilesView.tsx": 1720,
     "frontend/src/lib/orderMasterDataValidation.ts": 1733,
-    "frontend/src/pages/ArchivesPage.tsx": 4300,
+    "frontend/src/pages/ArchivesPage.tsx": 4296,
     "frontend/src/pages/BusinessDashboardPage.tsx": 2941,
     "frontend/src/pages/FileManagerPage.tsx": 2488,
     "frontend/src/pages/InventoryPage.tsx": 2567,
@@ -109,7 +109,7 @@ FILE_ALLOWLIST = {
     "frontend/src/pages/QueuePage.tsx": 2612,
     "frontend/src/pages/SettingsPage.tsx": 6167,
     "install/install.sh": 1044,
-    "spoolbuddy/install/install.sh": 1666,
+    "spoolbuddy/install/install.sh": 1665,
 }
 
 FUNCTION_ALLOWLIST = {

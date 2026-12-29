@@ -156,3 +156,104 @@ async def test_create_printer_removes_preexisting_plate_files_for_its_id(async_c
     assert response.json()["id"] == 1
     assert not stale.exists()
     assert unrelated.read_bytes() == b"other"
+
+
+def _archive_folder(root, name: str, filename: str):
+    folder = root / "archive" / name
+    folder.mkdir(parents=True)
+    (folder / filename).write_bytes(b"3mf")
+    return folder
+
+
+@pytest.mark.parametrize("shared_reference", ["relative", "absolute", "windows", "run-media"])
+async def test_delete_printer_with_archives_removes_files_and_keeps_runs(
+    async_client, db_session, printer_factory, monkeypatch, tmp_path, shared_reference
+):
+    """Deleting a printer with its archives must remove their files (but never
+    a folder another row uses) and keep finished runs without a dangling link."""
+    from backend.app.models.print_log import PrintLogEntry
+
+    monkeypatch.setattr(settings, "base_dir", tmp_path)
+    monkeypatch.setattr(settings, "archive_dir", tmp_path / "archive")
+    removed = await printer_factory()
+    other = await printer_factory()
+
+    shared_folder = _archive_folder(tmp_path, "shared", "shared.3mf")
+    own_folder = _archive_folder(tmp_path, "own", "own.3mf")
+    kept_folder = _archive_folder(tmp_path, "kept", "kept.3mf")
+
+    doomed_shared = PrintArchive(
+        printer_id=removed.id, filename="shared.3mf", file_path="archive/shared/shared.3mf", file_size=1
+    )
+    doomed_own = PrintArchive(printer_id=removed.id, filename="own.3mf", file_path="archive/own/own.3mf", file_size=1)
+    survivor_paths = {
+        "relative": "archive/shared/survivor.3mf",
+        "absolute": str(shared_folder / "survivor.3mf"),
+        "windows": r"archive\shared\survivor.3mf",
+        "run-media": "archive/unrelated/survivor.3mf",
+    }
+    survivor = PrintArchive(
+        printer_id=other.id, filename="survivor.3mf", file_path=survivor_paths[shared_reference], file_size=1
+    )
+    kept = PrintArchive(printer_id=removed.id, filename="kept.3mf", file_path="archive/kept/kept.3mf", file_size=1)
+    db_session.add_all([doomed_shared, doomed_own, survivor, kept])
+    await db_session.flush()
+    finished = PrintLogEntry(
+        archive_id=doomed_own.id, printer_id=removed.id, status="completed", print_name="Own print"
+    )
+    keeps_archive = PrintLogEntry(archive_id=kept.id, printer_id=other.id, status="completed", print_name="Elsewhere")
+    if shared_reference == "run-media":
+        db_session.add(
+            PrintLogEntry(
+                archive_id=survivor.id,
+                printer_id=other.id,
+                status="completed",
+                print_name="Surviving print",
+                thumbnail_path="archive/shared/frame.jpg",
+            )
+        )
+    db_session.add_all([finished, keeps_archive])
+    await db_session.commit()
+
+    response = await async_client.delete(f"/api/v1/printers/{removed.id}")
+    assert response.status_code == 200
+    assert response.json()["archives_deleted"] is True
+
+    assert not own_folder.exists(), "the deleted archive's folder must be gone"
+    assert shared_folder.exists(), "a folder still used by another archive row must stay"
+    assert kept_folder.exists(), "an archive kept on another printer must keep its files"
+
+    await db_session.refresh(finished)
+    assert finished.archive_id is None, "a finished run is kept but detached from the deleted archive"
+    assert finished.printer_id == removed.id
+    await db_session.refresh(kept)
+    assert kept.printer_id is None
+
+
+async def test_delete_printer_logs_but_survives_a_failing_folder_removal(
+    async_client, db_session, printer_factory, monkeypatch, tmp_path, caplog
+):
+    import logging
+
+    from backend.app.services import printer_deletion
+
+    monkeypatch.setattr(settings, "base_dir", tmp_path)
+    monkeypatch.setattr(settings, "archive_dir", tmp_path / "archive")
+    folder = _archive_folder(tmp_path, "own", "own.3mf")
+
+    def failing_rmtree(*_args, **_kwargs):
+        raise OSError("disk is busy")
+
+    monkeypatch.setattr(printer_deletion.shutil, "rmtree", failing_rmtree)
+    caplog.set_level(logging.WARNING, logger="backend.app.services.printer_deletion")
+
+    printer = await printer_factory()
+    db_session.add(
+        PrintArchive(printer_id=printer.id, filename="own.3mf", file_path="archive/own/own.3mf", file_size=1)
+    )
+    await db_session.commit()
+
+    response = await async_client.delete(f"/api/v1/printers/{printer.id}")
+    assert response.status_code == 200
+    assert folder.exists()
+    assert "Could not remove archive directory" in caplog.text

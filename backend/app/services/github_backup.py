@@ -24,6 +24,7 @@ from backend.app.models.commercial_document import (
     CommercialDocumentLine,
     DocumentArtifact,
     DocumentNumberReservation,
+    DocumentPayment,
     DocumentRelation,
     DocumentSnapshot,
 )
@@ -333,16 +334,31 @@ class GitHubBackupService:
                     self._backup_progress = f"Pushing to {provider_name}..."
                     push_result = _redact_provider_result(await self._push_to_provider(config, backup_data))
 
+                    # The push succeeds even when document files are missing;
+                    # the run must still say so instead of reporting a complete backup.
+                    message = push_result.get("message", "Backup completed")
+                    log_message = push_result.get("error")
+                    evidence_manifest = backup_data.get("documents/evidence-manifest.json")
+                    missing_documents = (
+                        int(evidence_manifest.get("missing_count") or 0) if isinstance(evidence_manifest, dict) else 0
+                    )
+                    if missing_documents:
+                        missing_note = (
+                            f"{missing_documents} commercial document evidence file(s) are missing from this backup"
+                        )
+                        message = f"{message}; {missing_note}"
+                        log_message = f"{log_message}; {missing_note}" if log_message else missing_note
+
                     # Update log and config
                     log.status = push_result["status"]
                     log.completed_at = datetime.now(timezone.utc)
                     log.commit_sha = push_result.get("commit_sha")
                     log.files_changed = push_result.get("files_changed", 0)
-                    log.error_message = push_result.get("error")
+                    log.error_message = log_message
 
                     config.last_backup_at = datetime.now(timezone.utc)
                     config.last_backup_status = push_result["status"]
-                    config.last_backup_message = push_result.get("message", "")
+                    config.last_backup_message = message
                     config.last_backup_commit_sha = push_result.get("commit_sha")
 
                     if config.schedule_enabled:
@@ -352,7 +368,7 @@ class GitHubBackupService:
 
                     return {
                         "success": push_result["status"] in ("success", "skipped"),
-                        "message": push_result.get("message", "Backup completed"),
+                        "message": message,
                         "log_id": log_id,
                         "commit_sha": push_result.get("commit_sha"),
                         "files_changed": push_result.get("files_changed", 0),
@@ -691,6 +707,7 @@ class GitHubBackupService:
             DocumentLayoutAuditReceipt,
             CommercialDocument,
             CommercialDocumentLine,
+            DocumentPayment,
             DocumentRelation,
             DocumentSnapshot,
             DocumentArtifact,
@@ -752,20 +769,31 @@ class GitHubBackupService:
                 **metadata,
             }
 
+        def add_missing(path: str, **metadata) -> None:
+            # The database row is still evidence: list it so a consumer can see
+            # that this file was expected and is absent, instead of silently
+            # believing the backup to be complete.
+            binary_entries[path] = {
+                "path": path,
+                "sha256": None,
+                "size": None,
+                "integrity_status": "invalid",
+                "missing": True,
+                **metadata,
+            }
+
         files[".gitattributes"] = b"documents/binary/** -text\n"
         data_root = resolve_data_dir().resolve()
         for artifact in artifacts:
             content: bytes | None = None
             suffix = ""
             if artifact.storage_path:
+                suffix = Path(artifact.storage_path).suffix
                 source = (data_root / artifact.storage_path).resolve()
                 if source.is_relative_to(data_root) and source.is_file():
                     content = source.read_bytes()
-                    suffix = source.suffix
             elif artifact.content is not None:
                 content = bytes(artifact.content)
-            if content is None:
-                continue
             if not suffix:
                 suffix = {
                     "application/pdf": ".pdf",
@@ -773,34 +801,35 @@ class GitHubBackupService:
                     "text/xml": ".xml",
                 }.get(artifact.content_type, ".bin")
             binary_path = f"documents/binary/artifacts/{artifact.id}-{artifact.sha256}{suffix.lower()}"
-            add_binary(
-                binary_path,
-                content,
-                evidence_type="document_artifact",
-                database_id=artifact.id,
-                document_id=artifact.document_id,
-                kind=artifact.kind,
-                content_type=artifact.content_type,
-                database_sha256=artifact.sha256,
-                source_storage_path=artifact.storage_path,
-            )
+            metadata = {
+                "evidence_type": "document_artifact",
+                "database_id": artifact.id,
+                "document_id": artifact.document_id,
+                "kind": artifact.kind,
+                "content_type": artifact.content_type,
+                "database_sha256": artifact.sha256,
+            }
+            if content is None:
+                add_missing(binary_path, **metadata)
+                continue
+            # Only a retrievable file has a safe source path to record.
+            add_binary(binary_path, content, source_storage_path=artifact.storage_path, **metadata)
 
         for asset in layout_assets:
             source = (data_root / asset.storage_key).resolve()
-            if not source.is_relative_to(data_root) or not source.is_file():
-                continue
             suffix = Path(asset.original_name).suffix.lower() or source.suffix.lower() or ".bin"
             binary_path = f"documents/binary/layout-assets/{asset.id}-{asset.sha256}{suffix}"
-            add_binary(
-                binary_path,
-                source.read_bytes(),
-                evidence_type="layout_asset",
-                database_id=asset.id,
-                business_profile_id=asset.business_profile_id,
-                asset_type=asset.asset_type,
-                database_sha256=asset.sha256,
-                source_storage_path=asset.storage_key,
-            )
+            metadata = {
+                "evidence_type": "layout_asset",
+                "database_id": asset.id,
+                "business_profile_id": asset.business_profile_id,
+                "asset_type": asset.asset_type,
+                "database_sha256": asset.sha256,
+            }
+            if not source.is_relative_to(data_root) or not source.is_file():
+                add_missing(binary_path, **metadata)
+                continue
+            add_binary(binary_path, source.read_bytes(), source_storage_path=asset.storage_key, **metadata)
 
         validation_root = data_root / "document-validation-reports"
         if validation_root.is_dir():
@@ -817,6 +846,13 @@ class GitHubBackupService:
                         source_storage_path=source.relative_to(data_root).as_posix(),
                     )
 
+        missing_entries = [entry for entry in binary_entries.values() if entry.get("missing")]
+        if missing_entries:
+            logger.warning(
+                "%s commercial document evidence file(s) are missing from the data directory; "
+                "the backup lists them as missing",
+                len(missing_entries),
+            )
         files["documents/ruleset-manifest.json"] = _ruleset_manifest()
         files["documents/evidence-manifest.json"] = {
             "schema_version": 1,
@@ -826,6 +862,7 @@ class GitHubBackupService:
                 "valid" if all(entry["integrity_status"] == "valid" for entry in binary_entries.values()) else "invalid"
             ),
             "file_count": len(binary_entries),
+            "missing_count": len(missing_entries),
             "counts_by_type": {
                 evidence_type: sum(entry["evidence_type"] == evidence_type for entry in binary_entries.values())
                 for evidence_type in sorted({entry["evidence_type"] for entry in binary_entries.values()})

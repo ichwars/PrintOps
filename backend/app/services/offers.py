@@ -21,6 +21,7 @@ from backend.app.models.commercial_document import (
 from backend.app.models.number_sequence import NumberSequence
 from backend.app.models.project import Project
 from backend.app.models.stock_reservation import StockReservation, StockReservationAllocation
+from backend.app.services.document_tax import tax_total
 from backend.app.services.number_sequence import reserve_number
 from backend.app.services.order_errors import ResourceInUseError, ResourceNotFoundError, VersionConflictError
 from backend.app.services.small_parts import append_ledger_entry
@@ -140,7 +141,7 @@ async def create_offer(session: AsyncSession, calculation_revision_id: int) -> O
     tax_rate = Decimal(profile.default_tax_rate) if profile.tax_mode == "standard" else Decimal("0.00")
     tax_category_code = "S" if tax_rate else "E"
     net_amount = Decimal(revision.selling_price)
-    tax_amount = (net_amount * tax_rate / Decimal("100")).quantize(Decimal("0.01"))
+    tax_amount = tax_total(((tax_category_code, tax_rate, net_amount),))
     quotation = CommercialDocument(
         document_type="quotation",
         business_profile_id=offer.business_profile_id,

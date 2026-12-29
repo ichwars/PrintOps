@@ -96,7 +96,7 @@ async def test_full_backup_roundtrips_wal_and_custom_archive_off_event_loop(tmp_
             writer.execute("CREATE TABLE backup_sample (name TEXT)")
             writer.execute("INSERT INTO backup_sample VALUES ('committed in WAL')")
             writer.commit()
-            backup_path, _ = await create_backup_zip(tmp_path)
+            backup_path, _, _ = await create_backup_zip(tmp_path)
 
         await engine.dispose()
         source.unlink()
@@ -230,7 +230,7 @@ async def test_postgres_backup_and_restore_preserves_cyclic_archive_links(
             {"value": checked_at.isoformat()},
         )
 
-    zip_path, _ = await create_backup_zip(tmp_path)
+    zip_path, _, _ = await create_backup_zip(tmp_path)
     with zipfile.ZipFile(zip_path) as backup:
         portable_db = tmp_path / "portable.db"
         portable_db.write_bytes(backup.read("printops.db"))
@@ -418,6 +418,27 @@ async def test_portable_backup_preserves_previous_archive_if_decimal_would_round
 
 
 @pytest.mark.usefixtures("setup_completed_without_auth")
+async def test_incomplete_manual_backup_reports_failure_and_removes_temporary_zip(async_client, tmp_path, monkeypatch):
+    from backend.app.api.routes import settings as routes
+
+    backup_path = tmp_path / "backup.zip"
+    backup_path.write_bytes(b"incomplete backup fixture")
+    monkeypatch.setattr(
+        routes,
+        "create_backup_zip",
+        AsyncMock(return_value=(backup_path, "printops-backup.zip", ["archive/unreadable.gcode"])),
+    )
+
+    response = await async_client.get(f"{settings.api_prefix}/settings/backup")
+
+    assert response.status_code == 500
+    assert response.json()["success"] is False
+    assert "incomplete" in response.json()["message"].lower()
+    assert "unreadable.gcode" not in response.text
+    assert not backup_path.exists()
+
+
+@pytest.mark.usefixtures("setup_completed_without_auth")
 async def test_saved_backup_route_passes_an_open_file_through_restore_guard(async_client, tmp_path, monkeypatch):
     from backend.app.api.routes import settings as routes
     from backend.app.core.restore_api_guard import pause_api_requests
@@ -566,7 +587,7 @@ async def test_restore_keeps_sent_provider_attempts_observable_and_resolvable(tm
             await db.commit()
             operator_id = operator.id
 
-        backup_path, _ = await create_backup_zip(tmp_path)
+        backup_path, _, _ = await create_backup_zip(tmp_path)
         with backup_path.open("rb") as backup:
             restored = await restore_backup(file=UploadFile(backup, filename=backup_path.name))
         assert restored["success"] is True

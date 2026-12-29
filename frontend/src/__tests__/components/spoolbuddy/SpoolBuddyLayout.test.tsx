@@ -4,7 +4,7 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
-import { render } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import React from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router';
@@ -13,7 +13,7 @@ import { ToastProvider } from '../../../contexts/ToastContext';
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (_key: string, fallback: string) => fallback,
+    t: (key: string, fallback?: string) => fallback ?? key,
     i18n: { language: 'en', changeLanguage: vi.fn() },
   }),
 }));
@@ -104,6 +104,39 @@ describe('SpoolBuddyLayout', () => {
     renderLayout();
     const child = document.querySelector('[data-testid="child-page"]');
     expect(child).not.toBeNull();
+  });
+
+  it.each([
+    ['spoolman-unavailable', 'inventory.spoolmanUnreachable'],
+    ['spoolbuddy-lookup-error', 'spoolbuddy.status.lookupFailed'],
+    ['spoolman-ssrf-blocked', 'spoolbuddy.status.spoolmanUrlBlocked'],
+  ])('shows %s once in the kiosk status bar and clears it after a successful scan', async (eventName, messageKey) => {
+    renderLayout();
+    act(() => {
+      window.dispatchEvent(new CustomEvent(eventName, { detail: { device_id: 'dev-1' } }));
+      window.dispatchEvent(new CustomEvent(eventName, { detail: { device_id: 'dev-1' } }));
+    });
+
+    expect(await screen.findByText(messageKey)).toBeInTheDocument();
+    expect(screen.getAllByText(messageKey)).toHaveLength(1);
+    act(() => {
+      window.dispatchEvent(new CustomEvent('spoolbuddy-tag-matched', { detail: {
+        device_id: 'dev-1', tag_uid: 'AA:BB:CC',
+        spool: { id: 1, material: 'PLA', label_weight: 1000, core_weight: 250, weight_used: 0 },
+      } }));
+    });
+    await waitFor(() => expect(screen.queryByText(messageKey)).not.toBeInTheDocument());
+  });
+
+  it('keeps the blocked-URL message when the same scan reports Spoolman unavailable', async () => {
+    renderLayout();
+    act(() => {
+      window.dispatchEvent(new CustomEvent('spoolman-ssrf-blocked', { detail: { type: 'spoolman_ssrf_blocked' } }));
+      window.dispatchEvent(new CustomEvent('spoolman-unavailable', { detail: { type: 'spoolman_unavailable', device_id: 'dev-1' } }));
+    });
+
+    expect(await screen.findByText('spoolbuddy.status.spoolmanUrlBlocked')).toBeInTheDocument();
+    expect(screen.queryByText('inventory.spoolmanUnreachable')).not.toBeInTheDocument();
   });
 
   it('suppresses the global toast viewport while mounted', () => {

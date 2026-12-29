@@ -42,6 +42,9 @@ COPY backend/ ./backend/
 COPY test_frontend.sh ./
 COPY scripts/generate_hms_catalog.py ./scripts/generate_hms_catalog.py
 COPY install/install.sh install/update.sh install/update_macos.sh install/macos_python_signature.sh ./install/
+# Exercise the installer against the actual Compose template in backend tests.
+COPY docker-compose.yml ./
+COPY install/docker-install.sh ./install/
 COPY tools/check_dependency_boundaries.py ./tools/check_dependency_boundaries.py
 COPY tools/check_source_size_budget.py ./tools/check_source_size_budget.py
 COPY tools/moonraker_wp2.py ./tools/moonraker_wp2.py
