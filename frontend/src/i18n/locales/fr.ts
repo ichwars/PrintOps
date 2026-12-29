@@ -7753,6 +7753,7 @@ useEmbeddedHint: 'Découpe comme le concepteur l\'a configuré (parois, rempliss
         savedGroup: "Modèles d’étiquettes enregistrés",
         page: "Format du papier",
         pageLetter: "Lettre US (215,9 × 279,4 mm)",
+        page4x6: '4 × 6 po thermique (101,6 × 152,4 mm)',
         label_w_mm: "Largeur de l’étiquette (mm)",
         label_h_mm: "Hauteur de l’étiquette (mm)",
         cols: "Colonnes",

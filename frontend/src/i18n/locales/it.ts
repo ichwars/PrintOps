@@ -7752,6 +7752,7 @@ useEmbeddedHint: 'Esegue lo slicing come impostato dal designer (pareti, riempim
         savedGroup: "Modelli di etichette salvati",
         page: "Formato carta",
         pageLetter: "Lettera USA (215,9 × 279,4 mm)",
+        page4x6: '4 × 6 in termico (101,6 × 152,4 mm)',
         label_w_mm: "Larghezza etichetta (mm)",
         label_h_mm: "Altezza etichetta (mm)",
         cols: "Colonne",

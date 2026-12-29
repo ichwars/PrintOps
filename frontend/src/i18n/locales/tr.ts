@@ -7753,6 +7753,7 @@ useEmbeddedHint: 'Yukarıdaki profiller yerine tasarımcının ayarlarıyla (duv
         savedGroup: "Kayıtlı etiket şablonları",
         page: "Kağıt boyutu",
         pageLetter: "ABD Letter (215,9 × 279,4 mm)",
+        page4x6: '4 × 6 inç termal (101,6 × 152,4 mm)',
         label_w_mm: "Etiket genişliği (mm)",
         label_h_mm: "Etiket yüksekliği (mm)",
         cols: "Sütunlar",
