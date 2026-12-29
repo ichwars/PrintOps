@@ -307,7 +307,9 @@ describe('LabelTemplatePickerModal', () => {
     fireEvent.click(screen.getByRole('button', { name: 'PLA' }));
     fireEvent.click(screen.getByText(/Clear all/i));
     // Header count badge disappears once selection hits 0
-    expect(screen.queryByText(/selected/i)).not.toBeInTheDocument();
+    // The hint texts of the templates mention the word "selected" too, so ask
+    // for the count badge itself.
+    expect(screen.queryByText(/^d+ selected$/i)).not.toBeInTheDocument();
   });
 
   it('template buttons disabled when nothing is selected', () => {
@@ -450,7 +452,8 @@ describe('LabelTemplatePickerModal', () => {
       />,
     );
 
-    // All six templates must be in the DOM (#1426 added two AMS variants).
+    // All eight templates must be in the DOM (#1426 added two AMS variants,
+    // #745 the two DYMO ones).
     // Use the dimension suffix to disambiguate same-family entries.
     expect(screen.getByRole("button", { name: /AMS holder — small \(74 × 33 mm\)/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /AMS holder — large \(75 × 55 mm\)/i })).toBeInTheDocument();
@@ -458,6 +461,8 @@ describe('LabelTemplatePickerModal', () => {
     expect(screen.getByRole("button", { name: /Box label \(62 × 29 mm\)/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Avery L7160/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Avery 5160/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /DYMO 11352/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /DYMO 99012/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Cancel/i })).toBeInTheDocument();
 
     // Templates section must be a responsive grid (single column on mobile,
@@ -466,7 +471,7 @@ describe('LabelTemplatePickerModal', () => {
     const templatesSection = container.querySelector('div.grid.sm\\:grid-cols-2');
     expect(templatesSection).not.toBeNull();
     expect(templatesSection!.className).toContain('grid-cols-1');
-    expect(templatesSection!.querySelectorAll('button[title]').length).toBe(6);
+    expect(templatesSection!.querySelectorAll('button[title]').length).toBe(8);
 
     // Spool list still uses min-h-0 so it can yield further on very tight viewports.
     const spoolListScroller = container.querySelector('div.flex-1.overflow-y-auto');
