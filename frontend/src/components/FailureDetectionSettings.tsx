@@ -10,6 +10,7 @@ import { Toggle } from './Toggle';
 import { useToast } from '../contexts/ToastContext';
 import { aiDetectionClass, hasAiVerdict } from '../utils/aiDetection';
 import { SECRET_PLACEHOLDER, selectPlaceholderOnFocus } from '../utils/secrets';
+import { NO_AUTOFILL_SECRET } from '../utils/noAutofill';
 
 type TestResult = { ok: boolean; message: string } | null;
 
@@ -222,6 +223,7 @@ export function FailureDetectionSettings() {
               </label>
               <TextField
                 type="password"
+                {...NO_AUTOFILL_SECRET}
                 value={mlToken}
                 onFocus={selectPlaceholderOnFocus}
                 onChange={(e) => setMlToken(e.target.value)}

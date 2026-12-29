@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Wrench } from 'lucide-react';
 import { Button, TextField } from '../ui';
 import { UsbCameraDevicePicker } from './UsbCameraDevicePicker';
+import { NO_AUTOFILL_SECRET } from '../../utils/noAutofill';
 
 type CameraUrlBuilderFields = { host: string; port: string; path: string; username: string; password: string };
 const emptyBuilderFields: CameraUrlBuilderFields = { host: '', port: '', path: '', username: '', password: '' };
@@ -90,6 +91,7 @@ export function ExternalCameraUrlField({ cameraType, value, onUrlChange }: { cam
             />
             <TextField
               type="password"
+              {...NO_AUTOFILL_SECRET}
               placeholder={t('settings.cameraUrlBuilderPassword')}
               value={fields.password}
               onChange={(e) => handleFieldChange('password', e.target.value)}

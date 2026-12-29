@@ -14,6 +14,7 @@ import { ConfirmModal } from './ConfirmModal';
 import { VirtualPrinterDiagnosticModal } from './VirtualPrinterDiagnosticModal';
 import { useToast } from '../contexts/ToastContext';
 import { copyTextToClipboard } from '../utils/clipboard';
+import { NO_AUTOFILL_SECRET } from '../utils/noAutofill';
 
 type LocalMode = 'archive' | 'review' | 'queue' | 'proxy';
 
@@ -560,6 +561,7 @@ export function VirtualPrinterCard({ printer, models }: VirtualPrinterCardProps)
                     <div className="relative">
                       <TextField
                         type={showAccessCode ? 'text' : 'password'}
+                        {...NO_AUTOFILL_SECRET}
                         value={inheritedAccessCode}
                         readOnly
                         aria-label={t('virtualPrinter.accessCode.title')}
@@ -583,6 +585,7 @@ export function VirtualPrinterCard({ printer, models }: VirtualPrinterCardProps)
                       <div className="relative flex-1">
                         <TextField
                           type={showAccessCode ? 'text' : 'password'}
+                          {...NO_AUTOFILL_SECRET}
                           value={localAccessCode}
                           onChange={(e) => setLocalAccessCode(e.target.value)}
                           placeholder={printer.access_code_set ? t('virtualPrinter.accessCode.placeholderChange') : t('virtualPrinter.accessCode.placeholder')}

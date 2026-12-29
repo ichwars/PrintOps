@@ -102,9 +102,9 @@ export function SetupPage() {
               <TextField
                 id="setup-code"
                 type="password"
+                autoComplete="one-time-code"
                 value={setupCode}
                 onChange={(e) => setSetupCode(e.target.value)}
-                autoComplete="off"
                 aria-describedby="setup-code-help"
                 required
               />

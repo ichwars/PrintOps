@@ -53,6 +53,7 @@ import { ConfirmModal } from './ConfirmModal';
 import { GitHubRestoreModal } from './GitHubRestoreModal';
 import { useToast } from '../contexts/ToastContext';
 import { formatRelativeTime, parseUTCDate } from '../utils/date';
+import { NO_AUTOFILL_SECRET } from '../utils/noAutofill';
 
 function formatDateTime(dateStr: string | null): string {
   if (!dateStr) return '-';
@@ -698,6 +699,7 @@ export function GitHubBackupSettings() {
                   <TextField
                     id="git-backup-token"
                     type="password"
+                    {...NO_AUTOFILL_SECRET}
                     value={accessToken}
                     onChange={(e) => { setAccessToken(e.target.value); setTestResult(null); setSaveError(null); }}
                     placeholder={config?.has_token ? t('backup.enterNewToken') : PROVIDER_TOKEN_PLACEHOLDER[provider]}
