@@ -44,13 +44,13 @@ def _element_tree_form(data: bytes) -> bytes:
     return _rezip(files)
 
 
-def _instances(data: bytes) -> dict[str, list[tuple[str, int]]]:
+def _instances(data: bytes) -> dict[str, list[tuple[int, int]]]:
     settings = _files(data)[SETTINGS].decode()
-    out: dict[str, list[tuple[str, int]]] = {}
+    out: dict[str, list[tuple[int, int]]] = {}
     for plate in re.findall(r"<plate>.*?</plate>", settings, re.S):
         pid = re.search(r'key="plater_id" value="(\d+)"', plate).group(1)
         out[pid] = [
-            (obj, int(index))
+            (int(obj), int(index))
             for obj, index in re.findall(
                 r'key="object_id" value="(\d+)"\s*/>\s*<metadata key="instance_id" value="(\d+)"', plate
             )
