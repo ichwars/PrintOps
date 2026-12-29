@@ -4090,6 +4090,8 @@ export default {
       reorderFailed: 'Kuyruk yeniden sıralanamadı',
       duplicated: 'Kuyruk işi çoğaltıldı',
       duplicateFailed: 'Kuyruk işi çoğaltılamadı',
+      requeued: 'Orijinal ayarlarıyla yeniden kuyruğa alındı',
+      requeueFailed: 'Bu iş yeniden kuyruğa alınamıyor: dosyası yok veya kuyruğa alma izniniz yok',
       historyCleared: '{{count}} geçmiş öğesi temizlendi',
       clearHistoryFailed: 'Geçmiş temizlenemedi',
       updateFailed: 'Öğeler güncellenemedi',

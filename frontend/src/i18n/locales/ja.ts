@@ -4090,6 +4090,8 @@ export default {
       reorderFailed: 'キューの並べ替えに失敗しました',
       duplicated: 'キューのジョブを複製しました',
       duplicateFailed: 'キューのジョブを複製できませんでした',
+      requeued: '元の設定で再キューしました',
+      requeueFailed: 'このジョブは再キューできません。ファイルが削除されたか、キューに追加する権限がありません',
       historyCleared: '{{count}}件の履歴をクリアしました',
       clearHistoryFailed: '履歴のクリアに失敗しました',
       updateFailed: 'アイテムの更新に失敗しました',

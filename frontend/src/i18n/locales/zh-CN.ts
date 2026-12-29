@@ -4091,6 +4091,8 @@ export default {
       reorderFailed: '重新排序队列失败',
       duplicated: '已复制队列任务',
       duplicateFailed: '无法复制队列任务',
+      requeued: '已按原始设置重新排队',
+      requeueFailed: '此作业无法重新排队：文件已消失或你没有排队权限',
       historyCleared: '已清除 {{count}} 条历史记录',
       clearHistoryFailed: '清除历史失败',
       updateFailed: '更新项目失败',

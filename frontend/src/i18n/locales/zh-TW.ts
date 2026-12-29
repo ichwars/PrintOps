@@ -4091,6 +4091,8 @@ export default {
       reorderFailed: '重新排序佇列失敗',
       duplicated: '已複製佇列工作',
       duplicateFailed: '無法複製佇列工作',
+      requeued: '已以原始設定重新排隊',
+      requeueFailed: '此作業無法重新排隊：檔案已消失或你沒有排隊權限',
       historyCleared: '已清除 {{count}} 條歷史紀錄',
       clearHistoryFailed: '清除歷史失敗',
       updateFailed: '更新項目失敗',

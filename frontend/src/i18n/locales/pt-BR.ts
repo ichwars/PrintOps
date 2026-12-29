@@ -4091,6 +4091,8 @@ export default {
       reorderFailed: 'Falha ao reordenar fila',
       duplicated: 'Tarefa da fila duplicada',
       duplicateFailed: 'Não foi possível duplicar a tarefa da fila',
+      requeued: 'Recolocado na fila com as configurações originais',
+      requeueFailed: 'Este trabalho não pode ser recolocado na fila: o arquivo não existe mais ou você não pode colocá-lo na fila',
       historyCleared: 'Limpar {{count}} item(s) do histórico',
       clearHistoryFailed: 'Falha ao limpar histórico',
       updateFailed: 'Falha ao atualizar itens',

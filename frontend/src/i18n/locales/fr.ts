@@ -4091,6 +4091,8 @@ export default {
       reorderFailed: 'Échec réorganisation',
       duplicated: 'Tâche dupliquée',
       duplicateFailed: 'Impossible de dupliquer la tâche en file',
+      requeued: 'Remis en file avec ses réglages d\'origine',
+      requeueFailed: 'Cette tâche ne peut pas être remise en file : son fichier a disparu ou vous ne pouvez pas la mettre en file',
       historyCleared: '{{count}} éléments effacés',
       clearHistoryFailed: 'Échec effacement',
       updateFailed: 'Échec mise à jour',

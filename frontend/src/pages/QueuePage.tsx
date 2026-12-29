@@ -956,6 +956,7 @@ interface HistorySectionProps {
   onSortAscToggle: () => void;
   onRemove: (item: PrintQueueItem) => void;
   onRequeue: (item: PrintQueueItem) => void;
+  requeueBusy: boolean;
   timeFormat: TimeFormat;
   batchCollapsed: Record<number, boolean>;
   toggleBatchCollapsed: (id: number) => void;
@@ -979,6 +980,7 @@ function HistorySection({
   onSortAscToggle,
   onRemove,
   onRequeue,
+  requeueBusy,
   timeFormat,
   batchCollapsed,
   toggleBatchCollapsed,
@@ -1057,6 +1059,7 @@ function HistorySection({
                 item={row.item}
                 onRemove={() => onRemove(row.item)}
                 onRequeue={() => onRequeue(row.item)}
+                requeueBusy={requeueBusy}
                 timeFormat={timeFormat}
                 hasPermission={hasPermission}
                 canModify={canModify}
@@ -1138,6 +1141,7 @@ function HistorySection({
                       item={child}
                       onRemove={() => onRemove(child)}
                       onRequeue={() => onRequeue(child)}
+                      requeueBusy={requeueBusy}
                       timeFormat={timeFormat}
                       hasPermission={hasPermission}
                       canModify={canModify}
@@ -1358,6 +1362,22 @@ export function QueuePage() {
     },
     onError: () => showToast(t('queue.toast.stopFailed'), 'error'),
   });
+
+  // Re-queue from History is a copy of the job with its own settings (#690),
+  // not a fresh print dialog; staged raw G-code still needs its attestation form.
+  const requeueMutation = useMutation({
+    mutationFn: (item: PrintQueueItem) => api.duplicateQueueItem(item.id),
+    onSuccess: () => showToast(t('queue.toast.requeued')),
+    onError: () => showToast(t('queue.toast.requeueFailed'), 'error'),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['queue'] }),
+  });
+  const requeue = (item: PrintQueueItem) => {
+    if (item.raw_gcode_staged) {
+      setRequeueItem(item);
+      return;
+    }
+    if (hasPermission('queue:create') && !requeueMutation.isPending) requeueMutation.mutate(item);
+  };
 
   // Filament-deficit confirmation state (#1496). When the backend returns
   // 409 with `code=insufficient_filament` we stash the deficit + item id
@@ -2175,7 +2195,7 @@ export function QueuePage() {
           printerStatuses={printerStatusMap}
           onItemClick={(item) => {
             if (['completed', 'failed', 'skipped', 'cancelled'].includes(item.status)) {
-              setRequeueItem(item);
+              requeue(item);
             } else if (item.status === 'pending') {
               setEditItem(item);
             } else if (item.status === 'printing') {
@@ -2197,7 +2217,8 @@ export function QueuePage() {
           onSortByChange={setHistorySortBy}
           onSortAscToggle={() => setHistorySortAsc(!historySortAsc)}
           onRemove={(item) => setConfirmAction({ type: 'remove', item })}
-          onRequeue={setRequeueItem}
+          onRequeue={requeue}
+          requeueBusy={requeueMutation.isPending}
           timeFormat={timeFormat}
           batchCollapsed={batchCollapsed}
           toggleBatchCollapsed={toggleBatchCollapsed}

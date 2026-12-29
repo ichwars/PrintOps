@@ -95,6 +95,24 @@ def describe_filament_shortage(
     return f"Not enough filament{printer}: " + ", ".join(slots)
 
 
+def describe_filament_deficits(deficits: list[FilamentDeficit]) -> str:
+    """The short spools as the queue row names them ("PLA (40 g left, needs 120 g)").
+
+    The row form of ``describe_filament_shortage``: no tray label and no
+    printer, because the queue row already says which printer the job is on
+    (#3964).
+    """
+    return ", ".join(_deficit_amounts(d) for d in deficits)
+
+
+def _deficit_amounts(d: FilamentDeficit) -> str:
+    """One short spool: "PLA (40 g left, needs 120 g)", or "(needs 120 g)" when unreadable."""
+    material = d.filament_type.strip() or "Filament"
+    if d.remaining_grams is None:
+        return f"{material} (needs {d.required_grams:.0f} g)"
+    return f"{material} ({d.remaining_grams:.0f} g left, needs {d.required_grams:.0f} g)"
+
+
 def _global_to_ams_key(global_tray_id: int) -> tuple[int, int]:
     """Inverse of ``ams_id * 4 + tray_id`` — matches ``usage_tracker``."""
     if global_tray_id >= 254:

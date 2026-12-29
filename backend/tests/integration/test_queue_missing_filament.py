@@ -11,6 +11,16 @@ class TestQueueMissingFilament:
     archive_factory = QueueApiFixtures.archive_factory
     queue_item_factory = QueueApiFixtures.queue_item_factory
 
+    @pytest.fixture(autouse=True)
+    def _printer_reports_trays(self):
+        """The questions are asked while the printer reports its trays (#4022)."""
+        from unittest.mock import MagicMock, patch
+
+        with patch(
+            "backend.app.services.print_scheduler.scheduler.start_mapping_unjudged", MagicMock(return_value=False)
+        ):
+            yield
+
     @pytest.mark.asyncio
     @pytest.mark.integration
     async def test_update_queue_item_skip_filament_check(

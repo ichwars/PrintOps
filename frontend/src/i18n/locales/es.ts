@@ -4097,6 +4097,8 @@ export default {
       reorderFailed: 'Error al reordenar la cola',
       duplicated: 'Trabajo duplicado',
       duplicateFailed: 'No se pudo duplicar el trabajo de la cola',
+      requeued: 'Vuelto a poner en cola con su configuración original',
+      requeueFailed: 'Este trabajo no se puede volver a poner en cola: falta su archivo o no puedes ponerlo en cola',
       historyCleared: 'Se borraron {{count}} elemento(s) del historial',
       clearHistoryFailed: 'Error al borrar el historial',
       updateFailed: 'Error al actualizar los elementos',
