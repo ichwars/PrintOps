@@ -5,10 +5,11 @@ from math import isfinite
 from typing import Literal
 
 from reportlab.lib.pagesizes import A4, letter
-from reportlab.lib.units import mm
+from reportlab.lib.units import inch, mm
 
-PageSize = Literal["a4", "letter"]
-PAGE_SIZES = {"a4": A4, "letter": letter}
+PageSize = Literal["a4", "letter", "4x6"]
+# "4x6" is portrait 4 × 6 inch thermal label stock (#719).
+PAGE_SIZES = {"a4": A4, "letter": letter, "4x6": (4 * inch, 6 * inch)}
 MIN_LABEL_W_MM = 40.0
 MIN_LABEL_H_MM = 20.0
 MAX_LENGTH_MM = 300.0
