@@ -87,7 +87,7 @@ async def test_only_failed_printers_free_keeps_the_wording_of_the_gate(two_x1cs)
 async def test_a_failed_printer_is_named_next_to_a_busy_one(two_x1cs):
     printer_id, reason = await _find(two_x1cs, failed={2}, exclude={1})
     assert printer_id is None
-    assert reason == "Busy: X1C-1 | Last print failed: X1C-2"
+    assert reason == "Last print failed: X1C-2 | Busy: X1C-1"
 
 
 async def test_a_failed_printer_is_named_next_to_a_filament_wait(two_x1cs):
@@ -127,8 +127,12 @@ async def test_a_job_the_queue_no_longer_holds_says_nothing(two_x1cs):
         assert _gate_failed_models(other) == []
 
 
-async def test_a_pass_forgets_the_gate_of_a_job_it_no_longer_sees(two_x1cs):
-    """The per-pass reset keeps a stale model from claiming a Resume banner."""
+async def test_each_pass_rebuilds_the_gate_models(two_x1cs):
+    """A job that stays pending after the user acknowledged the gate loses the banner.
+
+    The waiting job keeps its row, so carrying the entry over would keep the
+    Resume banner up with nothing left to resume (#3965).
+    """
     scheduler = PrintScheduler()
     scheduler._gate_models = {1: ["X1C"]}
     scheduler._filament_req_memo = {}
@@ -136,7 +140,4 @@ async def test_a_pass_forgets_the_gate_of_a_job_it_no_longer_sees(two_x1cs):
     scheduler._short_hold_checked_at = {}
     scheduler._reset_filament_pass([SimpleNamespace(id=1)])
 
-    assert scheduler._gate_models == {1: ["X1C"]}
-
-    scheduler._reset_filament_pass([])
     assert scheduler._gate_models == {}

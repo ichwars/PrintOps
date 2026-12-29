@@ -1022,8 +1022,10 @@ class QueueFilamentMapping:
         self._filament_req_memo.clear()
         self._unmatched_memo.clear()
         pending_ids = {item.id for item in items}
-        # Rebuilt by this pass: a job the gate no longer holds loses its entry.
-        self._gate_models = {item_id: models for item_id, models in self._gate_models.items() if item_id in pending_ids}
+        # Rebuilt by this pass, not carried over: a job that stays pending after
+        # the gate was acknowledged must lose its entry, and only the pass that
+        # sees the gate again may write one (#3965).
+        self._gate_models = {}
         self._short_hold_checked_at = {
             item_id: at for item_id, at in self._short_hold_checked_at.items() if item_id in pending_ids
         }
