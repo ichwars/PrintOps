@@ -13,8 +13,9 @@
 // - Each helper walks the four source tiers in order. Duplicate Bambu stock
 //   profiles can resolve through the listing's aliases.
 // - `pickProcessDefault` honours a 3MF's embedded process preset when
-//   it exists and isn't printer-incompatible; otherwise prefers a
-//   match-on-printer pick, then unknown-compat, then plain priority.
+//   it exists and isn't printer-incompatible, else its equivalent for the
+//   selected printer (#4085); otherwise prefers a match-on-printer pick,
+//   then unknown-compat, then plain priority.
 // - `pickFilamentForSlot` partitions candidates into compatible/unknown
 //   vs mismatch buckets and only consults the mismatch bucket when
 //   the compatible bucket is empty (#1851).
@@ -109,6 +110,12 @@ export function printerPresetParents(by: UnifiedPresetsResponse, preset: Unified
 // order, then the first whose compatibility is merely unknown, then plain
 // priority. Keeps the pre-pick honest with both the embedded config and the
 // printer filter instead of blindly taking list[0] (#1325).
+//
+// A file prepared for another printer names that printer's process, which
+// does not fit (#4085): "0.16mm High Quality @BBL X1C" on an H3C. Its
+// equivalent comes first then, the same name for this printer
+// ("0.16mm High Quality @BBL H3C"), and else the preset nearest the file's
+// layer height. Only without a file process is it the one nearest 0.20 mm.
 export function pickProcessDefault(
   by: UnifiedPresetsResponse,
   printerName: string | null,
@@ -122,12 +129,22 @@ export function pickProcessDefault(
       return preferred;
     }
   }
+  const base = processBaseName(preferredName);
+  const targetHeight = layerHeightOf(preferredName) ?? DEFAULT_LAYER_HEIGHT_MM;
   for (const wanted of ['match', 'unknown'] as const) {
-    for (const tier of SLICE_MODAL_TIER_ORDER) {
-      const candidates = by[tier].process.filter(
+    const byTier = SLICE_MODAL_TIER_ORDER.map((tier) =>
+      by[tier].process.filter(
         (preset) => presetCompatibility(preset, 'process', printerName, compatIndex) === wanted,
-      );
-      const chosen = preferDefaultLayerHeight(candidates);
+      ),
+    );
+    if (base) {
+      for (const candidates of byTier) {
+        const same = candidates.find((preset) => processBaseName(preset.name) === base);
+        if (same) return { source: same.source, id: same.id };
+      }
+    }
+    for (const candidates of byTier) {
+      const chosen = preferLayerHeight(candidates, targetHeight);
       if (chosen) return { source: chosen.source, id: chosen.id };
     }
   }
@@ -137,23 +154,39 @@ export function pickProcessDefault(
 const DEFAULT_LAYER_HEIGHT_MM = 0.2;
 const PROCESS_LAYER_HEIGHT = /^\s*([\d.]+)\s*mm\b/i;
 
-function preferDefaultLayerHeight(candidates: UnifiedPreset[]): UnifiedPreset | null {
+// The printer a process preset is for, from its " @" on: "@BBL X1C",
+// "@BBL H2D 0.6 nozzle".
+const PROCESS_PRINTER_SUFFIX = /\s*@.*$/;
+
+/** A process preset's name without the printer it is for (#4085), or null. */
+function processBaseName(name: string | null | undefined): string | null {
+  if (!name || !PROCESS_PRINTER_SUFFIX.test(name)) return null;
+  const base = name.replace(PROCESS_PRINTER_SUFFIX, '').trim().toLowerCase();
+  return base || null;
+}
+
+/** The layer height a process preset's name starts with, or null. */
+function layerHeightOf(name: string | null | undefined): number | null {
+  const match = name ? PROCESS_LAYER_HEIGHT.exec(name) : null;
+  const height = match ? Number.parseFloat(match[1]) : Number.NaN;
+  return Number.isFinite(height) && height > 0 ? height : null;
+}
+
+function preferLayerHeight(candidates: UnifiedPreset[], target: number): UnifiedPreset | null {
   let best: UnifiedPreset | null = null;
   let bestDistance = Number.POSITIVE_INFINITY;
   let bestHeight = Number.NEGATIVE_INFINITY;
   for (const preset of candidates) {
-    const match = PROCESS_LAYER_HEIGHT.exec(preset.name);
-    const height = match ? Number.parseFloat(match[1]) : Number.NaN;
-    const usable = Number.isFinite(height) && height > 0;
-    const distance = usable ? Math.abs(height - DEFAULT_LAYER_HEIGHT_MM) : Number.POSITIVE_INFINITY;
+    const height = layerHeightOf(preset.name);
+    const distance = height != null ? Math.abs(height - target) : Number.POSITIVE_INFINITY;
     if (
       best == null ||
       distance < bestDistance ||
-      (distance === bestDistance && usable && height > bestHeight)
+      (distance === bestDistance && height != null && height > bestHeight)
     ) {
       best = preset;
       bestDistance = distance;
-      bestHeight = usable ? height : Number.NEGATIVE_INFINITY;
+      bestHeight = height ?? Number.NEGATIVE_INFINITY;
     }
   }
   return best;
