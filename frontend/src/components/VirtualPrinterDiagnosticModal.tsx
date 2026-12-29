@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import {
   X,
@@ -9,13 +9,54 @@ import {
   AlertTriangle,
   MinusCircle,
   Loader2,
+  Download,
+  ExternalLink,
 } from 'lucide-react';
 import {
+  api,
   multiVirtualPrinterApi,
   type VPDiagnosticCheck,
   type VPDiagnosticStatus,
   type VPDiagnosticResult,
 } from '../api/client';
+import { downloadTextFile } from '../utils/clipboard';
+import { formatDateTime, type TimeFormat } from '../utils/date';
+
+// The wiki's fix for a slicer refusing the certificate (code=-1), #4030.
+const TLS_HELP_URL = 'https://wiki.bambuddy.cool/features/virtual-printer/#tls-connection-failed-error-1';
+
+/** The CA download and the setup guide, where the slicer's trust is in question (#4030). */
+function CaCertificateActions() {
+  const { t } = useTranslation();
+  const { data: caCert } = useQuery({
+    queryKey: ['vp-ca-certificate'],
+    queryFn: multiVirtualPrinterApi.getCaCertificate,
+    staleTime: Infinity,
+  });
+  return (
+    <div className="flex flex-wrap items-center gap-2 mt-2">
+      <button
+        onClick={() =>
+          caCert && downloadTextFile(caCert.pem, 'printops-virtual-printer-ca.crt', 'application/x-pem-file')
+        }
+        disabled={!caCert}
+        className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs rounded bg-bambu-dark-secondary border border-bambu-dark-tertiary text-white hover:border-bambu-gray disabled:opacity-50 transition-colors"
+      >
+        <Download className="w-3.5 h-3.5" />
+        {t('vpDiagnostic.downloadCa')}
+      </button>
+      <a
+        href={TLS_HELP_URL}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="inline-flex items-center gap-1.5 text-xs text-bambu-green hover:underline"
+      >
+        {t('vpDiagnostic.setupGuide')}
+        <ExternalLink className="w-3.5 h-3.5" />
+      </a>
+    </div>
+  );
+}
 
 function StatusIcon({ status }: { status: VPDiagnosticStatus }) {
   if (status === 'pass') return <CheckCircle2 className="w-5 h-5 text-bambu-green flex-shrink-0" />;
@@ -39,6 +80,11 @@ export function VirtualPrinterDiagnosticModal({
   onClose: () => void;
 }) {
   const { t } = useTranslation();
+  const { data: settings } = useQuery({
+    queryKey: ['settings', 'ui-flags'],
+    queryFn: api.getUiFlags,
+  });
+  const timeFormat: TimeFormat = settings?.time_format || 'system';
 
   const diagnose = useMutation({
     mutationFn: (): Promise<VPDiagnosticResult> => multiVirtualPrinterApi.diagnose(vpId),
@@ -68,8 +114,13 @@ export function VirtualPrinterDiagnosticModal({
         : 'bg-red-50 dark:bg-red-500/10 border-red-300 dark:border-red-500/30 text-red-700 dark:text-red-300';
 
   const renderCheck = (check: VPDiagnosticCheck) => {
+    // A time the backend sends (UTC ISO), shown in the user's own format.
+    const params =
+      typeof check.params.at === 'string'
+        ? { ...check.params, at: formatDateTime(check.params.at, timeFormat) }
+        : check.params;
     const detail = t(`vpDiagnostic.check.${check.id}.${check.status}`, {
-      ...check.params,
+      ...params,
       defaultValue: '',
     });
     return (
@@ -83,10 +134,9 @@ export function VirtualPrinterDiagnosticModal({
           <StatusIcon status={check.status} />
         </div>
         <div className="flex-1 min-w-0">
-          <div className="text-sm text-white">
-            {t(`vpDiagnostic.check.${check.id}.title`, check.params)}
-          </div>
+          <div className="text-sm text-white">{t(`vpDiagnostic.check.${check.id}.title`, params)}</div>
           {detail && <div className="text-xs text-bambu-gray mt-0.5">{detail}</div>}
+          {check.id === 'slicer_trust' && check.status !== 'pass' && <CaCertificateActions />}
         </div>
       </li>
     );
