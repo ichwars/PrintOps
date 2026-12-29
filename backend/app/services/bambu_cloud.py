@@ -160,15 +160,19 @@ _SLICER_API_VERSION = "1.0.0.0"
 # One element of a Studio list option that serializes joined by "," (numbers,
 # percents, bools as 0/1, nullable "nil", "WxH" points); anything else is a
 # string list, joined by ";" with Studio's quoting.
-_STUDIO_COMMA_ELEMENT = re.compile(r"^(?:-?\d+(?:\.\d+)?%?|nil|-?\d+(?:\.\d+)?x-?\d+(?:\.\d+)?)$")
+_STUDIO_COMMA_ELEMENT = re.compile(
+    r"^(?:-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?%?|nil|-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?x-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?)$"
+)
 
 
 def _studio_quote(text: str) -> str:
     """One element of a Studio string list, quoted the way Studio's
     ``escape_strings_cstyle`` does."""
-    if not any(c in text for c in ' \t\\"\r\n'):
+    # `;` is the list delimiter, so an element that contains one must be quoted
+    # or the slicer reads two elements where there was one.
+    if not any(c in text for c in ' \t\\"\r\n;'):
         return text
-    escaped = text.replace("\\", "\\\\").replace('"', '\\"').replace("\r", "\r").replace("\n", "\n")
+    escaped = text.replace("\\", "\\\\").replace('"', '\\"').replace("\r", "\\r").replace("\n", "\\n")
     return f'"{escaped}"'
 
 
