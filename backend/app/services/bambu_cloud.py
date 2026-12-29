@@ -247,6 +247,24 @@ def _cloud_json(response: httpx.Response) -> dict:
     )
 
 
+def _cloud_failure(action: str, response: httpx.Response, data: object) -> str:
+    """Why Bambu Cloud refused a preset request, logged and returned for the
+    error message (#4001).
+
+    The cloud does not always put its reason under ``message`` or ``error``;
+    a 422 that put it elsewhere surfaced as a bare "HTTP 422" with nothing in
+    the log. The body of a preset request holds no credentials.
+    """
+    reason = ""
+    if isinstance(data, dict):
+        reason = str(data.get("message") or data.get("error") or "")
+    body = json.dumps(data, ensure_ascii=False, default=str)[:500] if data else ""
+    logger.warning("Bambu Cloud %s failed: HTTP %s %s", action, response.status_code, body)
+    if reason:
+        return reason
+    return f"HTTP {response.status_code}: {body}" if body else f"HTTP {response.status_code}"
+
+
 _shared_http_client: httpx.AsyncClient | None = None
 
 
@@ -852,7 +870,7 @@ class BambuCloudService:
             if response.status_code in (200, 201):
                 return data
 
-            error_msg = data.get("message") or data.get("error") or f"HTTP {response.status_code}"
+            error_msg = _cloud_failure("preset create", response, data)
             raise BambuCloudError(f"Failed to create setting: {error_msg}")
 
         except httpx.RequestError as error:
@@ -965,7 +983,7 @@ class BambuCloudService:
                 return {"success": True, "message": "Setting deleted"}
 
             data = _cloud_json(response) if response.content else {}
-            error_msg = data.get("message") or data.get("error") or f"HTTP {response.status_code}"
+            error_msg = _cloud_failure("preset delete", response, data)
             raise BambuCloudError(f"Failed to delete setting: {error_msg}")
 
         except httpx.RequestError as error:
