@@ -19,6 +19,7 @@ All notable changes to PrintOps will be documented in this file.
 ### Interfaces and integrations
 
 - The MQTT relay and the MQTT smart-plug service wait for the broker's connect answer instead of a fixed second each, so a start with a fast broker no longer spends two seconds on them. Without an answer both still give up after about a second, as before. [#711](https://github.com/ichwars/PrintOps/issues/711)
+- The login page's password fields have a show/hide button. On a phone a mistyped password could only be retyped blind, and every failed attempt counts toward the login lockout; the new button sits inside the field, never submits the form, and a password that was shown is hidden again after a failed attempt. The two fields of the reset step share one button. [#700](https://github.com/ichwars/PrintOps/issues/700)
 
 ### Development and CI
 
