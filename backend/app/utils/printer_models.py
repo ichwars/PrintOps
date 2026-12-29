@@ -337,6 +337,23 @@ def has_external_storage(model: str | None) -> bool:
     return normalized not in NO_EXTERNAL_STORAGE_MODELS
 
 
+def reports_no_card(state: object | None, model: str | None) -> bool:
+    """Whether the printer says its card slot is empty, so nothing can be uploaded to it (#3993).
+
+    Measured upstream: a P1S without its card refused every upload with 550,
+    an H2D with 553 — internal eMMC or not, an upload goes where the printer
+    says its storage is, and an empty one refuses it. The report decides, not
+    the model: a printer that has said nothing about its slot counts as having
+    a card, because `sdcard=False` is also the default of a state that never
+    reported the field. `model` stays in the signature for callers that already
+    know it, and is not consulted.
+    """
+    del model
+    if state is None:
+        return False
+    return bool(getattr(state, "sdcard_reported", False)) and not bool(getattr(state, "sdcard", False))
+
+
 # Chamber heater / airduct coupling: the H3C's heater lives inside the
 # adaptive-airflow unit and only heats with the damper in heating mode (in
 # cooling mode the H3C acks M141 and stays off). The H2 series follows the
