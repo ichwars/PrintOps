@@ -728,7 +728,7 @@ class TestPresetValuesAsStudioStrings:
             "filament_type": "PLA",
             "enable_pressure_advance": "1",
             "slow_down_layer_time": "8",
-            "filament_start_gcode": '"; start\nG1"',
+            "filament_start_gcode": '"; start\\nG1"',
             "bed_shape": "0x0,256x0",
             "infill_density": "15%",
             "filament_retraction_length": "nil,1",
@@ -861,7 +861,7 @@ class TestPresetFailureReason:
         )
 
         assert sent["filament_start_gcode"] == '"G28;home"'
-        assert sent["filament_end_gcode"] == '"; end\nM400"'
+        assert sent["filament_end_gcode"] == '"; end\\nM400"'
         assert unescape_strings_cstyle(sent["filament_start_gcode"]) == ["G28;home"]
         assert unescape_strings_cstyle(sent["filament_end_gcode"]) == ["; end\nM400"]
 
