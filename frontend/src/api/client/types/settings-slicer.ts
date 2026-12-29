@@ -130,6 +130,8 @@ export interface AppSettings {
   stagger_interval_minutes: number;
   // Plate-clear confirmation
   require_plate_clear: boolean;
+  // Switch on a printer waiting for plate confirmation for its own queue (#3345)
+  queue_wake_awaiting_plate_clear: boolean;
   // Shortest job first scheduling
   queue_shortest_first: boolean;
   queue_loaded_filament_first: boolean;

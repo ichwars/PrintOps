@@ -5234,6 +5234,8 @@ export default {
     requirePlateClear: "Bevestiging vereisen dat plaat vrij is",
     plateClearUseAppSetting: 'App-instelling gebruiken',
     requirePlateClearDescription: 'Als dit is ingeschakeld, wacht de wachtrij vóór de volgende afdruk op bevestiging dat de plaat vrij is. Per printer kan deze instelling worden overschreven.',
+    queueWakeAwaitingPlateClear: "Printer inschakelen die wacht op bevestiging van de plaat",
+    queueWakeAwaitingPlateClearDescription: "Voor een taak die voor één printer in de wachtrij staat. Uit: een uitgeschakelde printer blijft uit tot de plaat is bevestigd; daarna schakelt de wachtrij hem in via zijn slimme stekker. Aan: hij wordt toch ingeschakeld, bijvoorbeeld om de plaat via zijn camera te controleren. Taken voor een printermodel schakelen nooit een printer in die op zijn plaat wacht.",
     gcodeInjection: "G-code-injectie",
     gcodeInjectionDescription: "Configureer aangepaste G-code die aan het begin en/of einde van afdrukken wordt ingevoegd voor automatische afdruksystemen zoals Farmloop, SwapMod, AutoClear en Printflow 3D. Fragmenten worden per printermodel ingesteld en toegepast wanneer \"G-code injecteren\" is ingeschakeld op een wachtrij-item.",
     gcodeInjectionNoPrinters: "Geen printers gevonden. Voeg printers toe om G-codefragmenten te configureren.",

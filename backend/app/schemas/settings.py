@@ -361,6 +361,13 @@ class AppSettings(BaseModel):
         default=False,
         description="Require per-printer plate-clear confirmation before starting queued prints on finished printers",
     )
+    queue_wake_awaiting_plate_clear: bool = Field(
+        default=False,
+        description=(
+            "Switch on a printer waiting for plate-clear confirmation for a job queued on it; "
+            "off keeps it off until the plate is confirmed (#3345)"
+        ),
+    )
     queue_shortest_first: bool = Field(
         default=False,
         description="Shortest Job First — scheduler prioritizes shorter print jobs over longer ones",
@@ -642,6 +649,7 @@ class AppSettingsUpdate(BaseModel):
     stagger_group_size: int | None = Field(default=None, ge=1, le=50)
     stagger_interval_minutes: int | None = Field(default=None, ge=1, le=60)
     require_plate_clear: bool | None = None
+    queue_wake_awaiting_plate_clear: bool | None = None
     queue_shortest_first: bool | None = None
     queue_loaded_filament_first: bool | None = None
     queue_max_wait_hours: int | None = Field(default=None, ge=QUEUE_MAX_WAIT_HOURS_MIN, le=QUEUE_MAX_WAIT_HOURS_MAX)

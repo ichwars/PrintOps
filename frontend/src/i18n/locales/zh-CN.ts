@@ -5172,6 +5172,8 @@ export default {
     requirePlateClear: '需要热床清空确认',
     plateClearUseAppSetting: '使用应用设置',
     requirePlateClearDescription: '启用此选项后，队列会在开始下一项打印前等待确认打印板已清空。每台打印机都可以覆盖此设置。',
+    queueWakeAwaitingPlateClear: "开启等待热床确认的打印机",
+    queueWakeAwaitingPlateClearDescription: "适用于排队到指定打印机的任务。关闭：已关机的打印机会保持关机，直到确认热床已清理，之后队列通过智能插座开启它。开启：仍会开启，例如用于通过摄像头检查热床。按打印机型号排队的任务从不开启等待热床确认的打印机。",
     gcodeInjection: 'G-code注入',
     gcodeInjectionDescription: '为Farmloop、SwapMod、AutoClear和Printflow 3D等自动打印系统配置自定义G-code，在打印开始和/或结束时注入。代码片段按打印机型号配置，在队列项目上启用"注入G-code"时应用。',
     gcodeInjectionNoPrinters: '未找到打印机。添加打印机以配置G-code代码片段。',

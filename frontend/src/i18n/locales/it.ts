@@ -4925,6 +4925,8 @@ export default {
     requirePlateClear: 'Richiedi conferma piatto libero',
     plateClearUseAppSetting: 'Usa l’impostazione dell’app',
     requirePlateClearDescription: 'Con questa opzione attiva, la coda attende la conferma del piatto libero prima della stampa successiva. Le singole stampanti possono usare un’impostazione diversa.',
+    queueWakeAwaitingPlateClear: "Accendi una stampante in attesa della conferma del piatto",
+    queueWakeAwaitingPlateClearDescription: "Per un lavoro in coda su una stampante specifica. Disattivato: una stampante spenta resta spenta finché il suo piatto non è confermato; poi la coda la accende tramite la sua presa smart. Attivato: viene accesa comunque, ad esempio per controllare il piatto con la sua telecamera. I lavori per un modello di stampante non accendono mai una stampante in attesa del suo piatto.",
     gcodeInjection: 'Iniezione G-code',
     gcodeInjectionDescription: 'Configura G-code personalizzato da iniettare all\'inizio e/o alla fine delle stampe per sistemi di stampa automatica come Farmloop, SwapMod, AutoClear e Printflow 3D. Gli snippet sono configurati per modello di stampante e applicati quando "Inietta G-code" è abilitato su un elemento della coda.',
     gcodeInjectionNoPrinters: 'Nessuna stampante trovata. Aggiungi stampanti per configurare gli snippet G-code.',

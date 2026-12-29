@@ -5213,6 +5213,8 @@ export default {
     requirePlateClear: 'Druckplatte-Bestätigung erforderlich',
     plateClearUseAppSetting: 'App-Einstellung verwenden',
     requirePlateClearDescription: 'Wenn aktiviert, wartet die Warteschlange vor dem nächsten Druck auf die Bestätigung der Druckplattenfreigabe. Einzelne Drucker können diese Einstellung überschreiben.',
+    queueWakeAwaitingPlateClear: "Drucker einschalten, der auf die Räumbestätigung wartet",
+    queueWakeAwaitingPlateClearDescription: "Für einen Auftrag, der für einen bestimmten Drucker eingereiht ist. Aus: Ein ausgeschalteter Drucker bleibt aus, bis seine Druckplatte als geräumt bestätigt ist; dann schaltet die Warteschlange ihn über seinen Smart Plug ein. An: Er wird trotzdem eingeschaltet, etwa um die Druckplatte über seine Kamera zu prüfen. Aufträge für ein Druckermodell schalten einen Drucker, der auf die Räumbestätigung wartet, nie ein.",
     gcodeInjection: 'G-Code-Injektion',
     gcodeInjectionDescription: 'Konfigurieren Sie benutzerdefinierten G-code, der am Anfang und/oder Ende von Drucken für Auto-Print-Systeme wie Farmloop, SwapMod, AutoClear und Printflow 3D eingefügt wird. Snippets werden pro Druckermodell konfiguriert und angewendet, wenn "G-code einfügen" bei einem Warteschlangen-Element aktiviert ist.',
     gcodeInjectionNoPrinters: 'Keine Drucker gefunden. Fügen Sie Drucker hinzu, um G-code-Snippets zu konfigurieren.',

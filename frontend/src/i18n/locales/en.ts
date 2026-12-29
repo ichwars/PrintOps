@@ -5232,6 +5232,8 @@ export default {
     requirePlateClear: 'Require plate-clear confirmation',
     plateClearUseAppSetting: 'Use app setting',
     requirePlateClearDescription: 'When enabled, the scheduler waits for plate-clear confirmation before the next queued print. Individual printers can override this setting.',
+    queueWakeAwaitingPlateClear: "Switch on a printer waiting for plate confirmation",
+    queueWakeAwaitingPlateClearDescription: "For a job queued on one printer. Off: a printer that is switched off stays off until its plate is confirmed, then the queue switches it on through its smart plug. On: it is switched on anyway, for example to check the plate on its camera. Jobs for a printer model never switch on a printer waiting for its plate.",
     gcodeInjection: 'G-code Injection',
     gcodeInjectionDescription: 'Configure custom G-code to inject at the start and/or end of prints for auto-print systems like Farmloop, SwapMod, AutoClear, and Printflow 3D. Snippets are configured per printer model and applied when "Inject G-code" is enabled on a queue item.',
     gcodeInjectionNoPrinters: 'No printers found. Add printers to configure G-code snippets.',
