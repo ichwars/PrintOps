@@ -808,16 +808,13 @@ describe('QueuePage', () => {
   });
 
 
-    it('re-queues the plate the job printed (#3395)', async () => {
-      const plate = (index: number) => ({
-        index, name: '', has_thumbnail: false, thumbnail_url: null, objects: [`Part ${index}`],
-        filaments: [], print_time_seconds: 600, filament_used_grams: 5,
-      });
+    it('re-queues the job as a copy with its own settings, without a dialog (#690)', async () => {
+      const duplicated: number[] = [];
       server.use(
-        historyHandler(mockQueueItems.map((i) => (i.id === 3 ? { ...i, plate_id: 2 } : i))),
-        http.get('/api/v1/archives/:id/plates', () =>
-          HttpResponse.json({ is_multi_plate: true, plates: [plate(1), plate(2), plate(3)] }),
-        ),
+        http.post('/api/v1/queue/:id/duplicate', ({ params }) => {
+          duplicated.push(Number(params.id));
+          return HttpResponse.json({ id: 100 });
+        }),
       );
       const user = userEvent.setup();
       render(<QueuePage />);
@@ -826,9 +823,25 @@ describe('QueuePage', () => {
       await screen.findByText('Completed Print');
       await user.click(screen.getAllByTitle('Re-queue')[0]);
 
-      await waitFor(() => {
-        expect(screen.getByTestId('selected-plates-summary')).toHaveTextContent(/^Plate 2$/);
-      });
+      await waitFor(() => expect(duplicated).toEqual([3]));
+      expect(await screen.findByText('Re-queued with its original settings')).toBeInTheDocument();
+      expect(screen.queryByTestId('selected-plates-summary')).not.toBeInTheDocument();
+    });
+
+    it('says when a job cannot be re-queued (#690)', async () => {
+      server.use(
+        http.post('/api/v1/queue/:id/duplicate', () => HttpResponse.json({ detail: 'Only queued, printing and finished items can be duplicated' }, { status: 409 })),
+      );
+      const user = userEvent.setup();
+      render(<QueuePage />);
+
+      await user.click(await screen.findByRole('button', { name: /^History/ }));
+      await screen.findByText('Completed Print');
+      await user.click(screen.getAllByTitle('Re-queue')[0]);
+
+      expect(
+        await screen.findByText("This job can't be re-queued: its file is gone or you may not queue it"),
+      ).toBeInTheDocument();
     });
 
   describe('clear history', () => {

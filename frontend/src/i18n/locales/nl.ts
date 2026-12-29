@@ -4145,6 +4145,8 @@ export default {
       reorderFailed: "Wachtrij herschikken mislukt",
       duplicated: 'Wachtrijtaak gedupliceerd',
       duplicateFailed: 'De wachtrijtaak kon niet worden gedupliceerd',
+      requeued: 'Opnieuw in de wachtrij gezet met de oorspronkelijke instellingen',
+      requeueFailed: 'Deze taak kan niet opnieuw in de wachtrij: het bestand is weg of je mag het niet in de wachtrij zetten',
       historyCleared: "{{count}} geschiedenisitem(s) gewist",
       clearHistoryFailed: "Geschiedenis wissen mislukt",
       updateFailed: "Items bijwerken mislukt",

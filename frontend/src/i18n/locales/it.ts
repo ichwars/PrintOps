@@ -4091,6 +4091,8 @@ export default {
       reorderFailed: 'Riordino coda non riuscito',
       duplicated: 'Lavoro duplicato',
       duplicateFailed: 'Impossibile duplicare il lavoro in coda',
+      requeued: 'Rimesso in coda con le impostazioni originali',
+      requeueFailed: 'Questo lavoro non può essere rimesso in coda: il file non c\'è più o non puoi metterlo in coda',
       historyCleared: 'Cancellati {{count}} elementi cronologia',
       clearHistoryFailed: 'Svuotamento cronologia non riuscito',
       updateFailed: 'Aggiornamento elementi non riuscito',

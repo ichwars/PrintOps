@@ -4128,6 +4128,8 @@ export default {
       reorderFailed: 'Warteschlange konnte nicht neu geordnet werden',
       duplicated: 'Auftrag dupliziert',
       duplicateFailed: 'Der Auftrag konnte nicht dupliziert werden',
+      requeued: 'Mit den ursprünglichen Einstellungen erneut eingereiht',
+      requeueFailed: 'Dieser Auftrag kann nicht erneut eingereiht werden: Die Datei fehlt oder du darfst sie nicht einreihen',
       historyCleared: '{{count}} Verlaufselement(e) gelöscht',
       clearHistoryFailed: 'Verlauf konnte nicht gelöscht werden',
       updateFailed: 'Elemente konnten nicht aktualisiert werden',

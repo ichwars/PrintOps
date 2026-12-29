@@ -4143,6 +4143,8 @@ export default {
       reorderFailed: 'Failed to reorder queue',
       duplicated: 'Queue item duplicated',
       duplicateFailed: 'Failed to duplicate the queue item',
+      requeued: 'Re-queued with its original settings',
+      requeueFailed: 'This job can\'t be re-queued: its file is gone or you may not queue it',
       historyCleared: 'Cleared {{count}} history item(s)',
       clearHistoryFailed: 'Failed to clear history',
       updateFailed: 'Failed to update items',

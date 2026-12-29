@@ -6574,6 +6574,22 @@
             {
                 "code": "reportAttributeAccessIssue",
                 "range": {
+                    "startColumn": 42,
+                    "endColumn": 65,
+                    "lineCount": 1
+                }
+            },
+            {
+                "code": "reportAttributeAccessIssue",
+                "range": {
+                    "startColumn": 22,
+                    "endColumn": 46,
+                    "lineCount": 1
+                }
+            },
+            {
+                "code": "reportAttributeAccessIssue",
+                "range": {
                     "startColumn": 22,
                     "endColumn": 45,
                     "lineCount": 1
@@ -6776,6 +6792,14 @@
                 "range": {
                     "startColumn": 36,
                     "endColumn": 49,
+                    "lineCount": 1
+                }
+            },
+            {
+                "code": "reportAttributeAccessIssue",
+                "range": {
+                    "startColumn": 33,
+                    "endColumn": 65,
                     "lineCount": 1
                 }
             },
