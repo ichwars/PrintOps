@@ -200,8 +200,8 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
 
-      - name: Install pytest
-        run: pip install pytest pytest-asyncio
+      - name: Install test dependencies
+        run: pip install pytest pytest-asyncio httpx smbus2
 
       # The daemon talks to the PN5180 over gpiod and spidev, which only exist on
       # the kiosk. spoolbuddy/tests/conftest.py stubs them, so the reader logic
