@@ -477,7 +477,7 @@ class TestAPrinterThatStaysBroken:
             await scheduler.check_queue()
         held_seen = set()
 
-        async def keep_warm(_scheduler, _db, _items, _dispatch_ids, unavailable, *_args):
+        async def keep_warm(_scheduler, _db, _items, _dispatch_ids, unavailable, *_args, **_kwargs):
             held_seen.update(unavailable)
 
         async with _scheduler(farm, upload, scheduler=scheduler):

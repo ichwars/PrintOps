@@ -45,9 +45,10 @@ class TestReportsNoCard:
         # The default sdcard=False means "not reported", not "no card".
         assert reports_no_card(_state(reported=False), "X1C") is False
 
-    def test_the_a1_family_never_counts(self):
-        # No slot at all: it prints from internal storage.
-        for model in ("A1", "A1 mini", "A1MINI"):
+    def test_a_printer_that_keeps_jobs_internally_never_counts(self):
+        # P2S, X2D, H2D, H3C and the other internal-storage models keep a job
+        # without a card, so an empty slot says nothing about them.
+        for model in ("P2S", "H2D", "H3C", "N10"):
             assert reports_no_card(_state(), model) is False
 
     def test_an_unknown_model_keeps_the_slot_reading(self):
