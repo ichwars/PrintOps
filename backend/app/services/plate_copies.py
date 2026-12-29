@@ -38,10 +38,15 @@ MAX_PLATE_COPIES = 100
 MAX_PLATE_ITEMS = 400
 
 _PLATE = re.compile(r"<plate>.*?</plate>", re.S)
+# Values are matched with an optional space before the closing slash: Bambu Studio
+# writes `value="1"/>`, while an ElementTree round trip - the support-interface
+# expansion and the merged multi-plate files both use one - writes `value="1" />`.
+# Without that, a file that went through either reads as a plate without instances
+# and the plate looks empty.
 _PLATE_INSTANCE = re.compile(
     r"<model_instance>\s*"
-    r'<metadata key="object_id" value="(\d+)"/>\s*'
-    r'<metadata key="instance_id" value="(\d+)"/>'
+    r'<metadata key="object_id" value="(\d+)"\s*/>\s*'
+    r'<metadata key="instance_id" value="(\d+)"\s*/>'
 )
 _ITEM = re.compile(r"<item\b[^>]*/>")
 
