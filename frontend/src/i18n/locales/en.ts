@@ -7916,6 +7916,14 @@ export default {
           label: 'Box label (62 × 29 mm)',
           hint: 'Single label per page; sized for Brother PT/QL and Dymo small labels.',
         },
+        dymo11352: {
+          label: 'DYMO 11352 return address label (54 × 25 mm)',
+          hint: 'Single label per page; DYMO return address labels. Print the PDF through the DYMO driver with the 11352 label selected.',
+        },
+        dymo99012: {
+          label: 'DYMO 99012 / 99013 large address label (89 × 36 mm)',
+          hint: 'Single label per page; DYMO large address labels, white or transparent. Print the PDF through the DYMO driver with the 99012 label selected.',
+        },
         averyL7160: {
           label: 'Avery L7160 — A4 sheet (38.1 × 63.5 mm × 21)',
           hint: 'EU sheet stock; 21 labels per A4 page.',

@@ -7918,6 +7918,14 @@ export default {
           label: "Dooslabel (62 × 29 mm)",
           hint: "Eén label per pagina; formaat voor kleine labels van Brother PT/QL en Dymo.",
         },
+        dymo11352: {
+          label: 'DYMO 11352 afzenderlabel (54 × 25 mm)',
+          hint: 'Eén label per pagina; DYMO afzenderlabels. Druk de PDF via het DYMO-stuurprogramma met label 11352 geselecteerd.',
+        },
+        dymo99012: {
+          label: 'DYMO 99012 / 99013 groot adreslabel (89 × 36 mm)',
+          hint: 'Eén label per pagina; grote DYMO adreslabels, wit of transparant. Druk de PDF via het DYMO-stuurprogramma met label 99012 geselecteerd.',
+        },
         averyL7160: {
           label: "Avery L7160 — A4-vel (38,1 × 63,5 mm × 21)",
           hint: "EU-vellen; 21 labels per A4-pagina.",

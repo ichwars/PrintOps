@@ -7844,6 +7844,14 @@ useEmbedded: 'ファイル内蔵設定を使用',
           label: 'Box label (62 × 29 mm)',
           hint: '1ページに1ラベル、Brother PT/QLおよびDymoの小さなラベル用サイズ。',
         },
+        dymo11352: {
+          label: 'DYMO 11352 差出人ラベル（54 × 25 mm）',
+          hint: '1ページに1枚。DYMO の差出人ラベル用。DYMO ドライバーで 11352 を選んで PDF を印刷してください。',
+        },
+        dymo99012: {
+          label: 'DYMO 99012 / 99013 大判住所ラベル（89 × 36 mm）',
+          hint: '1ページに1枚。DYMO の大判住所ラベル（白または透明）用。DYMO ドライバーで 99012 を選んで PDF を印刷してください。',
+        },
         averyL7160: {
           label: 'Avery L7160 — A4 sheet (38.1 × 63.5 mm × 21)',
           hint: 'EUシート規格、A4ページに21枚のラベル。',

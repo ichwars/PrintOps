@@ -7833,6 +7833,14 @@ useEmbeddedHint: 'Yukarıdaki profiller yerine tasarımcının ayarlarıyla (duv
           label: 'Kutu etiketi (62 × 29 mm)',
           hint: 'Sayfa başına tek etiket; Brother PT/QL ve Dymo küçük etiketleri için boyutlandırılmış.',
         },
+        dymo11352: {
+          label: 'DYMO 11352 gönderici etiketi (54 × 25 mm)',
+          hint: 'Sayfa başına bir etiket; DYMO gönderici etiketleri. PDF’i DYMO sürücüsünde 11352 etiketini seçerek yazdırın.',
+        },
+        dymo99012: {
+          label: 'DYMO 99012 / 99013 büyük adres etiketi (89 × 36 mm)',
+          hint: 'Sayfa başına bir etiket; DYMO büyük adres etiketleri, beyaz veya şeffaf. PDF’i DYMO sürücüsünde 99012 etiketini seçerek yazdırın.',
+        },
         averyL7160: {
           label: 'Avery L7160 — A4 sayfa (38.1 × 63.5 mm × 21)',
           hint: 'AB sayfa stoğu; A4 sayfa başına 21 etiket.',

@@ -7832,6 +7832,14 @@ useEmbeddedHint: 'Esegue lo slicing come impostato dal designer (pareti, riempim
           label: 'Box label (62 × 29 mm)',
           hint: 'Una etichetta per pagina; dimensionata per Brother PT/QL e piccole etichette Dymo.',
         },
+        dymo11352: {
+          label: 'Etichetta mittente DYMO 11352 (54 × 25 mm)',
+          hint: 'Un’etichetta per pagina; etichette mittente DYMO. Stampa il PDF con il driver DYMO e l’etichetta 11352 selezionata.',
+        },
+        dymo99012: {
+          label: 'Etichetta indirizzo grande DYMO 99012 / 99013 (89 × 36 mm)',
+          hint: 'Un’etichetta per pagina; etichette indirizzo grandi DYMO, bianche o trasparenti. Stampa il PDF con il driver DYMO e l’etichetta 99012 selezionata.',
+        },
         averyL7160: {
           label: 'Avery L7160 — A4 sheet (38.1 × 63.5 mm × 21)',
           hint: 'Foglio formato UE; 21 etichette per pagina A4.',
