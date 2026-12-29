@@ -7835,6 +7835,7 @@ export default {
         savedGroup: "Saved label templates",
         page: "Paper size",
         pageLetter: "US Letter (215.9 × 279.4 mm)",
+        page4x6: '4 × 6 in thermal (101.6 × 152.4 mm)',
         label_w_mm: "Label width (mm)",
         label_h_mm: "Label height (mm)",
         cols: "Columns",

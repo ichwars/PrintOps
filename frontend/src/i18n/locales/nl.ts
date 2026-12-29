@@ -7837,6 +7837,7 @@ export default {
         savedGroup: "Opgeslagen etiketsjablonen",
         page: "Papierformaat",
         pageLetter: "Amerikaans Letter (215,9 × 279,4 mm)",
+        page4x6: '4 × 6 inch thermisch (101,6 × 152,4 mm)',
         label_w_mm: "Etiketbreedte (mm)",
         label_h_mm: "Etikethoogte (mm)",
         cols: "Kolommen",

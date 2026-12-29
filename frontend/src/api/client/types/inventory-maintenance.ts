@@ -420,7 +420,7 @@ export interface ExternalLinkUpdate {
 
 export type LabelField = "brand" | "material" | "hex" | "name" | "location" | "material_number" | "temps" | "weight" | "note" | "added" | "qr" | "spool_id";
 export interface LabelSheetLayout {
-  page: 'a4' | 'letter';
+  page: 'a4' | 'letter' | '4x6';
   label_w_mm: number;
   label_h_mm: number;
   cols: number;
