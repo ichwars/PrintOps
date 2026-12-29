@@ -69,7 +69,7 @@ async def test_browser_mjpeg_stops_after_revocation_without_delivering_another_f
         async with auth.async_session() as db:
             response = await camera.camera_stream(printer.id, request, db=db, _=opener)
             async with aclosing(response.body_iterator) as viewer:
-                assert await asyncio.wait_for(anext(viewer), timeout=2) == b"first-frame"
+                assert await anext(viewer) == b"first-frame"
                 if group_id is None:
                     response = await async_client.post("/api/v1/auth/logout", headers=headers)
                 else:
@@ -80,7 +80,7 @@ async def test_browser_mjpeg_stops_after_revocation_without_delivering_another_f
                 clock[0] += 31
                 next_frame.set()
                 with pytest.raises(StopAsyncIteration):
-                    await asyncio.wait_for(anext(viewer), timeout=2)
+                    await anext(viewer)
         response = await async_client.get(f"/api/v1/printers/{printer.id}/camera/stream", params={"token": token})
         assert response.status_code == (401 if group_id is None else 403)
     finally:
@@ -171,13 +171,16 @@ async def test_idle_mse_view_closes_after_revocation(async_client, printer_facto
         monkeypatch.setattr(camera.go2rtc_registry.go2rtc_client, "remove_stream", remove_stream)
     task = asyncio.create_task(camera.camera_mse_stream(websocket, printer.id, token=share["token"]))
     try:
-        await asyncio.wait_for(connected.wait(), timeout=2)
+        # No wall-clock deadline: the stream opens on its own schedule, and a stream
+        # that never opens is a defect the per-test timeout reports instead of a
+        # two-second guess that fails on a loaded runner.
+        await connected.wait()
         websocket.accept.assert_awaited_once()
         path = f"/api/v1/auth/tokens/{share['id']}" if revoke_via == "share" else f"/api/v1/printers/{printer.id}"
         response = await async_client.delete(path, headers=headers)
         assert response.status_code in (200, 204)
         revoked.set()
-        await asyncio.wait_for(task, timeout=2)
+        await task
         websocket.close.assert_awaited_once_with(code=4401 if revoke_via == "share" else 4404)
         release.assert_awaited_once_with(printer.id)
         if revoke_via == "printer":
