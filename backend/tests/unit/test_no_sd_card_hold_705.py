@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 import backend.app.models  # noqa: F401 - populate Base.metadata
 from backend.app.core.database import Base
+from backend.app.models.print_queue import PrintQueueItem
 from backend.app.models.printer import Printer
 from backend.app.services.bambu_ftp import FtpFailure, FtpFailureKind, describe_upload_failure
 from backend.app.services.bambu_state import PrinterState
@@ -45,11 +46,11 @@ class TestReportsNoCard:
         # The default sdcard=False means "not reported", not "no card".
         assert reports_no_card(_state(reported=False), "X1C") is False
 
-    def test_a_printer_that_keeps_jobs_internally_never_counts(self):
-        # P2S, X2D, H2D, H3C and the other internal-storage models keep a job
-        # without a card, so an empty slot says nothing about them.
+    def test_the_report_decides_not_the_model(self):
+        # An H2D without its card refused uploads with 553 although it keeps
+        # jobs internally too, so an empty-slot report counts on every model.
         for model in ("P2S", "H2D", "H3C", "N10"):
-            assert reports_no_card(_state(), model) is False
+            assert reports_no_card(_state(), model) is True
 
     def test_an_unknown_model_keeps_the_slot_reading(self):
         assert reports_no_card(_state(), None) is True
@@ -228,3 +229,23 @@ async def test_keep_warm_skips_a_printer_without_its_card(three_x1cs):
         async with three_x1cs.session_maker() as db:
             await scheduler._refresh_keep_warm(db, [], [], {}, True)
     assert refresh.await_args.kwargs["no_card_ids"] == {1, 2, 3}
+
+
+@pytest.mark.asyncio
+async def test_the_hold_writes_the_reason_and_counts_the_skip(three_x1cs):
+    """The same hold runs before a printer is woken and again once it is (#3993)."""
+    scheduler = PrintScheduler()
+    skip: dict[str, int] = {}
+    with (
+        patch("backend.app.services.print_scheduler.printer_manager.is_connected", MagicMock(return_value=True)),
+        patch("backend.app.services.print_scheduler.printer_manager.get_status", MagicMock(return_value=_state())),
+    ):
+        async with three_x1cs.session_maker() as db:
+            item = PrintQueueItem(printer_id=2, status="pending", position=1)
+            db.add(item)
+            await db.commit()
+            assert await scheduler._hold_for_no_sd_card(db, item, skip) is True
+            await db.commit()
+
+            assert item.waiting_reason == f"{NO_SD_CARD_HOLD_PREFIX} X1C-2"
+            assert skip["no_sd_card"] == 1

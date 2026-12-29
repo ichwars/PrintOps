@@ -341,12 +341,15 @@ def reports_no_card(state: object | None, model: str | None) -> bool:
     """Whether the printer says its card slot is empty, so nothing can be uploaded to it (#3993).
 
     Measured upstream: a P1S without its card refused every upload with 550,
-    an H2D with 553. The A1 and A1 mini have no slot and print from internal
-    storage, so they never count. A printer that has said nothing about its
-    slot counts as having a card — the default `sdcard=False` means "not
-    reported", not "no card".
+    an H2D with 553 — internal eMMC or not, an upload goes where the printer
+    says its storage is, and an empty one refuses it. The report decides, not
+    the model: a printer that has said nothing about its slot counts as having
+    a card, because `sdcard=False` is also the default of a state that never
+    reported the field. `model` stays in the signature for callers that already
+    know it, and is not consulted.
     """
-    if state is None or not has_external_storage(model):
+    del model
+    if state is None:
         return False
     return bool(getattr(state, "sdcard_reported", False)) and not bool(getattr(state, "sdcard", False))
 

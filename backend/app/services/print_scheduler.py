@@ -681,12 +681,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
                         skip_reasons["upload_backoff"] = skip_reasons.get("upload_backoff", 0) + 1
                         continue
                     # No card in its slot (#3993): every upload would be refused.
-                    no_card_reason = self._no_sd_card_hold_reason(await self._get_printer(db, item.printer_id))
-                    if no_card_reason:
-                        if item.waiting_reason != no_card_reason:
-                            item.waiting_reason = no_card_reason
-                            await db.commit()
-                        skip_reasons["no_sd_card"] = skip_reasons.get("no_sd_card", 0) + 1
+                    if await self._hold_for_no_sd_card(db, item, skip_reasons):
                         continue
                     if (item.waiting_reason or "").startswith(NO_SD_CARD_HOLD_PREFIX):
                         # The card is back; drop the hold this check wrote.
@@ -735,6 +730,10 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
                                         logger.warning("Failed to power on extra plug '%s': %s", extra_plug.name, e)
                                 printer_connected = True
                                 printer_idle = self._is_printer_idle(item.printer_id, require_plate_clear)
+                                # The card can be missing in a report that only
+                                # arrives now that the printer is awake (#3993).
+                                if await self._hold_for_no_sd_card(db, item, skip_reasons):
+                                    continue
                             else:
                                 logger.warning("Could not power on printer %s via smart plug", item.printer_id)
                                 busy_printers.add(item.printer_id)
@@ -1119,6 +1118,21 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
         if not reports_no_card(printer_manager.get_status(printer.id), printer.model):
             return None
         return f"{NO_SD_CARD_HOLD_PREFIX} {printer.name}"
+
+    async def _hold_for_no_sd_card(self, db, item, skip_reasons: dict[str, int]) -> bool:
+        """Hold a pinned job whose printer reports an empty card slot (#3993).
+
+        Checked before a printer is woken and again once it is: the report that
+        carries the empty slot may only arrive after it connected.
+        """
+        reason = self._no_sd_card_hold_reason(await self._get_printer(db, item.printer_id))
+        if reason is None:
+            return False
+        if item.waiting_reason != reason:
+            item.waiting_reason = reason
+            await db.commit()
+        skip_reasons["no_sd_card"] = skip_reasons.get("no_sd_card", 0) + 1
+        return True
 
     async def _find_idle_printer_for_model(
         self,
