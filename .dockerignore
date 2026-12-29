@@ -54,6 +54,7 @@ static/
 # Documentation
 docs/
 *.md
+!backend/app/resources/third-party/saxonche/NOTICE.md
 !requirements.txt
 !requirements.lock.txt
 !requirements-dev.lock.txt
