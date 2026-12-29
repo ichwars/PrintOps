@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import shutil
 from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import wraps
@@ -12,6 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.models.printer import PrinterIdentity
+from backend.app.services.archive_folder_references import archive_folder_in_use
 
 
 async def forget_deleted_printer(printer_id: int) -> None:
@@ -250,13 +252,18 @@ async def delete_printer_identity_rows(
     from backend.app.models.maintenance import MaintenanceHistory, PrinterMaintenance, PrinterMaintenancePrint
     from backend.app.models.notification import NotificationProvider
     from backend.app.models.pipeline_run import PipelineJob
+    from backend.app.models.print_log import PrintLogEntry
     from backend.app.models.print_queue import PrintQueueItem, PrintQueueVariant
     from backend.app.models.slicer_pipeline import SlicerPipeline
     from backend.app.models.smart_plug import SmartPlug
     from backend.app.models.spool_assignment import SpoolAssignment
     from backend.app.models.spoolman_slot_assignment import SpoolmanSlotAssignment
     from backend.app.models.virtual_printer import VirtualPrinter
-    from backend.app.services.archive import lock_archive_queue_for_deletion
+    from backend.app.services.archive import (
+        _clear_archived_run_media,
+        lock_archive_queue_for_deletion,
+        resolve_archive_dir_for_delete,
+    )
 
     printer_id = printer.id
     block_running_print = delete_archives if guard_running_print is None else guard_running_print
@@ -300,8 +307,18 @@ async def delete_printer_identity_rows(
         update(SlicerPipeline).where(SlicerPipeline.target_printer_id == printer_id).values(target_printer_id=None)
     )
 
+    archive_dirs: list[Path] = []
     if delete_archives:
-        await db.execute(sql_delete(PrintArchive).where(exclusive_archives))
+        doomed = (await db.scalars(select(PrintArchive).where(exclusive_archives))).all()
+        deleted_archive_ids = [archive.id for archive in doomed]
+        archive_dirs = [path for path in map(resolve_archive_dir_for_delete, doomed) if path is not None]
+        for archive_id in deleted_archive_ids:
+            await _clear_archived_run_media(db, archive_id)
+            # Keep finished runs, but not a dangling link: SQLite enforces no FK.
+            await db.execute(
+                update(PrintLogEntry).where(PrintLogEntry.archive_id == archive_id).values(archive_id=None)
+            )
+        await db.execute(sql_delete(PrintArchive).where(PrintArchive.id.in_(deleted_archive_ids)))
     await detach_printers_archives(db, printer_id)
 
     await db.execute(sql_delete(SpoolAssignment).where(SpoolAssignment.printer_id == printer_id))
@@ -337,4 +354,15 @@ async def delete_printer_identity_rows(
     await clear_legacy_virtual_printer_target(db, deleting=printer_id)
     await db.delete(printer)
     await db.commit()
+    await remove_archive_dirs(db, archive_dirs)
     return deletion
+
+
+async def remove_archive_dirs(db: AsyncSession, dirs: Sequence[Path]) -> None:
+    """Remove unreferenced archive folders after the deletion commits."""
+    for directory in dict.fromkeys(dirs):
+        try:
+            if not await archive_folder_in_use(db, directory):
+                await asyncio.to_thread(shutil.rmtree, directory)
+        except Exception:
+            logging.getLogger(__name__).warning("Could not remove archive directory %s", directory, exc_info=True)

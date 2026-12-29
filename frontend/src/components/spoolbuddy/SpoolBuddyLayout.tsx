@@ -13,6 +13,12 @@ import { api, spoolbuddyApi, type Printer, type PrinterStatus } from '../../api/
 import { VirtualKeyboard } from '../VirtualKeyboard';
 import { useToast } from '../../contexts/ToastContext';
 
+const lookupErrorKeys = {
+  spoolman_unavailable: 'inventory.spoolmanUnreachable',
+  spoolbuddy_lookup_error: 'spoolbuddy.status.lookupFailed',
+  spoolman_ssrf_blocked: 'spoolbuddy.status.spoolmanUrlBlocked',
+} as const;
+
 export function SpoolBuddyLayout() {
   // Cascade a re-render into all SpoolBuddy pages when the color catalog
   // loads, for the same reason as the main Layout — SpoolBuddyInventoryPage
@@ -21,13 +27,16 @@ export function SpoolBuddyLayout() {
   const [selectedPrinterId, setSelectedPrinterId] = useState<number | null>(null);
   const [alert, setAlert] = useState<{ type: 'warning' | 'error' | 'info'; message: string } | null>(null);
   const [displayBrightness, setDisplayBrightness] = useState(100);
-  const { i18n } = useTranslation();
+  const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const location = useLocation();
   // This kiosk's device, for display settings, the online state and which
   // events count on any page; not simply the first registered one (#3504).
   const { device } = useKioskDevice(30000);
   const sbState = useSpoolBuddyState(device?.device_id);
+  const lookupAlert = sbState.lookupError
+    ? { type: 'error' as const, message: t(lookupErrorKeys[sbState.lookupError]) }
+    : null;
 
   // Hide the global toast viewport on the kiosk display. Restore on unmount so
   // navigating back to the main app sees its toasts again.
@@ -227,7 +236,7 @@ export function SpoolBuddyLayout() {
           }} />
         </main>
 
-        {!keyboardVisible && <SpoolBuddyStatusBar alert={alert} />}
+        {!keyboardVisible && <SpoolBuddyStatusBar alert={lookupAlert ?? alert} />}
         {!keyboardVisible && <SpoolBuddyBottomNav />}
         <VirtualKeyboard onVisibilityChange={setKeyboardVisible} />
       </div>

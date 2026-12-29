@@ -92,7 +92,7 @@ async def _backup_and_restore(tmp_path: Path, monkeypatch) -> tuple[dict[str, in
 
     try:
         _seed(source)
-        backup_path, _ = await create_backup_zip(tmp_path)
+        backup_path, _filename, _missing = await create_backup_zip(tmp_path)
         await engine.dispose()
 
         # Everything the restored database has to stand on its own goes away.

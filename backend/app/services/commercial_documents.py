@@ -36,6 +36,7 @@ from backend.app.services.document_configuration import activate_due_configurati
 from backend.app.services.document_numbering import reserve_document_number
 from backend.app.services.document_readiness import check_issuance_readiness
 from backend.app.services.document_snapshot import attach_issued_snapshot, render_issued_pdf
+from backend.app.services.document_tax import tax_total
 from backend.app.services.einvoice.artifacts import store_artifact
 from backend.app.services.einvoice.canonical import from_snapshot, validate_math
 from backend.app.services.einvoice.validator import (
@@ -317,10 +318,7 @@ def _line_from_draft(line: CommercialDocumentLineDraft) -> CommercialDocumentLin
 
 def _amounts(lines: tuple[CommercialDocumentLineDraft, ...]) -> tuple[Decimal, Decimal, Decimal]:
     subtotal = sum((line.net_amount for line in lines), Decimal("0.00"))
-    tax = sum(
-        (line.net_amount * line.tax_rate / Decimal("100") for line in lines),
-        Decimal("0.00"),
-    ).quantize(Decimal("0.01"))
+    tax = tax_total((line.tax_category_code, line.tax_rate, line.net_amount) for line in lines)
     return subtotal, tax, subtotal + tax
 
 

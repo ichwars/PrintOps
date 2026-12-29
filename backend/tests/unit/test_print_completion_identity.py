@@ -1,12 +1,19 @@
 """Completion identity matching and stranded queue recovery (#86)."""
 
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from sqlalchemy.ext.asyncio import async_sessionmaker
 
+from backend.app.models.active_print_session import ActivePrintSession
+from backend.app.models.library import LibraryFile
+from backend.app.models.print_log import RUN_OPEN, PrintLogEntry
+from backend.app.models.print_queue import PrintQueueItem
 from backend.app.services.print_completion_identity import (
     STRANDED_PRINTING_GRACE_SECONDS,
+    STRANDED_START_LOST_MESSAGE,
     StrandedPrintRecovery,
     completion_belongs_to_queue_item,
     subtask_name_from_filename,
@@ -140,59 +147,246 @@ def test_terminal_queue_status(state, expected):
     assert terminal_queue_status(SimpleNamespace(state=state, connected=False)) is None
 
 
-@pytest.mark.asyncio
-async def test_stranded_printing_item_closes_after_grace_period():
-    item = SimpleNamespace(id=7, printer_id=3, library_file_id=9, status="printing", completed_at=None)
-    result = MagicMock()
-    result.scalars.return_value.all.return_value = [item]
-    db = AsyncMock()
-    db.execute.return_value = result
-    db.__aenter__.return_value = db
-    clock = [10.0]
+def _minutes_ago(minutes: int) -> datetime:
+    return (datetime.now(timezone.utc) - timedelta(minutes=minutes)).replace(tzinfo=None)
+
+
+async def _stranded_scenario(
+    db_session, printer, *, filename, previous_filename=None, previous_shares_file=False, started_minutes_ago=10
+):
+    """A printing row whose start command never reached the printer.
+
+    The earlier job on the same printer lets a test decide whether the printer's
+    reported name can still be told apart from the stranded job's file.
+    """
+    library_file = LibraryFile(filename=filename, file_path=filename, file_type="3mf", file_size=1)
+    db_session.add(library_file)
+    await db_session.flush()
+    previous_file = library_file if previous_shares_file else None
+    if previous_file is None and previous_filename is not None:
+        previous_file = LibraryFile(
+            filename=previous_filename, file_path=previous_filename, file_type="3mf", file_size=1
+        )
+        db_session.add(previous_file)
+        await db_session.flush()
+    if previous_file is not None:
+        db_session.add(
+            PrintQueueItem(
+                library_file_id=previous_file.id,
+                printer_id=printer.id,
+                status="completed",
+                started_at=_minutes_ago(120),
+                completed_at=_minutes_ago(110),
+            )
+        )
+    item = PrintQueueItem(
+        library_file_id=library_file.id,
+        printer_id=printer.id,
+        status="printing",
+        started_at=_minutes_ago(started_minutes_ago),
+    )
+    db_session.add(item)
+    await db_session.commit()
+    return item, library_file
+
+
+def _settled_recovery(test_engine, printer_id, state, *, already_waited=True):
+    """A recovery that opens its own sessions, as the scheduler loop does."""
+    clock = [1000.0]
     plate_clear_setter = MagicMock()
-    bump_usage = AsyncMock()
     recovery = StrandedPrintRecovery(
-        session_factory=lambda: db,
-        status_getter=lambda _printer_id: SimpleNamespace(state="FINISH", connected=True),
+        session_factory=async_sessionmaker(test_engine, expire_on_commit=False),
+        status_getter=lambda _printer_id: state,
         monotonic=lambda: clock[0],
         plate_clear_setter=plate_clear_setter,
-        bump_usage=bump_usage,
     )
+    if already_waited:
+        # The printer has been sitting in this state longer than the grace.
+        recovery._terminal_since[printer_id] = clock[0] - STRANDED_PRINTING_GRACE_SECONDS - 1
+    return recovery, plate_clear_setter, clock
 
-    await recovery.tick()
-    assert item.status == "printing"
-    clock[0] += STRANDED_PRINTING_GRACE_SECONDS + 1
-    await recovery.tick()
 
-    assert item.status == "completed"
-    plate_clear_setter.assert_called_once_with(3, True)
-    bump_usage.assert_awaited_once_with(db, item, "completed")
-    db.commit.assert_awaited_once()
+async def _busy_printers(db_session):
+    from backend.app.services.print_scheduler import PrintScheduler
+
+    return await PrintScheduler()._busy_printers_for_pass(db_session)
 
 
 @pytest.mark.asyncio
-async def test_idle_state_does_not_infer_a_stranded_print_outcome():
-    item = SimpleNamespace(id=7, printer_id=3, library_file_id=None, status="printing", completed_at=None)
-    result = MagicMock()
-    result.scalars.return_value.all.return_value = [item]
-    db = AsyncMock()
-    db.execute.return_value = result
-    db.__aenter__.return_value = db
-    clock = [10.0]
-    recovery = StrandedPrintRecovery(
-        session_factory=lambda: db,
-        status_getter=lambda _printer_id: SimpleNamespace(state="IDLE", connected=True),
-        monotonic=lambda: clock[0],
-        plate_clear_setter=MagicMock(),
-        bump_usage=AsyncMock(),
+async def test_stranded_printing_item_closes_after_grace_period(db_session, test_engine, printer_factory):
+    printer = await printer_factory()
+    item, library_file = await _stranded_scenario(
+        db_session, printer, filename="Robot Arm.3mf", previous_filename="Old Part.3mf"
     )
+    state = SimpleNamespace(connected=True, state="FINISH", subtask_name="Robot_Arm", gcode_file="/cache/Robot Arm.3mf")
+    recovery, plate_clear_setter, clock = _settled_recovery(test_engine, printer.id, state, already_waited=False)
 
     await recovery.tick()
+    await db_session.refresh(item)
+    assert item.status == "printing"
     clock[0] += STRANDED_PRINTING_GRACE_SECONDS + 1
     await recovery.tick()
 
+    await db_session.refresh(item)
+    await db_session.refresh(library_file)
+    assert item.status == "completed"
+    assert library_file.print_count == 1
+    plate_clear_setter.assert_called_once_with(printer.id, True)
+
+
+@pytest.mark.parametrize("printer_state", ["FINISH", "FAILED", "IDLE"])
+@pytest.mark.asyncio
+async def test_lost_start_on_a_settled_printer_fails_the_row(db_session, test_engine, printer_factory, printer_state):
+    """The printer still shows the job before, so this start never arrived."""
+    printer = await printer_factory()
+    item, library_file = await _stranded_scenario(
+        db_session, printer, filename="Robot Arm.3mf", previous_filename="Old Part.3mf"
+    )
+    state = SimpleNamespace(connected=True, state=printer_state, subtask_name="Old_Part", gcode_file="/cache/Old.3mf")
+    recovery, plate_clear_setter, _clock = _settled_recovery(test_engine, printer.id, state)
+
+    await recovery.tick()
+
+    await db_session.refresh(item)
+    await db_session.refresh(library_file)
+    assert item.status == "failed"
+    assert item.error_message == STRANDED_START_LOST_MESSAGE
+    assert item.completed_at is not None
+    assert library_file.print_count == 0
+    plate_clear_setter.assert_called_once_with(printer.id, True)
+    assert printer.id not in await _busy_printers(db_session)
+
+
+@pytest.mark.asyncio
+async def test_an_open_run_of_this_job_proves_the_print_ran(db_session, test_engine, printer_factory):
+    """A print that finished during the outage still completes, even on a reprint."""
+    printer = await printer_factory()
+    item, library_file = await _stranded_scenario(
+        db_session, printer, filename="Robot Arm.3mf", previous_filename="Robot Arm.3mf"
+    )
+    db_session.add(
+        PrintLogEntry(printer_id=printer.id, queue_item_id=item.id, status=RUN_OPEN, started_at=_minutes_ago(9))
+    )
+    await db_session.commit()
+    state = SimpleNamespace(connected=True, state="FINISH", subtask_name="Robot_Arm")
+    recovery, _plate_clear_setter, _clock = _settled_recovery(test_engine, printer.id, state)
+
+    await recovery.tick()
+
+    await db_session.refresh(item)
+    await db_session.refresh(library_file)
+    assert item.status == "completed"
+    assert library_file.print_count == 1
+    assert item.error_message is None
+
+
+@pytest.mark.asyncio
+async def test_a_persisted_print_session_proves_the_print_started(db_session, test_engine, printer_factory):
+    printer = await printer_factory()
+    item, library_file = await _stranded_scenario(
+        db_session, printer, filename="Robot Arm.3mf", previous_shares_file=True
+    )
+    db_session.add(ActivePrintSession(printer_id=printer.id, print_name="Robot_Arm", started_at=_minutes_ago(9)))
+    await db_session.commit()
+    state = SimpleNamespace(connected=True, state="FINISH", subtask_name="Robot_Arm")
+    recovery, _plate_clear_setter, _clock = _settled_recovery(test_engine, printer.id, state)
+
+    await recovery.tick()
+
+    await db_session.refresh(item)
+    await db_session.refresh(library_file)
+    assert item.status == "completed"
+    assert library_file.print_count == 1
+
+
+@pytest.mark.asyncio
+async def test_a_start_younger_than_the_grace_is_left_alone(db_session, test_engine, printer_factory):
+    """A start published moments ago may still be on its way to the printer."""
+    printer = await printer_factory()
+    item, _library_file = await _stranded_scenario(
+        db_session, printer, filename="Robot Arm.3mf", previous_filename="Old Part.3mf", started_minutes_ago=1
+    )
+    state = SimpleNamespace(connected=True, state="FINISH", subtask_name="Old_Part")
+    recovery, _plate_clear_setter, _clock = _settled_recovery(test_engine, printer.id, state)
+
+    await recovery.tick()
+
+    await db_session.refresh(item)
     assert item.status == "printing"
-    db.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_a_name_that_also_fits_the_previous_same_file_job_is_ambiguous(db_session, test_engine, printer_factory):
+    """A reprint of the same file may have run entirely during the outage.
+
+    The printer's name then fits both jobs, so the row is closed without an
+    outcome and without claiming that the start never reached the printer.
+    """
+    printer = await printer_factory()
+    item, library_file = await _stranded_scenario(
+        db_session, printer, filename="Robot Arm.3mf", previous_shares_file=True
+    )
+    state = SimpleNamespace(connected=True, state="FINISH", subtask_name="Robot_Arm")
+    recovery, plate_clear_setter, _clock = _settled_recovery(test_engine, printer.id, state)
+
+    with patch(
+        "backend.app.services.print_completion_identity._notify_lost_start", new=AsyncMock()
+    ) as notify_lost_start:
+        await recovery.tick()
+
+    await db_session.refresh(item)
+    await db_session.refresh(library_file)
+    assert item.status == "outcome_unknown"
+    assert item.error_message is None
+    assert item.completed_at is None
+    assert library_file.print_count == 0
+    plate_clear_setter.assert_called_once_with(printer.id, True)
+    notify_lost_start.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_idle_after_a_start_closes_the_row_without_an_outcome(db_session, test_engine, printer_factory):
+    printer = await printer_factory()
+    item, library_file = await _stranded_scenario(db_session, printer, filename="Robot Arm.3mf")
+    db_session.add(
+        PrintLogEntry(printer_id=printer.id, queue_item_id=item.id, status=RUN_OPEN, started_at=_minutes_ago(9))
+    )
+    await db_session.commit()
+    state = SimpleNamespace(connected=True, state="IDLE")
+    recovery, plate_clear_setter, _clock = _settled_recovery(test_engine, printer.id, state)
+
+    await recovery.tick()
+
+    await db_session.refresh(item)
+    await db_session.refresh(library_file)
+    assert item.status == "outcome_unknown"
+    assert item.completed_at is None
+    assert library_file.print_count == 0
+    plate_clear_setter.assert_called_once_with(printer.id, True)
+    assert printer.id not in await _busy_printers(db_session)
+
+
+@pytest.mark.asyncio
+async def test_a_disconnect_resets_the_grace(db_session, test_engine, printer_factory):
+    printer = await printer_factory()
+    item, _library_file = await _stranded_scenario(
+        db_session, printer, filename="Robot Arm.3mf", previous_filename="Old Part.3mf"
+    )
+    state = SimpleNamespace(connected=False, state="FINISH", subtask_name="Old_Part")
+    recovery, _plate_clear_setter, clock = _settled_recovery(test_engine, printer.id, state, already_waited=False)
+
+    await recovery.tick()
+    state.connected = True
+    await recovery.tick()
+    clock[0] += STRANDED_PRINTING_GRACE_SECONDS - 1
+    await recovery.tick()
+
+    await db_session.refresh(item)
+    assert item.status == "printing"
+    clock[0] += 2
+    await recovery.tick()
+    await db_session.refresh(item)
+    assert item.status == "failed"
 
 
 @pytest.mark.asyncio

@@ -111,6 +111,54 @@ describe('GitHubBackupSettings - Scheduled Backups', () => {
     expect(screen.getByText(filename)).toBeInTheDocument();
   });
 
+  it('saves the backup time on blur only, not on every keystroke', async () => {
+    const putBodies: Array<Record<string, unknown>> = [];
+    server.use(
+      http.put('/api/v1/settings/', async ({ request }) => {
+        putBodies.push((await request.json()) as Record<string, unknown>);
+        return HttpResponse.json({});
+      })
+    );
+
+    render(<GitHubBackupSettings />);
+    const input = await screen.findByLabelText('Time');
+
+    fireEvent.change(input, { target: { value: '8' } });
+    fireEvent.change(input, { target: { value: '8:0' } });
+    fireEvent.change(input, { target: { value: '8:00 PM' } });
+    expect(putBodies).toHaveLength(0);
+
+    fireEvent.blur(input);
+    await waitFor(() => expect(putBodies).toHaveLength(1));
+    expect(putBodies[0]).toEqual({ local_backup_time: '8:00 PM' });
+
+    // Blurring again without a change must not send another request.
+    fireEvent.blur(input);
+    expect(putBodies).toHaveLength(1);
+  });
+
+  it('shows the validation error and returns to the stored time', async () => {
+    const putBodies: Array<Record<string, unknown>> = [];
+    server.use(
+      http.put('/api/v1/settings/', async ({ request }) => {
+        putBodies.push((await request.json()) as Record<string, unknown>);
+        return HttpResponse.json({ detail: 'Time must be in HH:MM format (e.g., 22:00)' }, { status: 422 });
+      })
+    );
+
+    render(<GitHubBackupSettings />);
+    const input = await screen.findByLabelText('Time');
+    expect(input).toHaveValue('03:00');
+
+    fireEvent.change(input, { target: { value: '25:00' } });
+    fireEvent.blur(input);
+
+    await waitFor(() => expect(putBodies).toHaveLength(1));
+    expect(putBodies[0]).toEqual({ local_backup_time: '25:00' });
+    expect(await screen.findByText('Time must be in HH:MM format (e.g., 22:00)')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByLabelText('Time')).toHaveValue('03:00'));
+  });
+
   it('shows file size in MB', async () => {
     render(<GitHubBackupSettings />);
     await waitFor(() => {

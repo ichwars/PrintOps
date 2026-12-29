@@ -1,6 +1,8 @@
 """Synchronous filesystem operations used by full backups and restores."""
 
 import asyncio
+import errno
+import json
 import logging
 import os
 import shutil
@@ -25,6 +27,51 @@ from backend.app.utils.safe_path import safe_join_under
 logger = logging.getLogger(__name__)
 _operation_lock = asyncio.Lock()
 T = TypeVar("T")
+
+# Recorded in the root of a ZIP whose data directories could not be copied completely.
+INCOMPLETE_BACKUP_MANIFEST = "backup-incomplete.json"
+# A full target disk is not a gap in the source data: the backup must abort.
+_TARGET_EXHAUSTED_ERRNOS = {errno.ENOSPC, errno.EDQUOT}
+
+
+def _relative_backup_path(label: str, source: Path, path: Path) -> str:
+    """Name a copied path as ``label/relative/path`` for the incomplete manifest."""
+    try:
+        relative = path.relative_to(source).as_posix()
+    except ValueError:
+        return label
+    return label if relative == "." else f"{label}/{relative}"
+
+
+def _abort_if_target_exhausted(directory: Path) -> None:
+    """Raise when the destination cannot take a new directory (full disk or quota).
+
+    ``shutil.Error`` keeps only a message string for a failed ``mkdir`` inside the
+    copied tree, so probing the destination keeps ENOSPC/EDQUOT from becoming a gap.
+    """
+    try:
+        directory.mkdir()
+    except FileNotFoundError:
+        return
+    except OSError as error:
+        if error.errno in _TARGET_EXHAUSTED_ERRNOS:
+            raise
+    else:
+        directory.rmdir()
+
+
+def _recording_copy(gaps: list[tuple[Path, OSError]]):
+    """Copy function that remembers failed files instead of aborting the tree copy."""
+
+    def copy_file(src: str, dst: str) -> None:
+        try:
+            shutil.copy2(src, dst)
+        except OSError as error:
+            # copytree would otherwise collect this into a shutil.Error without the
+            # errno, and a full target disk has to abort instead of becoming a gap.
+            gaps.append((Path(src), error))
+
+    return copy_file
 
 
 @asynccontextmanager
@@ -104,13 +151,42 @@ def write_backup_zip(
     directories: list[tuple[str, Path]],
     output_dir: Path | None,
     filename: str,
-) -> Path:
+) -> tuple[Path, list[str]]:
+    """Write a backup ZIP and return it with the paths that could not be copied.
+
+    An unreadable file leaves a gap instead of making every backup impossible.
+    The ZIP then carries ``backup-incomplete.json`` so that it cannot be mistaken
+    for a complete backup; automatic restores reject marked archives.
+    """
+    missing: list[str] = []
     for name, source in directories:
         if source.is_dir():
+            gaps: list[tuple[Path, OSError]] = []
             try:
-                shutil.copytree(source, safe_join_under(staging, name))
+                shutil.copytree(
+                    source,
+                    safe_join_under(staging, name),
+                    copy_function=_recording_copy(gaps),
+                )
             except (shutil.Error, PermissionError) as error:
                 logger.warning("Could not fully copy %s: %s", name, error)
+                if isinstance(error, shutil.Error):
+                    entries = [(Path(entry[0]), Path(entry[1])) for entry in error.args[0]]
+                else:
+                    entries = [(source, safe_join_under(staging, name))]
+                for source_path, target_path in entries:
+                    # A folder that vanished while copying (e.g. a cleaned-up
+                    # archive) is not a gap.
+                    if not os.path.lexists(source_path):
+                        continue
+                    _abort_if_target_exhausted(target_path)
+                    missing.append(_relative_backup_path(name, source, source_path))
+            for path, error in gaps:
+                if error.errno in _TARGET_EXHAUSTED_ERRNOS:
+                    raise error
+                # A file that vanished between listing and copying is not a gap.
+                if not isinstance(error, FileNotFoundError):
+                    missing.append(_relative_backup_path(name, source, path))
 
     # The encryption key is required to restore encrypted settings on a
     # different host. A failed copy must abort the backup.
@@ -118,6 +194,18 @@ def write_backup_zip(
     if mfa_key.is_file():
         shutil.copy2(mfa_key, staging / ".mfa_encryption_key")
     stage_document_evidence(staging, data_dir)
+
+    missing = list(dict.fromkeys(missing))
+    if missing:
+        logger.warning(
+            "Backup is incomplete, %d path(s) could not be copied: %s",
+            len(missing),
+            ", ".join(missing[:20]),
+        )
+        (staging / INCOMPLETE_BACKUP_MANIFEST).write_text(
+            json.dumps({"schema_version": 1, "incomplete": True, "missing_paths": missing}, indent=2),
+            encoding="utf-8",
+        )
 
     fd, temp_name = tempfile.mkstemp(suffix=".zip", dir=output_dir)
     os.close(fd)
@@ -128,10 +216,12 @@ def write_backup_zip(
                 if path.is_file() or path.is_dir():
                     backup.write(path, path.relative_to(staging))
         if output_dir is not None:
+            if missing:
+                filename = filename.replace("printops-backup-", "printops-backup-incomplete-", 1)
             target = safe_join_under(output_dir, filename)
             zip_path.replace(target)
-            return target
-        return zip_path
+            return target, missing
+        return zip_path, missing
     except BaseException:
         zip_path.unlink(missing_ok=True)
         raise
@@ -156,6 +246,8 @@ def extract_backup_zip(source: BinaryIO, staging: Path) -> None:
     source.seek(0)
     try:
         with zipfile.ZipFile(source) as backup:
+            if INCOMPLETE_BACKUP_MANIFEST in backup.namelist():
+                raise HTTPException(400, "This backup is incomplete. Select a complete backup to restore.")
             for info in backup.infolist():
                 mode = info.external_attr >> 16
                 # ``writestr``-produced entries (and Windows-made ZIPs) carry

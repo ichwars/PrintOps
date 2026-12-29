@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { ApiError, api, getAuthSessionId, subscribeAuthSession, getAuthToken, getTokenExpiry, getBrowserSessionExpiry, getBrowserSessionRenewAt, setAuthToken, setBrowserSession } from '../api/client';
 import type { LoginResponse, Permission, TokenPersistence, UserResponse } from '../api/client';
 
@@ -73,7 +74,8 @@ function renewalDue(expiry: number, retryAfter: number): number {
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<UserResponse | null>(null);
+  const queryClient = useQueryClient();
+  const [user, setUserState] = useState<UserResponse | null>(null);
   const [authEnabled, setAuthEnabled] = useState(false);
   const [verifiedAuthMode, setVerifiedAuthMode] = useState<boolean | null>(null);
   const [preferenceIdentity, setPreferenceIdentity] = useState<{ session: number; sub: string; epoch: number } | null>(null);
@@ -90,6 +92,35 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const renewalRef = useRef<Promise<LoginResponse> | null>(null);
   const renewalRetryAfterRef = useRef(0);
+  const identityRef = useRef<string | null>(null);
+  const hasAuthenticatedRef = useRef(false);
+  const refetchPendingRef = useRef(false);
+  const setUser = useCallback((nextUser: UserResponse | null) => {
+    const previousIdentity = identityRef.current;
+    const nextIdentity = nextUser ? `${nextUser.id}:${nextUser.sub ?? ''}` : null;
+    const shouldReset = hasAuthenticatedRef.current && previousIdentity !== nextIdentity;
+    identityRef.current = nextIdentity;
+    if (nextIdentity !== null) hasAuthenticatedRef.current = true;
+    if (shouldReset) {
+      void queryClient.cancelQueries();
+      queryClient.removeQueries({ type: 'inactive' });
+      queryClient.getMutationCache().clear();
+      // Drop the data at once but refetch only after React has rendered the new user.
+      queryClient.getQueryCache().findAll({ type: 'active' }).forEach(query => query.reset());
+      refetchPendingRef.current = nextIdentity !== null;
+    }
+    setUserState(nextUser);
+  }, [queryClient]);
+
+  useEffect(() => {
+    if (!refetchPendingRef.current) return;
+    refetchPendingRef.current = false;
+    // Child effects ran first: observers already use the new user's keys and permissions.
+    void queryClient.refetchQueries(
+      { type: 'active', predicate: query => query.state.data === undefined },
+      { cancelRefetch: false },
+    );
+  }, [user, queryClient]);
 
   useEffect(() => {
     if (!window.BroadcastChannel) return;
@@ -252,7 +283,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setLoading(false);
       }
     }
-  }, [bootstrapKiosk, waitForAuthServer]);
+  }, [bootstrapKiosk, setUser, waitForAuthServer]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -349,7 +380,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       window.clearTimeout(retryTimer);
       clearRefreshTimer();
     };
-  }, [bootstrapKiosk, checkAuthStatus]);
+  }, [bootstrapKiosk, checkAuthStatus, setUser]);
 
   // (Re)schedule silent renewal whenever a user session becomes active (initial
   // load, login, 2FA/OIDC completion) and stop it once logged out.
@@ -384,6 +415,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     authStatusCheckRef.current += 1;
     setBrowserSession(expiry, true, renewAt ?? null);
     browserSessionChannel.current?.postMessage('changed');
+    // Requests of the replaced session are discarded, so load what they still owed.
+    void queryClient.cancelQueries();
+    refetchPendingRef.current = true;
     setUser(userObj);
     setAuthRetrying(false);
     setAuthEnabled(true);

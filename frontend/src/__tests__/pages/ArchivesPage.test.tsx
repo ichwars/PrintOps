@@ -3,13 +3,13 @@
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { render, selectComboboxOption } from '../utils';
 import { ArchivesPage } from '../../pages/ArchivesPage';
 import { http, HttpResponse } from 'msw';
 import { server } from '../mocks/server';
 
-const permissions = vi.hoisted(() => ({ canReprint: true }));
+const permissions = vi.hoisted(() => ({ canReprint: true, canPurge: true }));
 
 vi.mock('../../contexts/AuthContext', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../contexts/AuthContext')>();
@@ -21,6 +21,9 @@ vi.mock('../../contexts/AuthContext', async (importOriginal) => {
         ...auth,
         canModify: (...args: Parameters<typeof auth.canModify>) => (
           args[0] === 'archives' && args[1] === 'reprint' ? permissions.canReprint : auth.canModify(...args)
+        ),
+        hasPermission: (permission: Parameters<typeof auth.hasPermission>[0]) => (
+          permission === 'archives:purge' ? permissions.canPurge : auth.hasPermission(permission)
         ),
       };
     },
@@ -116,6 +119,7 @@ describe('ArchivesPage', () => {
 
   beforeEach(() => {
     permissions.canReprint = true;
+    permissions.canPurge = true;
     server.use(
       http.get('/api/v1/archives/', () => {
         return HttpResponse.json(mockArchives);
@@ -146,6 +150,9 @@ describe('ArchivesPage', () => {
       }),
       http.delete('/api/v1/archives/:id', () => {
         return HttpResponse.json({ success: true });
+      }),
+      http.get('/api/v1/archives/:id/delete-impact', () => {
+        return HttpResponse.json({ related_queue_items: 0, currently_printing: 0 });
       })
     );
   });
@@ -194,6 +201,32 @@ describe('ArchivesPage', () => {
       if (useSlicerApi) expect(action).toBeDisabled();
       else expect(action).toBeEnabled();
     }
+  });
+
+  describe('delete statistics option', () => {
+    it('offers the statistics purge with archives:purge', async () => {
+      localStorage.setItem('archiveViewMode', 'grid');
+      render(<ArchivesPage />);
+      await screen.findByText('Benchy');
+
+      fireEvent.click(screen.getAllByTitle('Delete')[0]);
+
+      const dialog = await screen.findByRole('dialog');
+      expect(within(dialog).getByText(/Also remove this print from Quick Stats/)).toBeInTheDocument();
+    });
+
+    it('hides the statistics purge without archives:purge', async () => {
+      permissions.canPurge = false;
+      localStorage.setItem('archiveViewMode', 'grid');
+      render(<ArchivesPage />);
+      await screen.findByText('Benchy');
+
+      fireEvent.click(screen.getAllByTitle('Delete')[0]);
+
+      const dialog = await screen.findByRole('dialog');
+      expect(within(dialog).queryByText(/Also remove this print from Quick Stats/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/Also remove this print from Quick Stats/)).not.toBeInTheDocument();
+    });
   });
 
   describe('archive info', () => {

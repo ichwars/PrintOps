@@ -132,3 +132,52 @@ async def test_pre_save_diagnostics_keep_the_printer_creation_permission(async_c
     probe.assert_not_awaited()
     assert (await async_client.post(path, json=payload, headers=credentials["operator"])).status_code == 200
     probe.assert_awaited_once()
+
+
+async def test_printer_delete_with_archives_requires_archive_delete_all(
+    async_client, printer_access, archive_factory, db_session
+):
+    """The default delete removes every archive of the printer, so it needs
+    ``archives:delete_all`` on top of ``printers:delete``."""
+    from backend.app.models.archive import PrintArchive
+
+    assigned, _, credentials = printer_access
+    archive = await archive_factory(assigned.id)
+
+    denied = await async_client.delete(f"/api/v1/printers/{assigned.id}", headers=credentials["operator"])
+    assert denied.status_code == 403
+    assert "archives:delete_all" in denied.json()["detail"]
+    await db_session.refresh(archive)
+    assert await db_session.get(PrintArchive, archive.id) is not None
+
+    kept = await async_client.delete(
+        f"/api/v1/printers/{assigned.id}", params={"delete_archives": "false"}, headers=credentials["operator"]
+    )
+    assert kept.status_code == 200
+    assert kept.json()["archives_deleted"] is False
+    await db_session.refresh(archive)
+    assert archive.printer_id is None
+
+
+async def test_admin_can_delete_printer_with_archives(async_client, printer_access, archive_factory, db_session):
+    from backend.app.models.archive import PrintArchive
+
+    assigned, _, credentials = printer_access
+    archive_id = (await archive_factory(assigned.id)).id
+
+    response = await async_client.delete(f"/api/v1/printers/{assigned.id}", headers=credentials["admin"])
+    assert response.status_code == 200
+    assert response.json()["archives_deleted"] is True
+    db_session.expire_all()
+    assert await db_session.get(PrintArchive, archive_id) is None
+
+
+async def test_api_key_cannot_delete_printer_with_archives(async_client, printer_access, archive_factory):
+    """API keys never hold ``printers:delete``, so they stay locked out."""
+    assigned, _, credentials = printer_access
+    await archive_factory(assigned.id)
+
+    response = await async_client.delete(
+        f"/api/v1/printers/{assigned.id}", params={"delete_archives": "false"}, headers=credentials["status"]
+    )
+    assert response.status_code == 403

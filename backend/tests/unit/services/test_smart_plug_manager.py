@@ -698,9 +698,7 @@ class TestScheduleLoop:
             patch("backend.app.services.smart_plug_manager.tasmota_service") as mock_tasmota,
         ):
             # Set current time to 08:00
-            mock_now = MagicMock()
-            mock_now.strftime.return_value = "08:00"
-            mock_datetime.now.return_value = mock_now
+            mock_datetime.now.return_value = datetime(2026, 11, 9, 8, 0)
             mock_datetime.utcnow.return_value = datetime.now(timezone.utc)
 
             # Set up async session mock
@@ -744,9 +742,7 @@ class TestScheduleLoop:
             patch("backend.app.services.smart_plug_manager.printer_manager") as mock_pm,
         ):
             # Set current time to 22:00
-            mock_now = MagicMock()
-            mock_now.strftime.return_value = "22:00"
-            mock_datetime.now.return_value = mock_now
+            mock_datetime.now.return_value = datetime(2026, 11, 9, 22, 0)
             mock_datetime.utcnow.return_value = datetime.now(timezone.utc)
 
             # Set up async session mock
@@ -781,9 +777,7 @@ class TestScheduleLoop:
             patch("backend.app.core.database.async_session") as mock_session_ctx,
             patch("backend.app.services.smart_plug_manager.tasmota_service") as mock_tasmota,
         ):
-            mock_now = MagicMock()
-            mock_now.strftime.return_value = "08:00"
-            mock_datetime.now.return_value = mock_now
+            mock_datetime.now.return_value = datetime(2026, 11, 9, 8, 0)
 
             # Set up async session mock - returns no plugs (filtered by schedule_enabled)
             mock_db = AsyncMock()

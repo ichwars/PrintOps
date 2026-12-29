@@ -112,3 +112,17 @@ async def test_old_git_backups_cannot_retarget_stored_credentials(db_session, ke
     assert stored == {key: current_url, credential: "fixture-local"}
     assert tally.restored == 0
     assert {note["code"] for note in tally.notes} == {"settingsAddressKept", "settingsCredentialsSkipped"}
+
+
+@pytest.mark.asyncio
+async def test_old_backup_with_bad_backup_time_still_restores_the_rest(db_session):
+    payload = {"settings": {"local_backup_time": "8:00 PM", "local_backup_schedule": "monthly", "currency": "EUR"}}
+    tally = _CategoryTally()
+
+    await GitHubRestoreService()._restore_settings(db_session, payload, overwrite=True, tally=tally)
+    await db_session.commit()
+
+    rows = dict((await db_session.execute(select(Settings.key, Settings.value))).all())
+    assert rows == {"local_backup_time": "20:00", "currency": "EUR"}
+    notes = {note["code"]: note["params"] for note in tally.notes}
+    assert notes["settingsInvalidSkipped"] == {"count": 1}

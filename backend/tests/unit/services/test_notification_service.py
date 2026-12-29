@@ -285,6 +285,28 @@ class TestNotificationService:
 
             assert result is True
 
+    def test_is_in_quiet_hours_accepts_stored_twelve_hour_times(self, service, mock_provider):
+        """A stored "8:00 PM" is the 20:00 quiet-hour start the API shows."""
+        mock_provider.quiet_hours_enabled = True
+        mock_provider.quiet_hours_start = "8:00 PM"
+        mock_provider.quiet_hours_end = "7:00 AM"
+
+        with patch("backend.app.services.notification_service.datetime") as mock_datetime:
+            mock_now = MagicMock()
+            mock_now.hour = 23
+            mock_now.minute = 0
+            mock_datetime.now.return_value = mock_now
+
+            assert service._is_in_quiet_hours(mock_provider) is True
+
+        with patch("backend.app.services.notification_service.datetime") as mock_datetime:
+            mock_now = MagicMock()
+            mock_now.hour = 12
+            mock_now.minute = 0
+            mock_datetime.now.return_value = mock_now
+
+            assert service._is_in_quiet_hours(mock_provider) is False
+
     # ========================================================================
     # Tests for AMS alarms
     # ========================================================================

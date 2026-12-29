@@ -1,5 +1,6 @@
-import { useEffect } from 'react';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useEffect, type ReactElement } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, fireEvent, render as renderBare, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import { server } from '../mocks/server';
@@ -8,6 +9,11 @@ import { useEmbeddedCameraSelection } from '../../hooks/useEmbeddedCameraSelecti
 import type { Printer } from '../../api/client';
 import { setAuthToken } from '../../api/client';
 import { useCameraPlacementPreference, useCameraViewPreference } from '../../hooks/useCameraViewPreference';
+
+const queryClient = new QueryClient();
+const render = (ui: ReactElement) => renderBare(ui, {
+  wrapper: ({ children }) => <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>,
+});
 
 const origin = 'http%3A%2F%2Flocalhost%3A3000';
 const account = { id: 7, sub: 'account-a', username: 'viewer', role: 'user', is_active: true,

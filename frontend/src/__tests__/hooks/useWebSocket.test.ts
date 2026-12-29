@@ -266,6 +266,46 @@ describe('useWebSocket hook', () => {
   });
 
   describe('message handling', () => {
+    it.each([
+      ['spoolman_unavailable', 'spoolman-unavailable'],
+      ['spoolbuddy_lookup_error', 'spoolbuddy-lookup-error'],
+      ['spoolman_ssrf_blocked', 'spoolman-ssrf-blocked'],
+    ])('relays %s without turning it into an unknown tag', async (type, eventName) => {
+      vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { cb(0); return 0; });
+      const { useWebSocket } = await import('../../hooks/useWebSocket');
+      renderHook(() => useWebSocket(), { wrapper: createWrapper(queryClient) });
+      const ws = await waitForWs();
+      const listener = vi.fn();
+      const unknownTagListener = vi.fn();
+      window.addEventListener(eventName, listener);
+      window.addEventListener('spoolbuddy-unknown-tag', unknownTagListener);
+      try {
+        act(() => { ws.open(); ws.simulateMessage({ type, device_id: 'dev-1' }); });
+        await waitFor(() => expect(listener).toHaveBeenCalledOnce());
+        expect(listener.mock.calls[0][0].detail).toEqual({ type, device_id: 'dev-1' });
+        expect(unknownTagListener).not.toHaveBeenCalled();
+      } finally {
+        window.removeEventListener(eventName, listener);
+        window.removeEventListener('spoolbuddy-unknown-tag', unknownTagListener);
+      }
+    });
+
+    it('refreshes the device list when a device is unregistered', async () => {
+      vi.useFakeTimers();
+      vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { cb(0); return 0; });
+      const { useWebSocket } = await import('../../hooks/useWebSocket');
+      const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries');
+      renderHook(() => useWebSocket(), { wrapper: createWrapper(queryClient) });
+      const ws = await waitForWs();
+      try {
+        act(() => { ws.open(); ws.simulateMessage({ type: 'spoolbuddy_unregistered', device_id: 'dev-1' }); });
+        await act(async () => { vi.advanceTimersByTime(5000); });
+        expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['spoolbuddy-devices'] });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('relays a failed plate check with its reason', async () => {
       vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { cb(0); return 0; });
       const { useWebSocket } = await import('../../hooks/useWebSocket');

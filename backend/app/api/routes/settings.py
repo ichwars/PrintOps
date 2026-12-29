@@ -730,12 +730,13 @@ async def get_homeassistant_settings(db: AsyncSession) -> dict:
     }
 
 
-async def create_backup_zip(output_path: Path | None = None) -> tuple[Path, str]:
+async def create_backup_zip(output_path: Path | None = None) -> tuple[Path, str, list[str]]:
     """Create a complete backup ZIP (database + all data directories).
 
     If output_path is given, the ZIP is written there.
     Otherwise a temporary file is created (caller must clean up).
-    Returns (zip_path, filename).
+    Returns (zip_path, filename, paths that could not be copied). A backup with
+    gaps is named ``printops-backup-incomplete-*`` so it stays distinguishable.
     """
     import aiosqlite
     from sqlalchemy import Numeric, type_coerce
@@ -824,11 +825,11 @@ async def create_backup_zip(output_path: Path | None = None) -> tuple[Path, str]
                 await dst.commit()
                 logger.info("PostgreSQL backup exported to portable SQLite format")
 
-        zip_file = await run_in_threadpool(
+        zip_file, missing = await run_in_threadpool(
             write_backup_zip, temp_path, resolve_data_dir(), backup_directories(), output_path, filename
         )
 
-    return zip_file, filename
+    return zip_file, zip_file.name if output_path is not None else filename, missing
 
 
 @router.get("/backup")
@@ -841,7 +842,13 @@ async def create_backup(
     from starlette.background import BackgroundTask
 
     try:
-        zip_file, filename = await create_backup_zip()
+        zip_file, filename, missing = await create_backup_zip()
+        if missing:
+            zip_file.unlink(missing_ok=True)
+            return JSONResponse(
+                status_code=500,
+                content={"success": False, "message": "Backup incomplete. Check server logs for details."},
+            )
         return FileResponse(
             path=zip_file,
             filename=filename,

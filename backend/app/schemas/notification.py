@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field, StrictBool, field_validator, model_valida
 
 from backend.app.core.compat import StrEnum
 from backend.app.schemas.not_null import IgnoresNullForRequiredColumns
+from backend.app.utils.clock_time import normalize_clock_time
 
 
 class ProviderType(StrEnum):
@@ -132,16 +133,7 @@ class NotificationProviderBase(BaseModel):
     def validate_time_format(cls, v: str | None) -> str | None:
         if v is None:
             return v
-        try:
-            parts = v.split(":")
-            if len(parts) != 2:
-                raise ValueError("Invalid time format")
-            hour, minute = int(parts[0]), int(parts[1])
-            if not (0 <= hour <= 23 and 0 <= minute <= 59):
-                raise ValueError("Invalid time range")
-            return f"{hour:02d}:{minute:02d}"
-        except (ValueError, TypeError):
-            raise ValueError("Time must be in HH:MM format (e.g., 22:00)")
+        return normalize_clock_time(v)
 
 
 class NotificationProviderCreate(NotificationProviderBase):
@@ -227,6 +219,13 @@ class NotificationProviderUpdate(IgnoresNullForRequiredColumns):
     # Printer filter
     printer_id: int | None = None
 
+    @field_validator("quiet_hours_start", "quiet_hours_end", "daily_digest_time")
+    @classmethod
+    def validate_time_format(cls, v: str | None) -> str | None:
+        if v is None:
+            return v
+        return normalize_clock_time(v)
+
     @model_validator(mode="before")
     @classmethod
     def reject_null_opt_ins(cls, data: Any) -> Any:
@@ -249,6 +248,17 @@ class NotificationProviderResponse(NotificationProviderBase):
 
     class Config:
         from_attributes = True
+
+    @field_validator("quiet_hours_start", "quiet_hours_end", "daily_digest_time")
+    @classmethod
+    def validate_time_format(cls, v: str | None) -> str | None:
+        # Rows stored before validation existed must not break the list.
+        if v is None:
+            return v
+        try:
+            return normalize_clock_time(v)
+        except ValueError:
+            return None
 
 
 class NotificationTestRequest(BaseModel):

@@ -456,7 +456,7 @@ async def update_printer(
 async def delete_printer(
     printer_id: int,
     delete_archives: bool = True,
-    _=RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_DELETE),
+    current_user=RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_DELETE),
     db: AsyncSession = Depends(printer_scope_delete_db),
     _drying_guard=Depends(printer_operation_guard, scope="function"),
 ):
@@ -476,6 +476,18 @@ async def delete_printer(
     printer = result.scalar_one_or_none()
     if not printer:
         raise HTTPException(404, "Printer not found")
+
+    # The default deletes every archive of the printer, including other users'.
+    if (
+        delete_archives
+        and current_user is not None
+        and not current_user.has_permission(Permission.ARCHIVES_DELETE_ALL.value)
+    ):
+        raise HTTPException(
+            403,
+            "Deleting this printer's archives requires permission: archives:delete_all. "
+            "Uncheck 'Delete archives' to delete the printer alone.",
+        )
 
     # The model-scoped lookup above keeps non-Bambu providers out of this route.
     deletion = await delete_printer_identity_rows(db, printer, delete_archives=delete_archives)
