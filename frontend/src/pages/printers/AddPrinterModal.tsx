@@ -12,6 +12,7 @@ import { PrinterModelFields } from '../../components/PrinterModelFields';
 import { mapModelCode } from './printer-status';
 import { previewProviderNames, type PreviewProvider } from '../../api/client/printer-previews';
 import { PreviewForm } from './PrinterProviderPreview';
+import { NO_AUTOFILL_SECRET } from '../../utils/noAutofill';
 
 export function AddPrinterModal({
   onClose,
@@ -446,6 +447,7 @@ export function AddPrinterModal({
               <label className="block text-sm text-bambu-gray mb-1">{t('printers.accessCode')}</label>
               <TextField
                 type="password"
+                {...NO_AUTOFILL_SECRET}
                 required
                 className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
                 value={form.access_code}

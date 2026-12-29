@@ -10,6 +10,7 @@ import { LegacySelect, TextArea, TextField } from './ui';
 import { Collapsible } from './Collapsible';
 import { useToast } from '../contexts/ToastContext';
 import { useAuth } from '../contexts/AuthContext';
+import { NO_AUTOFILL_SECRET } from '../utils/noAutofill';
 
 const SECURITY_PORT_MAP: Record<string, string> = {
   starttls: '389',
@@ -319,6 +320,7 @@ export function LDAPSettings() {
                 </label>
                 <TextField
                   type="password"
+                  {...NO_AUTOFILL_SECRET}
                   className={inputClasses}
                   placeholder={settings?.ldap_bind_dn ? '••••••••' : ''}
                   value={form.ldap_bind_password}

@@ -19,6 +19,7 @@ All notable changes to PrintOps will be documented in this file.
 ### Interfaces and integrations
 
 - The MQTT relay and the MQTT smart-plug service wait for the broker's connect answer instead of a fixed second each, so a start with a fast broker no longer spends two seconds on them. Without an answer both still give up after about a second, as before. [#711](https://github.com/ichwars/PrintOps/issues/711)
+- Every password field outside the login forms keeps password managers out of the stored secret. An SMTP password, an LDAP bind password, an OIDC client secret, a printer access code, an MQTT password and the other stored secrets were treated as a login and filled with the saved PrintOps user name and password as soon as their settings page opened; a page that saves itself then overwrote the stored value. Those fields now carry the ignore markers of 1Password, Bitwarden, LastPass and Dashlane, while the login, setup and password-change forms keep their own `autocomplete` hints. [#707](https://github.com/ichwars/PrintOps/issues/707)
 - The login page's password fields have a show/hide button. On a phone a mistyped password could only be retyped blind, and every failed attempt counts toward the login lockout; the new button sits inside the field, never submits the form, and a password that was shown is hidden again after a failed attempt. The two fields of the reset step share one button. [#700](https://github.com/ichwars/PrintOps/issues/700)
 
 ### Development and CI
