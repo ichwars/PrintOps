@@ -39,13 +39,28 @@ Enable these rules:
 **Require status checks to pass**
 - [x] Require branches to be up to date before merging
 - Add these status checks (they appear after CI runs once):
-  - `Backend Lint`
-  - `Backend Tests`
-  - `Frontend Lint`
-  - `Frontend Type Check`
-  - `Frontend Tests`
-  - `Frontend Build`
+  - `PrintOps PR Validation` (gate for every job in `ci.yml`)
   - `Docker Build`
+  - `Backend Lint`
+  - `Backend Security`
+  - `Frontend Security`
+  - `Backend Security Audit`
+  - `Frontend Security Audit`
+  - `Python Security Analysis (Bandit)`
+  - `Container Security Scan (Trivy)`
+  - `Analyze (actions)`
+  - `Analyze (javascript-typescript)`
+  - `Analyze (python)`
+
+Two pairs overlap, and a repository admin could drop one of each from the
+ruleset later: `Backend Security` and `Backend Security Audit` both run
+pip-audit; `Frontend Security` and `Frontend Security Audit` both run npm audit.
+Before removing a job itself, note that `Backend Security` audits with the
+patched pip, and that the `Audit` jobs also upload reports and maintain the
+automated security issues. Both stay for now.
+
+Do not require sharded jobs by name; their names change with the shard count.
+`PrintOps PR Validation` covers them.
 
 **Block force pushes** - Prevents history rewriting
 
@@ -107,18 +122,28 @@ Activation checklist for the second reviewer:
 The CI workflow (`.github/workflows/ci.yml`) runs on:
 - All pull requests to `main`
 - All pushes to `main`
+- Manual dispatch
+
+`security.yml` and `codeql.yml` also run weekly.
 
 ### Jobs
 
-| Job | Purpose | Required for PR |
-|-----|---------|-----------------|
-| `backend-lint` | Ruff linting + format check | Yes |
-| `backend-tests` | Unit tests | Yes |
-| `frontend-lint` | ESLint | Yes |
-| `frontend-typecheck` | TypeScript compilation | Yes |
-| `frontend-tests` | Vitest unit tests | Yes |
-| `frontend-build` | Vite production build | Yes |
-| `docker-build` | Docker image builds | Yes |
+"Gate" means the job is enforced through `PrintOps PR Validation`.
+
+| Job | Purpose | Enforced |
+|-----|---------|----------|
+| `backend-lint` | Ruff, BasedPyright, tool tests, repository checks | Required |
+| `backend-security` | pip-audit | Required |
+| `frontend-security` | npm audit from the lock file | Required |
+| `docker-test` (`Docker Build`) | Production image and runtime checks | Required |
+| `docker-backend-tests` | Backend suite in the Docker image (Python 3.13) | Gate |
+| `backend-tests` | Backend suite on Python 3.11; not on pull requests | Gate on `main` |
+| `postgres-migrations` | PostgreSQL migration compatibility | Gate |
+| `windows-pdf-security` | Windows PDF runtime | Gate |
+| `frontend-lint` | ESLint and TypeScript | Gate |
+| `frontend-test-shards`, `frontend-tests` | Vitest, merged coverage, i18n and mocker checks | Gate |
+| `frontend-build` | Vite build and browser smoke tests | Gate |
+| `docs-check` | Editorial Markdown | Gate |
 
 ### Fixing CI Failures
 

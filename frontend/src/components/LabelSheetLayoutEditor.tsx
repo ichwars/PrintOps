@@ -127,9 +127,10 @@ export function LabelSheetLayoutEditor({
           <label className="col-span-2 block text-sm text-white">
             {t('inventory.labels.custom.page')}
             <LegacySelect aria-label={t('inventory.labels.custom.page')} className="mt-1 w-full" value={draft.page}
-              disabled={busy} onChange={event => onChange({ ...draft, page: event.target.value === 'letter' ? 'letter' : 'a4' })}>
+              disabled={busy} onChange={event => onChange({ ...draft, page: event.target.value === 'letter' ? 'letter' : event.target.value === '4x6' ? '4x6' : 'a4' })}>
               <option value="a4">A4 (210 × 297 mm)</option>
               <option value="letter">{t('inventory.labels.custom.pageLetter')}</option>
+              <option value="4x6">{t('inventory.labels.custom.page4x6')}</option>
             </LegacySelect>
           </label>
           {SHEET_DIMENSIONS.map(key => {

@@ -588,18 +588,23 @@ class GitHubRestoreService:
                         await self._reconfigure_mqtt_relay(db, settings_keys_written, settings_tally)
 
                     total_restored = sum(tally.restored for tally in results.values())
-                    any_failed = any(tally.failed for tally in results.values())
+                    total_failed = sum(tally.failed for tally in results.values())
 
-                    log.status = "failed" if any_failed and total_restored == 0 else "success"
+                    # A run that lost items must not be recorded or answered as
+                    # a success, not even when the categories around it landed.
+                    log.status = "failed" if total_failed else "success"
                     log.completed_at = datetime.now(timezone.utc)
                     log.files_changed = total_restored
-                    if any_failed:
+                    if total_failed:
                         log.error_message = "Some items could not be restored — see the restore result for detail"
                     await db.commit()
 
+                    message = f"Restored {total_restored} item(s) from {resolved[:7]}"
+                    if total_failed:
+                        message = f"{message}; {total_failed} item(s) could not be restored"
                     return {
-                        "success": True,
-                        "message": f"Restored {total_restored} item(s) from {resolved[:7]}",
+                        "success": total_failed == 0,
+                        "message": message,
                         "log_id": log_id,
                         "ref": resolved,
                         "results": {name: tally.as_dict() for name, tally in results.items()},

@@ -14,7 +14,6 @@ import tempfile
 from datetime import datetime, timedelta, timezone, tzinfo
 from hashlib import sha256
 from pathlib import Path
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import select
 
@@ -22,10 +21,13 @@ from backend.app.core.config import settings as app_settings
 from backend.app.core.database import async_session
 from backend.app.core.db_dialect import upsert_setting
 from backend.app.models.settings import Settings
+from backend.app.utils.clock_time import normalize_clock_time
+from backend.app.utils.local_time import local_zone
 from backend.app.utils.safe_path import safe_join_under
 
 logger = logging.getLogger(__name__)
 _WEEKLY_NEXT_RUN_KEY = "local_backup_weekly_next_run"
+_INCOMPLETE_BACKUP_MARKER = "-incomplete-"
 
 
 def _ruleset_manifest() -> dict:
@@ -368,30 +370,8 @@ def restore_document_evidence_files(
 
 
 def _local_zone() -> tzinfo:
-    """Resolve the local timezone for scheduled-backup HH:MM interpretation.
-
-    Uses the container's ``TZ`` env var (the same value the support package
-    surfaces); falls back to UTC when unset or unrecognised so a missing TZ
-    keeps the legacy behaviour rather than crashing. See #1602 follow-up.
-
-    On Windows the embedded Python in our installer doesn't carry an IANA
-    tz database, so ``ZoneInfo(...)`` — including ``ZoneInfo("UTC")`` —
-    raises ``ZoneInfoNotFoundError`` unless the ``tzdata`` PyPI package is
-    installed. requirements.txt now pins ``tzdata`` on win32, but to keep
-    this resilient on installs that haven't refreshed deps we fall through
-    to the stdlib ``datetime.timezone.utc`` as a last resort; it satisfies
-    every ``astimezone`` / ``str()`` call site without needing the IANA DB.
-    """
-    tz_name = os.environ.get("TZ", "").strip()
-    if tz_name:
-        try:
-            return ZoneInfo(tz_name)
-        except ZoneInfoNotFoundError:
-            logger.warning("Unrecognised TZ env value %r, scheduling in UTC", tz_name)
-    try:
-        return ZoneInfo("UTC")
-    except ZoneInfoNotFoundError:
-        return timezone.utc
+    """The appliance zone the backup HH:MM is interpreted in."""
+    return local_zone()
 
 
 SCHEDULE_INTERVALS = {
@@ -542,12 +522,11 @@ class LocalBackupService:
             next_run = now_utc.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
             return next_run
 
-        # Parse HH:MM time
+        # Parse HH:MM time; stored 12-hour values are honoured, junk falls back to 03:00.
         try:
-            parts = time_str.strip().split(":")
-            hour = int(parts[0])
-            minute = int(parts[1]) if len(parts) > 1 else 0
-        except (ValueError, IndexError):
+            hour, minute = (int(part) for part in normalize_clock_time(time_str).split(":"))
+        except (ValueError, TypeError, AttributeError):
+            logger.warning("Invalid local backup time %r, falling back to 03:00", time_str)
             hour, minute = 3, 0
 
         local_tz = _local_zone()
@@ -590,13 +569,25 @@ class LocalBackupService:
 
             from backend.app.api.routes.settings import create_backup_zip
 
-            zip_path, filename = await create_backup_zip(output_path=backup_dir)
+            zip_path, filename, missing = await create_backup_zip(output_path=backup_dir)
 
-            # Prune old backups
+            # Prune old backups; an incomplete one must not push out complete ones.
             retention = max(1, settings["retention"])
-            self._prune_backups(backup_dir, retention)
+            self._prune_backups(backup_dir, retention, prune_complete=not missing)
 
             self._last_backup_at = datetime.now(timezone.utc).isoformat()
+            if missing:
+                sample = ", ".join(missing[:5])
+                if len(missing) > 5:
+                    sample += ", ..."
+                self._last_status = "failed"
+                self._last_message = (
+                    f"Incomplete backup: {len(missing)} file(s) could not be copied ({sample}). "
+                    "The backup was kept but is not a full copy."
+                )
+                logger.warning("Local backup incomplete: %s", zip_path)
+                return {"success": False, "message": self._last_message, "filename": filename}
+
             self._last_status = "success"
             self._last_message = filename
             logger.info("Local backup created: %s", zip_path)
@@ -611,14 +602,23 @@ class LocalBackupService:
         finally:
             self._running = False
 
-    def _prune_backups(self, backup_dir: Path, retention: int):
-        """Delete oldest backups exceeding the retention count."""
+    def _prune_backups(self, backup_dir: Path, retention: int, *, prune_complete: bool = True):
+        """Delete oldest backups exceeding the retention count.
+
+        Only the newest incomplete backup is kept, and incomplete backups never
+        count as one of the retained complete ones.
+        """
         backups = sorted(
             backup_dir.glob("printops-backup-*.zip"),
             key=lambda p: p.stat().st_mtime,
             reverse=True,
         )
-        for old_backup in backups[retention:]:
+        complete = [path for path in backups if _INCOMPLETE_BACKUP_MARKER not in path.name]
+        incomplete = [path for path in backups if _INCOMPLETE_BACKUP_MARKER in path.name]
+        doomed = incomplete[1:]
+        if prune_complete:
+            doomed += complete[retention:]
+        for old_backup in doomed:
             try:
                 old_backup.unlink()
                 logger.info("Pruned old backup: %s", old_backup.name)

@@ -66,6 +66,7 @@ from backend.app.services.printer_manager import (
 )
 from backend.app.services.queue_color_substitutions import find_color_substitutions
 from backend.app.services.queue_dispatch_state import (
+    LAST_PRINT_FAILED_PREFIX,
     MODEL_GATE_WAIT_REASON,
     defer_dispatch,
     discard_aborted_upload,
@@ -130,9 +131,19 @@ from backend.app.services.smart_plug_selection import (
 )
 from backend.app.services.spoolman_sku_reconciliation import SpoolmanSkuReconciler
 from backend.app.services.stock_alert_monitor import StockAlertMonitor
-from backend.app.utils.color_utils import forced_colors_match, perceptual_color_distance
+from backend.app.utils.color_utils import (
+    forced_colors_match,
+    forced_variant,
+    forced_variants_match,
+    perceptual_color_distance,
+)
 from backend.app.utils.filename import InvalidFilenameError, derive_remote_filename, validate_print_filename
-from backend.app.utils.printer_models import is_gcode_compatible, normalize_printer_model, normalize_printer_model_id
+from backend.app.utils.printer_models import (
+    is_gcode_compatible,
+    normalize_printer_model,
+    normalize_printer_model_id,
+    reports_no_card,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -159,6 +170,11 @@ _UPLOAD_REQUEUE_KINDS = frozenset(
 )
 UPLOAD_FAILURE_BACKOFF_SECONDS = 300
 UPLOAD_FAILURE_BACKOFF_MAX_SECONDS = 3600
+
+# A job pinned to a printer that says its card slot is empty waits with this
+# prefix and the printer's name (#3993). Nothing can be uploaded to such a
+# printer, so sending the job only spent its retries and failed.
+NO_SD_CARD_HOLD_PREFIX = "No SD card:"
 
 
 def _upload_backoff_seconds(refusals: int) -> int:
@@ -391,6 +407,10 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
         self._filament_req_memo: dict[tuple, list[dict] | None] = {}
         self._unmatched_memo: dict[tuple, list[str]] = {}
         self._short_hold_checked_at: dict[int, float] = {}
+        # Job id -> the model whose printers hold it, from a failed last print
+        # (#3965). The queue page reads it for the Resume banner instead of
+        # matching the wording of the waiting reason. Rebuilt once per pass.
+        self._gate_models: dict[int, list[str]] = {}
         self._inventory_alerts_stopped = False
 
     @staticmethod
@@ -520,10 +540,26 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
     async def _refresh_keep_warm(self, db, items, dispatch_ids, interlocked, require_plate_clear):
         try:
             await self._keep_warm.refresh(
-                self, db, items, dispatch_ids, interlocked, require_plate_clear, printer_manager
+                self,
+                db,
+                items,
+                dispatch_ids,
+                interlocked,
+                require_plate_clear,
+                printer_manager,
+                no_card_ids=await self._no_card_printer_ids(db),
             )
         except Exception as exc:
             logger.warning("Keep-warm pass failed, continuing queue dispatch: %s", exc)
+
+    async def _no_card_printer_ids(self, db) -> set[int]:
+        """Connected printers that say their card slot is empty (#3993)."""
+        rows = (await db.execute(select(Printer.id, Printer.model).where(Printer.is_active.is_(True)))).all()
+        return {
+            pid
+            for pid, model in rows
+            if printer_manager.is_connected(pid) and reports_no_card(printer_manager.get_status(pid), model)
+        }
 
     async def _busy_printers_for_pass(self, db) -> set[int]:
         # Seed busy_printers with printers that already have an item in 'printing'
@@ -582,6 +618,9 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
 
             # Match the schema and UI when no global plate-clear setting is stored (#1865).
             require_plate_clear = await self._get_bool_setting(db, "require_plate_clear", default=False)
+            # Off by default: a printer waiting for its plate is not switched on
+            # for a job it cannot start yet (#3345).
+            wake_awaiting_plate = await self._get_bool_setting(db, "queue_wake_awaiting_plate_clear", default=False)
 
             if not items:
                 await self._refresh_keep_warm(db, [], [], {}, require_plate_clear)
@@ -649,6 +688,13 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
                             await db.commit()
                         skip_reasons["upload_backoff"] = skip_reasons.get("upload_backoff", 0) + 1
                         continue
+                    # No card in its slot (#3993): every upload would be refused.
+                    if await self._hold_for_no_sd_card(db, item, skip_reasons):
+                        continue
+                    if (item.waiting_reason or "").startswith(NO_SD_CARD_HOLD_PREFIX):
+                        # The card is back; drop the hold this check wrote.
+                        item.waiting_reason = None
+                        await db.commit()
                     # Expose sensor holds before the busy check and clear them when lifted.
                     interlock_reason = interlocked.get(item.printer_id)
                     reason = (
@@ -669,6 +715,29 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
                     # Check if printer is idle
                     printer_idle = self._is_printer_idle(item.printer_id, require_plate_clear)
                     printer_connected = printer_manager.is_connected(item.printer_id)
+
+                    # A printer waiting for its plate stays off unless the user wants
+                    # it on anyway, e.g. to check the plate on its camera (#3345).
+                    # Auto Off and a manual off are respected: the plate can be
+                    # confirmed with the printer off, and the next pass then powers
+                    # it on for this job.
+                    if (
+                        not printer_connected
+                        and not wake_awaiting_plate
+                        and plate_clear.applies(item.printer_id, require_plate_clear)
+                        and printer_manager.is_awaiting_plate_clear(item.printer_id)
+                    ):
+                        plate_reason = "Waiting for plate confirmation"
+                        if item.waiting_reason != plate_reason:
+                            logger.info(
+                                "Not powering on printer %s for queue item %s: it awaits plate-clear confirmation",
+                                item.printer_id,
+                                item.id,
+                            )
+                            item.waiting_reason = plate_reason
+                            await db.commit()
+                        skip_reasons["awaiting_plate_clear"] = skip_reasons.get("awaiting_plate_clear", 0) + 1
+                        continue
 
                     # If printer not connected, try to power on via smart plug
                     if not printer_connected:
@@ -692,6 +761,10 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
                                         logger.warning("Failed to power on extra plug '%s': %s", extra_plug.name, e)
                                 printer_connected = True
                                 printer_idle = self._is_printer_idle(item.printer_id, require_plate_clear)
+                                # The card can be missing in a report that only
+                                # arrives now that the printer is awake (#3993).
+                                if await self._hold_for_no_sd_card(db, item, skip_reasons):
+                                    continue
                             else:
                                 logger.warning("Could not power on printer %s via smart plug", item.printer_id)
                                 busy_printers.add(item.printer_id)
@@ -851,8 +924,10 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
                             scope,
                             require_plate_clear,
                         )
-                    if printer_id is None and gate_blocked:
-                        per_model_reasons = [(item.target_model, MODEL_GATE_WAIT_REASON)]
+                    if gate_blocked and item.target_model:
+                        # The matcher named these printers in its reason; the queue
+                        # page reads the model from here instead of the words (#3965).
+                        self._gate_models[item.id] = [item.target_model]
                     waiting_reason = None if printer_id else _collapse_waiting_reasons(per_model_reasons)
 
                     if await edited_since_loaded(db, item):
@@ -1068,6 +1143,30 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
                     return True
         return False
 
+    @staticmethod
+    def _no_sd_card_hold_reason(printer) -> str | None:
+        """Why a job pinned to this printer cannot go: it says its card slot is empty (#3993)."""
+        if printer is None or not printer_manager.is_connected(printer.id):
+            return None
+        if not reports_no_card(printer_manager.get_status(printer.id), printer.model):
+            return None
+        return f"{NO_SD_CARD_HOLD_PREFIX} {printer.name}"
+
+    async def _hold_for_no_sd_card(self, db, item, skip_reasons: dict[str, int]) -> bool:
+        """Hold a pinned job whose printer reports an empty card slot (#3993).
+
+        Checked before a printer is woken and again once it is: the report that
+        carries the empty slot may only arrive after it connected.
+        """
+        reason = self._no_sd_card_hold_reason(await self._get_printer(db, item.printer_id))
+        if reason is None:
+            return False
+        if item.waiting_reason != reason:
+            item.waiting_reason = reason
+            await db.commit()
+        skip_reasons["no_sd_card"] = skip_reasons.get("no_sd_card", 0) + 1
+        return True
+
     async def _find_idle_printer_for_model(
         self,
         db: AsyncSession,
@@ -1083,11 +1182,17 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
         unmatched_on: Callable[[int], Awaitable[list[str]]] | None = None,
         drying_ids: set[int] | None = None,
         nozzle_diameter: float | None = None,
+        failed_printers: set[int] | None = None,
     ) -> tuple[int | None, str | None]:
         """Find an eligible idle printer of this model or explain why it waits.
 
         Known nozzle mismatches exclude a printer before filament checks.
         Missing file or printer nozzle data preserves the existing eligibility.
+
+        ``failed_printers`` are printers whose last print failed, for a job that
+        needs it passed (#3965). They are passed over with their own clause
+        instead of being counted as busy, so a job that also waits for filament
+        still says so.
         """
         # Normalize model name and use case-insensitive matching
         normalized_model = normalize_printer_model(model) or model
@@ -1107,6 +1212,8 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
         printers_busy = []
         printers_refused = []
         printers_offline = []
+        printers_failed: list[str] = []
+        printers_no_card: list[str] = []
         wrong_nozzle: list[str] = []
         printers_missing_filament: list[tuple[str, list[str]]] = []
         candidates: list[tuple[int, int]] = []  # (printer_id, color_match_count)
@@ -1117,6 +1224,11 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
             status = printer_manager.get_status(printer.id) if nozzle_diameter is not None else None
             if known_nozzle_mismatch(nozzle_diameter, status, normalized_model):
                 wrong_nozzle.append(printer.name)
+                continue
+            # Its last print failed and this job needs it passed (#3965): named
+            # instead of counted as busy, so the other waits stay visible.
+            if failed_printers and printer.id in failed_printers:
+                printers_failed.append(printer.name)
                 continue
             if printer.id in exclude_ids and refused_uploads and printer.id in refused_uploads:
                 printers_refused.append(hold_reason(printer.name, refused_uploads[printer.id]))
@@ -1139,6 +1251,11 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
 
             if not is_connected:
                 printers_offline.append(printer.name)
+                continue
+
+            # No card in its slot (#3993): every upload to it would be refused.
+            if reports_no_card(printer_manager.get_status(printer.id), printer.model):
+                printers_no_card.append(printer.name)
                 continue
 
             if not is_idle:
@@ -1238,7 +1355,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
                 # but only if there are no busy printers that DO have the matching color.
                 # If a printer has the right color but is busy, surface "Busy" instead so
                 # the user knows the job will start automatically once that printer is free.
-                if not printers_busy and not printers_refused:
+                if not printers_busy and not printers_refused and not printers_failed:
                     all_missing = sorted({c for _, cols in printers_missing_filament for c in cols})
                     return None, f"No matching material/color. Waiting on {', '.join(all_missing)}"
                 # else: fall through — printers_busy will be appended below
@@ -1248,6 +1365,16 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
                 ]
                 reasons.append(f"Waiting for filament: {'; '.join(names_and_missing)}")
         reasons.extend(printers_refused)
+        if printers_failed:
+            if not reasons and not (printers_busy or printers_offline):
+                # Only failed printers are free: the wording the Resume banner
+                # was built on (#1818), which the page reads from the scheduler
+                # now (#3965).
+                return None, MODEL_GATE_WAIT_REASON
+            reasons.append(f"{LAST_PRINT_FAILED_PREFIX}{', '.join(printers_failed)}")
+        if printers_no_card:
+            # Needs someone at the printer, so it never reads as "Busy".
+            reasons.append(f"{NO_SD_CARD_HOLD_PREFIX} {', '.join(printers_no_card)}")
         if printers_busy:
             reasons.append(f"Busy: {', '.join(printers_busy)}")
         if printers_offline:
@@ -1317,17 +1444,17 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
         # a slot open to any variant cannot use up the one a later slot needs.
         missing = []
         taken: set[int] = set()
-        for o in sorted(force_overrides, key=lambda o: not o.get("tray_info_idx")):
+        for o in sorted(force_overrides, key=lambda o: not forced_variant(o.get("tray_info_idx"))):
             o_type = _canonical_filament_type(o.get("type") or "")
             o_color = (o.get("color") or "").replace("#", "").lower()[:6]
-            o_idx = o.get("tray_info_idx") or ""
+            o_idx = forced_variant(o.get("tray_info_idx"))
             fits = [
                 i
                 for i, (t_type, t_color, t_idx) in enumerate(loaded)
                 if i not in taken
                 and t_type == o_type
                 and forced_colors_match(t_color, o_color)
-                and (not o_idx or not t_idx or o_idx == t_idx)
+                and forced_variants_match(o_idx, t_idx)
             ]
             pick = next((i for i in fits if o_idx and loaded[i][2] == o_idx), fits[0] if fits else None)
             if pick is not None:
@@ -1772,7 +1899,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
                 key=lambda r: (
                     not r.get("inventory_spool_id"),
                     not r.get("force_color_match"),
-                    bool(r.get("force_color_match")) and not r.get("tray_info_idx"),
+                    bool(r.get("force_color_match")) and not forced_variant(r.get("tray_info_idx")),
                 ),
             )
         ]
@@ -1782,6 +1909,8 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
             preset = requirement.get("tray_info_idx")
             nozzle = requirement.get("nozzle_id")
             forced = bool(requirement.get("force_color_match"))
+            # A generic preset asks for no brand, so it holds the slot to no variant (#4036).
+            wanted_variant = forced_variant(preset)
             available = [
                 tray
                 for tray in loaded
@@ -1803,9 +1932,11 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
                 preset_matches = bool(preset and preset == tray_preset)
                 exact = self._normalize_color_for_compare(color) == self._normalize_color_for_compare(tray_color)
                 if forced:
-                    if (preset and tray_preset and not preset_matches) or not forced_colors_match(color, tray_color):
+                    if not forced_variants_match(wanted_variant, tray_preset) or not forced_colors_match(
+                        color, tray_color
+                    ):
                         continue
-                    priority = 0 if preset_matches else 1
+                    priority = 0 if wanted_variant and wanted_variant == forced_variant(tray_preset) else 1
                 elif preset_matches and (not color or exact or self._colors_are_similar(color, tray_color)):
                     priority = 0
                 elif exact:
@@ -2518,7 +2649,10 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
         printer_file_cache.forget(printer.id, remote_path)
         toast_uid = await queue_owner_id(db, item.id) or toast_uid
         if not uploaded:
-            error_msg = upload_error or describe_upload_failure(upload_failure.failure)
+            error_msg = upload_error or describe_upload_failure(
+                upload_failure.failure,
+                no_card=reports_no_card(printer_manager.get_status(printer.id), printer.model),
+            )
             failure = upload_failure.failure
             if failure is not None and failure.kind is FtpFailureKind.STORAGE:
                 try:

@@ -1,0 +1,24 @@
+# Reviewed historical findings from scheduled audit 52324518582, attempt 2.
+df9cd1cf144ced4ef670bf8de6a0f6dab6af1324:backend/tests/integration/test_notification_ha_action.py:basic-auth-url:222
+204815899048effa2f5a73d8b44700af011a1944:backend/tests/integration/test_printer_settings_api.py:basic-auth-url:155
+121db58a46e2cfe2c9eb7d1a7ea27d4b792d3722:backend/tests/integration/test_printers_api.py:basic-auth-url:400
+b17e90dfbd2aa95603269e4df98e56fe2ecf1df2:backend/tests/integration/test_smart_plug_rest_privacy.py:basic-auth-url:13
+b17e90dfbd2aa95603269e4df98e56fe2ecf1df2:backend/tests/unit/test_github_backup_cloud_profiles.py:basic-auth-url:161
+b17e90dfbd2aa95603269e4df98e56fe2ecf1df2:backend/tests/unit/test_github_backup_settings_scope.py:basic-auth-url:34
+b17e90dfbd2aa95603269e4df98e56fe2ecf1df2:backend/tests/unit/test_rest_plug_log_privacy.py:basic-auth-url:11
+dbbaf51c26c56ce2d977aad25f41fda5a9afd201:backend/tests/unit/services/test_camera_source_security.py:basic-auth-url:132
+dbbaf51c26c56ce2d977aad25f41fda5a9afd201:backend/tests/unit/services/test_camera_source_security.py:basic-auth-url:137
+04ca615bc1403730ea871f327b7aa165ddff8b4f:backend/tests/unit/test_log_credential_redaction.py:basic-auth-url:29
+04ca615bc1403730ea871f327b7aa165ddff8b4f:backend/tests/unit/test_log_credential_redaction.py:basic-auth-url:30
+b2add0e186b27ad3d41a702778bf40d1b51c25b2:backend/tests/unit/test_log_credential_redaction.py:basic-auth-url:29
+b2add0e186b27ad3d41a702778bf40d1b51c25b2:backend/tests/unit/test_log_credential_redaction.py:basic-auth-url:30
+1d5b491cbfe6fd39dce3f493188938e06794de8f:backend/app/resources/pdf/runtime-manifest.json:generic-api-key:16
+d99b16fb5fb71492f762e700c241ad33e95c4bdd:backend/tests/integration/test_small_parts_api.py:generic-api-key:38
+afe5775f5fae88ce5d362c56ca828047dcc9533b:docs/superpowers/plans/2026-07-18-small-parts-inventory.md:generic-api-key:388
+4b9167004b4a118cc2d9c31a7f4d85dcbf1c5b43:backend/tests/integration/test_github_backup_api.py:generic-api-key:267
+2d8b0005cbf7a11c3392f1e614967c67a92605dc:.github/workflows/repo-stats.yml:basic-auth-url:42
+9434948dc416b705f3c8e0bbbcf4af139d1eee5c:.github/workflows/repo-stats.yml:basic-auth-url:42
+e092c1ea6e7f7d14953ebcf13feb24f8a3aefef5:.github/workflows/repo-stats.yml:basic-auth-url:42
+18d534c9457a596a96a26401cbb3489081a4a060:backend/app/services/orca_cloud.py:generic-api-key:44
+48a7024b96f194151e14e0e6b76244730d91363b:backend/app/api/routes/github_backup.py:generic-api-key:116
+48a7024b96f194151e14e0e6b76244730d91363b:backend/tests/integration/test_github_backup_api.py:generic-api-key:267

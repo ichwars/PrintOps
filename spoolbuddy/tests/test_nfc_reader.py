@@ -245,6 +245,7 @@ class TestReadNtagOnScan:
         reader._ok = True
         reader._error_count = 0
         reader._poll_count = 0
+        reader._retry_at = 0.0
         reader._last_status_log = 0.0
         reader._init_rf = MagicMock()
         reader._nfc = MagicMock()

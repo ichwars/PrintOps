@@ -10,6 +10,7 @@ import { LegacySelect, TextField } from './ui';
 import { Toggle } from './Toggle';
 import { ConfirmModal } from './ConfirmModal';
 import { useToast } from '../contexts/ToastContext';
+import { NO_AUTOFILL_SECRET } from '../utils/noAutofill';
 
 const EMPTY_FORM: OIDCProviderCreate = {
   name: '',
@@ -99,6 +100,7 @@ function ProviderForm({
           <TextField
             className={inputCls}
             type="password"
+            {...NO_AUTOFILL_SECRET}
             value={secretChanged ? form.client_secret : ''}
             placeholder={isEdit && !secretChanged ? '••••••••' : t('settings.oidc.form.secretPlaceholder')}
             onChange={(e) => {

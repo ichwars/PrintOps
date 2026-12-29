@@ -8,6 +8,7 @@ import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
 import JSZip from 'jszip';
 import { Loader2, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
 import { Button } from './Button';
+import { isWebGLAvailable } from '../utils/webglSupport';
 import { loadStepPreview, type StepMesh } from '../utils/stepPreview';
 import { getAuthToken } from '../api/client';
 
@@ -662,6 +663,14 @@ export function ModelViewer({
     if (!containerRef.current) return;
 
     const container = containerRef.current;
+    // Without WebGL three.js cannot create its renderer and the preview would
+    // stay an empty canvas behind a spinner (#704).
+    if (!isWebGLAvailable()) {
+      setError(t('common.webglUnavailable'));
+      setLoading(false);
+      return;
+    }
+
     const width = container.clientWidth;
     const height = container.clientHeight;
 

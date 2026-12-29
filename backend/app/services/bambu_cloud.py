@@ -9,6 +9,7 @@ import base64
 import hashlib
 import json
 import logging
+import re
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -156,6 +157,62 @@ def _detect_cloudflare_challenge(response) -> str | None:
 # real Bambu Studio release. Our client identity is in the User-Agent header.
 _SLICER_API_VERSION = "1.0.0.0"
 
+# One element of a Studio list option that serializes joined by "," (numbers,
+# percents, bools as 0/1, nullable "nil", "WxH" points); anything else is a
+# string list, joined by ";" with Studio's quoting.
+_STUDIO_COMMA_ELEMENT = re.compile(
+    r"^(?:-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?%?|nil|-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?x-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?)$"
+)
+
+
+def _studio_quote(text: str) -> str:
+    """One element of a Studio string list, quoted the way Studio's
+    ``escape_strings_cstyle`` does."""
+    # `;` is the list delimiter, so an element that contains one must be quoted
+    # or the slicer reads two elements where there was one.
+    if not any(c in text for c in ' \t\\"\r\n;'):
+        return text
+    escaped = text.replace("\\", "\\\\").replace('"', '\\"').replace("\r", "\\r").replace("\n", "\\n")
+    return f'"{escaped}"'
+
+
+def _studio_value(value: object) -> str | None:
+    """A preset value as the string Bambu Studio sends for it, or None to leave it out."""
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return "1" if value else "0"
+    if isinstance(value, int | float):
+        return str(value)
+    if isinstance(value, list):
+        items = ["nil" if item is None else _studio_value(item) or "" for item in value]
+        if items and all(_STUDIO_COMMA_ELEMENT.match(item) for item in items):
+            return ",".join(items)
+        if len(items) == 1 and not items[0]:
+            return '""'
+        return ";".join(_studio_quote(item) for item in items)
+    if isinstance(value, dict):
+        return json.dumps(value, ensure_ascii=False)
+    return str(value)
+
+
+def studio_setting_strings(setting: dict) -> dict:
+    """The preset's values as strings, the only form Bambu Cloud accepts (#4001).
+
+    The cloud answers 422 "Invalid input parameters" to a preset with any
+    value that is not a string: a list, a number, a bool or null. Studio sends
+    every value serialized (``220,220``, ``"Direct Drive Standard";"..."``),
+    and a preset pasted into the JSON editor, imported from a Studio export
+    or applied from a template carries JSON lists and numbers instead.
+    Strings pass through unchanged.
+    """
+    strings = {}
+    for key, value in setting.items():
+        text = _studio_value(value)
+        if text is not None:
+            strings[key] = text
+    return strings
+
 
 class BambuCloudError(Exception):
     """Base exception for Bambu Cloud errors."""
@@ -192,6 +249,24 @@ def _cloud_json(response: httpx.Response) -> dict:
     raise BambuCloudError(
         _detect_cloudflare_challenge(response) or f"Invalid response from Bambu Cloud (HTTP {response.status_code})"
     )
+
+
+def _cloud_failure(action: str, response: httpx.Response, data: object) -> str:
+    """Why Bambu Cloud refused a preset request, logged and returned for the
+    error message (#4001).
+
+    The cloud does not always put its reason under ``message`` or ``error``;
+    a 422 that put it elsewhere surfaced as a bare "HTTP 422" with nothing in
+    the log. The body of a preset request holds no credentials.
+    """
+    reason = ""
+    if isinstance(data, dict):
+        reason = str(data.get("message") or data.get("error") or "")
+    body = json.dumps(data, ensure_ascii=False, default=str)[:500] if data else ""
+    logger.warning("Bambu Cloud %s failed: HTTP %s %s", action, response.status_code, body)
+    if reason:
+        return reason
+    return f"HTTP {response.status_code}: {body}" if body else f"HTTP {response.status_code}"
 
 
 _shared_http_client: httpx.AsyncClient | None = None
@@ -787,7 +862,7 @@ class BambuCloudService:
                 "name": name,
                 "version": version,
                 "base_id": base_id,
-                "setting": setting,
+                "setting": studio_setting_strings(setting),
             }
 
             response = await self._client.post(
@@ -799,7 +874,7 @@ class BambuCloudService:
             if response.status_code in (200, 201):
                 return data
 
-            error_msg = data.get("message") or data.get("error") or f"HTTP {response.status_code}"
+            error_msg = _cloud_failure("preset create", response, data)
             raise BambuCloudError(f"Failed to create setting: {error_msg}")
 
         except httpx.RequestError as error:
@@ -912,7 +987,7 @@ class BambuCloudService:
                 return {"success": True, "message": "Setting deleted"}
 
             data = _cloud_json(response) if response.content else {}
-            error_msg = data.get("message") or data.get("error") or f"HTTP {response.status_code}"
+            error_msg = _cloud_failure("preset delete", response, data)
             raise BambuCloudError(f"Failed to delete setting: {error_msg}")
 
         except httpx.RequestError as error:

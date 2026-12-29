@@ -27,6 +27,8 @@ export interface UnknownTagData {
   nozzle_temp_max?: number | null;
 }
 
+export type SpoolBuddyLookupError = 'spoolman_unavailable' | 'spoolbuddy_lookup_error' | 'spoolman_ssrf_blocked';
+
 export interface SpoolBuddyState {
   weight: number | null;
   weightStable: boolean;
@@ -35,6 +37,7 @@ export interface SpoolBuddyState {
   unknownTagUid: string | null;
   unknownTrayUuid: string | null;
   unknownTagData: UnknownTagData | null;
+  lookupError: SpoolBuddyLookupError | null;
   deviceOnline: boolean;
   deviceId: string | null;
 }
@@ -44,8 +47,15 @@ type Action =
   | { type: 'TAG_MATCHED'; spool: MatchedSpool; deviceId: string }
   | { type: 'UNKNOWN_TAG'; tagUid: string; trayUuid: string | null; tagData: UnknownTagData | null; deviceId: string }
   | { type: 'TAG_REMOVED'; deviceId: string }
+  | { type: 'LOOKUP_ERROR'; error: SpoolBuddyLookupError; deviceId: string }
   | { type: 'DEVICE_ONLINE'; deviceId: string }
   | { type: 'DEVICE_OFFLINE'; deviceId: string };
+
+const lookupErrorEvents: Record<string, SpoolBuddyLookupError | undefined> = {
+  'spoolman-unavailable': 'spoolman_unavailable',
+  'spoolbuddy-lookup-error': 'spoolbuddy_lookup_error',
+  'spoolman-ssrf-blocked': 'spoolman_ssrf_blocked',
+};
 
 const initialState: SpoolBuddyState = {
   weight: null,
@@ -55,6 +65,7 @@ const initialState: SpoolBuddyState = {
   unknownTagUid: null,
   unknownTrayUuid: null,
   unknownTagData: null,
+  lookupError: null,
   deviceOnline: false,
   deviceId: null,
 };
@@ -78,6 +89,7 @@ function reducer(state: SpoolBuddyState, action: Action): SpoolBuddyState {
         unknownTagUid: null,
         unknownTrayUuid: null,
         unknownTagData: null,
+        lookupError: null,
         deviceId: action.deviceId,
       };
     case 'UNKNOWN_TAG':
@@ -87,6 +99,7 @@ function reducer(state: SpoolBuddyState, action: Action): SpoolBuddyState {
         unknownTagUid: action.tagUid,
         unknownTrayUuid: action.trayUuid ?? null,
         unknownTagData: action.tagData,
+        lookupError: null,
         deviceId: action.deviceId,
       };
     case 'TAG_REMOVED':
@@ -96,6 +109,19 @@ function reducer(state: SpoolBuddyState, action: Action): SpoolBuddyState {
         unknownTagUid: null,
         unknownTrayUuid: null,
         unknownTagData: null,
+      };
+    case 'LOOKUP_ERROR':
+      if (state.lookupError === action.error && state.deviceId === action.deviceId) return state;
+      // One rejected URL emits both events; keep the actionable SSRF message.
+      if (state.lookupError === 'spoolman_ssrf_blocked' && action.error === 'spoolman_unavailable') return state;
+      return {
+        ...state,
+        matchedSpool: null,
+        unknownTagUid: null,
+        unknownTrayUuid: null,
+        unknownTagData: null,
+        lookupError: action.error,
+        deviceId: action.deviceId,
       };
     case 'DEVICE_ONLINE':
       return {
@@ -187,6 +213,19 @@ export function useSpoolBuddyState(deviceId?: string | null) {
     });
   }, [fromOtherDevice]);
 
+  const handleLookupError = useCallback((e: Event) => {
+    const detail = (e as CustomEvent).detail;
+    if (fromOtherDevice(detail?.data ?? detail)) return;
+    const error = lookupErrorEvents[e.type];
+    if (!error) return;
+    dispatch({
+      type: 'LOOKUP_ERROR',
+      error,
+      // SSRF warnings are global and may not carry the scanning device ID.
+      deviceId: detail?.device_id ?? detail?.data?.device_id ?? deviceIdRef.current ?? '',
+    });
+  }, [fromOtherDevice]);
+
   const handleOnline = useCallback((e: Event) => {
     const detail = (e as CustomEvent).detail;
     if (fromOtherDevice(detail?.data ?? detail)) return;
@@ -210,6 +249,9 @@ export function useSpoolBuddyState(deviceId?: string | null) {
     window.addEventListener('spoolbuddy-tag-matched', handleTagMatched);
     window.addEventListener('spoolbuddy-unknown-tag', handleUnknownTag);
     window.addEventListener('spoolbuddy-tag-removed', handleTagRemoved);
+    window.addEventListener('spoolman-unavailable', handleLookupError);
+    window.addEventListener('spoolbuddy-lookup-error', handleLookupError);
+    window.addEventListener('spoolman-ssrf-blocked', handleLookupError);
     window.addEventListener('spoolbuddy-online', handleOnline);
     window.addEventListener('spoolbuddy-offline', handleOffline);
 
@@ -218,10 +260,13 @@ export function useSpoolBuddyState(deviceId?: string | null) {
       window.removeEventListener('spoolbuddy-tag-matched', handleTagMatched);
       window.removeEventListener('spoolbuddy-unknown-tag', handleUnknownTag);
       window.removeEventListener('spoolbuddy-tag-removed', handleTagRemoved);
+      window.removeEventListener('spoolman-unavailable', handleLookupError);
+      window.removeEventListener('spoolbuddy-lookup-error', handleLookupError);
+      window.removeEventListener('spoolman-ssrf-blocked', handleLookupError);
       window.removeEventListener('spoolbuddy-online', handleOnline);
       window.removeEventListener('spoolbuddy-offline', handleOffline);
     };
-  }, [handleWeight, handleTagMatched, handleUnknownTag, handleTagRemoved, handleOnline, handleOffline]);
+  }, [handleWeight, handleTagMatched, handleUnknownTag, handleTagRemoved, handleLookupError, handleOnline, handleOffline]);
 
   const remainingWeight = state.matchedSpool
     ? Math.max(0, state.matchedSpool.label_weight - state.matchedSpool.weight_used)

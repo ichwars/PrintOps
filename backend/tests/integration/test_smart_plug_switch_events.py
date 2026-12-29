@@ -75,6 +75,126 @@ async def test_schedules_run_power_scripts_once_for_multiple_plugs(
     ]
 
 
+async def _schedule_manager(test_engine, clock, monkeypatch):
+    monkeypatch.setattr(database, "async_session", async_sessionmaker(test_engine, expire_on_commit=False))
+    monkeypatch.setattr(plug_module, "datetime", clock)
+    monkeypatch.setattr(plug_module.printer_manager, "is_print_active", lambda _: False)
+    monkeypatch.setattr(plug_module.printer_manager, "mark_printer_offline", Mock())
+    monkeypatch.setattr(plug_module.printer_manager, "get_status", lambda _: None)
+    manager = plug_module.SmartPlugManager()
+    service = SimpleNamespace(turn_on=AsyncMock(return_value=True), turn_off=AsyncMock(return_value=True))
+    monkeypatch.setattr(manager, "get_service_for_plug", AsyncMock(return_value=service))
+    monkeypatch.setattr(manager, "on_plug_switched", AsyncMock())
+    return manager, service
+
+
+async def test_a_stalled_schedule_check_catches_up_every_minute(
+    db_session, test_engine, printer_factory, smart_plug_factory, monkeypatch
+):
+    printer = await printer_factory()
+    plug = await smart_plug_factory(
+        printer_id=printer.id, schedule_enabled=True, schedule_on_time="13:01", schedule_off_time=None
+    )
+    clock = Mock()
+    clock.now.return_value = datetime(2026, 11, 9, 13, 0, 50)
+    manager, service = await _schedule_manager(test_engine, clock, monkeypatch)
+
+    await manager._check_schedules()
+    assert service.turn_on.await_count == 0
+
+    # A slow plug request pushed the next check past the whole 13:01 minute.
+    clock.now.return_value = datetime(2026, 11, 9, 13, 2, 20)
+    await manager._check_schedules()
+
+    assert [call.args[0].id for call in service.turn_on.await_args_list] == [plug.id]
+
+
+async def test_a_long_standby_does_not_replay_missed_schedules(
+    db_session, test_engine, printer_factory, smart_plug_factory, monkeypatch
+):
+    printer = await printer_factory()
+    missed = await smart_plug_factory(
+        name="Missed", printer_id=printer.id, schedule_enabled=True, schedule_on_time="13:00", schedule_off_time=None
+    )
+    due = await smart_plug_factory(
+        name="Due", printer_id=printer.id, schedule_enabled=True, schedule_on_time="14:00", schedule_off_time=None
+    )
+    assert missed.id != due.id
+    clock = Mock()
+    clock.now.return_value = datetime(2026, 11, 9, 12, 0)
+    manager, service = await _schedule_manager(test_engine, clock, monkeypatch)
+
+    await manager._check_schedules()
+    clock.now.return_value = datetime(2026, 11, 9, 14, 0)
+    await manager._check_schedules()
+
+    assert [call.args[0].id for call in service.turn_on.await_args_list] == [due.id]
+
+
+async def test_a_switch_before_midnight_keeps_its_own_day(
+    db_session, test_engine, printer_factory, smart_plug_factory, monkeypatch
+):
+    """A 23:59 minute caught up after midnight must not block the next 23:59."""
+    printer = await printer_factory()
+    plug = await smart_plug_factory(
+        printer_id=printer.id, schedule_enabled=True, schedule_on_time="23:59", schedule_off_time=None
+    )
+    clock = Mock()
+    clock.now.return_value = datetime(2026, 11, 9, 23, 58, 30)
+    manager, service = await _schedule_manager(test_engine, clock, monkeypatch)
+
+    await manager._check_schedules()
+    assert service.turn_on.await_count == 0
+
+    clock.now.return_value = datetime(2026, 11, 10, 0, 0, 20)
+    await manager._check_schedules()
+    assert [call.args[0].id for call in service.turn_on.await_args_list] == [plug.id]
+
+    clock.now.return_value = datetime(2026, 11, 10, 23, 59, 10)
+    await manager._check_schedules()
+    assert [call.args[0].id for call in service.turn_on.await_args_list] == [plug.id, plug.id]
+
+
+async def test_the_first_check_takes_only_its_own_minute(
+    db_session, test_engine, printer_factory, smart_plug_factory, monkeypatch
+):
+    printer = await printer_factory()
+    earlier = await smart_plug_factory(
+        name="Earlier", printer_id=printer.id, schedule_enabled=True, schedule_on_time="12:59", schedule_off_time=None
+    )
+    current = await smart_plug_factory(
+        name="Current", printer_id=printer.id, schedule_enabled=True, schedule_on_time="13:00", schedule_off_time=None
+    )
+    assert earlier.id != current.id
+    clock = Mock()
+    clock.now.return_value = datetime(2026, 11, 9, 13, 0)
+    manager, service = await _schedule_manager(test_engine, clock, monkeypatch)
+
+    await manager._check_schedules()
+
+    assert [call.args[0].id for call in service.turn_on.await_args_list] == [current.id]
+
+
+async def test_a_repeated_hour_in_autumn_switches_only_once(
+    db_session, test_engine, printer_factory, smart_plug_factory, monkeypatch
+):
+    printer = await printer_factory()
+    await smart_plug_factory(
+        printer_id=printer.id, schedule_enabled=True, schedule_on_time="02:30", schedule_off_time=None
+    )
+    clock = Mock()
+    clock.now.return_value = datetime(2026, 10, 25, 2, 30)
+    manager, service = await _schedule_manager(test_engine, clock, monkeypatch)
+
+    await manager._check_schedules()
+    clock.now.return_value = datetime(2026, 10, 25, 2, 0)
+    await manager._check_schedules()
+    clock.now.return_value = datetime(2026, 10, 25, 2, 30)
+    await manager._check_schedules()
+
+    assert service.turn_on.await_count == 1
+
+
 @pytest.fixture
 def convert_to_mqtt_during_ha_setup(test_engine, monkeypatch):
     def install(plug_id):

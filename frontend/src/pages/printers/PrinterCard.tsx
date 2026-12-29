@@ -58,8 +58,8 @@ export function PrinterCard(props: PrinterCardProps) {
     spoolmanLoading, onUnassignSpoolmanSpool, timeFormat, cameraViewMode, onOpenEmbeddedCamera,
     checkPrinterFirmware, dryingPresets, selectionMode, isSelected, onToggleSelect,
     nozzleTempPresets, bedTempPresets, chamberTempPresets, fanSpeedPresets, t, navigate,
-    hasPermission, showDeleteConfirm, setShowDeleteConfirm, deleteArchives, setDeleteArchives,
-    setShowFileManager, showControlMatrix, setShowControlMatrix, setShowPowerOnConfirm,
+    hasPermission, showDeleteConfirm, setShowDeleteConfirm, setDeleteArchives,
+    canDeleteArchives, removesArchives, setShowFileManager, showControlMatrix, setShowControlMatrix, setShowPowerOnConfirm,
     setShowPowerOffConfirm, setHaToggleConfirm, setShowHMSModal, setAmsBackupModalOpen,
     setShowStopConfirm, setShowPauseConfirm, showSpeedMenu, setShowSpeedMenu, showAirductMenu,
     setShowAirductMenu, showBedJogMenu, setShowBedJogMenu, statusControlMenu, setStatusControlMenu,
@@ -469,13 +469,13 @@ return (
                 <div className="bg-bambu-dark rounded-lg p-3 mb-4">
                   <label className="flex items-start gap-3 cursor-pointer">
                     <Checkbox
-                      checked={deleteArchives}
+                      checked={removesArchives} disabled={!canDeleteArchives}
                       onChange={(e) => setDeleteArchives(e.target.checked)}
                     />
                     <div>
                       <span className="text-sm text-white">{t('printers.deleteArchives')}</span>
                       <p className="text-xs text-bambu-gray mt-0.5">
-                        {deleteArchives
+                        {removesArchives
                           ? t('printers.confirm.deleteArchivesNote')
                           : t('printers.confirm.keepArchivesNote')}
                       </p>
@@ -496,7 +496,7 @@ return (
                   <Button
                     variant="danger"
                     onClick={() => {
-                      deleteMutation.mutate({ deleteArchives });
+                      deleteMutation.mutate({ deleteArchives: removesArchives });
                       setShowDeleteConfirm(false);
                       setDeleteArchives(true);
                     }}

@@ -28,6 +28,7 @@ from backend.app.core.auth import (
     RequirePermissionIfAuthEnabled,
     allowed_printer_ids_for_user,
     check_printer_access,
+    ensure_permission_for_access,
     require_media_token_ownership,
     require_ownership_permission,
     require_permission_with_key,
@@ -1940,15 +1941,7 @@ async def backfill_content_hashes(
 @router.delete("/{archive_id}")
 async def delete_archive(
     archive_id: int,
-    purge_stats: bool = Query(
-        False,
-        description=(
-            "When false (default) the archive is soft-deleted — files removed "
-            "from disk, row hidden from listings, but its filament / energy / "
-            "time / cost contribution stays in Quick Stats. Set true to also "
-            "drop the row from statistics (#1343)."
-        ),
-    ),
+    purge_stats: bool = Query(False, description="Soft-delete (default) or also drop the row from statistics (#1343)."),
     db: AsyncSession = DB_SESSION,
     auth_result: OwnershipAccess = Depends(
         require_ownership_permission(
@@ -1964,6 +1957,8 @@ async def delete_archive(
     batch step still depends on the archive.
     """
     user, can_modify_all, api_key = auth_result
+    if purge_stats:
+        ensure_permission_for_access(auth_result, Permission.ARCHIVES_PURGE)
 
     # Get archive first to check ownership
     result = await db.execute(select(PrintArchive).where(PrintArchive.id == archive_id))

@@ -1123,6 +1123,39 @@ async def lock_archive_queue_for_deletion(db: AsyncSession, archive_filter, *, o
     return sum(bool(item_in_flight) for item_in_flight in in_flight)
 
 
+def resolve_archive_dir_for_delete(archive: PrintArchive) -> Path | None:
+    """Return the on-disk directory that backs *archive*, after the safety checks.
+
+    Returns ``None`` when nothing should be removed from disk (no file_path,
+    path outside archive_dir, or path not deep enough). Shared so soft-delete,
+    hard-delete and printer deletion resolve archive folders the same way.
+    """
+    from backend.app.utils.archive_paths import archive_dir as resolve_archive_dir
+
+    archive_dir = resolve_archive_dir(
+        archive,
+        base_dir=settings.base_dir,
+        archive_root=settings.archive_dir,
+    )
+    if not archive_dir.exists():
+        return None
+    try:
+        relative_path = archive_dir.resolve().relative_to(settings.archive_dir.resolve())
+    except ValueError:
+        logger.error(
+            f"SECURITY: Refusing to delete archive {archive.id} - "
+            f"path {archive_dir} is outside archive directory {settings.archive_dir}"
+        )
+        return None
+    if len(relative_path.parts) < 1:
+        logger.error(
+            f"SECURITY: Refusing to delete archive {archive.id} - "
+            f"path {archive_dir} is not deep enough inside archive directory"
+        )
+        return None
+    return archive_dir
+
+
 class ArchiveDeletionConflict(RuntimeError):
     """A queue item still needs this archive."""
 
@@ -1731,37 +1764,7 @@ class ArchiveService:
         return True
 
     def _resolve_archive_dir_for_delete(self, archive: PrintArchive) -> Path | None:
-        """Return the on-disk directory that backs *archive*, after the same
-        two safety checks ``delete_archive`` enforces.
-
-        Extracted so soft-delete and hard-delete share the path-resolution
-        rules. Returns ``None`` when nothing should be removed from disk
-        (no file_path, path outside archive_dir, or path not deep enough).
-        """
-        from backend.app.utils.archive_paths import archive_dir as resolve_archive_dir
-
-        archive_dir = resolve_archive_dir(
-            archive,
-            base_dir=settings.base_dir,
-            archive_root=settings.archive_dir,
-        )
-        if not archive_dir.exists():
-            return None
-        try:
-            relative_path = archive_dir.resolve().relative_to(settings.archive_dir.resolve())
-        except ValueError:
-            logger.error(
-                f"SECURITY: Refusing to delete archive {archive.id} - "
-                f"path {archive_dir} is outside archive directory {settings.archive_dir}"
-            )
-            return None
-        if len(relative_path.parts) < 1:
-            logger.error(
-                f"SECURITY: Refusing to delete archive {archive.id} - "
-                f"path {archive_dir} is not deep enough inside archive directory"
-            )
-            return None
-        return archive_dir
+        return resolve_archive_dir_for_delete(archive)
 
     async def delete_archive(self, archive_id: int, *, purge_stats: bool = False) -> bool:
         """Delete an archive and its files."""

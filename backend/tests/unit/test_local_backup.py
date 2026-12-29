@@ -1,5 +1,9 @@
 """Unit tests for scheduled local backup service (#884)."""
 
+import errno
+import json
+import os
+import shutil
 import tempfile
 import zipfile
 from datetime import datetime, timedelta, timezone
@@ -7,7 +11,16 @@ from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from fastapi import HTTPException
+from pydantic import ValidationError
 
+from backend.app.schemas.settings import AppSettingsUpdate
+from backend.app.services import local_backup
+from backend.app.services.full_backup_files import (
+    INCOMPLETE_BACKUP_MANIFEST,
+    extract_backup_zip,
+    write_backup_zip,
+)
 from backend.app.services.local_backup import LocalBackupService
 
 
@@ -70,6 +83,28 @@ class TestCalculateNextRun:
             result = service._calculate_next_run("weekly", "03:00")
         assert result == datetime(2026, 4, 19, 3, 0, 0, tzinfo=timezone.utc)
 
+    def test_twelve_hour_stored_time_is_honoured(self, monkeypatch):
+        """A stored "8:00 PM" must schedule at 20:00 instead of silently at 03:00."""
+        monkeypatch.setenv("TZ", "UTC")
+        service = LocalBackupService()
+        now = datetime(2026, 4, 12, 10, 0, 0, tzinfo=timezone.utc)
+        with patch("backend.app.services.local_backup.datetime") as mock_dt:
+            mock_dt.now.return_value = now
+            mock_dt.side_effect = lambda *a, **kw: datetime(*a, **kw)
+            result = service._calculate_next_run("daily", "8:00 PM")
+        assert result == datetime(2026, 4, 12, 20, 0, 0, tzinfo=timezone.utc)
+
+    def test_out_of_range_stored_time_falls_back_to_0300(self, monkeypatch):
+        """A stored "25:00" must not raise on every scheduler pass."""
+        monkeypatch.setenv("TZ", "UTC")
+        service = LocalBackupService()
+        now = datetime(2026, 4, 12, 2, 0, 0, tzinfo=timezone.utc)
+        with patch("backend.app.services.local_backup.datetime") as mock_dt:
+            mock_dt.now.return_value = now
+            mock_dt.side_effect = lambda *a, **kw: datetime(*a, **kw)
+            result = service._calculate_next_run("daily", "25:00")
+        assert result == datetime(2026, 4, 12, 3, 0, 0, tzinfo=timezone.utc)
+
     def test_invalid_time_defaults_to_0300(self, monkeypatch):
         monkeypatch.setenv("TZ", "UTC")
         service = LocalBackupService()
@@ -116,45 +151,55 @@ class TestCalculateNextRun:
             result = service._calculate_next_run("daily", "21:00")
         assert result == datetime(2026, 6, 15, 18, 0, 0, tzinfo=timezone.utc)
 
-    def test_no_tz_env_falls_back_to_utc(self, monkeypatch):
+    def test_no_tz_env_uses_the_operating_system_zone(self, monkeypatch):
+        """Without TZ the shared resolver supplies the zone, not UTC."""
+        from zoneinfo import ZoneInfo
+
         monkeypatch.delenv("TZ", raising=False)
+        monkeypatch.setattr(local_backup, "local_zone", lambda: ZoneInfo("Europe/Berlin"))
         service = LocalBackupService()
         now = datetime(2026, 6, 15, 10, 0, 0, tzinfo=timezone.utc)
         with patch("backend.app.services.local_backup.datetime") as mock_dt:
             mock_dt.now.return_value = now
             mock_dt.side_effect = lambda *a, **kw: datetime(*a, **kw)
             result = service._calculate_next_run("daily", "21:00")
-        # No TZ → behaves as UTC: 21:00 today is in the future of 10:00, so today
-        assert result == datetime(2026, 6, 15, 21, 0, 0, tzinfo=timezone.utc)
+        # 21:00 Berlin (CEST) is 19:00 UTC, so today's slot is still ahead.
+        assert result == datetime(2026, 6, 15, 19, 0, 0, tzinfo=timezone.utc)
 
-    def test_unrecognised_tz_falls_back_to_utc(self, monkeypatch):
+    def test_unrecognised_tz_uses_the_operating_system_zone(self, monkeypatch):
+        from zoneinfo import ZoneInfo
+
         monkeypatch.setenv("TZ", "Not/A_Real_Zone")
+        monkeypatch.setattr(local_backup, "local_zone", lambda: ZoneInfo("Europe/Istanbul"))
         service = LocalBackupService()
         now = datetime(2026, 6, 15, 10, 0, 0, tzinfo=timezone.utc)
         with patch("backend.app.services.local_backup.datetime") as mock_dt:
             mock_dt.now.return_value = now
             mock_dt.side_effect = lambda *a, **kw: datetime(*a, **kw)
             result = service._calculate_next_run("daily", "21:00")
-        assert result == datetime(2026, 6, 15, 21, 0, 0, tzinfo=timezone.utc)
+        assert result == datetime(2026, 6, 15, 18, 0, 0, tzinfo=timezone.utc)
 
-    def test_zoneinfo_completely_unavailable_falls_back_to_stdlib_utc(self, monkeypatch):
+    def test_zoneinfo_unavailable_still_schedules_in_the_system_zone(self, monkeypatch):
         """Windows installer ships an embedded Python without the IANA tz DB
-        (no system tzdata, no ``tzdata`` PyPI package). Even ``ZoneInfo("UTC")``
-        raises ``ZoneInfoNotFoundError`` then, and /api/local-backup/status
-        500s. The fallback must catch that and return ``datetime.timezone.utc``
-        so scheduling still works without the DB.
+        (no system tzdata, no ``tzdata`` PyPI package). Scheduling must not need
+        it: the operating system's own zone answers the offsets, and the status
+        route still gets a display string instead of a 500.
         """
         from zoneinfo import ZoneInfoNotFoundError
 
         from backend.app.services import local_backup as lb_module
-
-        monkeypatch.delenv("TZ", raising=False)
+        from backend.app.utils import local_time as lt
 
         def _always_missing(_key):
             raise ZoneInfoNotFoundError("no tz database on this platform")
 
-        monkeypatch.setattr(lb_module, "ZoneInfo", _always_missing)
-        assert lb_module._local_zone() is timezone.utc
+        monkeypatch.delenv("TZ", raising=False)
+        monkeypatch.setattr(lt, "ZoneInfo", _always_missing)
+
+        zone = lb_module._local_zone()
+
+        assert zone.utcoffset(datetime(2026, 6, 15, 12)) is not None
+        assert str(zone).startswith("local time (UTC")
 
     def test_dst_spring_forward_gap_does_not_crash(self, monkeypatch):
         """Europe/Berlin spring-forward 2026-03-29 jumps 02:00 → 03:00 local;
@@ -455,3 +500,227 @@ class TestGetStatus:
         assert status["last_backup_at"] is None
         assert status["last_status"] is None
         assert status["next_run"] is None
+
+
+def _backup_source(tmp_path: Path) -> Path:
+    source = tmp_path / "archive"
+    source.mkdir()
+    (source / "ok.gcode").write_text("ok")
+    return source
+
+
+class TestIncompleteBackupGaps:
+    """A backup with gaps must be recognisable and must not abort the whole copy."""
+
+    @pytest.mark.skipif(os.name != "posix", reason="POSIX mode bits required")
+    def test_unreadable_file_is_reported_and_recorded_in_zip(self, tmp_path):
+        if os.geteuid() == 0:
+            pytest.skip("root can read every file")
+        source = _backup_source(tmp_path)
+        unreadable = source / "secret.gcode"
+        unreadable.write_text("secret")
+        unreadable.chmod(0)
+        staging = tmp_path / "staging"
+        staging.mkdir()
+        output_dir = tmp_path / "backups"
+        output_dir.mkdir()
+        previous = output_dir / "printops-backup-20260101-000000.zip"
+        previous.write_bytes(b"complete backup")
+        try:
+            zip_path, missing = write_backup_zip(staging, tmp_path, [("archive", source)], output_dir, previous.name)
+        finally:
+            unreadable.chmod(0o600)
+
+        assert missing == ["archive/secret.gcode"]
+        assert zip_path.name == "printops-backup-incomplete-20260101-000000.zip"
+        assert previous.read_bytes() == b"complete backup"
+        with zipfile.ZipFile(zip_path) as archive:
+            manifest = json.loads(archive.read(INCOMPLETE_BACKUP_MANIFEST))
+            assert archive.read("archive/ok.gcode") == b"ok"
+        assert manifest["missing_paths"] == ["archive/secret.gcode"]
+        assert manifest["incomplete"] is True
+
+        restored = tmp_path / "restored"
+        restored.mkdir()
+        with zip_path.open("rb") as source_file, pytest.raises(HTTPException) as error:
+            extract_backup_zip(source_file, restored)
+        assert error.value.status_code == 400
+        assert "incomplete" in error.value.detail
+        assert not list(restored.iterdir())
+
+    def test_vanished_file_is_not_a_gap(self, tmp_path, monkeypatch):
+        source = _backup_source(tmp_path)
+        vanished = source / "gone.gcode"
+        vanished.write_text("x")
+        original_copy2 = shutil.copy2
+
+        def copy2(src, dst, *args, **kwargs):
+            if Path(src).name == "gone.gcode":
+                raise FileNotFoundError(errno.ENOENT, "No such file or directory", str(src))
+            return original_copy2(src, dst, *args, **kwargs)
+
+        monkeypatch.setattr(shutil, "copy2", copy2)
+        staging = tmp_path / "staging"
+        staging.mkdir()
+        zip_path, missing = write_backup_zip(staging, tmp_path, [("archive", source)], None, "backup.zip")
+
+        assert missing == []
+        with zipfile.ZipFile(zip_path) as archive:
+            assert INCOMPLETE_BACKUP_MANIFEST not in archive.namelist()
+
+    def test_full_target_aborts_the_backup(self, tmp_path, monkeypatch):
+        source = _backup_source(tmp_path)
+
+        def copy2(src, dst, *args, **kwargs):
+            raise OSError(errno.ENOSPC, "No space left on device", str(dst))
+
+        monkeypatch.setattr(shutil, "copy2", copy2)
+        staging = tmp_path / "staging"
+        staging.mkdir()
+        output_dir = tmp_path / "out"
+        output_dir.mkdir()
+        with pytest.raises(OSError) as error:
+            write_backup_zip(staging, tmp_path, [("archive", source)], output_dir, "backup.zip")
+        assert error.value.errno == errno.ENOSPC
+        assert list(output_dir.iterdir()) == []
+
+    def test_vanished_folder_is_not_a_gap(self, tmp_path, monkeypatch):
+        source = _backup_source(tmp_path)
+        vanished = source / "sub"
+        vanished.mkdir()
+        (vanished / "old.gcode").write_text("x")
+        original_scandir = os.scandir
+
+        def scandir(path="."):
+            if isinstance(path, (str, os.PathLike)) and Path(path) == vanished:
+                shutil.rmtree(vanished)
+            return original_scandir(path)
+
+        monkeypatch.setattr(os, "scandir", scandir)
+        staging = tmp_path / "staging"
+        staging.mkdir()
+        zip_path, missing = write_backup_zip(staging, tmp_path, [("archive", source)], None, "backup.zip")
+
+        assert missing == []
+        with zipfile.ZipFile(zip_path) as archive:
+            assert INCOMPLETE_BACKUP_MANIFEST not in archive.namelist()
+
+    def test_full_target_while_creating_directories_aborts(self, tmp_path, monkeypatch):
+        source = _backup_source(tmp_path)
+        (source / "sub").mkdir()
+        (source / "sub" / "file.gcode").write_text("x")
+        original_mkdir = os.mkdir
+
+        def mkdir(path, *args, **kwargs):
+            if Path(path).name == "sub":
+                raise OSError(errno.ENOSPC, "No space left on device", str(path))
+            return original_mkdir(path, *args, **kwargs)
+
+        monkeypatch.setattr(os, "mkdir", mkdir)
+        staging = tmp_path / "staging"
+        staging.mkdir()
+        with pytest.raises(OSError) as error:
+            write_backup_zip(staging, tmp_path, [("archive", source)], None, "backup.zip")
+
+        assert error.value.errno == errno.ENOSPC
+
+
+class TestRunBackupWithGaps:
+    """An incomplete local backup fails visibly and keeps complete backups."""
+
+    @staticmethod
+    def _patch_create_backup_zip(monkeypatch, missing: list[str], filename: str):
+        async def fake_create_backup_zip(output_path=None):
+            path = output_path / filename
+            path.write_text("zip")
+            return path, filename, missing
+
+        monkeypatch.setattr("backend.app.api.routes.settings.create_backup_zip", fake_create_backup_zip)
+
+    @pytest.mark.asyncio
+    async def test_gaps_fail_and_do_not_prune_complete_backups(self, tmp_path, monkeypatch):
+        complete = tmp_path / "printops-backup-20260101-000000.zip"
+        complete.write_text("complete")
+        os.utime(complete, (1_000_000_000, 1_000_000_000))
+        filename = "printops-backup-incomplete-20260102-000000.zip"
+        self._patch_create_backup_zip(monkeypatch, ["archive/secret.gcode"], filename)
+
+        service = LocalBackupService()
+        result = await service.run_backup({"path": str(tmp_path), "retention": 1})
+
+        assert result["success"] is False
+        assert result["filename"] == filename
+        assert "1 file(s) could not be copied" in result["message"]
+        assert "archive/secret.gcode" in result["message"]
+        assert service.get_status()["last_status"] == "failed"
+        assert complete.exists()
+        assert (tmp_path / filename).exists()
+
+    @pytest.mark.asyncio
+    async def test_only_the_newest_incomplete_backup_is_kept(self, tmp_path, monkeypatch):
+        older = tmp_path / "printops-backup-incomplete-20260101-000000.zip"
+        older.write_text("old incomplete")
+        os.utime(older, (1_000_000_000, 1_000_000_000))
+        filename = "printops-backup-incomplete-20260102-000000.zip"
+        self._patch_create_backup_zip(monkeypatch, ["icons/logo.png"], filename)
+
+        service = LocalBackupService()
+        await service.run_backup({"path": str(tmp_path), "retention": 5})
+
+        assert not older.exists()
+        assert (tmp_path / filename).exists()
+
+    @pytest.mark.asyncio
+    async def test_clean_backup_prunes_as_before_and_ignores_incomplete_files(self, tmp_path, monkeypatch):
+        for index in range(3):
+            old = tmp_path / f"printops-backup-2026010{index + 1}-000000.zip"
+            old.write_text("complete")
+            os.utime(old, (1_000_000_000 + index, 1_000_000_000 + index))
+        leftover = tmp_path / "printops-backup-incomplete-20251201-000000.zip"
+        leftover.write_text("incomplete")
+        os.utime(leftover, (900_000_000, 900_000_000))
+        self._patch_create_backup_zip(monkeypatch, [], "printops-backup-20260109-000000.zip")
+
+        service = LocalBackupService()
+        result = await service.run_backup({"path": str(tmp_path), "retention": 2})
+
+        assert result["success"] is True
+        assert service.get_status()["last_status"] == "success"
+        remaining = sorted(
+            path.name for path in tmp_path.glob("printops-backup-*.zip") if "-incomplete-" not in path.name
+        )
+        assert remaining == ["printops-backup-20260103-000000.zip", "printops-backup-20260109-000000.zip"]
+        assert leftover.exists()
+
+
+class TestLocalBackupSettingsValidation:
+    """The settings schema normalises and bounds the local backup configuration."""
+
+    def test_time_is_normalised(self):
+        update = AppSettingsUpdate.model_validate({"local_backup_time": "8:00 PM"})
+        assert update.local_backup_time == "20:00"
+
+    @pytest.mark.parametrize("value", ["25:00", "abc", "", "8:00 PMX"])
+    def test_invalid_time_is_rejected(self, value):
+        with pytest.raises(ValidationError):
+            AppSettingsUpdate.model_validate({"local_backup_time": value})
+
+    @pytest.mark.parametrize("schedule", ["hourly", "daily", "weekly"])
+    def test_known_schedule_is_accepted(self, schedule):
+        update = AppSettingsUpdate.model_validate({"local_backup_schedule": schedule})
+        assert update.local_backup_schedule == schedule
+
+    @pytest.mark.parametrize("schedule", ["monthly", "every_5_min", ""])
+    def test_unknown_schedule_is_rejected(self, schedule):
+        with pytest.raises(ValidationError):
+            AppSettingsUpdate.model_validate({"local_backup_schedule": schedule})
+
+    @pytest.mark.parametrize("retention", [1, 100])
+    def test_retention_bounds_are_inclusive(self, retention):
+        update = AppSettingsUpdate.model_validate({"local_backup_retention": retention})
+        assert update.local_backup_retention == retention
+
+    @pytest.mark.parametrize("retention", [0, -1, 101])
+    def test_retention_outside_bounds_is_rejected(self, retention):
+        with pytest.raises(ValidationError):
+            AppSettingsUpdate.model_validate({"local_backup_retention": retention})

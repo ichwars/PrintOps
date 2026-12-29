@@ -1050,7 +1050,7 @@ function ArchiveCard({
             </div>
           )}
           {(archive.cost != null || archive.energy_cost != null) && (
-            <div className="flex items-center gap-3 text-bambu-gray">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-bambu-gray" data-testid="archive-costs">
               {archive.cost != null && (
                 <div className="flex items-center gap-1.5" title={archive.status === 'printing' ? t('archives.card.costEstimate') : unfinishedArchiveStatus(archive.status) ? t('archives.card.costFullPrint') : undefined} data-testid="archive-cost">
                   <Coins className="w-3 h-3" />
@@ -1335,15 +1335,13 @@ function ArchiveCard({
                   })}
             </div>
           )}
-          {/* #1343: opt-in checkbox — by default the archive is soft-deleted,
-              so its filament / time / cost contribution stays in Quick Stats. */}
-          <label className="flex items-start gap-2 cursor-pointer text-sm text-bambu-gray">
-            <Checkbox
-              checked={deletePurgeStats}
-              onChange={(e) => setDeletePurgeStats(e.target.checked)}
-            />
-            <span>{t('archives.modal.deletePurgeStats')}</span>
-          </label>
+          {/* #1343: opt-in checkbox, admin-only because it drops the stats contribution. */}
+          {hasPermission('archives:purge') && (
+            <label className="flex items-start gap-2 cursor-pointer text-sm text-bambu-gray">
+              <Checkbox checked={deletePurgeStats} onChange={(e) => setDeletePurgeStats(e.target.checked)} />
+              <span>{t('archives.modal.deletePurgeStats')}</span>
+            </label>
+          )}
         </ConfirmModal>
       )}
 
@@ -2351,15 +2349,13 @@ function ArchiveListRow({
                   })}
             </div>
           )}
-          {/* #1343: opt-in checkbox — by default the archive is soft-deleted,
-              so its filament / time / cost contribution stays in Quick Stats. */}
-          <label className="flex items-start gap-2 cursor-pointer text-sm text-bambu-gray">
-            <Checkbox
-              checked={deletePurgeStats}
-              onChange={(e) => setDeletePurgeStats(e.target.checked)}
-            />
-            <span>{t('archives.modal.deletePurgeStats')}</span>
-          </label>
+          {/* #1343: opt-in checkbox, admin-only because it drops the stats contribution. */}
+          {hasPermission('archives:purge') && (
+            <label className="flex items-start gap-2 cursor-pointer text-sm text-bambu-gray">
+              <Checkbox checked={deletePurgeStats} onChange={(e) => setDeletePurgeStats(e.target.checked)} />
+              <span>{t('archives.modal.deletePurgeStats')}</span>
+            </label>
+          )}
         </ConfirmModal>
       )}
 

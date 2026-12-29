@@ -8,6 +8,7 @@ import { Button } from './Button';
 import { MqttEnergyFields } from './MqttEnergyFields';
 import { selectPlaceholderOnFocus } from '../utils/secrets';
 import { LegacySelect, Modal, NumberField, Switch, TextArea, TextField, TimeField } from './ui';
+import { NO_AUTOFILL_SECRET } from '../utils/noAutofill';
 
 interface AddSmartPlugModalProps {
   plug?: SmartPlug | null;
@@ -1413,6 +1414,7 @@ export function AddSmartPlugModal({ plug, onClose }: AddSmartPlugModalProps) {
                   <label className="block text-sm text-table-secondary mb-1">{t('smartPlugs.password')}</label>
                   <TextField
                     type="password"
+                    {...NO_AUTOFILL_SECRET}
                     value={password}
                     onFocus={selectPlaceholderOnFocus}
                     onChange={(e) => setPassword(e.target.value)}

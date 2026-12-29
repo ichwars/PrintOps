@@ -414,6 +414,41 @@ describe('useSpoolBuddyState', () => {
     expect(result.current.netWeight).toBeNull();
   });
 
+  it.each([
+    ['spoolman-unavailable', 'spoolman_unavailable'],
+    ['spoolbuddy-lookup-error', 'spoolbuddy_lookup_error'],
+    ['spoolman-ssrf-blocked', 'spoolman_ssrf_blocked'],
+  ])('%s sets a distinct error and a successful scan clears it', (eventName, error) => {
+    const { result } = renderHook(() => useSpoolBuddyState('dev-1'));
+
+    act(() => {
+      dispatchCustomEvent(eventName, { device_id: 'dev-1' });
+      dispatchCustomEvent(eventName, { device_id: 'dev-1' });
+    });
+    expect(result.current.lookupError).toBe(error);
+    expect(result.current.unknownTagUid).toBeNull();
+
+    act(() => dispatchCustomEvent('spoolbuddy-tag-matched', {
+      device_id: 'dev-1',
+      tag_uid: 'AA:BB:CC',
+      spool: { id: 1, material: 'PLA', label_weight: 1000, core_weight: 250, weight_used: 0 },
+    }));
+    expect(result.current.lookupError).toBeNull();
+    expect(result.current.matchedSpool?.id).toBe(1);
+  });
+
+  it('clears a lookup error after a valid unknown-tag scan and ignores other devices', () => {
+    const { result } = renderHook(() => useSpoolBuddyState('dev-1'));
+    act(() => dispatchCustomEvent('spoolman-unavailable', { device_id: 'dev-1' }));
+    expect(result.current.lookupError).toBe('spoolman_unavailable');
+
+    act(() => dispatchCustomEvent('spoolman-unavailable', { device_id: 'dev-2' }));
+    expect(result.current.lookupError).toBe('spoolman_unavailable');
+    act(() => dispatchCustomEvent('spoolbuddy-unknown-tag', { device_id: 'dev-1', tag_uid: 'AABB' }));
+    expect(result.current.lookupError).toBeNull();
+    expect(result.current.unknownTagUid).toBe('AABB');
+  });
+
   it('cleans up event listeners on unmount', () => {
     const removeSpy = vi.spyOn(window, 'removeEventListener');
     const { unmount } = renderHook(() => useSpoolBuddyState());

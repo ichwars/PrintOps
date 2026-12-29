@@ -53,6 +53,7 @@ import { ConfirmModal } from './ConfirmModal';
 import { GitHubRestoreModal } from './GitHubRestoreModal';
 import { useToast } from '../contexts/ToastContext';
 import { formatRelativeTime, parseUTCDate } from '../utils/date';
+import { NO_AUTOFILL_SECRET } from '../utils/noAutofill';
 
 function formatDateTime(dateStr: string | null): string {
   if (!dateStr) return '-';
@@ -188,6 +189,9 @@ export function GitHubBackupSettings() {
   const [confirmClearLogs, setConfirmClearLogs] = useState(false);
   const [restoreConfirmFile, setRestoreConfirmFile] = useState<string | null>(null);
   const [localBackupPath, setLocalBackupPath] = useState('');
+  // Draft of the time field; saved on blur or Enter only, never per keystroke.
+  const [localBackupTime, setLocalBackupTime] = useState('');
+  const [localBackupTimeError, setLocalBackupTimeError] = useState<string | null>(null);
 
   const { data: localBackupStatus, refetch: refetchLocalStatus } = useQuery<LocalBackupStatus>({
     queryKey: ['local-backup-status'],
@@ -207,6 +211,25 @@ export function GitHubBackupSettings() {
       setLocalBackupPath(localBackupStatus.path);
     }
   }, [localBackupStatus?.path]);
+
+  useEffect(() => {
+    setLocalBackupTime(localBackupStatus?.time ?? '03:00');
+    setLocalBackupTimeError(null);
+  }, [localBackupStatus?.time]);
+
+  const saveLocalBackupTime = async () => {
+    const stored = localBackupStatus?.time ?? '03:00';
+    if (localBackupTime === stored) return;
+    try {
+      await api.updateSettings({ local_backup_time: localBackupTime });
+      setLocalBackupTimeError(null);
+      showToast(t('backup.settingsSaved'));
+    } catch (err) {
+      setLocalBackupTimeError(err instanceof Error ? err.message : 'Unknown error');
+      setLocalBackupTime(stored);
+    }
+    refetchLocalStatus();
+  };
 
   const triggerLocalBackupMutation = useMutation({
     mutationFn: api.triggerLocalBackup,
@@ -698,6 +721,7 @@ export function GitHubBackupSettings() {
                   <TextField
                     id="git-backup-token"
                     type="password"
+                    {...NO_AUTOFILL_SECRET}
                     value={accessToken}
                     onChange={(e) => { setAccessToken(e.target.value); setTestResult(null); setSaveError(null); }}
                     placeholder={config?.has_token ? t('backup.enterNewToken') : PROVIDER_TOKEN_PLACEHOLDER[provider]}
@@ -1201,16 +1225,13 @@ export function GitHubBackupSettings() {
                       <label htmlFor="local-backup-time" className="block text-sm text-table-secondary mb-1">{t('backup.backupTime')}</label>
                       <TimeField
                         id="local-backup-time"
-                        value={localBackupStatus?.time ?? '03:00'}
+                        value={localBackupTime}
+                        error={localBackupTimeError ?? undefined}
                         className="w-full h-10 px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
-                        onChange={async (e) => {
-                          try {
-                            await api.updateSettings({ local_backup_time: e.target.value });
-                            showToast(t('backup.settingsSaved'));
-                          } catch (err) {
-                            showToast(t('backup.failedToSave', { message: err instanceof Error ? err.message : 'Unknown error' }), 'error');
-                          }
-                          refetchLocalStatus();
+                        onChange={(e) => setLocalBackupTime(e.target.value)}
+                        onBlur={saveLocalBackupTime}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
                         }}
                       />
                       <p className="text-xs text-table-secondary mt-1">

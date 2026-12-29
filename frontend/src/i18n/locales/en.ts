@@ -2570,6 +2570,7 @@ export default {
 
   // Common
   common: {
+    webglUnavailable: 'This browser cannot start WebGL, so the 3D view stays empty. Enable hardware acceleration or open PrintOps in another browser.',
     stockChecked: "Checked",
     confirmStockCheck: "Confirm stocktake",
     stockCheckDescription: "Confirm that the selected stock was counted or weighed.",
@@ -3097,7 +3098,7 @@ export default {
     confirm: {
       deleteTitle: 'Delete Printer',
       deleteMessage: 'Are you sure you want to delete "{{name}}"? This will remove all connection settings.',
-      deleteArchivesNote: 'All print history for this printer will be permanently deleted.',
+      deleteArchivesNote: 'This printer\'s archives and their files will be permanently deleted. Statistics of finished prints are kept.',
       keepArchivesNote: 'Print history will be kept but no longer associated with this printer.',
       stopTitle: 'Stop Print',
       stopMessage: 'Are you sure you want to stop the current print on "{{name}}"? This will cancel the print job.',
@@ -5231,6 +5232,8 @@ export default {
     requirePlateClear: 'Require plate-clear confirmation',
     plateClearUseAppSetting: 'Use app setting',
     requirePlateClearDescription: 'When enabled, the scheduler waits for plate-clear confirmation before the next queued print. Individual printers can override this setting.',
+    queueWakeAwaitingPlateClear: "Switch on a printer waiting for plate confirmation",
+    queueWakeAwaitingPlateClearDescription: "For a job queued on one printer. Off: a printer that is switched off stays off until its plate is confirmed, then the queue switches it on through its smart plug. On: it is switched on anyway, for example to check the plate on its camera. Jobs for a printer model never switch on a printer waiting for its plate.",
     gcodeInjection: 'G-code Injection',
     gcodeInjectionDescription: 'Configure custom G-code to inject at the start and/or end of prints for auto-print systems like Farmloop, SwapMod, AutoClear, and Printflow 3D. Snippets are configured per printer model and applied when "Inject G-code" is enabled on a queue item.',
     gcodeInjectionNoPrinters: 'No printers found. Add printers to configure G-code snippets.',
@@ -6111,6 +6114,8 @@ export default {
     usernameOrEmailPlaceholder: 'Username or @ Email',
     password: 'Password',
     passwordPlaceholder: 'Enter your password',
+    showPassword: 'Show password',
+    hidePassword: 'Hide password',
     signIn: 'Sign in',
     signingIn: 'Logging in...',
     rememberMe: 'Remember Me',
@@ -7833,6 +7838,7 @@ export default {
         savedGroup: "Saved label templates",
         page: "Paper size",
         pageLetter: "US Letter (215.9 × 279.4 mm)",
+        page4x6: '4 × 6 in thermal (101.6 × 152.4 mm)',
         label_w_mm: "Label width (mm)",
         label_h_mm: "Label height (mm)",
         cols: "Columns",
@@ -7911,6 +7917,14 @@ export default {
         box: {
           label: 'Box label (62 × 29 mm)',
           hint: 'Single label per page; sized for Brother PT/QL and Dymo small labels.',
+        },
+        dymo11352: {
+          label: 'DYMO 11352 return address label (54 × 25 mm)',
+          hint: 'Single label per page; DYMO return address labels. Print the PDF through the DYMO driver with the 11352 label selected.',
+        },
+        dymo99012: {
+          label: 'DYMO 99012 / 99013 large address label (89 × 36 mm)',
+          hint: 'Single label per page; DYMO large address labels, white or transparent. Print the PDF through the DYMO driver with the 99012 label selected.',
         },
         averyL7160: {
           label: 'Avery L7160 — A4 sheet (38.1 × 63.5 mm × 21)',
@@ -8410,7 +8424,7 @@ export default {
     cloudProfiles: 'Cloud Profiles',
     cloudProfilesDescription: 'Filament, printer, and process presets from Bambu Cloud',
     appSettings: 'App Settings',
-    appSettingsDescription: 'PrintOps configuration (complete database)',
+    appSettingsDescription: 'PrintOps settings and document evidence. Documents, customers and orders cannot be restored from it; use the full backup for that.',
     spoolInventory: 'Spool Inventory',
     spoolInventoryDescription: 'Filament spools, usage history, and cost tracking',
     printArchives: 'Print Archives',
@@ -8455,11 +8469,11 @@ export default {
       confirmTitle: 'Restore from backup?',
       confirmMessage: 'The selected categories will be restored from this commit. Missing entries are added; existing entries stay as they are.',
       confirmMessageOverwrite: 'The selected categories will be restored from this commit, overwriting entries that already exist locally. This cannot be undone.',
-      kprofilesOverwriteCaveat: 'K-profiles are the exception: writing a slot always replaces the calibration on the printer.',
+      kprofilesOverwriteCaveat: 'K-profiles are the exception: writing a slot always replaces the calibration on the printer.',
       cloudProfilesNotRestored: 'Cloud profiles are backed up but never restored: writing them into a Bambu or Orca account is a separate operation. After a restore you have to recreate them in the account.',
       tally: '{{restored}} restored, {{skipped}} skipped, {{failed}} failed',
       reloadHint: 'Reload PrintOps so the restored data appears everywhere.',
-      partialHint: 'The categories listed above finished and are on disk. Any that are missing did not run.',
+      partialHint: 'The categories listed above finished and are on disk. Failed entries were not restored, and a category that is not listed did not run.',
       failed: 'Restore failed.',
       loadFailed: 'Could not read the backup repository.',
       // Preview caveats. The server sends detail_code + detail_params and the
@@ -10029,6 +10043,8 @@ export default {
       deviceOffline: 'Device Offline',
       waitingConnection: 'Waiting for device connection...',
       systemReady: 'System Ready',
+      lookupFailed: 'Spool lookup failed — please try again',
+      spoolmanUrlBlocked: 'Spoolman URL blocked for security reasons — check Settings',
       status: 'Status',
 
       "backend": "Backend",
@@ -10448,8 +10464,10 @@ export default {
     running: 'Running setup check...',
     runFailed: 'Could not run the setup check: {{error}}',
     retry: 'Run again',
+    downloadCa: 'Download CA certificate',
+    setupGuide: 'Setup guide',
     overall: {
-      ok: 'All checks passed — this virtual printer is set up correctly.',
+      ok: 'All checks passed — PrintOps\'s side of this virtual printer is set up correctly.',
       warnings: 'The virtual printer should work, but some things need attention.',
       problems: 'Found problems that explain why the slicer can\'t see or use this virtual printer.',
     },
@@ -10488,9 +10506,15 @@ export default {
         fail: 'Nothing is listening on port {{port}} of the bind IP, so the slicer\'s discovery handshake fails.',
       },
       certificate: {
-        title: 'TLS certificate',
-        pass: 'Certificate ready. Make sure the PrintOps CA certificate (above) is imported into your slicer\'s trust store.',
+        title: 'Server certificate',
+        pass: 'This virtual printer\'s certificate is in place. Whether your slicer trusts it shows in the next check.',
         fail: 'The TLS certificate for this virtual printer is missing. Check that the PrintOps data directory is writable.',
+      },
+      slicer_trust: {
+        title: 'Slicer trusts the certificate',
+        pass: 'The slicer at {{client}} connected securely at {{at}}, so it trusts the PrintOps CA.',
+        fail: 'The slicer at {{client}} refused the certificate at {{at}}: it doesn\'t have the PrintOps CA, or its computer\'s clock is wrong. The slicer then shows "Connect … failed (code=-1)". Import the CA certificate into the slicer, then connect again.',
+        skip: 'No slicer has connected since PrintOps started, so this can\'t be checked yet. If the slicer shows "Connect … failed (code=-1)", import the PrintOps CA certificate into it.',
       },
     },
   },

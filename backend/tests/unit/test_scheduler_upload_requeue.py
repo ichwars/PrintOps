@@ -36,6 +36,7 @@ from backend.app.models.print_queue import PrintQueueItem
 from backend.app.models.printer import Printer
 from backend.app.services.bambu_ftp import BambuFTPClient, FtpFailure, FtpFailureKind, UploadCancelled
 from backend.app.services.print_scheduler import PrintScheduler
+from backend.tests._fixtures.sqlite_schema import create_schema
 
 pytestmark = pytest.mark.unit
 
@@ -48,7 +49,7 @@ async def farm(tmp_path):
     """Two printers -- one whose file service refuses everything -- and an item factory."""
     engine = create_async_engine("sqlite+aiosqlite:///:memory:", echo=False)
     async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+        await conn.run_sync(create_schema)
     session_maker = async_sessionmaker(engine, expire_on_commit=False)
 
     base_dir = tmp_path / "farm"
@@ -476,7 +477,7 @@ class TestAPrinterThatStaysBroken:
             await scheduler.check_queue()
         held_seen = set()
 
-        async def keep_warm(_scheduler, _db, _items, _dispatch_ids, unavailable, *_args):
+        async def keep_warm(_scheduler, _db, _items, _dispatch_ids, unavailable, *_args, **_kwargs):
             held_seen.update(unavailable)
 
         async with _scheduler(farm, upload, scheduler=scheduler):

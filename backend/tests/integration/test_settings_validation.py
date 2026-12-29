@@ -129,3 +129,34 @@ async def test_sustained_humidity_default_and_integer_roundtrip(async_client):
         assert response.status_code == 200
         assert response.json()["ambient_drying_sustained_minutes"] == value
         assert (await async_client.get("/api/v1/settings/")).json()["ambient_drying_sustained_minutes"] == value
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+@pytest.mark.parametrize("method", ["put", "patch"])
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"local_backup_time": "25:00"},
+        {"local_backup_time": "not-a-time"},
+        {"local_backup_schedule": "monthly"},
+        {"local_backup_retention": 0},
+        {"local_backup_retention": 101},
+    ],
+)
+async def test_local_backup_settings_reject_invalid_values(async_client: AsyncClient, db_session, method, payload):
+    before = await _settings_snapshot(db_session)
+    response = await getattr(async_client, method)("/api/v1/settings/", json=payload)
+
+    assert response.status_code == 422
+    assert await _settings_snapshot(db_session) == before
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+async def test_local_backup_time_accepts_twelve_hour_input_normalised(async_client: AsyncClient):
+    response = await async_client.put("/api/v1/settings/", json={"local_backup_time": "8:00 PM"})
+
+    assert response.status_code == 200, response.text
+    assert response.json()["local_backup_time"] == "20:00"
+    assert (await async_client.get("/api/v1/settings/")).json()["local_backup_time"] == "20:00"

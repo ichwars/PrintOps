@@ -1151,8 +1151,15 @@ def _size_on_new_connection(client: BambuFTPClient, remote_path: str) -> int | N
         probe.disconnect()
 
 
-def describe_upload_failure(failure: FtpFailure | None) -> str:
-    """Build the operator message from the failure the FTP client recorded."""
+def describe_upload_failure(failure: FtpFailure | None, *, no_card: bool = False) -> str:
+    """Build the operator message from the failure the FTP client recorded.
+
+    *no_card* is the printer saying its card slot is empty (#3993): then a
+    refused path or a refused file is the card, and that is what to say. A P1S
+    without one answers 550, which reads as a path problem otherwise.
+    """
+    if no_card and failure is not None and failure.kind in (FtpFailureKind.NOT_FOUND, FtpFailureKind.STORAGE):
+        return "The printer reports no SD card. Check that the card is inserted and detected on the printer."
     if failure is None:
         return "Could not upload the file to the printer. See the server log for the exact reason."
     if failure.kind is FtpFailureKind.STORAGE:

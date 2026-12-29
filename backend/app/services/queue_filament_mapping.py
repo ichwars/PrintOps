@@ -17,10 +17,10 @@ from backend.app.models.print_queue import PrintQueueItem
 from backend.app.models.user import User
 from backend.app.services.notification_service import notification_service
 from backend.app.services.queue_color_substitutions import reported_rgb
-from backend.app.services.queue_dispatch_state import edited_since_loaded
+from backend.app.services.queue_dispatch_state import edited_since_loaded, failed_printers_for_model
 from backend.app.services.queue_item_printer import drop_printer_resolved
 from backend.app.services.queue_spool_selection import PINNED_SPOOL_UNAVAILABLE, queue_spool_ids
-from backend.app.utils.color_utils import forced_colors_match
+from backend.app.utils.color_utils import forced_colors_match, forced_variants_match
 from backend.app.utils.printer_models import is_dual_nozzle_model
 from backend.app.utils.tray_ids import TrayLayout
 
@@ -553,10 +553,8 @@ class QueueFilamentMapping:
 
             # A forced slot fits only a tray the matcher would give it (#3280).
             if req.get("force_color_match"):
-                want_idx = req.get("tray_info_idx") or ""
-                have_idx = loaded_tray.get("tray_info_idx") or ""
-                if not forced_colors_match(req.get("color"), loaded_tray.get("color")) or (
-                    want_idx and have_idx and want_idx != have_idx
+                if not forced_colors_match(req.get("color"), loaded_tray.get("color")) or not forced_variants_match(
+                    req.get("tray_info_idx"), loaded_tray.get("tray_info_idx")
                 ):
                     return (
                         f"slot {slot_id} is forced to {req.get('type')} {req.get('color')} "
@@ -914,6 +912,22 @@ class QueueFilamentMapping:
             async def is_short(pid: int) -> bool:
                 return await self._filament_short_on(db, item, pid, require_known=True)
 
+            # Moved only to a printer that passed its last print, as the model
+            # branch picks (#3965): the short-spool release would otherwise land
+            # it on a gated printer and skip it there.
+            failed = (
+                await failed_printers_for_model(
+                    self,
+                    db,
+                    item,
+                    item.target_model,
+                    item.target_location,
+                    await creator_printer_ids(db, item.created_by_id),
+                )
+                if item.require_previous_success
+                else set()
+            )
+
             match_id, _ = await self._find_idle_printer_for_model(
                 db,
                 item.target_model,
@@ -926,6 +940,7 @@ class QueueFilamentMapping:
                 unmatched_on=lambda pid: self._unmatched_on(db, item, pid),
                 is_short=is_short,
                 nozzle_diameter=candidates[0].nozzle_diameter,
+                failed_printers=failed,
             )
             # Every idle printer short comes back as the first of them.
             if match_id is None or await is_short(match_id):
@@ -1007,6 +1022,10 @@ class QueueFilamentMapping:
         self._filament_req_memo.clear()
         self._unmatched_memo.clear()
         pending_ids = {item.id for item in items}
+        # Rebuilt by this pass, not carried over: a job that stays pending after
+        # the gate was acknowledged must lose its entry, and only the pass that
+        # sees the gate again may write one (#3965).
+        self._gate_models = {}
         self._short_hold_checked_at = {
             item_id: at for item_id, at in self._short_hold_checked_at.items() if item_id in pending_ids
         }

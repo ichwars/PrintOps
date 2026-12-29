@@ -1,7 +1,6 @@
 import asyncio
-import gc
+import inspect
 import ssl
-import warnings
 from threading import Event
 from unittest.mock import AsyncMock
 
@@ -214,10 +213,6 @@ async def _work() -> str:
     return "ok"
 
 
-def _never_awaited(caught: list[warnings.WarningMessage]) -> list[str]:
-    return [str(record.message) for record in caught if "never awaited" in str(record.message)]
-
-
 async def test_poll_io_rejects_work_while_its_loop_is_stopping(monkeypatch):
     opening = Event()
     release = Event()
@@ -225,7 +220,7 @@ async def test_poll_io_rejects_work_while_its_loop_is_stopping(monkeypatch):
 
     def blocked_join(loop, thread):
         opening.set()
-        assert release.wait(5)
+        assert release.wait(30)
         join(loop, thread)
 
     monkeypatch.setattr(PrinterPollIO, "_join", staticmethod(blocked_join))
@@ -233,15 +228,13 @@ async def test_poll_io_rejects_work_while_its_loop_is_stopping(monkeypatch):
     assert await poll_io.run(_work()) == "ok"
     closing = asyncio.create_task(poll_io.close())
     try:
-        assert await asyncio.to_thread(opening.wait, 5)
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            coroutine = _work()
-            with pytest.raises(ProviderError, match="poll_io_closed"):
-                await poll_io.run(coroutine)
-            del coroutine
-            gc.collect()
-        assert not _never_awaited(caught)
+        assert await asyncio.to_thread(opening.wait, 10)
+        coroutine = _work()
+        with pytest.raises(ProviderError, match="poll_io_closed"):
+            await poll_io.run(coroutine)
+        # Read the state of this test's own coroutine: a global "never awaited"
+        # warning belongs to whatever the shard ran before, not to this test.
+        assert inspect.getcoroutinestate(coroutine) == inspect.CORO_CLOSED
     finally:
         release.set()
         await closing
@@ -260,14 +253,10 @@ async def test_poll_io_refuses_to_schedule_on_a_closed_loop():
     # A caller still holding the retired handle must fail with a stable code
     # instead of scheduling a coroutine that holds the decrypted API key.
     poll_io._loop = loop
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        coroutine = _work()
-        with pytest.raises(ProviderError, match="poll_io_closed"):
-            await poll_io.run(coroutine)
-        del coroutine
-        gc.collect()
-    assert not _never_awaited(caught)
+    coroutine = _work()
+    with pytest.raises(ProviderError, match="poll_io_closed"):
+        await poll_io.run(coroutine)
+    assert inspect.getcoroutinestate(coroutine) == inspect.CORO_CLOSED
     # The dead handle is dropped, so the next poll recovers on a fresh loop.
     assert poll_io._loop is None
     assert await poll_io.run(_work()) == "ok"

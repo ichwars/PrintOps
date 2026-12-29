@@ -218,6 +218,72 @@ class TestArchiveOwnershipPermissions(TestOwnershipPermissionsSetup):
 
         assert response.status_code == 403
 
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_operator_purge_stats_needs_purge_permission(
+        self, async_client: AsyncClient, auth_setup, archive_factory, printer_factory, db_session
+    ):
+        """``?purge_stats=true`` drops the statistics contribution, so it needs
+        ``archives:purge`` (admin only) on top of the ownership delete right."""
+        printer = await printer_factory()
+        soft = await archive_factory(printer.id, created_by_id=auth_setup["operator_user"]["id"])
+        purged = await archive_factory(printer.id, created_by_id=auth_setup["operator_user"]["id"])
+        headers = {"Authorization": f"Bearer {auth_setup['operator_token']}"}
+
+        assert (await async_client.delete(f"/api/v1/archives/{soft.id}", headers=headers)).status_code == 200
+
+        response = await async_client.delete(f"/api/v1/archives/{purged.id}?purge_stats=true", headers=headers)
+        assert response.status_code == 403
+        assert (await async_client.get(f"/api/v1/archives/{purged.id}", headers=headers)).status_code == 200
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_admin_can_purge_stats(
+        self, async_client: AsyncClient, auth_setup, archive_factory, printer_factory, db_session
+    ):
+        """Administrators hold ``archives:purge`` and keep the hard-delete option."""
+        printer = await printer_factory()
+        archive = await archive_factory(printer.id, created_by_id=auth_setup["operator_user"]["id"])
+        headers = {"Authorization": f"Bearer {auth_setup['admin_token']}"}
+
+        response = await async_client.delete(f"/api/v1/archives/{archive.id}?purge_stats=true", headers=headers)
+        assert response.status_code == 200
+        assert response.json()["purged_from_stats"] is True
+        assert (await async_client.get(f"/api/v1/archives/{archive.id}", headers=headers)).status_code == 404
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_api_key_with_archive_scope_cannot_purge_stats(
+        self, async_client: AsyncClient, auth_setup, archive_factory, printer_factory, db_session
+    ):
+        """API keys may delete archives but never drop their statistics."""
+        from backend.app.core.auth import generate_api_key
+        from backend.app.models.api_key import APIKey
+
+        printer = await printer_factory()
+        soft = await archive_factory(printer.id)
+        purged = await archive_factory(printer.id)
+        key, key_hash, key_prefix = generate_api_key()
+        db_session.add(
+            APIKey(
+                name="Archive automation",
+                key_hash=key_hash,
+                key_prefix=key_prefix,
+                can_manage_archives=True,
+            )
+        )
+        await db_session.commit()
+
+        assert (await async_client.delete(f"/api/v1/archives/{soft.id}", headers={"X-API-Key": key})).status_code == 200
+        response = await async_client.delete(
+            f"/api/v1/archives/{purged.id}?purge_stats=true", headers={"X-API-Key": key}
+        )
+        assert response.status_code == 403
+        assert "administrative" in response.json()["detail"].lower()
+        from backend.app.models.archive import PrintArchive
+
+        assert await db_session.get(PrintArchive, purged.id) is not None
+
     # ========================================================================
     # UPDATE permissions
     # ========================================================================

@@ -64,6 +64,8 @@ export type SpoolLabelTemplate =
   | 'ams_holder_75x55'
   | 'box_40x30'
   | 'box_62x29'
+  | 'dymo_11352'
+  | 'dymo_99012'
   | 'avery_5160'
   | 'avery_l7160'
   | 'custom';
@@ -420,7 +422,7 @@ export interface ExternalLinkUpdate {
 
 export type LabelField = "brand" | "material" | "hex" | "name" | "location" | "material_number" | "temps" | "weight" | "note" | "added" | "qr" | "spool_id";
 export interface LabelSheetLayout {
-  page: 'a4' | 'letter';
+  page: 'a4' | 'letter' | '4x6';
   label_w_mm: number;
   label_h_mm: number;
   cols: number;

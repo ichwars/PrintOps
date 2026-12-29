@@ -10,6 +10,8 @@ import { ModelViewerModal } from '../../components/ModelViewerModal';
 import { setMediaToken } from '../../api/client';
 import { http, HttpResponse } from 'msw';
 import { server } from '../mocks/server';
+// jsdom has no WebGL: the viewer under test must not stop at the probe (#704).
+vi.mock('../../utils/webglSupport', () => ({ isWebGLAvailable: () => true }));
 
 // Mock ModelViewer and GcodeViewer to avoid WebGL/Three.js issues in tests
 vi.mock('../../components/ModelViewer', () => ({

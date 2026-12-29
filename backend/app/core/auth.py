@@ -1842,6 +1842,21 @@ def require_permission_with_key(permission: Permission):
     return require_ownership_permission(permission, permission, include_api_key=True)
 
 
+def ensure_permission_for_access(access: OwnershipAccess, permission: Permission) -> None:
+    """Enforce one more permission on a route that is already ownership-gated.
+
+    For requests that only conditionally need an admin-only right (e.g.
+    ``?purge_stats=true``): API keys are checked like
+    ``require_permission_with_key`` and refused for administrative
+    permissions, users need the permission itself, and with auth disabled
+    everything stays allowed because ``access`` carries no identity.
+    """
+    if access.api_key is not None:
+        _check_apikey_permissions(access.api_key, [permission.value])
+    elif access.user is not None and not access.user.has_permission(permission.value):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=f"Missing permission: {permission.value}")
+
+
 def RequirePrinterPermissionIfAuthEnabled(permission: Permission):
     async def require_printer_scope(
         printer_id: int,

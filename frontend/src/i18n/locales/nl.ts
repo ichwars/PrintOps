@@ -2572,6 +2572,7 @@ export default {
 
   // Common
   common: {
+    webglUnavailable: 'Deze browser kan WebGL niet starten, daarom blijft de 3D-weergave leeg. Schakel hardwareversnelling in of open PrintOps in een andere browser.',
     stockChecked: "Gecontroleerd",
     confirmStockCheck: "Inventarisatie bevestigen",
     stockCheckDescription: "Bevestig dat de geselecteerde voorraad is geteld of gewogen.",
@@ -3099,7 +3100,7 @@ export default {
     confirm: {
       deleteTitle: "Printer verwijderen",
       deleteMessage: "Weet je zeker dat je \"{{name}}\" wilt verwijderen? Hiermee worden alle verbindingsinstellingen verwijderd.",
-      deleteArchivesNote: "De volledige afdrukgeschiedenis van deze printer wordt permanent verwijderd.",
+      deleteArchivesNote: "De archieven van deze printer en hun bestanden worden permanent verwijderd. Statistieken van afgeronde afdrukken blijven behouden.",
       keepArchivesNote: "De afdrukgeschiedenis blijft bewaard, maar is niet langer aan deze printer gekoppeld.",
       stopTitle: "Afdruk stoppen",
       stopMessage: "Weet je zeker dat je de huidige afdruk op \"{{name}}\" wilt stoppen? Hiermee wordt de afdruktaak geannuleerd.",
@@ -5233,6 +5234,8 @@ export default {
     requirePlateClear: "Bevestiging vereisen dat plaat vrij is",
     plateClearUseAppSetting: 'App-instelling gebruiken',
     requirePlateClearDescription: 'Als dit is ingeschakeld, wacht de wachtrij vóór de volgende afdruk op bevestiging dat de plaat vrij is. Per printer kan deze instelling worden overschreven.',
+    queueWakeAwaitingPlateClear: "Printer inschakelen die wacht op bevestiging van de plaat",
+    queueWakeAwaitingPlateClearDescription: "Voor een taak die voor één printer in de wachtrij staat. Uit: een uitgeschakelde printer blijft uit tot de plaat is bevestigd; daarna schakelt de wachtrij hem in via zijn slimme stekker. Aan: hij wordt toch ingeschakeld, bijvoorbeeld om de plaat via zijn camera te controleren. Taken voor een printermodel schakelen nooit een printer in die op zijn plaat wacht.",
     gcodeInjection: "G-code-injectie",
     gcodeInjectionDescription: "Configureer aangepaste G-code die aan het begin en/of einde van afdrukken wordt ingevoegd voor automatische afdruksystemen zoals Farmloop, SwapMod, AutoClear en Printflow 3D. Fragmenten worden per printermodel ingesteld en toegepast wanneer \"G-code injecteren\" is ingeschakeld op een wachtrij-item.",
     gcodeInjectionNoPrinters: "Geen printers gevonden. Voeg printers toe om G-codefragmenten te configureren.",
@@ -6113,6 +6116,8 @@ export default {
     usernameOrEmailPlaceholder: "Gebruikersnaam of @ e-mail",
     password: "Wachtwoord",
     passwordPlaceholder: "Voer je wachtwoord in",
+    showPassword: 'Wachtwoord tonen',
+    hidePassword: 'Wachtwoord verbergen',
     signIn: "Inloggen",
     signingIn: "Inloggen...",
     rememberMe: "Onthoud mij",
@@ -7835,6 +7840,7 @@ export default {
         savedGroup: "Opgeslagen etiketsjablonen",
         page: "Papierformaat",
         pageLetter: "Amerikaans Letter (215,9 × 279,4 mm)",
+        page4x6: '4 × 6 inch thermisch (101,6 × 152,4 mm)',
         label_w_mm: "Etiketbreedte (mm)",
         label_h_mm: "Etikethoogte (mm)",
         cols: "Kolommen",
@@ -7913,6 +7919,14 @@ export default {
         box: {
           label: "Dooslabel (62 × 29 mm)",
           hint: "Eén label per pagina; formaat voor kleine labels van Brother PT/QL en Dymo.",
+        },
+        dymo11352: {
+          label: 'DYMO 11352 afzenderlabel (54 × 25 mm)',
+          hint: 'Eén label per pagina; DYMO afzenderlabels. Druk de PDF via het DYMO-stuurprogramma met label 11352 geselecteerd.',
+        },
+        dymo99012: {
+          label: 'DYMO 99012 / 99013 groot adreslabel (89 × 36 mm)',
+          hint: 'Eén label per pagina; grote DYMO adreslabels, wit of transparant. Druk de PDF via het DYMO-stuurprogramma met label 99012 geselecteerd.',
         },
         averyL7160: {
           label: "Avery L7160 — A4-vel (38,1 × 63,5 mm × 21)",
@@ -8412,7 +8426,7 @@ export default {
     cloudProfiles: "Cloudprofielen",
     cloudProfilesDescription: "Filament-, printer- en procesvoorinstellingen uit Bambu Cloud",
     appSettings: "App-instellingen",
-    appSettingsDescription: "PrintOps-configuratie (volledige database)",
+    appSettingsDescription: 'PrintOps-instellingen en documentbewijs. Documenten, klanten en bestellingen kunnen hieruit niet worden hersteld; gebruik daarvoor de volledige back-up.',
     spoolInventory: "Spoelvoorraad",
     spoolInventoryDescription: "Filamentspoelen, verbruiksgeschiedenis en kostentracking",
     printArchives: "Afdrukarchieven",
@@ -8457,11 +8471,11 @@ export default {
       confirmTitle: "Herstellen vanuit back-up?",
       confirmMessage: "De geselecteerde categorieën worden uit deze commit hersteld. Ontbrekende items worden toegevoegd; bestaande blijven zoals ze zijn.",
       confirmMessageOverwrite: "De geselecteerde categorieën worden uit deze commit hersteld en bestaande lokale items worden overschreven. Dit kan niet ongedaan worden gemaakt.",
-      kprofilesOverwriteCaveat: "K-profielen zijn de uitzondering: het schrijven van een sleuf vervangt altijd de kalibratie op de printer.",
+      kprofilesOverwriteCaveat: "K-profielen zijn de uitzondering: het schrijven van een sleuf vervangt altijd de kalibratie op de printer.",
       cloudProfilesNotRestored: 'Cloudprofielen worden geback-upt maar nooit teruggezet: ze naar een Bambu- of Orca-account schrijven is een aparte handeling. Na een herstel moet je ze in het account opnieuw aanmaken.',
       tally: "{{restored}} hersteld, {{skipped}} overgeslagen, {{failed}} mislukt",
       reloadHint: "Herlaad PrintOps zodat de herstelde gegevens overal verschijnen.",
-      partialHint: "De hierboven vermelde categorieën zijn voltooid en staan op schijf. Ontbrekende categorieën zijn niet uitgevoerd.",
+      partialHint: 'De hierboven genoemde categorieën zijn afgerond en staan op schijf. Mislukte items zijn niet hersteld en een categorie die niet in de lijst staat, is niet uitgevoerd.',
       failed: "Herstellen mislukt.",
       loadFailed: "Back-uprepository kon niet worden gelezen.",
       // Preview caveats. The server sends detail_code + detail_params and the
@@ -10031,6 +10045,8 @@ export default {
       deviceOffline: "Apparaat offline",
       waitingConnection: "Wachten op apparaatverbinding...",
       systemReady: "Systeem gereed",
+      lookupFailed: "Zoeken naar de spoel is mislukt — probeer het opnieuw",
+      spoolmanUrlBlocked: "Spoolman-URL is om veiligheidsredenen geblokkeerd — controleer deze in Instellingen",
       status: "Status",
 
       "backend": "Backend",
@@ -10450,8 +10466,10 @@ export default {
     running: "Installatiecontrole uitvoeren...",
     runFailed: "Installatiecontrole kon niet worden uitgevoerd: {{error}}",
     retry: "Opnieuw uitvoeren",
+    downloadCa: "CA-certificaat downloaden",
+    setupGuide: "Installatiehandleiding",
     overall: {
-      ok: "Alle controles geslaagd — deze virtuele printer is correct ingesteld.",
+      ok: "Alle controles geslaagd — de PrintOps-kant van deze virtuele printer is correct ingesteld.",
       warnings: "De virtuele printer zou moeten werken, maar sommige punten vereisen aandacht.",
       problems: "Problemen gevonden die verklaren waarom de slicer deze virtuele printer niet kan zien of gebruiken.",
     },
@@ -10490,9 +10508,15 @@ export default {
         fail: "Niets luistert op poort {{port}} van het bind-IP, waardoor de detectiehandshake van de slicer mislukt.",
       },
       certificate: {
-        title: "TLS-certificaat",
-        pass: "Certificaat gereed. Zorg dat het PrintOps-CA-certificaat (hierboven) is geïmporteerd in de trust store van je slicer.",
+        title: "Servercertificaat",
+        pass: "Het certificaat van deze virtuele printer is aanwezig. Of je slicer het vertrouwt, laat de volgende controle zien.",
         fail: "Het TLS-certificaat voor deze virtuele printer ontbreekt. Controleer of de PrintOps-datamap beschrijfbaar is.",
+      },
+      slicer_trust: {
+        title: "Slicer vertrouwt het certificaat",
+        pass: "De slicer op {{client}} maakte op {{at}} een beveiligde verbinding, dus hij vertrouwt de PrintOps-CA.",
+        fail: 'De slicer op {{client}} weigerde het certificaat op {{at}}: hij heeft de PrintOps-CA niet, of de klok van zijn computer staat verkeerd. De slicer toont dan "Connect … failed (code=-1)". Importeer het CA-certificaat in de slicer en maak opnieuw verbinding.',
+        skip: 'Sinds PrintOps gestart is heeft geen slicer verbinding gemaakt, dus dit is nog niet te controleren. Toont de slicer "Connect … failed (code=-1)", importeer dan het PrintOps-CA-certificaat erin.',
       },
     },
   },

@@ -8,6 +8,7 @@ import { api, virtualPrinterApi } from '../api/client';
 import { Card, CardContent, CardHeader } from './Card';
 import { Button } from './Button';
 import { useToast } from '../contexts/ToastContext';
+import { NO_AUTOFILL_SECRET } from '../utils/noAutofill';
 
 type LocalMode = 'archive' | 'review' | 'queue' | 'proxy';
 
@@ -288,6 +289,7 @@ export function VirtualPrinterSettings() {
                 <div className="relative flex-1">
                   <TextField
                     type={showAccessCode ? 'text' : 'password'}
+                    {...NO_AUTOFILL_SECRET}
                     value={localAccessCode}
                     onChange={(e) => setLocalAccessCode(e.target.value)}
                     placeholder={settings?.access_code_set ? t('virtualPrinter.accessCode.placeholderChange') : t('virtualPrinter.accessCode.placeholder')}

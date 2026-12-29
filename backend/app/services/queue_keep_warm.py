@@ -175,7 +175,9 @@ class QueueKeepWarm:
         except (TypeError, ValueError, AttributeError):
             return True
 
-    async def refresh(self, scheduler, db, items, dispatch_ids, interlocked, require_plate_clear, manager):
+    async def refresh(
+        self, scheduler, db, items, dispatch_ids, interlocked, require_plate_clear, manager, no_card_ids=None
+    ):
         enabled = await scheduler._get_bool_setting(db, "queue_keep_bed_warm", default=False)
         preheat = await scheduler._get_bool_setting(db, "preheat_enabled", default=False) if enabled else False
         gate = enabled and preheat
@@ -200,6 +202,7 @@ class QueueKeepWarm:
                 or not head
                 or head.id != lease.item_id
                 or pid in interlocked
+                or pid in (no_card_ids or ())
                 or pid in self.expired
                 or self.drying_reserved(scheduler, manager, pid)
             ):
@@ -220,6 +223,7 @@ class QueueKeepWarm:
             if (
                 not plate_clear.applies(pid, require_plate_clear)
                 or pid in interlocked
+                or pid in (no_card_ids or ())
                 or pid in self.expired
                 or head.id in dispatch_ids
                 or self.drying_reserved(scheduler, manager, pid)

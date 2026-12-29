@@ -6,7 +6,7 @@ it, the state says the opposite — because ``apply_tray_exist_bits`` writes the
 the two to believe, and this helper is the single place that says so.
 """
 
-from backend.app.services.ams_slot_presence import spool_present
+from backend.app.services.ams_slot_presence import spool_present, unit_listed
 
 
 class TestSpoolPresent:
@@ -43,3 +43,38 @@ class TestSpoolPresent:
         assert spool_present(None) is None
         assert spool_present([]) is None
         assert spool_present("tray") is None
+
+
+class TestUnitListed:
+    """A push that omits a whole AMS unit says nothing about that unit's slots
+    (#4040). An X2D reports its units absent after every power-on, and once kept
+    them out of its reports for an hour, while the spools sat where they were."""
+
+    def test_a_listed_unit_counts(self):
+        assert unit_listed([{"id": 0, "tray": []}], 0) is True
+        assert unit_listed([{"id": 1, "tray": []}], 1) is True
+
+    def test_a_missing_unit_is_not_listed(self):
+        assert unit_listed([{"id": 0, "tray": []}], 1) is False
+
+    def test_an_empty_report_lists_nothing(self):
+        assert unit_listed([], 0) is False
+
+    def test_ids_compare_as_text(self):
+        # The firmware reports the id as a string, the assignment stores it as an int.
+        assert unit_listed([{"id": "0"}], 0) is True
+        assert unit_listed([{"id": 0}], "0") is True
+
+    def test_a_unit_without_an_id_is_not_listed(self):
+        assert unit_listed([{"tray": []}], 0) is False
+        assert unit_listed(["0"], 0) is False
+
+    def test_a_dict_report_is_read_through_ams(self):
+        assert unit_listed({"ams": [{"id": 2}]}, 2) is True
+        assert unit_listed({"ams": []}, 2) is False
+        assert unit_listed({"ams_exist_bits": "0"}, 0) is False
+
+    def test_unusable_input_lists_nothing(self):
+        assert unit_listed(None, 0) is False
+        assert unit_listed("ams", 0) is False
+        assert unit_listed({"ams": "0"}, 0) is False

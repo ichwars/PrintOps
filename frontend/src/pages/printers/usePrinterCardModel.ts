@@ -69,6 +69,12 @@ const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
 const [deleteArchives, setDeleteArchives] = useState(true);
 
+// Deleting the printer's archives needs archives:delete_all, otherwise the
+// dialog keeps the archives and the flag is forced off.
+const canDeleteArchives = hasPermission('archives:delete_all');
+
+const removesArchives = canDeleteArchives && deleteArchives;
+
 const [showEditModal, setShowEditModal] = useState(false);
 
 const [showFileManager, setShowFileManager] = useState(false);
@@ -1366,7 +1372,7 @@ const footerIconButtonClass = '!h-8 !min-h-8 !w-8 !px-0 !py-0';
     bedTempPresets, chamberTempPresets, fanSpeedPresets, t,
     queryClient, navigate, hasPermission, showMenu,
     setShowMenu, showDeleteConfirm, setShowDeleteConfirm, deleteArchives,
-    setDeleteArchives, showEditModal, setShowEditModal, showFileManager,
+    setDeleteArchives, canDeleteArchives, removesArchives, showEditModal, setShowEditModal, showFileManager,
     setShowFileManager, showMQTTDebug, setShowMQTTDebug, showControlMatrix,
     setShowControlMatrix, showPowerOnConfirm, setShowPowerOnConfirm, showPowerOffConfirm,
     setShowPowerOffConfirm, haToggleConfirm, setHaToggleConfirm, showHMSModal,

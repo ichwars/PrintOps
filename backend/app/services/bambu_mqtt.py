@@ -26,6 +26,7 @@ from backend.app.services.bambu_ams_telemetry import (
     AMS3H_DRY_COOLING_TEMP as AMS3H_DRY_COOLING_TEMP,
     AMS3H_DRY_COOLING_TEMP_DEFAULT as AMS3H_DRY_COOLING_TEMP_DEFAULT,
     AMS3H_MODULE_NAME as AMS3H_MODULE_NAME,
+    AllZeroExistBitsHold as AllZeroExistBitsHold,
     _ams3h_unit_drying_fields as _ams3h_unit_drying_fields,
     _ams3h_unit_env_fields as _ams3h_unit_env_fields,
     _external_slot_to_merge as _external_slot_to_merge,
@@ -250,6 +251,8 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
         self._raw_message_handlers: list[Callable[[str, bytes], None]] = []
         self._disconnection_event: threading.Event | None = None
         self._previous_ams_hash: str | None = None  # Track AMS changes
+        # An all-zero tray_exist_bits report waiting to be told from a shutdown (#4048).
+        self.exist_bits_hold = AllZeroExistBitsHold()
 
         # Cache AMS firmware/SN from get_version in case it arrives before AMS status
         # Key: ams_id (int). Value: {'sw_ver': str, 'sn': str}
@@ -516,6 +519,14 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
             self.state.connection_generation += 1
             self.state.connected = True
             self._stale_reconnecting = False  # Clear stale-reconnect flag on successful connect
+            # A fresh connection's first AMS report is new information, so the
+            # change callback fires even when the contents match the previous
+            # connection's: a hold dropped on the offline edge needs the unlink
+            # pass to run again after the reconnect (#4040).
+            self._previous_ams_hash = None
+            # An all-zero report from before is no longer confirmable: if the
+            # printer shut down, this connection is a new one (#4048).
+            self.exist_bits_hold.reset()
             # Reset per-connection warning state so warnings fire once per (re)connection
             self._ams_version_warned = set()
             # Preserve cached developer_mode across auto-reconnects to avoid
@@ -700,8 +711,19 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
                 and msg.topic == self.topic_subscribe
                 and not getattr(msg, "retain", False),
             )
+            if msg.topic == self.topic_subscribe and self.exist_bits_hold.due(time.monotonic()):
+                self._confirm_all_slots_empty()
         except json.JSONDecodeError:
             pass  # Ignore non-JSON MQTT messages (e.g. binary or malformed payloads)
+
+    def _confirm_all_slots_empty(self) -> None:
+        """The printer kept reporting after an all-zero tray_exist_bits: apply it (#4048)."""
+        self.exist_bits_hold.confirm()
+        logger.info("[%s] Printer still reporting: no spool in any AMS slot, clearing them", self.serial_number)
+        try:
+            self._handle_ams_data({"ams": [], "tray_exist_bits": "0", "power_on_flag": False})
+        except Exception as e:
+            logger.error("[%s] Error clearing AMS slots: %s", self.serial_number, e)
 
     def _usage_ams_mapping(self) -> list[int] | None:
         """No-evidence legacy captures may fall back; explicit unfed slots may not."""
@@ -1507,6 +1529,12 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
             # We've already processed the status fields above, so just return if no ams list
             if ams_list is None:
                 logger.debug("[%s] AMS partial update (no tray data)", self.serial_number)
+                # A bits-only report can still say a spool came back: it has to
+                # end a held all-zero report before the early return, or the
+                # synthetic clear would erase the spool just inserted (#4048).
+                self.exist_bits_hold.power_on_flag(
+                    ams_data.get("tray_exist_bits"), ams_data.get("power_on_flag", True), time.monotonic()
+                )
                 return
         elif isinstance(ams_data, list):
             ams_list = ams_data
@@ -1655,10 +1683,20 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
         # sync with PrintOps's AMS card (#1726). See the helper's docstring
         # for the full rationale and the printer-shutdown guard.
         if isinstance(ams_data, dict):
+            held_before = self.exist_bits_hold.held
+            power_on = self.exist_bits_hold.power_on_flag(
+                ams_data.get("tray_exist_bits"), ams_data.get("power_on_flag", True), time.monotonic()
+            )
+            if self.exist_bits_hold.held and not held_before:
+                logger.info(
+                    "[%s] No spool reported in any AMS slot with power_on_flag false: kept until the "
+                    "printer reports again, as a shutdown looks the same",
+                    self.serial_number,
+                )
             apply_tray_exist_bits(
                 merged_ams,
                 ams_data.get("tray_exist_bits"),
-                power_on_flag=ams_data.get("power_on_flag", True),
+                power_on_flag=power_on,
                 log_label=self.serial_number,
                 annotate_exists=True,
             )
@@ -2317,6 +2355,10 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
                 self.state.sdcard = "HAS_SDCARD" in raw_sdcard.upper() or raw_sdcard.lower() in ("true", "normal", "1")
             else:
                 self.state.sdcard = bool(raw_sdcard)
+            # Only a printer that said something about the slot can be held for
+            # an empty one — the default `sdcard=False` means "not reported"
+            # (#3993, see reports_no_card).
+            self.state.sdcard_reported = True
 
         if home_flag is not None:
             store_to_sdcard = bool((home_flag >> 11) & 1)
@@ -4158,9 +4200,15 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
         Returns:
             True if command was sent, False otherwise
         """
-        # Use M104 for non-blocking
-        # Always use T parameter for H2D compatibility
-        result = self.send_gcode(f"M104 T{nozzle} S{target}")
+        from backend.app.utils.printer_models import is_dual_nozzle_model
+
+        # M104 is non-blocking. On a two-nozzle printer T picks the nozzle; a
+        # single-nozzle printer gets the plain form its slicer profile sends,
+        # as the H3C ignores "M104 T0 S..." (#3962).
+        if nozzle != 0 or self._is_dual_nozzle or is_dual_nozzle_model(self.model):
+            result = self.send_gcode(f"M104 T{nozzle} S{target}")
+        else:
+            result = self.send_gcode(f"M104 S{target}")
         # H2D quirk: left nozzle (nozzle=1) target isn't reported in MQTT
         # Track it locally so we can display it correctly
         if result and nozzle == 1:

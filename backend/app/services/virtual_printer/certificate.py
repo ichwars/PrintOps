@@ -236,6 +236,10 @@ class CertificateService:
                 critical=True,
             )
             .add_extension(
+                x509.SubjectKeyIdentifier.from_public_key(ca_key.public_key()),
+                critical=False,
+            )
+            .add_extension(
                 x509.KeyUsage(
                     digital_signature=True,
                     content_commitment=False,
@@ -333,6 +337,17 @@ class CertificateService:
             )
             .add_extension(
                 x509.SubjectAlternativeName(self._build_san_entries(local_ip, additional_ips)),
+                critical=False,
+            )
+            # The key identifiers a strict TLS client expects: without them a
+            # chain check can reject the certificate as "Missing Authority Key
+            # Identifier" before the CA is even looked at (OpenSSL 3.5).
+            .add_extension(
+                x509.SubjectKeyIdentifier.from_public_key(printer_key.public_key()),
+                critical=False,
+            )
+            .add_extension(
+                x509.AuthorityKeyIdentifier.from_issuer_public_key(ca_key.public_key()),
                 critical=False,
             )
             .add_extension(

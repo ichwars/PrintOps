@@ -93,7 +93,7 @@ describe('Dutch commerce runtime', () => {
     expect(screen.getByText(/Resterend: 10 C62/)).toBeInTheDocument();
     await user.type(screen.getByRole('spinbutton', { name: 'Hoeveelheid' }), '3');
     await user.click(screen.getByRole('button', { name: 'Uitgeven' }));
-    await waitFor(() => expect(issue).toHaveBeenCalledWith(9, 11, '3', expect.stringMatching(/^issue-9-11-/)));
+    await waitFor(() => expect(issue).toHaveBeenCalledWith(9, 11, '3', expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)));
     await waitFor(() => expect(screen.getByRole('spinbutton', { name: 'Hoeveelheid' })).toHaveDisplayValue(''));
     expect(screen.getByText('Customer BV')).toBeInTheDocument();
     expect(screen.getByText(/^€\s*26,75$/)).toBeInTheDocument();

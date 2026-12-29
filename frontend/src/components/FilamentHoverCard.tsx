@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { Droplets, Copy, Check, Settings2, Package, Unlink } from 'lucide-react';
 import { isLightColor } from '../utils/colors';
+import { isBambuLabBrand } from '../utils/amsHelpers';
 
 interface FilamentData {
   vendor: 'Bambu Lab' | 'Generic';
@@ -104,6 +105,10 @@ export function FilamentHoverCard({ data, children, disabled, className = '', sp
 
   const colorHex = data.colorHex ? `#${data.colorHex.replace('#', '')}` : null;
   const assignedRemainingWeight = inventory?.assignedSpool?.remainingWeightGrams ?? null;
+  // A read tag is Bambu's; without one (the external slot has no reader) the
+  // assigned spool's brand says it (#685). The preset does not: a Bambu preset
+  // on another maker's spool is common.
+  const isBambuLab = data.vendor === 'Bambu Lab' || isBambuLabBrand(inventory?.assignedSpool?.brand);
 
   return (
     <div
@@ -157,11 +162,11 @@ export function FilamentHoverCard({ data, children, disabled, className = '', sp
               {/* Vendor badge - solid background for visibility on any color */}
               <div className={`
                 absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider
-                ${data.vendor === 'Bambu Lab'
+                ${isBambuLab
                   ? 'bg-black/60 text-white'
                   : 'bg-black/50 text-white/90'}
               `}>
-                {data.vendor === 'Bambu Lab' ? 'BBL' : 'GEN'}
+                {isBambuLab ? 'BBL' : 'GEN'}
               </div>
             </div>
 

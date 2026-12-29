@@ -10,6 +10,7 @@ import { LegacySelect, NumberField, TextField } from './ui';
 import { useToast } from '../contexts/ToastContext';
 import { useEffect } from 'react';
 import { useAuth } from '../contexts/AuthContext';
+import { NO_AUTOFILL, NO_AUTOFILL_SECRET } from '../utils/noAutofill';
 
 const SECURITY_PORT_MAP: Record<string, number> = {
   starttls: 587,
@@ -280,6 +281,7 @@ export function EmailSettings() {
                   </label>
                   <TextField
                     type="text"
+                    {...NO_AUTOFILL}
                     value={smtpSettings.smtp_username || ''}
                     onChange={(e) => setSMTPSettings({ ...smtpSettings, smtp_username: e.target.value })}
                     placeholder="your.email@gmail.com"
@@ -293,6 +295,7 @@ export function EmailSettings() {
                   </label>
                   <TextField
                     type="password"
+                    {...NO_AUTOFILL_SECRET}
                     value={smtpSettings.smtp_password || ''}
                     onChange={(e) => setSMTPSettings({ ...smtpSettings, smtp_password: e.target.value })}
                     placeholder={existingSettings ? '••••••••' : translateInterface("orders.runtimeInterface.appPassword")}

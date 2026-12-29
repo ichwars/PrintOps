@@ -146,3 +146,51 @@ async def test_split_filament_reservation_stays_active_until_all_allocations_are
     assert second.status_code == 200, second.text
     completed = next(item for item in second.json()["reservations"] if item["id"] == filament["id"])
     assert completed["status"] == "consumed"
+
+
+async def test_partial_filament_reconciliations_accumulate_consumption(async_client, db_session):
+    order, _part, spool = await _accepted_order(async_client, db_session)
+    filament = next(reservation for reservation in order["reservations"] if reservation["resource_kind"] == "filament")
+    allocation = filament["allocations"][0]
+    assert Decimal(allocation["allocated_quantity"]) == Decimal("120")
+
+    for quantity, expected_consumed, key in (
+        ("72", "72", "reconcile-partial-1"),
+        ("48", "120", "reconcile-partial-2"),
+    ):
+        response = await async_client.post(
+            f"/api/v1/orders/{order['id']}/filament/{allocation['id']}/reconcile",
+            json={"quantity": quantity, "idempotency_key": key},
+        )
+        assert response.status_code == 200, response.text
+        reported = next(item for item in response.json()["reservations"] if item["id"] == filament["id"])
+        assert Decimal(reported["allocations"][0]["consumed_quantity"]) == Decimal(expected_consumed)
+
+    final = next(item for item in response.json()["reservations"] if item["id"] == filament["id"])
+    assert final["status"] == "consumed"
+    assert Decimal(final["allocations"][0]["consumed_quantity"]) == Decimal("120")
+    await db_session.refresh(spool)
+    assert Decimal(str(spool.weight_used)) == Decimal("220")
+
+
+async def test_filament_reconciliation_keeps_consumption_capped_at_allocation(async_client, db_session):
+    order, _part, spool = await _accepted_order(async_client, db_session)
+    filament = next(reservation for reservation in order["reservations"] if reservation["resource_kind"] == "filament")
+    allocation = filament["allocations"][0]
+
+    first = await async_client.post(
+        f"/api/v1/orders/{order['id']}/filament/{allocation['id']}/reconcile",
+        json={"quantity": "72", "idempotency_key": "reconcile-over-1"},
+    )
+    assert first.status_code == 200, first.text
+    second = await async_client.post(
+        f"/api/v1/orders/{order['id']}/filament/{allocation['id']}/reconcile",
+        json={"quantity": "60", "idempotency_key": "reconcile-over-2"},
+    )
+    assert second.status_code == 200, second.text
+
+    final = next(item for item in second.json()["reservations"] if item["id"] == filament["id"])
+    assert final["status"] == "consumed"
+    assert Decimal(final["allocations"][0]["consumed_quantity"]) == Decimal("120")
+    await db_session.refresh(spool)
+    assert Decimal(str(spool.weight_used)) == Decimal("232")
