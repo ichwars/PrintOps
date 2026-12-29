@@ -27,6 +27,7 @@ All notable changes to PrintOps will be documented in this file.
 
 ### Filament and inventory
 
+- Taking the last spool out of the AMS now empties its slot. A printer with no spool left reports exactly what a printer shutting down reports, and clearing on that deleted spool assignments, so the report was ignored — on the H3C, H2C and X1C, which also send it in normal use, the slot kept its spool until another was loaded. The report counts once the printer keeps reporting a few seconds after it; a shutdown sends nothing more, so assignments still survive it. [#732](https://github.com/ichwars/PrintOps/issues/732)
 - An AMS unit that the printer's report does not list at all keeps its spool assignments instead of losing them. An X2D reports its units absent after every power-on, once for an hour, and every slot of a missing unit read as an empty slot although no spool had moved. A unit that is reported with an empty slot is still unlinked after the grace period. A slot seen empty before a disconnect gets the full grace period again after the reconnect, and the "AMS n no longer attached" log line now names the existence bits and the number of reported units. [#734](https://github.com/ichwars/PrintOps/issues/734)
 
 ## [1.2.8.8] - 2026-12-28
