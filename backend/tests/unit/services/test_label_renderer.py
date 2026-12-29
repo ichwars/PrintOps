@@ -11,6 +11,8 @@ ALL_TEMPLATES = (
     "ams_holder_75x55",
     "box_40x30",
     "box_62x29",
+    "dymo_11352",
+    "dymo_99012",
     "avery_5160",
     "avery_l7160",
 )
@@ -128,12 +130,21 @@ def _render_uncompressed(template, data, monochrome=False):
     from backend.app.services.label_renderer import _draw_label  # noqa: PLC0415
 
     # Mirror the page-size choice from render_labels but force pageCompression=0.
-    if template in ("ams_holder_74x33", "ams_holder_75x55", "box_40x30", "box_62x29"):
+    if template in (
+        "ams_holder_74x33",
+        "ams_holder_75x55",
+        "box_40x30",
+        "box_62x29",
+        "dymo_11352",
+        "dymo_99012",
+    ):
         sizes = {
             "ams_holder_74x33": (74.0, 33.0),
             "ams_holder_75x55": (75.0, 55.0),
             "box_40x30": (40.0, 30.0),
             "box_62x29": (62.0, 29.0),
+            "dymo_11352": (54.0, 25.0),
+            "dymo_99012": (89.0, 36.0),
         }
         w_mm, h_mm = sizes[template]
         page_w, page_h = w_mm * _mm, h_mm * _mm
