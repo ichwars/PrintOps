@@ -207,8 +207,8 @@ the pinned application source and engine unchanged:
 
 | File | SHA256 |
 |---|---|
-| `package.json` | `8172ca71b06869366aec9b8f0f84dbd3dd2cb110d1c13d31b5f71bdb6b0044b3` |
-| `package-lock.json` | `d5f2d66d03aafa55218bc62ffaaf5746db02e9d43324617d26d079b8b818c86d` |
+| `package.json` | `f18da55b072068d0a19d9a53daabaea77c0ec99791cec5c9e650fc60716fc55c` |
+| `package-lock.json` | `2eddf9d275446e1080113ee04c92493ec966645a289a983f05ce13044d673c82` |
 
 The development overlay uses exact `fix-esm-import-path` 1.10.3 in place of
 `tsc-esm-fix` and its unpatched glob/parser dependency chain. Vitest 4.1.12
