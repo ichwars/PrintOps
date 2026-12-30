@@ -305,6 +305,76 @@ class TestRunPipeline:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
+    async def test_printed_source_without_a_model_fails_before_slicing(
+        self, async_client, db_session, test_engine, pipeline_factory, printer_factory, tmp_path
+    ):
+        """An archive with only its printed file has no model left to slice (#725)."""
+        import io
+        import zipfile
+        from pathlib import Path
+
+        from fastapi import HTTPException
+        from sqlalchemy.ext.asyncio import async_sessionmaker
+
+        from backend.app.api.routes import library, pipeline_runs
+        from backend.app.models.archive import PrintArchive
+        from backend.app.models.pipeline_run import PipelineRun
+        from backend.app.models.slicer_pipeline import SlicerPipeline
+        from backend.app.utils.threemf_tools import PRINTED_ARCHIVE_WITHOUT_MODEL_DETAIL
+
+        printer = await printer_factory()
+        created = await pipeline_factory(target_printer_id=printer.id)
+        pipeline = await db_session.get(SlicerPipeline, created["id"])
+
+        # What Studio saves as a print file: plate G-code, empty model, no build.
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr(
+                "3D/3dmodel.model",
+                '<model xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">'
+                "<resources>\n </resources>\n <build/>\n</model>",
+            )
+            zf.writestr("Metadata/plate_1.gcode", b"G28\n")
+        rel = "test_pipeline_printed_source.gcode.3mf"
+        src_path = tmp_path / rel
+        src_path.write_bytes(buf.getvalue())
+        archive = PrintArchive(printer_id=printer.id, filename="Cube.gcode.3mf", file_path=rel, file_size=1)
+        db_session.add(archive)
+        await db_session.commit()
+        await db_session.refresh(archive)
+
+        run = PipelineRun(pipeline_id=pipeline.id, source_archive_id=archive.id, copies=1)
+        db_session.add(run)
+        await db_session.commit()
+
+        callback = pipeline_runs._make_orchestration_callable(
+            run_id=run.id,
+            pipeline_id=pipeline.id,
+            src_kind="archive",
+            src_id=archive.id,
+            src_filename=archive.filename,
+            src_path=src_path,
+            creator_user_id=None,
+            copies=1,
+        )
+        slice_model = AsyncMock()
+        with (
+            patch.object(pipeline_runs, "async_session", async_sessionmaker(test_engine, expire_on_commit=False)),
+            patch.object(library, "slice_and_persist", slice_model),
+            patch.object(pipeline_runs, "_publish_run_event", new=AsyncMock()),
+            pytest.raises(HTTPException) as raised,
+        ):
+            await callback(1)
+
+        assert raised.value.status_code == 400, raised.value
+        assert raised.value.detail == PRINTED_ARCHIVE_WITHOUT_MODEL_DETAIL
+        slice_model.assert_not_awaited()
+        await db_session.refresh(run)
+        assert run.status == "failed"
+        assert "no 3D model" in run.error_message
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
     async def test_run_with_issues_and_no_force_returns_409(
         self,
         async_client: AsyncClient,

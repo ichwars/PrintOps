@@ -302,6 +302,19 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
     },
     staleTime: 60_000,
   });
+  // A print file from Studio or the printer keeps only the G-code, and with no
+  // source project there is nothing to slice: the slicer reads it as empty
+  // (#725). Same rule as the backend's refusal.
+  const archiveCapabilitiesQuery = useQuery({
+    queryKey: ['sliceArchiveCapabilities', source.id],
+    queryFn: () => api.getArchiveCapabilities(source.id),
+    enabled: source.kind === 'archive',
+    staleTime: 60_000,
+  });
+  const archiveHasNoModel =
+    source.kind === 'archive' &&
+    archiveCapabilitiesQuery.data?.has_gcode === true &&
+    archiveCapabilitiesQuery.data?.has_model === false;
   const recipes = platesQuery.data?.mixed_recipes;
   const recipeError = platesQuery.data?.mixed_recipe_error === true;
   const hasRecipes = !!recipes?.length;
@@ -1101,6 +1114,12 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
             </>
           )}
 
+          {archiveHasNoModel && (
+            <div className="text-sm text-amber-700 dark:text-amber-300 bg-amber-900/20 border border-amber-900/40 rounded p-2" role="status">
+              {t('slice.archiveNoModel')}
+            </div>
+          )}
+
           {errorMessage && (
             <div className="text-sm text-red-700 dark:text-red-400 bg-red-900/20 border border-red-900/40 rounded p-2" role="alert">
               {errorMessage}
@@ -1141,7 +1160,7 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
               const platePayload = sliceAllPlates ? 0 : selectedPlate;
               enqueueMutation.mutate(platePayload);
             }}
-            disabled={!isReady || isEnqueuing}
+            disabled={!isReady || isEnqueuing || archiveHasNoModel}
             className="px-3 py-1.5 text-sm rounded-md bg-bambu-green hover:bg-bambu-green/90 text-bambu-dark font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
           >
             {isEnqueuing ? (

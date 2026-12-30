@@ -97,7 +97,7 @@ from backend.app.services.library_queue_references import (
     prepare_folder_hard_delete,
     release_queue_references,
 )
-from backend.app.services.plate_thumbnail import inject_plate_thumbnails_if_missing
+from backend.app.services.plate_thumbnail import inject_plate_thumbnails_if_missing, plate_colour_changed
 from backend.app.services.queue_announcements import announce_queue_jobs_added
 from backend.app.services.raw_gcode_upload import require_beta_gcode_upload, store_beta_gcode
 from backend.app.services.slice_formats import (
@@ -138,6 +138,7 @@ from backend.app.utils.library_files import (
 from backend.app.utils.library_paths import library_photos_dir, remove_library_photos_dir
 from backend.app.utils.safe_path import safe_join_under
 from backend.app.utils.threemf_tools import (
+    PRINTED_3MF_WITHOUT_MODEL_DETAIL,
     extract_embedded_presets_from_3mf,
     extract_nozzle_mapping_from_3mf,
     extract_project_filaments_from_3mf,
@@ -145,6 +146,7 @@ from backend.app.utils.threemf_tools import (
     extract_support_filament_slots_from_3mf,
     model_plate_names_and_objects,
     preview_metadata_from_3mf,
+    printed_3mf_without_model,
     slice_filament_is_used,
 )
 
@@ -3666,7 +3668,9 @@ async def slice_and_persist(
     # inject server-side so the library card has a thumbnail. Best-effort:
     # no-op when the slicer did embed thumbs (desktop Studio path), and
     # falls through to the unmodified bytes on any render error.
-    result = result._replace(content=await asyncio.to_thread(inject_plate_thumbnails_if_missing, result.content))
+    result = result._replace(
+        content=await asyncio.to_thread(inject_plate_thumbnails_if_missing, result.content, source_bytes=model_bytes)
+    )
     out_path.write_bytes(result.content)
 
     # Extract thumbnail from the produced 3MF so the library card shows a
@@ -3802,7 +3806,9 @@ async def slice_and_persist_as_archive(
     # in headless --export-3mf, so the produced 3MF often has no thumbnail
     # at all. Server-side render fills the gap; no-op when the slicer did
     # embed (desktop Studio path) and best-effort on any render error.
-    result = result._replace(content=await asyncio.to_thread(inject_plate_thumbnails_if_missing, result.content))
+    result = result._replace(
+        content=await asyncio.to_thread(inject_plate_thumbnails_if_missing, result.content, source_bytes=model_bytes)
+    )
     out_path.write_bytes(result.content)
 
     # Extract a thumbnail for the new archive card. Priority order:
@@ -3825,7 +3831,11 @@ async def slice_and_persist_as_archive(
     parsed_metadata: dict = {}
 
     src_3mf_path = app_settings.base_dir / source_archive.file_path
-    source_plate_bytes = _read_3mf_entry(src_3mf_path, f"Metadata/plate_{plate_num}.png")
+    # The carried-over render keeps the colour the source was sliced in. When
+    # the re-slice changed a single filament's colour, that render is stale:
+    # skip it so the parser picks up the freshly injected one (#725).
+    preview_stale = await asyncio.to_thread(plate_colour_changed, src_3mf_path, result.content, plate_num)
+    source_plate_bytes = None if preview_stale else _read_3mf_entry(src_3mf_path, f"Metadata/plate_{plate_num}.png")
     if source_plate_bytes:
         thumb_dest = archive_dir / "thumbnail.png"
         thumb_dest.write_bytes(source_plate_bytes)
@@ -3988,6 +3998,9 @@ async def slice_library_file(
     # Capture inputs the bg task needs — the request DB session is closed
     # before the background task runs.
     model_bytes = src_path.read_bytes()
+    # A print file from Studio or the printer has no model left to slice (#725).
+    if await asyncio.to_thread(printed_3mf_without_model, model_bytes):
+        raise HTTPException(status_code=400, detail=PRINTED_3MF_WITHOUT_MODEL_DETAIL)
     folder_id = lib_file.folder_id
     source_lib_file_id = lib_file.id
     cloud_token_user = current_user or api_key_cloud_owner

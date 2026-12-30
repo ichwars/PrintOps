@@ -31,6 +31,29 @@ def _make_api():
     return api
 
 
+async def _settle(task: asyncio.Task, done, timeout: float = 5.0) -> None:
+    """Run ``task`` until ``done()`` holds, then cancel it.
+
+    The loops are driven by their own cadence, and a fixed ``sleep(0.1)`` says
+    nothing about how far one got: the first heartbeat collects the system stats
+    in a thread, which on a loaded runner takes longer than that whole sleep, so
+    the command it answered was never handled. Waiting for the condition keeps
+    the assertions independent of the schedule.
+    """
+    deadline = time.monotonic() + timeout
+    try:
+        while not done():
+            if time.monotonic() > deadline:
+                raise AssertionError("the loop did not reach the expected state in time")
+            await asyncio.sleep(0.01)
+    finally:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
+
 def test_backend_switch_uses_local_allowlist_and_retains_local_credentials(tmp_path):
     current_url = "https://current.example"
     approved_url = "https://approved.example/base"
@@ -89,12 +112,7 @@ class TestHeartbeatLoopCommands:
         shared = {"nfc": None, "scale": scale, "display": display}
 
         task = asyncio.create_task(heartbeat_loop(config, api, time.monotonic(), shared))
-        await asyncio.sleep(0.1)
-        task.cancel()
-        try:
-            await task
-        except asyncio.CancelledError:
-            pass
+        await _settle(task, lambda: api.update_tare.await_count >= 1)
 
         scale.tare.assert_called_once()
         api.update_tare.assert_awaited_once_with("dev-1", 512)
@@ -121,12 +139,7 @@ class TestHeartbeatLoopCommands:
         shared = {"nfc": None, "scale": None, "display": display}
 
         task = asyncio.create_task(heartbeat_loop(config, api, time.monotonic(), shared))
-        await asyncio.sleep(0.1)
-        task.cancel()
-        try:
-            await task
-        except asyncio.CancelledError:
-            pass
+        await _settle(task, lambda: call_count >= 2)
 
         # Should not crash; update_tare should NOT be called
         api.update_tare.assert_not_awaited()
@@ -160,12 +173,7 @@ class TestHeartbeatLoopCommands:
         shared = {"nfc": None, "scale": None, "display": display}
 
         task = asyncio.create_task(heartbeat_loop(config, api, time.monotonic(), shared))
-        await asyncio.sleep(0.1)
-        task.cancel()
-        try:
-            await task
-        except asyncio.CancelledError:
-            pass
+        await _settle(task, lambda: "pending_write" in shared)
 
         assert "pending_write" in shared
         assert shared["pending_write"]["spool_id"] == 42
@@ -194,12 +202,7 @@ class TestHeartbeatLoopCommands:
         shared = {"nfc": None, "scale": None, "display": MagicMock()}
 
         task = asyncio.create_task(heartbeat_loop(config, api, time.monotonic(), shared))
-        await asyncio.sleep(0.1)
-        task.cancel()
-        try:
-            await task
-        except asyncio.CancelledError:
-            pass
+        await _settle(task, lambda: "ndef_v2" in shared.get("pending_write", {}))
 
         assert shared["pending_write"]["ndef_v2"] == bytes.fromhex("CAFE")
 
@@ -227,12 +230,7 @@ class TestHeartbeatLoopCommands:
         shared = {"nfc": None, "scale": None, "display": display}
 
         task = asyncio.create_task(heartbeat_loop(config, api, time.monotonic(), shared))
-        await asyncio.sleep(0.1)
-        task.cancel()
-        try:
-            await task
-        except asyncio.CancelledError:
-            pass
+        await _settle(task, lambda: call_count >= 2)
 
         display.set_brightness.assert_called_with(75)
         display.set_blank_timeout.assert_called_with(300)
@@ -263,12 +261,7 @@ class TestHeartbeatLoopCommands:
         shared = {"nfc": None, "scale": scale, "display": display}
 
         task = asyncio.create_task(heartbeat_loop(config, api, time.monotonic(), shared))
-        await asyncio.sleep(0.1)
-        task.cancel()
-        try:
-            await task
-        except asyncio.CancelledError:
-            pass
+        await _settle(task, lambda: scale.update_calibration.called)
 
         assert config.tare_offset == 200
         assert config.calibration_factor == 1.05
@@ -496,9 +489,11 @@ class TestNoSecondWrite:
         api = _make_api()
         api.has_buffered = MagicMock(return_value=still_buffered)
         sent = False
+        cycles = 0
 
         async def mock_heartbeat(*args, **kwargs):
-            nonlocal sent
+            nonlocal sent, cycles
+            cycles += 1
             if sent:
                 return None
             sent = True
@@ -509,12 +504,7 @@ class TestNoSecondWrite:
 
         api.heartbeat = mock_heartbeat
         task = asyncio.create_task(heartbeat_loop(_make_config(), api, time.monotonic(), shared))
-        await asyncio.sleep(0.1)
-        task.cancel()
-        try:
-            await task
-        except asyncio.CancelledError:
-            pass
+        await _settle(task, lambda: cycles >= 2)
 
     @pytest.mark.asyncio
     async def test_the_same_write_is_not_armed_while_its_result_is_unsent(self):

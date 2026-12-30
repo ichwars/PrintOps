@@ -32,6 +32,7 @@ vi.mock('../../api/client', () => ({
     getArchivePlates: vi.fn(),
     getLibraryFileFilamentRequirements: vi.fn(),
     getArchiveFilamentRequirements: vi.fn(),
+    getArchiveCapabilities: vi.fn(),
     getSettings: vi.fn().mockResolvedValue({}),
     getUiFlags: vi.fn().mockResolvedValue({}),
     updateSettings: vi.fn().mockResolvedValue({}),
@@ -52,6 +53,7 @@ const mockApi = api as unknown as {
   getArchivePlates: ReturnType<typeof vi.fn>;
   getLibraryFileFilamentRequirements: ReturnType<typeof vi.fn>;
   getArchiveFilamentRequirements: ReturnType<typeof vi.fn>;
+  getArchiveCapabilities: ReturnType<typeof vi.fn>;
   listSlicerPipelines: ReturnType<typeof vi.fn>;
   createSlicerPipeline: ReturnType<typeof vi.fn>;
 };
@@ -228,6 +230,14 @@ describe('SliceModal', () => {
     });
     // Default: no saved pipelines. Tests opt in by overriding this.
     mockApi.listSlicerPipelines.mockResolvedValue({ pipelines: [] });
+    // Default: the archive's print file kept its model, so slicing is allowed.
+    mockApi.getArchiveCapabilities.mockResolvedValue({
+      has_model: true,
+      has_gcode: true,
+      has_source: false,
+      build_volume: { x: 256, y: 256, z: 256 },
+      filament_colors: [],
+    });
   });
 
   it('edits a virtual recipe and slices with the embedded profiles', async () => {
@@ -558,6 +568,38 @@ describe('SliceModal', () => {
       expect(mockApi.sliceArchive).toHaveBeenCalledWith(86, expect.any(Object));
       expect(mockApi.sliceLibraryFile).not.toHaveBeenCalled();
     });
+  });
+
+  it('refuses an archive whose print file has no model and no source (#725)', async () => {
+    mockApi.getArchiveCapabilities.mockResolvedValue({
+      has_model: false,
+      has_gcode: true,
+      has_source: false,
+      build_volume: { x: 256, y: 256, z: 256 },
+      filament_colors: [],
+    });
+    renderWithTracker({
+      source: { kind: 'archive', id: 86, filename: 'printed.gcode.3mf' },
+      onClose: vi.fn(),
+    });
+
+    await screen.findByText(/This archive has only the printed file, and it has no 3D model/);
+    // Everything else the button waits for is ready: only the missing model holds it.
+    await waitFor(() => expect(mockApi.getArchiveFilamentRequirements).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.getByRole('button', { name: /^Slice$/ })).toBeDisabled();
+    expect(mockApi.sliceArchive).not.toHaveBeenCalled();
+  });
+
+  it('does not refuse an archive whose print file kept its model (#725)', async () => {
+    renderWithTracker({
+      source: { kind: 'archive', id: 86, filename: 'printed.gcode.3mf' },
+      onClose: vi.fn(),
+    });
+
+    await waitForPrinterSelection('Imported X1C 0.4');
+    expect(screen.getByRole('button', { name: /^Slice$/ })).toBeEnabled();
+    expect(screen.queryByText(/This archive has only the printed file/)).toBeNull();
   });
 
   it('surfaces enqueue errors inline and keeps the modal open', async () => {

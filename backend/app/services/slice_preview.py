@@ -34,6 +34,7 @@ from backend.app.services.slicer_api import (
     SlicerApiError,
     SlicerApiService,
 )
+from backend.app.utils.threemf_tools import printed_3mf_without_model
 
 logger = logging.getLogger(__name__)
 
@@ -76,6 +77,19 @@ async def get_preview_filaments(
     back to whatever heuristic it has (typically the project_filaments +
     painted-face approach in ``threemf_tools``).
     """
+    # A print file from Studio or the printer keeps only the G-code, so the
+    # sidecar can only report "empty" after minutes of work (#725). Same guard
+    # as the slice routes; the caller falls back to its painted-face
+    # heuristic.
+    if printed_3mf_without_model(file_bytes):
+        logger.debug(
+            "Preview slice skipped for %s/%s plate %s: 3MF without a 3D model",
+            kind,
+            source_id,
+            plate_id,
+        )
+        return None
+
     # Cache identity follows the source, while deterministic sanitization only
     # changes the bytes sent to the sidecar.
     h = _content_hash(file_bytes)

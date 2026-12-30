@@ -33,6 +33,7 @@ import { resolveSpoolColorName } from '../utils/colors';
 import { useDisplayCurrency } from '../hooks/useDisplayCurrency';
 import { useInventoryFilters } from '../hooks/useInventoryFilters';
 import { useInventorySpoolDeepLink } from '../hooks/useInventorySpoolDeepLink';
+import { useColorCatalogVersion } from '../hooks/useColorCatalogVersion';
 import { parseInventoryURLFilters } from '../utils/inventoryURLFilters';
 import { formatDateInput, parseUTCDate, type DateFormat } from '../utils/date';
 import { formatSpoolDryingDetails } from '../utils/spoolDrying';
@@ -42,7 +43,8 @@ import {
   inventoryLocationsQueryKey,
   invalidateSpoolAndLocationQueries,
 } from '../utils/inventoryQueries';
-import { aggregateGroupSpool } from '../utils/inventoryGrouping';
+import { aggregateGroupSpool, stockByColor } from '../utils/inventoryGrouping';
+import { StockByColorPanel } from '../components/StockByColorPanel';
 import { isSortableInventoryColumn, sortInventorySpools, type LocationDisplay, type SortState } from '../utils/inventorySorting';
 import { Checkbox, LegacySelect, TextField } from '../components/ui';
 import { WarehouseFilters, WarehouseHeader, WarehousePage, WarehouseSegment, WarehouseSegments, WarehouseTable, WarehouseTableScroll, WarehouseToolbar } from '../components/warehouse/WarehouseLayout';
@@ -503,6 +505,8 @@ function InventoryPage({ spoolmanMode = false, spoolmanModeReady = true }: { spo
   const localizedColumns = useMemo(() => columnConfig.map(column => ({ ...column, label: columnHeaders[column.id]?.(t) ?? column.label })), [columnConfig, t]);
   const localizedDefaultColumns = useMemo(() => DEFAULT_COLUMNS.map(column => ({ ...column, label: columnHeaders[column.id]?.(t) ?? column.label })), [t]);
   const [showColumnModal, setShowColumnModal] = useState(false);
+  const [showStockByColor, setShowStockByColor] = useState(false);
+  const colorCatalogVersion = useColorCatalogVersion();
   const [groupSimilar, setGroupSimilar] = useState(() => {
     try {
       return localStorage.getItem('printops-inventory-group') === 'true';
@@ -1031,6 +1035,12 @@ function InventoryPage({ spoolmanMode = false, spoolmanModeReady = true }: { spo
     return map;
   }, [catalogEntries]);
 
+  const colorStock = useMemo(() => {
+    void colorCatalogVersion;
+    if (!spools || !showStockByColor) return [];
+    return stockByColor(spools, (s) => resolveSpoolColorName(s.color_name, s.rgba));
+  }, [spools, showStockByColor, colorCatalogVersion]);
+
   // Top materials by weight for stat card pills
   const topMaterials = useMemo(() => {
     if (!stats) return [];
@@ -1426,6 +1436,14 @@ function InventoryPage({ spoolmanMode = false, spoolmanModeReady = true }: { spo
                 </span>
               ))}
             </div>
+            <button
+              type="button"
+              onClick={() => setShowStockByColor((v) => !v)}
+              aria-expanded={showStockByColor}
+              className="text-xs text-bambu-green hover:underline mt-2"
+            >
+              {t('inventory.stockByColor.open')}
+            </button>
           </div>
 
           {/* In Printer */}
@@ -1500,6 +1518,10 @@ function InventoryPage({ spoolmanMode = false, spoolmanModeReady = true }: { spo
             </div>
           </div>
         </div>
+      )}
+
+      {stats && !isLoading && showStockByColor && (
+        <StockByColorPanel rows={colorStock} onClose={() => setShowStockByColor(false)} />
       )}
 
       <WarehouseToolbar
