@@ -239,6 +239,18 @@ class SliceRequest(BaseModel):
         ),
     )
 
+    one_file_per_plate: bool = Field(
+        default=False,
+        description=(
+            "3MF only, with ``plate=0``: instead of one multi-plate 3MF, slice "
+            "every plate on its own and save it as its own file, named after "
+            "the source and the plate (#3542). Empty plates are skipped; when "
+            "a plate fails the error names it and the plates before it stay "
+            "saved. Needs the all-plates slice, so not with a single plate, "
+            "``copies`` or ``add_support_interface_filament``."
+        ),
+    )
+
     @property
     def has_filament_overrides(self) -> bool:
         return (
@@ -282,6 +294,10 @@ class SliceRequest(BaseModel):
                     raise ValueError(f"{field} require picked profiles, not embedded settings")
         if self.copies > 1 and self.plate == 0:
             raise ValueError("copies need one plate: pick a plate instead of slicing all of them")
+        if self.one_file_per_plate and self.plate != 0:
+            raise ValueError(
+                "one_file_per_plate needs the all-plates slice: send plate=0, or slice the single plate it is asked for"
+            )
         for slot, ref_attr, legacy_attr in (
             ("printer", "printer_preset", "printer_preset_id"),
             ("process", "process_preset", "process_preset_id"),
@@ -337,6 +353,19 @@ class SliceRequest(BaseModel):
         return self
 
 
+class PlateSlice(BaseModel):
+    """One plate's own file from a ``one_file_per_plate`` slice-all (#3542).
+
+    Exactly one of ``library_file_id`` / ``archive_id`` is set, matching the
+    sink the slice was started from.
+    """
+
+    plate: int
+    name: str
+    library_file_id: int | None = None
+    archive_id: int | None = None
+
+
 class SliceResponse(BaseModel):
     """Response from `POST /library/files/{file_id}/slice`. The result lands
     in the user's library as a new ``LibraryFile`` (in the same folder as
@@ -348,6 +377,9 @@ class SliceResponse(BaseModel):
     filament_used_g: float
     filament_used_mm: float
     used_embedded_settings: bool = False
+    # Every plate's file, in plate order, when the slice saved one file per
+    # plate. Empty for a normal slice, whose one file the fields above name.
+    plate_files: list[PlateSlice] = Field(default_factory=list)
 
 
 class SliceArchiveResponse(BaseModel):
@@ -361,3 +393,5 @@ class SliceArchiveResponse(BaseModel):
     filament_used_g: float
     filament_used_mm: float
     used_embedded_settings: bool = False
+    # See SliceResponse.plate_files.
+    plate_files: list[PlateSlice] = Field(default_factory=list)

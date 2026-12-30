@@ -215,6 +215,34 @@ describe('SliceJobTrackerProvider — persistent progress toast', () => {
     expect(screen.getByText(/Sliced Done\.stl/)).toBeDefined();
   });
 
+  it('counts the files when a slice saved one per plate (#3542)', async () => {
+    mockApi.getSliceJob.mockResolvedValue({
+      job_id: 21,
+      status: 'completed',
+      kind: 'library_file',
+      source_id: 6,
+      source_name: 'Project.3mf',
+      result: {
+        library_file_id: 51,
+        name: 'Project - plate 1.gcode.3mf',
+        print_time_seconds: 600,
+        filament_used_g: 5,
+        filament_used_mm: 2000,
+        used_embedded_settings: false,
+        plate_files: [
+          { plate: 1, name: 'Project - plate 1.gcode.3mf', library_file_id: 51 },
+          { plate: 2, name: 'Project - plate 2.gcode.3mf', library_file_id: 52 },
+        ],
+      },
+    });
+    render(<Wrapper><TrackTrigger id={21} name="Project.3mf" /></Wrapper>);
+    act(() => screen.getByText('track-21').click());
+    await act(async () => vi.advanceTimersByTimeAsync(1500));
+
+    expect(screen.getByText(/Saved 2 plates as one file each/)).toBeInTheDocument();
+    expect(screen.queryByText(/Sliced Project\.3mf/)).toBeNull();
+  });
+
   it('opens the actual library result only after the user activates the toast action', async () => {
     mockApi.getSliceJob.mockResolvedValue({
       job_id: 17, status: 'completed', kind: 'library_file', source_id: 5,

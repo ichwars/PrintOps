@@ -447,6 +447,10 @@ export interface SliceRequest {
   // 3MF only (#680): copies of the plate on one bed. Above 1 the backend
   // repeats the plate's objects and slices with arrange on. One plate only.
   copies?: number;
+  // 3MF only (#3542): with `plate: 0`, save every plate as its own file
+  // instead of one multi-plate 3MF. Empty plates are skipped; a failing
+  // plate names itself in the error.
+  one_file_per_plate?: boolean;
 }
 
 // GET /api/v1/slicer/presets — unified listing across cloud / local / standard.
@@ -632,6 +636,15 @@ export interface PipelineRunListResponse {
   total: number;
 }
 
+// One plate's own file from a "one file per plate" slice (#3542). Exactly one
+// id is set, matching the sink the slice was started from.
+export interface PlateSlice {
+  plate: number;
+  name: string;
+  library_file_id?: number | null;
+  archive_id?: number | null;
+}
+
 export interface SliceResponse {
   library_file_id: number;
   name: string;
@@ -639,6 +652,9 @@ export interface SliceResponse {
   filament_used_g: number;
   filament_used_mm: number;
   used_embedded_settings: boolean;
+  /** Every plate's file, in plate order, when one file per plate was asked
+   *  for. Empty otherwise; a single plate's slice has no entry here. */
+  plate_files?: PlateSlice[];
 }
 
 export interface SliceArchiveResponse {
@@ -648,6 +664,8 @@ export interface SliceArchiveResponse {
   filament_used_g: number;
   filament_used_mm: number;
   used_embedded_settings: boolean;
+  /** See SliceResponse.plate_files. */
+  plate_files?: PlateSlice[];
 }
 
 // Background slice-job lifecycle. POST /slice returns 202 + this shape;

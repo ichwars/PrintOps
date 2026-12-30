@@ -208,7 +208,12 @@ export function SliceJobTrackerProvider({ children }: { children: ReactNode }) {
         // firing on essentially every slice (3MF inputs trigger the
         // embedded-settings fallback as a normal path) and just added
         // noise — see the trailing yellow toast complaint, removed.
-        const message = t('slice.completedToast', 'Sliced {{name}}', { name: prettifyFilename(job.sourceName) });
+        // A "one file per plate" slice (#3542) saves several files, so the
+        // toast counts them instead of naming the source file alone.
+        const savedPlates = state.result?.plate_files?.length ?? 0;
+        const message = savedPlates > 1
+          ? t('slice.completedPlatesToast', 'Saved {{count}} plates as one file each', { count: savedPlates })
+          : t('slice.completedToast', 'Sliced {{name}}', { name: prettifyFilename(job.sourceName) });
         const callerId = auth.current.userId;
         const target = printTargetFor(state, auth.current.hasPermission);
         showToast(message, 'success', target ? {
