@@ -1443,6 +1443,62 @@ class TestAssignSpoolPfcnCloudPreset:
             assert call_kwargs.kwargs["setting_id"] == "PFCN80e80c1f79db85"
 
 
+class TestAssignRoutePresetRetryBookkeeping:
+    """The assign route hands its send to the read-back retry (#743)."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_the_route_records_its_send_for_one_repeat(
+        self, async_client: AsyncClient, printer_factory, spool_factory
+    ):
+        """What the route sent can be repeated once while the slot still reports the old preset."""
+        from backend.app.services import slot_preset_retry
+
+        printer = await printer_factory(name="H2D")
+        spool = await spool_factory(slicer_filament="GFL05", material="PLA")
+
+        mock_client = MagicMock()
+        mock_client.ams_set_filament_setting.return_value = True
+        mock_client.extrusion_cali_sel.return_value = True
+
+        # The slot still carries the previous filament; the tag/profile of the spool
+        # is what the printer failed to accept.
+        status = _make_mock_status(
+            ams_data=[{"id": 2, "tray": [{"id": 3, "tray_info_idx": "P4d64437", "tray_type": "PLA"}]}]
+        )
+
+        slot_preset_retry.reset()
+        try:
+            with patch("backend.app.services.printer_manager.printer_manager") as mock_pm:
+                mock_pm.get_model.return_value = "P2S"
+                mock_pm.get_client.return_value = mock_client
+                mock_pm.get_status.return_value = status
+
+                response = await async_client.post(
+                    "/api/v1/inventory/assignments",
+                    json={"spool_id": spool.id, "printer_id": printer.id, "ams_id": 2, "tray_id": 3},
+                )
+
+            assert response.status_code == 200
+            sent = mock_client.ams_set_filament_setting.call_args.kwargs
+            token = slot_preset_retry.current_token(printer.id, 2, 3)
+            assert token is not None
+            # The read-back names that send, so its refusal repeats exactly it.
+            assert mock_client.register_assignment_verification.call_args.kwargs["token"] == token
+            retry = slot_preset_retry.claim_retry(
+                printer.id,
+                2,
+                3,
+                expected_idx=sent["tray_info_idx"],
+                actual_idx="P4d64437",
+                token=token,
+            )
+            assert retry is not None
+            assert retry.command == sent
+        finally:
+            slot_preset_retry.reset()
+
+
 class TestAutoUnlinkDuringRunout:
     """Protect the spool that fed an active print from transient empty data."""
 

@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.models.printer import Printer
-from backend.app.services import plate_clear
+from backend.app.services import plate_clear, slot_preset_retry
 from backend.app.services.bambu_mqtt import BambuMQTTClient, MQTTLogEntry, PrinterState, get_stage_name
 from backend.app.services.drying_cycle import DryingCycleEnd
 from backend.app.services.pause_eta import next_pause
@@ -669,6 +669,11 @@ class PrinterManager:
         )
 
         client.on_assignment_verified = on_assignment_verified
+
+        def on_slot_bookkeeping_reset() -> None:
+            slot_preset_retry.forget_printer(printer_id)
+
+        client.on_slot_bookkeeping_reset = on_slot_bookkeeping_reset
         if normalize_printer_model(normalize_printer_model_id(printer.model)) == "X1C":
             client.local_ams_reconnect = LocalAmsReconnect(
                 lambda generation, slots: self._schedule_async(

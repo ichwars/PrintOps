@@ -26,6 +26,9 @@ class AssignmentVerificationMixin:
 
     ASSIGNMENT_VERIFY_TIMEOUT = 30.0
     on_assignment_verified: Callable[[int, int, bool, dict], None] | None = None
+    # Drop bookkeeping that outlives the client (#743): the per-printer preset
+    # retry records are keyed by printer id, which only the manager knows.
+    on_slot_bookkeeping_reset: Callable[[], None] | None = None
 
     @property
     def _assignment_verification(self) -> _VerificationState:
@@ -43,6 +46,22 @@ class AssignmentVerificationMixin:
         with state.lock:
             state.pending.clear()
 
+    def _reset_slot_bookkeeping(self) -> None:
+        """Drop read-back and preset-retry bookkeeping of the previous connection.
+
+        A pending read-back and the record of the send behind it belong to one
+        connection: after a reconnect neither the telemetry of the old link nor
+        its recorded commands may act again (#743).
+        """
+        self.clear_assignment_verifications()
+        callback = self.on_slot_bookkeeping_reset
+        if callback is None:
+            return
+        try:
+            callback()
+        except Exception:
+            logger.exception("Resetting the slot bookkeeping failed")
+
     def register_assignment_verification(
         self,
         ams_id: int,
@@ -50,8 +69,15 @@ class AssignmentVerificationMixin:
         tray_info_idx: str,
         tray_color: str,
         cali_idx: int | None,
+        *,
+        token: int | None = None,
     ) -> None:
-        """Remember prepared values; a later telemetry push must report them."""
+        """Remember prepared values; a later telemetry push must report them.
+
+        ``token`` names the send this read-back belongs to
+        (``services.slot_preset_retry``, #743); the read-back reports it back, so
+        a callback for an older send is not mistaken for the newer assignment's.
+        """
         preset = str(tray_info_idx or "").strip().upper()
         if not preset or (str(tray_color or "").strip() and not _color(tray_color)):
             return
@@ -62,8 +88,7 @@ class AssignmentVerificationMixin:
                 "tray_color": _color(tray_color),
                 "cali_idx": cali_idx,
                 "deadline": time.monotonic() + self.ASSIGNMENT_VERIFY_TIMEOUT,
-                "last_seen_idx": None,
-                "saw_tray": False,
+                "token": token,
             }
 
     def _find_verify_tray(self, ams_id: int, tray_id: int) -> dict | None:
@@ -87,11 +112,10 @@ class AssignmentVerificationMixin:
         now = time.monotonic()
         with state.lock:
             for (ams_id, tray_id), want in list(state.pending.items()):
+                # The live report of this push: what the slot shows now, never a
+                # remembered value from an earlier push.
                 tray = self._find_verify_tray(ams_id, tray_id)
                 actual = str((tray or {}).get("tray_info_idx") or "").strip().upper()
-                if tray is not None:
-                    want["saw_tray"] = True
-                    want["last_seen_idx"] = actual
                 matches = actual == want["tray_info_idx"] and (
                     not want["tray_color"] or _color((tray or {}).get("tray_color")) == want["tray_color"]
                 )
@@ -110,6 +134,7 @@ class AssignmentVerificationMixin:
                     detail = {
                         "tray_info_idx": actual,
                         "kprofile_applied": k_matches,
+                        "token": want.get("token"),
                     }
                     events.append((ams_id, tray_id, True, detail))
                 elif now >= want["deadline"]:
@@ -120,8 +145,9 @@ class AssignmentVerificationMixin:
                             False,
                             {
                                 "expected_tray_info_idx": want["tray_info_idx"],
-                                "actual_tray_info_idx": want["last_seen_idx"],
-                                "saw_tray": want["saw_tray"],
+                                "actual_tray_info_idx": actual,
+                                "saw_tray": tray is not None,
+                                "token": want.get("token"),
                             },
                         )
                     )
@@ -200,17 +226,11 @@ def register_sent_assignment(
         or (present is not True and (tray or {}).get("state") in (9, 10))
     ):
         return
-    client.register_assignment_verification(
-        ams_id=ams_id,
-        tray_id=tray_id,
-        tray_info_idx=preset,
-        tray_color=color,
-        cali_idx=cali_idx,
-    )
+    token = None
     if printer_id is not None and command:
         from backend.app.services import slot_preset_retry
 
-        slot_preset_retry.note_preset_sent(
+        token = slot_preset_retry.note_preset_sent(
             printer_id=printer_id,
             ams_id=ams_id,
             tray_id=tray_id,
@@ -221,5 +241,13 @@ def register_sent_assignment(
             calibration=calibration,
             baseline_idx=str((tray or {}).get("tray_info_idx") or ""),
         )
+    client.register_assignment_verification(
+        ams_id=ams_id,
+        tray_id=tray_id,
+        tray_info_idx=preset,
+        tray_color=color,
+        cali_idx=cali_idx,
+        token=token,
+    )
     if request_update:
         client.request_status_update()
