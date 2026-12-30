@@ -274,7 +274,7 @@ class TestCostCalculation:
 
     @pytest.mark.asyncio
     async def test_cost_zero_when_default_cost_is_zero(self):
-        """Cost is None when both spool cost and default cost are 0."""
+        """A default rate of 0 prices an unpriced spool as free, not unknown."""
         # Spool without cost_per_kg
         spool = _make_spool(spool_id=1, label_weight=1000, cost_per_kg=None)
         assignment = _make_assignment(spool_id=1)
@@ -323,7 +323,7 @@ class TestCostCalculation:
             )
 
         assert len(results) == 1
-        assert results[0]["cost"] is None
+        assert results[0]["cost"] == 0.0
 
     @pytest.mark.asyncio
     async def test_cost_for_failed_print_uses_actual_usage(self):
@@ -527,8 +527,8 @@ class TestCostAggregation:
     @pytest.mark.asyncio
     async def test_archive_cost_not_overwritten_with_zero(self):
         """archive.cost is preserved when no spool usage has cost data."""
-        # Spool without cost_per_kg, default_filament_cost also 0 → cost=None per usage
-        spool = _make_spool(spool_id=1, label_weight=1000, cost_per_kg=None)
+        # A negative price is unknown, not free → cost=None per usage
+        spool = _make_spool(spool_id=1, label_weight=1000, cost_per_kg=-1.0)
         assignment = _make_assignment(spool_id=1)
         archive = _make_archive(archive_id=10)
         archive.cost = 5.00  # Pre-existing cost from catalog

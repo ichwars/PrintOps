@@ -82,7 +82,7 @@ def price_one_print(
     average price per gram and the rest at the default rate (#1344). Without
     priced usage, everything is priced at ``fallback_cost_per_kg``.
     """
-    if usage_cost and usage_cost > 0 and tracked_grams > 0:
+    if usage_cost is not None and tracked_grams > 0:
         if not grams:
             # No figure for one print: an average run's usage is the best one.
             cost = usage_cost / max(1, runs)

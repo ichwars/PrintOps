@@ -33,6 +33,7 @@ from sqlalchemy import exists, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.config import settings as app_settings
+from backend.app.services.spoolman_costs import nonnegative_finite_number
 
 logger = logging.getLogger(__name__)
 
@@ -90,8 +91,11 @@ async def _internal_rates(
         ).scalar_one_or_none()  # one assignment per tray (UniqueConstraint)
         if spool is None:
             continue
-        cost_per_kg = spool.cost_per_kg if spool.cost_per_kg is not None else default_cost_per_kg
-        rates[tray] = cost_per_kg / 1000.0
+        cost_per_kg = nonnegative_finite_number(
+            spool.cost_per_kg if spool.cost_per_kg is not None else default_cost_per_kg
+        )
+        if cost_per_kg is not None:
+            rates[tray] = cost_per_kg / 1000.0
     return rates
 
 
@@ -337,8 +341,6 @@ async def _estimate(
     unpriced_grams = max(0.0, archive.filament_used_grams - priced_grams)
     if unpriced_grams > 0 and default_cost_per_kg > 0:
         cost += (unpriced_grams / 1000.0) * default_cost_per_kg
-    if cost <= 0:
-        return
 
     # The Spoolman lookups above can take a while. If the print already ended
     # -- a failure seconds in -- completion has written the real figure, and

@@ -232,7 +232,7 @@ export function InventorySpoolInfoCard({
             <span className="font-mono text-bambu-gray-light">{nozzleTempRange}</span>
           </div>
         )}
-        {costPerKg != null && costPerKg > 0 && (
+        {costPerKg != null && (
           <div className="flex justify-between items-center">
             <span className="text-bambu-gray">{t('spoolbuddy.inventory.costPerKg', 'Cost/kg')}</span>
             <span className="font-mono text-bambu-gray-light">{costPerKg.toFixed(2)}/kg</span>

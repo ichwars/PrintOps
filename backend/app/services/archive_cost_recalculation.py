@@ -17,6 +17,23 @@ def priced_usage_totals():
     return (
         func.sum(SpoolUsageHistory.cost),
         func.sum(case((SpoolUsageHistory.cost.is_not(None), SpoolUsageHistory.weight_used), else_=0.0)),
+        func.sum(
+            case(
+                (
+                    and_(SpoolUsageHistory.cost.is_not(None), SpoolUsageHistory.status == "completed"),
+                    SpoolUsageHistory.weight_used,
+                ),
+                else_=0.0,
+            )
+        ),
+    )
+
+
+def printed_run_totals():
+    return (
+        func.sum(PrintLogEntry.filament_used_grams),
+        func.count(PrintLogEntry.id),
+        func.count(case((PrintLogEntry.status == "completed", PrintLogEntry.id))),
     )
 
 
@@ -30,7 +47,7 @@ async def one_print_cost(db, archive, previous_grams=None, pricing=None):
         return archive.cost
     default = pricing["default"] if pricing is not None else await default_cost_per_kg(db)
     if pricing is None:
-        usage_cost, tracked_grams = (
+        usage_cost, tracked_grams, completed_grams = (
             await db.execute(
                 select(*priced_usage_totals()).where(
                     SpoolUsageHistory.archive_id == archive.id, SpoolUsageHistory.spoolman_spool_id.is_(None)
@@ -38,18 +55,18 @@ async def one_print_cost(db, archive, previous_grams=None, pricing=None):
             )
         ).one()
     else:
-        usage_cost, tracked_grams = pricing["usage"].get(archive.id, (None, 0))
-    if usage_cost is not None and usage_cost > 0:
+        usage_cost, tracked_grams, completed_grams = pricing["usage"].get(archive.id, (None, 0, 0))
+    if usage_cost is not None:
         if pricing is None:
-            printed_grams, runs = (
-                await db.execute(
-                    select(func.sum(PrintLogEntry.filament_used_grams), func.count(PrintLogEntry.id)).where(
-                        PrintLogEntry.archive_id == archive.id
-                    )
-                )
+            printed_grams, runs, completed_runs = (
+                await db.execute(select(*printed_run_totals()).where(PrintLogEntry.archive_id == archive.id))
             ).one()
         else:
-            printed_grams, runs = pricing["runs"].get(archive.id, (0, 0))
+            printed_grams, runs, completed_runs = pricing["runs"].get(archive.id, (0, 0, 0))
+        if usage_cost == 0 and grams and completed_runs:
+            # A run logs only the grams its spools recorded, so against those a
+            # free spool would make the grams without a spool free as well.
+            tracked_grams, printed_grams = completed_grams, grams * completed_runs
         return price_one_print(
             grams,
             float(usage_cost),
@@ -87,17 +104,13 @@ async def load_pricing_context(db):
         )
     ).all()
     runs = (
-        await db.execute(
-            select(
-                PrintLogEntry.archive_id, func.sum(PrintLogEntry.filament_used_grams), func.count(PrintLogEntry.id)
-            ).group_by(PrintLogEntry.archive_id)
-        )
+        await db.execute(select(PrintLogEntry.archive_id, *printed_run_totals()).group_by(PrintLogEntry.archive_id))
     ).all()
     return {
         "default": default,
         "catalog": catalog,
-        "usage": {row[0]: (row[1], row[2]) for row in usage},
-        "runs": {row[0]: (row[1], row[2]) for row in runs},
+        "usage": {row[0]: tuple(row[1:]) for row in usage},
+        "runs": {row[0]: tuple(row[1:]) for row in runs},
     }
 
 

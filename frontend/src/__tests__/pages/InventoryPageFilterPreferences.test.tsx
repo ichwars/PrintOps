@@ -87,6 +87,17 @@ describe('inventory filter preferences', () => {
     },
   );
 
+  it('lists only spools without a price as missing cost, not free ones', async () => {
+    server.use(http.get('/api/v1/inventory/spools', () => HttpResponse.json(
+      spools.map((spool, index) => ({ ...spool, cost_per_kg: index ? null : 0 })),
+    )));
+    window.history.replaceState({}, '', '/inventory?focus=missing-cost');
+    render(<InventoryPageRouter />);
+    await screen.findByRole('table');
+    expect(await screen.findByText('BetaBrand')).toBeInTheDocument();
+    expect(screen.queryByText('AlphaBrand')).not.toBeInTheDocument();
+  });
+
   it('keeps Dutch labels when resetting the actual inventory column configuration', async () => {
     await i18n.changeLanguage('nl');
     const user = userEvent.setup();

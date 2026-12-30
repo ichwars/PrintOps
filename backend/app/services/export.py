@@ -5,6 +5,7 @@ from typing import Any
 
 from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from backend.app.core.auth import OwnershipAccess
 from backend.app.core.row_visibility import RowVisibility
@@ -24,6 +25,7 @@ _RUN_FIELDS = frozenset(
         "printer_name",
         "plate_id",
         "filament_type",
+        "filament_color",
         "filament_used_grams",
         "cost",
         "energy_kwh",
@@ -33,6 +35,8 @@ _RUN_FIELDS = frozenset(
         "duration_seconds",
         "started_at",
         "completed_at",
+        "created_by_username",
+        "queue_label",
     }
 )
 
@@ -52,7 +56,10 @@ class ExportService:
         "printer_name",
         "plate_id",
         "project_name",
+        "queue_label",
+        "created_by_username",
         "filament_type",
+        "filament_color",
         "filament_used_grams",
         "print_time_seconds",
         "layer_height",
@@ -89,6 +96,9 @@ class ExportService:
         "printer_id": "Printer ID",
         "project_name": "Project",
         "filament_type": "Filament Type",
+        "filament_color": "Filament Colour",
+        "created_by_username": "Started By",
+        "queue_label": "Order Number",
         "filament_used_grams": "Filament (g)",
         "print_time_seconds": "Print Time (s)",
         "layer_height": "Layer Height (mm)",
@@ -134,6 +144,7 @@ class ExportService:
         run_date = func.coalesce(PrintLogEntry.started_at, PrintLogEntry.created_at, PrintArchive.created_at)
         query = (
             select(PrintArchive, PrintLogEntry, Project.name)
+            .options(selectinload(PrintArchive.created_by))
             .outerjoin(PrintLogEntry, PrintLogEntry.archive_id == PrintArchive.id)
             .outerjoin(Project, Project.id == run_project)
             .where(
@@ -307,6 +318,9 @@ class ExportService:
                 value = run.id if run is not None else None
             elif run is not None and field in _RUN_FIELDS:
                 value = getattr(run, field)
+            elif field == "created_by_username":
+                # Only a legacy archive: a run without a name stays unnamed, as in the print log.
+                value = archive.created_by.username if archive.created_by is not None else None
             else:
                 value = getattr(archive, field, None)
             row.append(value.isoformat() if isinstance(value, datetime) else value)

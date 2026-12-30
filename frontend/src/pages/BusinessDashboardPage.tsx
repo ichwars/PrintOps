@@ -1906,7 +1906,7 @@ export function BusinessDashboardPage() {
   };
   const supplierAssignedSpoolCount = spools.filter((spool) => supplierAssignmentForSpool(spool).supplier !== null).length;
   const directSupplierAssignedSpoolCount = spools.filter((spool) => supplierAssignmentForSpool(spool).source === 'sku').length;
-  const spoolsWithoutCostCount = spools.filter((spool) => !spool.cost_per_kg).length;
+  const spoolsWithoutCostCount = spools.filter((spool) => spool.cost_per_kg == null).length;
   const activeSmallPartsWithoutCostCount = smallParts.filter((part) => asNumber(part.unit_cost) <= 0).length;
   const spoolsWithLocationCount = spools.filter((spool) => spool.storage_location || spool.location_id).length;
   const smallPartsWithLocationCount = smallParts.filter((part) => part.location_id).length;

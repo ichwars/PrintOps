@@ -74,6 +74,64 @@ async def test_csv_and_excel_export_write_user_text_as_text(async_client, printe
         book.close()
 
 
+@pytest.mark.parametrize("file_format", ["csv", "xlsx"])
+async def test_export_names_colour_starter_and_order_of_each_run(
+    async_client, db_session, printer_factory, archive_factory, file_format
+):
+    from openpyxl import load_workbook
+
+    printer = await printer_factory()
+    uploader = User(username="uploader")
+    db_session.add(uploader)
+    await db_session.commit()
+    archive = await archive_factory(printer.id, with_run=False, filament_color="#00AE42", created_by_id=uploader.id)
+    for day, color, username in ((10, None, None), (11, "#FF0000", "=starter")):
+        run = await write_log_entry(
+            db_session,
+            status="completed",
+            started_at=datetime(2026, 11, day),
+            printer_id=printer.id,
+            archive_id=archive.id,
+            filament_color=color,
+            created_by_username=username,
+        )
+        run.queue_label = "@order" if username else None
+    for created_by_id, day in ((uploader.id, 9), (None, 8)):
+        await archive_factory(
+            printer.id,
+            with_run=False,
+            filament_color="#0000FF",
+            created_by_id=created_by_id,
+            created_at=datetime(2026, 11, day),
+        )
+    await db_session.commit()
+    db_session.expunge_all()
+
+    response = await async_client.get(
+        "/api/v1/archives/export",
+        params={"fields": "filament_color,created_by_username,queue_label", "format": file_format},
+    )
+    assert response.status_code == 200, response.text
+    if file_format == "csv":
+        rows = list(csv.reader(response.text.splitlines()))
+        starter, order = "'=starter", "'@order"
+    else:
+        sheet = load_workbook(BytesIO(response.content)).active
+        rows = [[value or "" for value in row] for row in sheet.values]
+        starter, order = "=starter", "@order"
+        assert sheet["B2"].data_type == sheet["C2"].data_type == "s"
+    assert rows == [
+        ["Filament Colour", "Started By", "Order Number"],
+        ["#FF0000", starter, order],
+        ["", "", ""],
+        ["#0000FF", "uploader", ""],
+        ["#0000FF", "", ""],
+    ]
+
+    default = await async_client.get("/api/v1/archives/export")
+    assert {"Filament Colour", "Started By", "Order Number"} <= set(default.text.splitlines()[0].split(","))
+
+
 async def test_statistics_spreadsheet_writes_text_values_as_data(db_session):
     from openpyxl import load_workbook
 

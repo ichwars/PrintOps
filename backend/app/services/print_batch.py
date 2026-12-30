@@ -337,7 +337,12 @@ async def load_progress(db: AsyncSession, batch: PrintBatch) -> BatchProgress:
         await db.execute(
             select(
                 PrintQueueItem.plate_id,
-                func.sum(func.coalesce(PrintLogEntry.cost, 0.0) + func.coalesce(PrintLogEntry.energy_cost, 0.0)),
+                # NULL only when neither figure is known; 0 is a free run.
+                func.sum(
+                    func.coalesce(
+                        PrintLogEntry.cost + PrintLogEntry.energy_cost, PrintLogEntry.cost, PrintLogEntry.energy_cost
+                    )
+                ),
                 func.sum(PrintLogEntry.filament_used_grams),
             )
             .select_from(PrintLogEntry)
@@ -362,7 +367,7 @@ async def load_progress(db: AsyncSession, batch: PrintBatch) -> BatchProgress:
             cost_rows = [
                 (
                     None,
-                    sum(float(cost_sum or 0) for _plate_id, cost_sum, _gram_sum in cost_rows),
+                    sum(known) if (known := [float(c) for _p, c, _g in cost_rows if c is not None]) else None,
                     sum(float(gram_sum or 0) for _plate_id, _cost_sum, gram_sum in cost_rows),
                 )
             ]
@@ -438,7 +443,7 @@ async def load_progress(db: AsyncSession, batch: PrintBatch) -> BatchProgress:
         plate = by_plate.get(plate_id)
         if plate is None:
             continue
-        plate.actual_cost = float(cost_sum) if cost_sum else None
+        plate.actual_cost = float(cost_sum) if cost_sum is not None else None
         plate.filament_used_grams = float(gram_sum) if gram_sum else None
 
     progress.plates = sorted(by_plate.values(), key=lambda p: (p.sort_order, p.plate_id or 0))
