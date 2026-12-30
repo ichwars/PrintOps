@@ -368,6 +368,7 @@ CHAMBER_HEATER_NEEDS_HEATING_MODE_MODELS = frozenset(["H3C", "N10"])
 PROGRESS_INCLUDES_START_SEQUENCE_MODELS = frozenset(["H3C", "N10"])
 
 AMS3H_MODELS = frozenset(["H3C", "N10"])
+HOTEND_RACK_MODELS = frozenset(["H3C", "N10", "P3C", "N11"])
 
 
 def _model_key(model: str | None) -> str:
@@ -396,6 +397,18 @@ def has_ams3h(model: str | None) -> bool:
 def has_ams3p(model: str | None) -> bool:
     """True for the P3C, which uses the seven-slot AMS 3P."""
     return _model_key(model) in ("P3C", "N11")
+
+
+def is_hotend_rack_model(model: str | None) -> bool:
+    """True for a single-extruder toolchanger with addressable hotends.
+
+    Accepts the short name, its internal code (N10, N11) and the display name
+    ("Bambu Lab H3C") in any case.
+    """
+    if not isinstance(model, str) or not model.strip():
+        return False
+    key = _model_key(normalize_printer_model_id(model.strip().upper()) or model)
+    return key.removeprefix("BAMBULAB") in HOTEND_RACK_MODELS
 
 
 def usage_progress(
