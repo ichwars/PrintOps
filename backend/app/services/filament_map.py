@@ -214,8 +214,12 @@ def loaded_side(
     for spool in loaded_spools:
         if not isinstance(spool, dict) or (_spool_material(spool), _rgb(spool.get("color"))) != wanted:
             continue
+        raw_extruder_id = spool.get("extruder_id")
+        if raw_extruder_id is None:
+            sides.add(None)
+            continue
         try:
-            mqtt_id = int(spool.get("extruder_id"))
+            mqtt_id = int(raw_extruder_id)
         except (TypeError, ValueError):
             sides.add(None)
             continue
