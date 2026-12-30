@@ -36,6 +36,35 @@ def mask_slicer_preset(content: Any) -> Any:
     return content
 
 
+def unmask_slicer_preset(content: Any, stored: Any) -> Any:
+    """Inverse of mask_slicer_preset for a preset read masked, edited and sent back.
+
+    Every value that still equals the masked form of the stored value at the
+    same place becomes the stored value again; everything else is kept exactly
+    as sent. Keys missing in ``content`` stay missing. Neither argument is
+    modified.
+    """
+    if isinstance(content, dict):
+        if not isinstance(stored, dict):
+            return dict(content)
+        masked = mask_slicer_preset(stored)
+        return {
+            key: stored[key] if key in masked and masked[key] == value else unmask_slicer_preset(value, stored.get(key))
+            for key, value in content.items()
+        }
+    if isinstance(content, list):
+        if not isinstance(stored, list):
+            return list(content)
+        masked = mask_slicer_preset(stored)
+        return [
+            stored[index]
+            if index < len(masked) and masked[index] == value
+            else unmask_slicer_preset(value, stored[index] if index < len(stored) else None)
+            for index, value in enumerate(content)
+        ]
+    return stored if mask_slicer_preset(stored) == content else content
+
+
 SETTINGS_SECRETS = {
     "mqtt_password": ("mqtt_broker", "mqtt_port", "mqtt_use_tls"),
     "ha_token": ("ha_url",),
