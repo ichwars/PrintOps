@@ -1135,6 +1135,7 @@ class GitHubRestoreService:
                 "weight_locked": bool(entry.get("weight_locked")),
                 "slicer_filament": entry.get("slicer_filament"),
                 "slicer_filament_name": entry.get("slicer_filament_name"),
+                "threedfp_filament_id": _restored_number(entry.get("threedfp_filament_id"), integer=True),
                 "nozzle_temp_min": entry.get("nozzle_temp_min"),
                 "nozzle_temp_max": entry.get("nozzle_temp_max"),
                 "note": entry.get("note"),

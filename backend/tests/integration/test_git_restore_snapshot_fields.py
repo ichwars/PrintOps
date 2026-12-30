@@ -31,6 +31,34 @@ async def test_git_backup_round_trips_usage_reset_and_last_use(db_session):
     assert (restored.weight_used, restored.weight_used_baseline, restored.last_used) == (500, 300, used_at)
 
 
+async def test_git_backup_round_trips_threedfp_filament_id(db_session):
+    """The 3DFP filament link (#691) survives a Git backup/restore round-trip."""
+    db_session.add(Spool(material="PLA", threedfp_filament_id=12345))
+    await db_session.commit()
+    files = {}
+    await GitHubBackupService()._collect_spools(db_session, files)
+    entry = files["spools/inventory.json"]["spools"][0]
+    assert entry["threedfp_filament_id"] == 12345
+
+    await db_session.execute(delete(Spool))
+    await db_session.commit()
+    await GitHubRestoreService()._restore_spools(
+        db_session, files["spools/inventory.json"], None, False, _CategoryTally(), {}
+    )
+    await db_session.commit()
+    restored = await db_session.scalar(select(Spool))
+    assert restored.threedfp_filament_id == 12345
+
+
+async def test_git_restore_drops_out_of_range_threedfp_filament_id(db_session):
+    """A hand-edited backup with an int32-overflowing id must not crash the restore."""
+    snapshot = {"spools": [{"id": 1, "material": "PLA", "threedfp_filament_id": 2**40}]}
+    await GitHubRestoreService()._restore_spools(db_session, snapshot, None, False, _CategoryTally(), {})
+    await db_session.commit()
+    restored = await db_session.scalar(select(Spool))
+    assert restored.threedfp_filament_id is None
+
+
 @pytest.mark.parametrize("late_fields", [{}, {"weight_used_baseline": -1, "last_used": "invalid"}])
 async def test_older_spool_snapshot_preserves_live_late_fields(db_session, late_fields):
     used_at = datetime(2026, 11, 9, 11, 30)

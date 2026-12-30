@@ -717,6 +717,32 @@ class TestInventoryCsvExtraColumns:
         assert spool.category == "Production"
         assert spool.low_stock_threshold_pct == 20
 
+    async def test_threedfp_filament_id_round_trip(self, async_client: AsyncClient, db_session: AsyncSession):
+        # threedfp_filament_id must survive an export → import cycle (#691).
+        db_session.add(
+            Spool(
+                material="PLA",
+                brand="Polymaker",
+                color_name="White",
+                rgba="ffffffff",
+                threedfp_filament_id=12345,
+            )
+        )
+        await db_session.commit()
+
+        csv_text = (await async_client.get("/api/v1/inventory/spools/export")).text
+        assert "threedfp_filament_id" in csv_text.splitlines()[0]
+        for spool in (await db_session.execute(select(Spool))).scalars().all():
+            await db_session.delete(spool)
+        await db_session.commit()
+
+        response = await async_client.post("/api/v1/inventory/spools/import", files=_csv_upload(csv_text))
+        assert response.status_code == 200, response.text
+        assert response.json()["created"] == 1
+
+        spool = (await db_session.execute(select(Spool))).scalars().one()
+        assert spool.threedfp_filament_id == 12345
+
     async def test_low_stock_threshold_out_of_range_is_error(self, async_client: AsyncClient):
         # SpoolCreate bounds low_stock_threshold_pct to 1..99; the CSV path must
         # reject an out-of-range value rather than persist it.

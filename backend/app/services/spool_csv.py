@@ -67,6 +67,7 @@ CSV_COLUMNS = [
     "core_weight",
     "slicer_filament",
     "slicer_filament_name",
+    "threedfp_filament_id",
     "data_origin",
     "weight_locked",
     "weight_used_baseline",
@@ -111,6 +112,7 @@ _INT_COLUMNS = {
     "nozzle_temp_min",
     "nozzle_temp_max",
     "low_stock_threshold_pct",
+    "threedfp_filament_id",
 }
 _FLOAT_COLUMNS = {"cost_per_kg", "weight_used", "weight_used_baseline", "last_dried_hours"}
 _DATETIME_COLUMNS = ("last_used", "last_weighed_at", "last_dried_at", "encode_time")

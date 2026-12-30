@@ -42,6 +42,19 @@ def test_threedfp_filament_id_must_be_positive(value: int):
         SpoolUpdate(threedfp_filament_id=value)
 
 
+@pytest.mark.parametrize("value", [2147483648, 2**40])
+def test_threedfp_filament_id_must_fit_int32(value: int):
+    with pytest.raises(ValueError):
+        SpoolCreate(material="PLA", threedfp_filament_id=value)
+    with pytest.raises(ValueError):
+        SpoolUpdate(threedfp_filament_id=value)
+
+
+def test_threedfp_filament_id_accepts_int32_max():
+    assert SpoolCreate(material="PLA", threedfp_filament_id=2147483647).threedfp_filament_id == 2147483647
+    assert SpoolUpdate(threedfp_filament_id=2147483647).threedfp_filament_id == 2147483647
+
+
 def test_threedfp_filament_id_patch_distinguishes_unset_from_null():
     assert "threedfp_filament_id" not in SpoolUpdate().model_dump(exclude_unset=True)
     assert SpoolUpdate(threedfp_filament_id=None).model_dump(exclude_unset=True) == {"threedfp_filament_id": None}
