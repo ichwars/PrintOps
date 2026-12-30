@@ -331,8 +331,10 @@ export interface PrintQueueItem {
   target_location: string | null;  // Target location filter for model-based assignment
   required_filament_types: string[] | null;  // Required filament types for model-based assignment
   waiting_reason: string | null;  // Why a pending job hasn't started yet
-  // Name of the source library file when it is in the trash (#747). The
-  // Tasks view offers the trash link and asks for nothing else.
+  // Name of the source file when it is in the trash (#747): the direct
+  // library file, or the first of a cross-model job's trashed variants. The
+  // Tasks view offers the trash link and asks for nothing else. Can be an
+  // empty string when the file has no name, so compare against null.
   trashed_file?: string | null;
   // Models whose printers hold a waiting "any model" job by their failed last
   // print (#3965). The Resume banner reads this instead of the wording.

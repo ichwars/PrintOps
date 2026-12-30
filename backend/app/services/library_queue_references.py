@@ -6,14 +6,14 @@ import logging
 import os
 from pathlib import Path
 
-from sqlalchemy import select, update
+from sqlalchemy import inspect, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.config import settings
 from backend.app.models.archive import PrintArchive
 from backend.app.models.library import LibraryFile, LibraryFolder
 from backend.app.models.print_queue import PrintQueueItem
-from backend.app.services.queue_dispatch_state import fail_dispatch
+from backend.app.services.queue_dispatch_state import fail_dispatch, hold_pending_item
 from backend.app.utils.library_paths import move_library_photos, remove_library_photos_dir
 from backend.app.utils.local_time import utcnow_naive
 from backend.app.utils.safe_path import assert_under, safe_join_under
@@ -209,16 +209,29 @@ async def consume_transient_library_source(
 
 
 def trashed_library_file_name(item: PrintQueueItem) -> str | None:
-    """The name of ``item``'s library file when it is in the trash (#747), else None.
+    """The name of the file that keeps ``item`` from printing because it is trashed (#747).
 
-    Read from the loaded relationship; a trashed row stays in ``library_files``
-    (deletes are soft, #1008). ``None`` also when the relationship is not
-    loaded or the file is not trashed.
+    Read from the loaded relationships; a trashed row stays in ``library_files``
+    (deletes are soft, #1008). A cross-model job (#671) keeps its candidate
+    files in ``variants`` and usually carries no direct ``library_file``, so it
+    counts as trashed once every one of its variants is: one variant still in
+    the library means the job can print and is not held for the trash. The
+    first of several trashed variants is named, as the reason has room for one.
+
+    ``None`` when nothing is trashed, the relationships are not loaded, or a
+    variant file is gone altogether — that is the dispatch path's failure, not
+    a restore the user can do.
     """
     library_file = item.library_file
-    if library_file is None or library_file.deleted_at is None:
+    if library_file is not None:
+        return (library_file.filename or "") if library_file.deleted_at is not None else None
+    if "variants" in inspect(item).unloaded:
         return None
-    return library_file.filename or ""
+    variants = sorted(item.variants or (), key=lambda variant: (variant.position, variant.id))
+    files = [variant.library_file for variant in variants]
+    if not files or any(file is None or file.deleted_at is None for file in files):
+        return None
+    return files[0].filename or ""
 
 
 def trashed_file_hold_reason(filename: str) -> str:
@@ -241,8 +254,9 @@ async def fail_missing_library_source(db: AsyncSession, item: PrintQueueItem) ->
     if row is not None and row.deleted_at is not None:
         reason = trashed_file_hold_reason(row.filename or "")
         if item.waiting_reason != reason:
-            item.waiting_reason = reason
-            await db.commit()
+            # Conditional on the item still being the pending row this dispatch
+            # read, so a concurrent cancel or edit is not overwritten (#747).
+            await hold_pending_item(db, item, waiting_reason=reason)
         logger.info(
             "Queue item %s: library file %s is in the trash — holding until it is restored",
             item.id,

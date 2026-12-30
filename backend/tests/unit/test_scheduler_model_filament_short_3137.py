@@ -302,10 +302,13 @@ class TestHeldJob:
         )
 
         launched.assert_not_called()
-        assert (await _get_item(queue_db, item_id)).printer_id == 1
-        # The printer it is held on is not checked again: a spool loaded there
-        # is started with Start, as before.
-        short_check.assert_not_called()
+        item = await _get_item(queue_db, item_id)
+        assert item.printer_id == 1
+        # Read once, to have something to follow the spool and the printer's
+        # trays with (#747); the hold itself is not released here — a spool
+        # loaded there is started with Start, as before.
+        assert short_check.call_count == 1
+        assert item.filament_short is True
 
     @pytest.mark.asyncio
     async def test_a_job_the_user_put_on_a_printer_is_not_moved(self, queue_db):

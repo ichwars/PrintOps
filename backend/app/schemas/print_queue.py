@@ -188,8 +188,10 @@ class PrintQueueItemResponse(BaseModel):
     batch_position: int | None = None
     batch_predecessor_name: str | None = None
     waiting_reason: str | None = None  # Why a pending job hasn't started yet
-    # Name of the job's library file when it is in the trash (#747). Such a
-    # job waits for the file to be restored and the Tasks view says so.
+    # Name of the file when it is in the trash (#747): the direct library file,
+    # or — for a cross-model job whose every variant is trashed (#671) — the
+    # first of them. Such a job waits for the file to be restored and the Tasks
+    # view says so instead of naming any other wait.
     trashed_file: str | None = None
     # Models whose printers a waiting "any model" job is held from by their
     # failed last print, for the Resume banner (#3965). Empty otherwise.

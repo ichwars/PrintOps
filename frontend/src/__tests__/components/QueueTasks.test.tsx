@@ -87,4 +87,50 @@ describe('QueueTasks trash entries (#747)', () => {
     const group = screen.getByRole('region', { name: 'Any P1S' });
     expect(within(group).getByRole('link', { name: 'Open trash' })).toHaveAttribute('href', '/files/trash');
   });
+
+  it('treats an empty file name as trashed and offers no start', () => {
+    render(
+      <QueueTasks
+        items={[job({
+          trashed_file: '',
+          manual_start: true,
+          filament_short: true,
+          waiting_reason: 'Insufficient filament for the assigned spool',
+          wait_requires_attention: true,
+        })]}
+        printers={[printer(1, 'Alpha')]}
+        plateClearRequired={false}
+        statusByPrinter={new Map()}
+        now={Date.now()}
+        canEdit={() => true}
+        onEdit={() => {}}
+        onStart={() => {}}
+        startPending={false}
+      />,
+    );
+
+    const group = screen.getByRole('region', { name: 'Alpha' });
+    expect(within(group).getByRole('link', { name: 'Open trash' })).toHaveAttribute('href', '/files/trash');
+    expect(within(group).queryByText('Insufficient filament for the assigned spool')).not.toBeInTheDocument();
+    expect(within(group).queryByRole('button', { name: 'Start Print' })).not.toBeInTheDocument();
+  });
+
+  it('offers the start for a staged job that is not trashed', () => {
+    render(
+      <QueueTasks
+        items={[job({ trashed_file: null, manual_start: true })]}
+        printers={[printer(1, 'Alpha')]}
+        plateClearRequired={false}
+        statusByPrinter={new Map()}
+        now={Date.now()}
+        canEdit={() => true}
+        onEdit={() => {}}
+        onStart={() => {}}
+        startPending={false}
+      />,
+    );
+
+    const group = screen.getByRole('region', { name: 'Alpha' });
+    expect(within(group).getByRole('button', { name: 'Start Print' })).toBeInTheDocument();
+  });
 });

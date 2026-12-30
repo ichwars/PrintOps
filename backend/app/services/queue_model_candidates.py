@@ -242,6 +242,9 @@ def _candidates_for(item: PrintQueueItem) -> list[_ModelCandidate]:
     # on with ``deleted_at`` set, which no foreign key can express), and SQLite
     # ships with ``PRAGMA foreign_keys`` off, so the ON DELETE CASCADE never
     # fires there and a hard delete leaves the variant row pointing at nothing.
+    # A trashed file can be restored, so a job whose every variant is trashed is
+    # held with that reason before it gets here (#747); only a file that is gone
+    # altogether leaves this list empty.
     usable = [v for v in item.variants if v.library_file is not None and v.library_file.deleted_at is None]
 
     ordered = sorted(usable, key=lambda v: (v.attempt_count or 0, v.position, v.id))

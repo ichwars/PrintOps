@@ -40,7 +40,8 @@ export function QueueTasks({
     const reasons: string[] = [];
     // A file in the library trash is the one thing the job asks for (#747):
     // it cannot start until the file is restored, so other waits are not named.
-    if (!item.trashed_file) {
+    // Compared against null: the backend names the file, which can be empty.
+    if (item.trashed_file == null) {
       if (item.waiting_reason && item.wait_requires_attention) reasons.push(materialPolicyMessage(item.waiting_reason, t) ?? item.waiting_reason);
       if (item.filament_short) reasons.push(t('queue.filamentShort.rowBadge'));
       else if (item.manual_start) reasons.push(t('queue.cardPreview.manual'));
@@ -96,7 +97,7 @@ export function QueueTasks({
                       <p className="font-medium text-white">
                         {queueItemDisplayName(item, count => t('common.plusNMore', { count }))}
                       </p>
-                      {item.trashed_file ? (
+                      {item.trashed_file != null ? (
                         <p className="text-sm text-bambu-gray">
                           {t('queue.tasks.fileInTrash', { filename: item.trashed_file })}{' '}
                           <Link
@@ -111,7 +112,7 @@ export function QueueTasks({
                     {canEdit(item) && (
                       <div className="flex flex-wrap gap-2 sm:justify-end">
                         <Button variant="ghost" className="min-h-11" onClick={() => onEdit(item)}>{t('common.edit')}</Button>
-                        {item.manual_start && !item.trashed_file && (
+                        {item.manual_start && item.trashed_file == null && (
                           <Button variant="secondary" className="min-h-11" disabled={startPending} onClick={() => onStart(item)}>
                             {t('queue.actions.startPrint')}
                           </Button>

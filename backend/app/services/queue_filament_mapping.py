@@ -14,12 +14,15 @@ from backend.app.core.config import settings
 from backend.app.models.archive import PrintArchive
 from backend.app.models.library import LibraryFile
 from backend.app.models.print_queue import PrintQueueItem
+from backend.app.models.spool import Spool
+from backend.app.models.spool_assignment import SpoolAssignment
+from backend.app.models.spoolman_slot_assignment import SpoolmanSlotAssignment
 from backend.app.models.user import User
 from backend.app.services.filament_deficit import compute_deficit_for_queue_item, describe_filament_deficits
 from backend.app.services.library_queue_references import trashed_file_hold_reason, trashed_library_file_name
 from backend.app.services.notification_service import notification_service
 from backend.app.services.queue_color_substitutions import reported_rgb
-from backend.app.services.queue_dispatch_state import edited_since_loaded, failed_printers_for_model
+from backend.app.services.queue_dispatch_state import edited_since_loaded, failed_printers_for_model, hold_pending_item
 from backend.app.services.queue_item_printer import drop_printer_resolved
 from backend.app.services.queue_spool_selection import PINNED_SPOOL_UNAVAILABLE, queue_spool_ids
 from backend.app.utils.color_utils import forced_colors_match, forced_variants_match
@@ -1075,6 +1078,9 @@ class QueueFilamentMapping:
         self._short_hold_checked_at = {
             item_id: at for item_id, at in self._short_hold_checked_at.items() if item_id in pending_ids
         }
+        # What each staged job's filament hold was read from (#747); a job that
+        # left the queue has no hold left to carry.
+        self._hold_states = {item_id: state for item_id, state in self._hold_states.items() if item_id in pending_ids}
 
     def _candidate_filament_checks(self, db, item, candidate):
         # Candidate checks must not dirty the persistent queue row.
@@ -1094,20 +1100,152 @@ class QueueFilamentMapping:
         return unmatched_on, is_short
 
     async def _hold_trashed_library_file(self, db, item) -> bool:
-        """Hold a job whose library file is in the trash (#747); True when held."""
+        """Hold a job whose file is in the trash (#747); True when held.
+
+        Covers a cross-model job (#671) whose every variant is trashed as well
+        as a job with a direct library file. The write stays conditional on the
+        item still being the pending row this pass read (#747 race guard).
+        """
         if (filename := trashed_library_file_name(item)) is None:
             return False
         reason = trashed_file_hold_reason(filename)
         if item.waiting_reason != reason:
-            item.waiting_reason = reason
-            await db.commit()
+            await hold_pending_item(db, item, waiting_reason=reason)
         return True
+
+    @staticmethod
+    def _same_hold_state(stored: tuple, state: tuple) -> bool:
+        """Whether what a staged hold was read from is what the printer shows now (#747)."""
+        if state[3] is None:
+            # No trays reported (switched off, or not heard from since a
+            # restart): there is nothing to read the hold against, so the trays
+            # stay out of the comparison and the hold is kept.
+            return stored[:3] + stored[4:] == state[:3] + state[4:]
+        return stored == state
+
+    async def _staged_hold_state(self, db, item) -> tuple:
+        """What a staged job's filament hold was read from (#747).
+
+        The job's printer, model and filament overrides, the filaments its
+        printer reports (without their remaining amount, which moves while the
+        printer prints something else) and the spools assigned there with their
+        weights. A Spoolman spool counts by its id only: its weight would take a
+        call to Spoolman on every pass. The trays are None while the printer
+        reports none — switched off, or not connected yet.
+        """
+        trays: tuple | None = None
+        internal: tuple = ()
+        spoolman: tuple = ()
+        printer_id = item.printer_id
+        if printer_id is not None:
+            status = self._filament_printer_status(printer_id)
+            loaded = self._build_loaded_filaments(status) if status is not None else []
+            if loaded:
+                trays = tuple(
+                    sorted(
+                        (f["global_tray_id"], f["type"], f["color"], f.get("tray_info_idx"), f.get("extruder_id"))
+                        for f in loaded
+                    )
+                )
+            internal = tuple(
+                sorted(
+                    tuple(row)
+                    for row in await db.execute(
+                        select(
+                            SpoolAssignment.ams_id,
+                            SpoolAssignment.tray_id,
+                            Spool.id,
+                            Spool.label_weight,
+                            Spool.weight_used,
+                        )
+                        .join(Spool, Spool.id == SpoolAssignment.spool_id)
+                        .where(SpoolAssignment.printer_id == printer_id)
+                    )
+                )
+            )
+            spoolman = tuple(
+                sorted(
+                    tuple(row)
+                    for row in await db.execute(
+                        select(
+                            SpoolmanSlotAssignment.ams_id,
+                            SpoolmanSlotAssignment.tray_id,
+                            SpoolmanSlotAssignment.spoolman_spool_id,
+                        ).where(SpoolmanSlotAssignment.printer_id == printer_id)
+                    )
+                )
+            )
+        return (printer_id, item.target_model, item.filament_overrides, trays, internal, spoolman)
+
+    async def _reread_staged_filament_hold(self, db, item) -> None:
+        """Read a staged job's filament hold again once what it was read from changed (#747).
+
+        A staged job never reaches the gates that wrote its hold again, so the
+        reason and the short flag would otherwise stay as they were when it was
+        staged: a spool loaded since, the printer it was moved to, a tray
+        swapped or the job's own colours would not be seen, and a hold the job
+        no longer has would keep the row in the Tasks view.
+
+        The hold is carried while the printer's trays, the spools assigned there
+        and the job itself are unchanged, and read again as soon as one of them
+        moves. A printer that reports no trays is no change to read against, so
+        a switched-off printer keeps the entry.
+        """
+        if item.printer_id is None or item.skip_filament_check:
+            return
+        unmatched_hold = is_unmatched_hold_reason(item.waiting_reason)
+        if not (unmatched_hold or item.filament_short):
+            self._hold_states.pop(item.id, None)
+            return
+        try:
+            state = await self._staged_hold_state(db, item)
+        except Exception as e:
+            # Nothing to compare against: carry the hold rather than drop it.
+            logger.debug("Queue item %s: staged hold state not read: %s", item.id, e)
+            return
+        stored = self._hold_states.get(item.id)
+        if stored is not None and self._same_hold_state(stored, state):
+            return
+        self._hold_states[item.id] = state
+        try:
+            await self._read_staged_filament_hold(db, item, unmatched_hold=unmatched_hold)
+        except Exception as e:
+            logger.warning("Queue item %s: staged filament hold not read again: %s", item.id, e)
+            return
+        if not (item.filament_short or is_unmatched_hold_reason(item.waiting_reason)):
+            # Nothing holds it back any more: nothing to carry against a later hold.
+            self._hold_states.pop(item.id, None)
+
+    async def _read_staged_filament_hold(self, db, item, *, unmatched_hold: bool) -> None:
+        """Read the staged job's filament hold from the live printer and write what still holds it."""
+        reason = None
+        if unmatched_hold:
+            mapping = None
+            if item.ams_mapping:
+                try:
+                    parsed = json.loads(item.ams_mapping)
+                except (json.JSONDecodeError, TypeError):
+                    parsed = None
+                mapping = parsed if isinstance(parsed, list) else None
+            unmatched = await self._unmatched_requirements(db, item, item.printer_id, mapping)
+            if unmatched:
+                reason = _UNMATCHED_HOLD_PREFIX + ", ".join(_describe_filament(r, "nozzle_id") for r in unmatched)
+        short = await self._filament_short_on(db, item, item.printer_id)
+        values: dict = {}
+        if unmatched_hold and reason != item.waiting_reason:
+            values["waiting_reason"] = reason
+        if short != bool(item.filament_short):
+            values["filament_short"] = short
+        if values and not await hold_pending_item(db, item, **values):
+            self._hold_states.pop(item.id, None)
 
     async def _waiting_for_manual_start(self, db, item, unavailable, require_plate_clear) -> bool:
         if not item.manual_start:
             return False
         if item.filament_short and await self._release_short_model_hold(db, item, unavailable, require_plate_clear):
             return False
+        # The job is staged, so nothing else reads its filament hold again (#747).
+        await self._reread_staged_filament_hold(db, item)
         if item.waiting_reason and not is_unmatched_hold_reason(item.waiting_reason):
             item.waiting_reason = None
             await db.commit()

@@ -68,6 +68,7 @@ from backend.app.services.archive_plate_estimates import queue_source_estimate
 from backend.app.services.batch_sequence import WAITING_PREFIX, next_batch_position
 from backend.app.services.filament_deficit import compute_deficit_for_queue_item
 from backend.app.services.filament_requirements import overrides_for_plate
+from backend.app.services.library_queue_references import trashed_library_file_name
 from backend.app.services.preheat_display import preheat_for_queue_item
 from backend.app.services.print_batch import (
     delete_or_retain_queue_item,
@@ -319,6 +320,9 @@ def _enrich_response(item: PrintQueueItem, shortest_first: bool | None = None) -
         # if a caller forgets to eagerly load variants.
         "variants": _variant_summaries(item),
         "gate_failed_models": _gate_failed_models(item),
+        # Whichever file keeps the job from printing because it is trashed:
+        # the direct library file or, for a cross-model job, its variants (#747).
+        "trashed_file": trashed_library_file_name(item),
     }
     response = PrintQueueItemResponse(**item_dict)
     if item.archive:
@@ -350,7 +354,6 @@ def _enrich_response(item: PrintQueueItem, shortest_first: bool | None = None) -
                     if plate_bed:
                         response.bed_type = plate_bed
     if item.library_file:
-        response.trashed_file = item.library_file.filename if item.library_file.deleted_at else None
         response.library_file_name = (
             item.library_file.file_metadata.get("print_name") if item.library_file.file_metadata else None
         )
