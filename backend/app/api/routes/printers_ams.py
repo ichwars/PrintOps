@@ -31,6 +31,7 @@ from backend.app.services.orca_filament_lookup import (
 )
 from backend.app.services.rack_ams_unload import ams3p_hotends, bulk_unload_ready, rack_loaded_slots, unload_rack_ams
 from backend.app.services.slicer_filament_resolver import normalize_slot_preset, reusable_slot_filament_id
+from backend.app.services.slot_preset_retry import calibration_command
 from backend.app.utils.filament_finish import finish_generic_id
 from backend.app.utils.filament_ids import filament_id_to_setting_id, setting_id_to_filament_id
 from backend.app.utils.filament_types import (
@@ -225,30 +226,26 @@ async def configure_ams_slot(
         filament_id_for_kprofile = ""
     effective_tray_info_idx = slot_id
     # Honor explicit configuration even when firmware retains stale RFID tags.
-    success = client.ams_set_filament_setting(
-        ams_id=ams_id,
-        tray_id=tray_id,
-        tray_info_idx=effective_tray_info_idx,
-        tray_type=tray_type,
-        tray_sub_brands=tray_sub_brands,
-        tray_color=tray_color,
-        nozzle_temp_min=nozzle_temp_min,
-        nozzle_temp_max=nozzle_temp_max,
-        setting_id=effective_setting_id,
-    )
+    command = {
+        "ams_id": ams_id,
+        "tray_id": tray_id,
+        "tray_info_idx": effective_tray_info_idx,
+        "tray_type": tray_type,
+        "tray_sub_brands": tray_sub_brands,
+        "tray_color": tray_color,
+        "nozzle_temp_min": nozzle_temp_min,
+        "nozzle_temp_max": nozzle_temp_max,
+        "setting_id": effective_setting_id,
+    }
+    success = client.ams_set_filament_setting(**command)
 
     if not success:
         raise HTTPException(status_code=500, detail="Failed to send filament configuration command")
 
     # Method 1: Select existing calibration profile by cali_idx
     # BambuStudio omits setting_id here to avoid mislinking profiles on X1C/P1S.
-    client.extrusion_cali_sel(
-        ams_id=ams_id,
-        tray_id=tray_id,
-        cali_idx=cali_idx,
-        filament_id=filament_id_for_kprofile,
-        nozzle_diameter=nozzle_diameter,
-    )
+    calibration = calibration_command(ams_id, tray_id, cali_idx, filament_id_for_kprofile, nozzle_diameter)
+    client.extrusion_cali_sel(**calibration)
     from backend.app.services import kprofile_drift
 
     kprofile_drift.note_slot_configured(printer_id, ams_id, tray_id, cali_idx)
@@ -413,6 +410,9 @@ async def configure_ams_slot(
         tray_color,
         cali_idx,
         request_update=False,
+        printer_id=printer_id,
+        command=command,
+        calibration=calibration,
     )
     # Request fresh status push from printer so frontend gets updated data via WebSocket
     logger.info("[configure_ams_slot] Requesting status update from printer")

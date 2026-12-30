@@ -101,6 +101,7 @@ from backend.app.services import (
     fallback_archive_recovery as fallback_recovery,
     notification_pauses,
     pause_eta,
+    slot_preset_retry,
     slot_unlink_grace,
 )
 from backend.app.services.ams_assignment_lock import get_ams_assignment_lock
@@ -158,8 +159,8 @@ from backend.app.services.printer_manager import (
     parse_plate_id,
     printer_manager,
     printer_state_to_dict,
-    printer_tray_layout,
     resolve_plate_id,
+    slot_feeds_print,
 )
 from backend.app.services.printer_status_fingerprint import machine_status_key
 from backend.app.services.queue_upload_refusal import end_upload_hold_on_reconnect
@@ -1470,21 +1471,6 @@ def _is_bambu_uuid(tray_uuid: str) -> bool:
     return bool(tray_uuid) and tray_uuid not in ("", "0" * len(tray_uuid))
 
 
-def _slot_feeds_print(printer_id: int, ams_id: int, tray_id: int) -> bool:
-    """Check the reported feed slot and either extruder's slot during a print."""
-    status = printer_manager.get_status(printer_id)
-    if status is None:
-        return False
-    global_id = printer_tray_layout(printer_id, printer_manager).tray_from_slot_key(ams_id, tray_id)
-    if getattr(status, "tray_now", None) == global_id:
-        return True
-    slots = getattr(status, "extruder_slots", None) or {}
-    if any(slot.has_filament and slot.holds(ams_id, tray_id) for slot in slots.values()):
-        return True
-    # PrintOps retains normalized per-extruder tray IDs from the H2D snow reports.
-    return global_id in (getattr(status, "h2d_extruder_snow", None) or {}).values()
-
-
 async def _unlink_stale_assignments(printer_id: int, ams_data: list, _print_active: bool) -> None:
     logger = logging.getLogger(__name__)
 
@@ -1600,7 +1586,7 @@ async def _unlink_stale_assignments(printer_id: int, ams_data: list, _print_acti
                         and loaded
                         and assignment.spool
                         and _print_active
-                        and _slot_feeds_print(printer_id, assignment.ams_id, assignment.tray_id)
+                        and slot_feeds_print(printer_id, assignment.ams_id, assignment.tray_id, printer_manager)
                     ):
                         continue
                     if not fp_type.strip() and loaded and assignment.spool:
@@ -1762,6 +1748,7 @@ async def on_assignment_verified(printer_id: int, ams_id: int, tray_id: int, ver
             "kprofile_applied": detail.get("kprofile_applied"),
         }
     )
+    await slot_preset_retry.handle_read_back(printer_id, ams_id, tray_id, verified, detail)
 
 
 async def on_ams_change(printer_id: int, ams_data: list):

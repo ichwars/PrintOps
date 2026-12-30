@@ -894,6 +894,7 @@ class GitHubBackupService:
                 "weight_locked": s.weight_locked,
                 "slicer_filament": s.slicer_filament,
                 "slicer_filament_name": s.slicer_filament_name,
+                "threedfp_filament_id": s.threedfp_filament_id,
                 "nozzle_temp_min": s.nozzle_temp_min,
                 "nozzle_temp_max": s.nozzle_temp_max,
                 "note": s.note,

@@ -38,7 +38,7 @@ def test_matching_telemetry_confirms_the_logical_slot_once(client, ams_id, tray_
     client.check_assignment_push({"ams": {}})
     client.check_assignment_push({"ams": {}})
     client.on_assignment_verified.assert_called_once_with(
-        ams_id, tray_id, True, {"tray_info_idx": "GFA01", "kprofile_applied": True}
+        ams_id, tray_id, True, {"tray_info_idx": "GFA01", "kprofile_applied": True, "token": None}
     )
 
 
@@ -69,7 +69,7 @@ def test_a_missing_kprofile_is_reported_separately(client):
         0,
         0,
         True,
-        {"tray_info_idx": "GFA01", "kprofile_applied": False},
+        {"tray_info_idx": "GFA01", "kprofile_applied": False, "token": None},
     )
 
 

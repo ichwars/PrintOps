@@ -507,7 +507,7 @@ class BambuMQTTClient(AssignmentVerificationMixin, BambuVersionMixin):
         if rc == 0:
             # Paho calls this before replaying the previous connection's outbox.
             self._drop_previous_connection_commands(client)
-            self.clear_assignment_verifications()
+            self._reset_slot_bookkeeping()
             self._backup_cfg_seen = self._backup_home_flag_trusted = False
             self.state.kprofiles = []
             self.state.kprofile_diameters.clear()

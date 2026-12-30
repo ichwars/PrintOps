@@ -2,7 +2,7 @@
 
 import json
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import ANY, MagicMock
 
 import pytest
 from sqlalchemy import select
@@ -139,7 +139,8 @@ async def test_x1c_offline_preset_is_replayed_after_identical_status_and_require
 
     _status_report(client, broker, preset="GFA00", color="FF0000FF")
     await _flush_callbacks(events)
-    verified.assert_called_once_with(0, 2, True, {"tray_info_idx": "GFA00", "kprofile_applied": True})
+    # The replay sends through the assign helper, so its read-back names that send.
+    verified.assert_called_once_with(0, 2, True, {"tray_info_idx": "GFA00", "kprofile_applied": True, "token": ANY})
     assert len(_preset_commands(broker)) == 1
     saved = await db_session.get(SpoolAssignment, receipt["id"])
     assert saved is not None and saved.spool_id == spool.id

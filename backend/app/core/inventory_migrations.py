@@ -51,6 +51,14 @@ async def migrate_inventory_fields(
     )
 
 
+async def migrate_spool_catalog_links(
+    conn: AsyncConnection, safe_execute: Callable[[AsyncConnection, str], Awaitable[None]]
+) -> None:
+    """Add spool catalog and 3D Filament Profiles links."""
+    await safe_execute(conn, "ALTER TABLE spool ADD COLUMN core_weight_catalog_id INTEGER")
+    await safe_execute(conn, "ALTER TABLE spool ADD COLUMN threedfp_filament_id INTEGER")
+
+
 async def migrate_spool_scale_tracking(
     conn: AsyncConnection, safe_execute: Callable[[AsyncConnection, str], Awaitable[None]]
 ) -> None:

@@ -101,6 +101,7 @@ export interface InventorySpool {
   weight_used_baseline?: number;
   slicer_filament: string | null;
   slicer_filament_name: string | null;
+  threedfp_filament_id?: number | null;
   nozzle_temp_min: number | null;
   nozzle_temp_max: number | null;
   note: string | null;

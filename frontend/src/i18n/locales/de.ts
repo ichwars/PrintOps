@@ -7983,6 +7983,7 @@ useEmbedded: 'Datei-eigene Einstellungen verwenden',
     categoryPlaceholder: 'z. B. Produktion, Prototyp, Kunde A',
     categoryNone: 'Ohne Kategorie',
     storageLocationNone: 'Kein Lagerort',
+    threedfpFilamentId: '3D Filament Profiles Filament-ID',
     lowStockThresholdOverride: 'Niedrigbestandsschwelle (diese Spule)',
     lowStockThresholdOverrideHelp: 'Leer lassen, um den globalen Schwellenwert ({{global}}%) zu verwenden.',
     // RFID button rename (was "Tag löschen")
