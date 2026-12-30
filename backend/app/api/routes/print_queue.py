@@ -1527,7 +1527,10 @@ async def start_queue_item(
     payload so the caller can show a confirm dialog and retry with
     ``skip_filament_check=true``. The same goes for a filament the printer has
     no tray for at all (#2799): ``409`` with ``code=unmatched_filament`` and
-    the missing filaments.
+    the missing filaments. A printer that reports no trays — switched off, or
+    not heard from since a restart — is not asked: the job is released as it
+    is and its mapping is checked at dispatch, once the trays are known
+    (#4022).
     """
     user, can_modify_all = auth_result
 
@@ -1561,15 +1564,16 @@ async def start_queue_item(
     if item.status != "pending":
         raise HTTPException(400, f"Can only start pending items, current status: '{item.status}'")
 
-    await require_manual_start_materials(db, item, user.id if user else None, _queue_json_list(item.filament_overrides))
     # Its printer reports no trays (switched off, or not heard from since a
     # restart): nothing the questions below could ask about is known, and a
     # "Print Anyway" would keep a stored mapping nobody checked (#4022). The
     # job is released as it is; dispatch checks its mapping once the printer
     # reports its trays, and holds it again, asking then, if anything is short.
-    from backend.app.services.print_scheduler import scheduler
+    from backend.app.services.print_scheduler import scheduler as _scheduler
 
-    unjudged = scheduler.start_mapping_unjudged(item)
+    unjudged = _scheduler.start_mapping_unjudged(item)
+
+    await require_manual_start_materials(db, item, user.id if user else None, _queue_json_list(item.filament_overrides))
     if not skip_filament_check and not unjudged:
         deficit = await compute_deficit_for_queue_item(db, item)
         if deficit:
@@ -1589,7 +1593,9 @@ async def start_queue_item(
     # Persist the user's "Print Anyway" decision so the scheduler does not
     # immediately re-flag this item on the next tick (#1698-followup). The
     # pre-fix behaviour bounced between "user said anyway" and
-    # "scheduler re-blocked on same deficit" forever.
+    # "scheduler re-blocked on same deficit" forever. An unjudged mapping has
+    # no decision to persist: dispatch asks once the printer reports its
+    # trays (#4022).
     if skip_filament_check and not unjudged:
         item.skip_filament_check = True
     # VP-uploaded queue items arrive over FTP unattributed, so without this

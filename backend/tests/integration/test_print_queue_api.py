@@ -560,8 +560,7 @@ class TestQueueStartEndpoint:
         from unittest.mock import MagicMock, patch
 
         with patch(
-            "backend.app.services.print_scheduler.scheduler.start_mapping_unjudged",
-            MagicMock(return_value=False),
+            "backend.app.services.print_scheduler.scheduler.start_mapping_unjudged", MagicMock(return_value=False)
         ):
             yield
 

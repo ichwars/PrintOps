@@ -15,6 +15,7 @@ from backend.app.models.archive import PrintArchive
 from backend.app.models.library import LibraryFile
 from backend.app.models.print_queue import PrintQueueItem
 from backend.app.models.user import User
+from backend.app.services.filament_deficit import compute_deficit_for_queue_item, describe_filament_deficits
 from backend.app.services.notification_service import notification_service
 from backend.app.services.queue_color_substitutions import reported_rgb
 from backend.app.services.queue_dispatch_state import edited_since_loaded, failed_printers_for_model
@@ -415,6 +416,22 @@ class QueueFilamentMapping:
                 return None
         missing = _unresolved_required(required, mapping)
         return [_describe_filament(req, "nozzle_id") for req in missing] or None
+
+    def start_mapping_unjudged(self, item: PrintQueueItem) -> bool:
+        """Whether Start cannot see the trays a pinned item would print from (#4022).
+
+        True for an item on a printer, not yet released with "Print Anyway",
+        whose printer reports no status or no trays: switched off, or not heard
+        from since a restart. The filament questions then have nothing to judge,
+        and a "Print Anyway" given now would keep a stored mapping nobody could
+        check, which dispatch trusts unchecked. Start releases such an item
+        without asking; dispatch checks its mapping once the trays are known
+        and holds it again, asking then, if anything is short or missing.
+        """
+        if item.skip_filament_check or not item.printer_id:
+            return False
+        status = self._filament_printer_status(item.printer_id)
+        return status is None or not self._build_loaded_filaments(status)
 
     async def _stored_mapping_conflict(
         self,
@@ -1017,6 +1034,34 @@ class QueueFilamentMapping:
             logger.warning("Filament deficit check failed for item %s on printer %s: %s", item.id, printer_id, e)
             return require_known
         return bool(deficit)
+
+    async def _short_on_taken_printer(self, db: AsyncSession, item: PrintQueueItem) -> str | None:
+        """What a pinned job waits for on its printer while that printer is taken (#3964, #4020).
+
+        The requirements without a tray come first, then the short spools, as
+        on an idle printer: named alone, the short spool made the row offer
+        "Print Anyway" and left the filament to load out (#4020). Asked before
+        the job's mapping is settled, so it uses the mapping the job would get
+        there and writes nothing to the item — settling it here could fail or
+        rewrite a job that is not about to start. None for "Print Anyway",
+        when nothing is short or it cannot be told.
+        """
+        if item.printer_id is None or item.skip_filament_check:
+            return None
+        try:
+            mapping = await self._compute_ams_mapping_for_printer(db, item.printer_id, item)
+            if not mapping:
+                return None
+            deficit = await compute_deficit_for_queue_item(db, item, printer_id=item.printer_id, ams_mapping=mapping)
+            if not deficit:
+                return None
+            unmatched = await self._unmatched_requirements(db, item, item.printer_id, mapping)
+        except Exception as e:
+            logger.debug("Queue item %s: short spools on taken printer %s not read: %s", item.id, item.printer_id, e)
+            return None
+        wanted = [_describe_filament(r, "nozzle_id") for r in unmatched]
+        wanted += [describe_filament_deficits(deficit)]
+        return ", ".join(text for text in wanted if text) or None
 
     def _reset_filament_pass(self, items) -> None:
         self._filament_req_memo.clear()
