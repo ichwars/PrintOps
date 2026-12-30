@@ -211,7 +211,7 @@ class NativeHttpSmoke(unittest.TestCase):
             "inherits": "Generic PLA @BBL H2S",
             "from": "system",
             # Deliberately different fixture limits so the active variant is observable.
-            "filament_max_volumetric_speed": ["2", "20"],
+            "filament_max_volumetric_speed": ["2", "20", "2"],  # H2S resolves three slots in 2.5.3
         }
         high_flow = {
             **printer,
@@ -231,7 +231,7 @@ class NativeHttpSmoke(unittest.TestCase):
             self.assertEqual(settings["printer_model"], "Bambu Lab H2S")
             self.assertEqual(settings["nozzle_diameter"], ["0.4"])
             self.assertEqual(settings["nozzle_volume_type"], [flow])
-            self.assertEqual(settings["filament_max_volumetric_speed"], ["2", "20"])
+            self.assertEqual(settings["filament_max_volumetric_speed"], ["2", "20", "2"])
             self.assertIsNotNone(re.search(r"(?m)^G1 X[^\r\n]* E[.0-9]", gcode), "No extrusion move")
             limit = re.search(r"(?m)^; filament_max_volumetric_speed = (\d+)$", gcode)
             self.assertIsNotNone(limit, "G-code is missing the effective flow limit")
