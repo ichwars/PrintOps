@@ -2745,7 +2745,6 @@ class TestGeometryPreview:
                 "process_preset_id": slice_test_setup["process_id"],
                 "filament_preset_id": slice_test_setup["filament_id"],
                 "plate": 1,
-                "object_rotations": [{"instance_index": 0, "z": 45}],
             },
         )
 
