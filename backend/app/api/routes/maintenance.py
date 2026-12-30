@@ -425,6 +425,10 @@ async def update_maintenance_type(
         raise HTTPException(status_code=404, detail="Maintenance type not found")
 
     update_data = data.model_dump(exclude_unset=True)
+    if maint_type.is_system and any(
+        key in update_data and update_data[key] != getattr(maint_type, key) for key in ("name", "description")
+    ):
+        raise HTTPException(status_code=400, detail="Cannot change name or description of system maintenance types")
     if update_data.get("interval_type") == "prints" and maint_type.interval_type != "prints":
         inherited_count = confirmed_prints_count(PrinterMaintenance.printer_id).correlate(PrinterMaintenance)
         await db.execute(

@@ -1,7 +1,42 @@
 """Integration tests for Maintenance API endpoints."""
 
+from datetime import datetime, timedelta
+
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import select
+
+from backend.app.models.maintenance import PrinterMaintenance
+from backend.app.models.print_log import RUN_OPEN
+from backend.app.services.maintenance_print_counter import get_confirmed_prints
+from backend.app.services.print_log import write_log_entry
+
+START = datetime(2026, 11, 12, 12)
+
+
+async def system_type(client, *, name=None, interval_type=None):
+    response = await client.get("/api/v1/maintenance/types")
+    assert response.status_code == 200
+    return next(
+        t
+        for t in response.json()
+        if t["is_system"]
+        and (name is None or t["name"] == name)
+        and (interval_type is None or t["interval_type"] == interval_type)
+    )
+
+
+async def overview_item(client, printer_id, item_id):
+    response = await client.get(f"/api/v1/maintenance/printers/{printer_id}")
+    assert response.status_code == 200
+    return next(item for item in response.json()["maintenance_items"] if item["id"] == item_id)
+
+
+async def finish_run(db, archive, *, when):
+    fields = {"archive_id": archive.id, "printer_id": archive.printer_id, "started_at": when}
+    opened = await write_log_entry(db, status=RUN_OPEN, **fields)
+    await write_log_entry(db, run_id=opened.id, status="completed", completed_at=when + timedelta(minutes=5), **fields)
+    await db.commit()
 
 
 class TestMaintenanceTypesAPI:
@@ -107,6 +142,134 @@ class TestMaintenanceTypesAPI:
         # Delete it
         response = await async_client.delete(f"/api/v1/maintenance/types/{type_id}")
         assert response.status_code == 200
+
+
+class TestSystemMaintenanceTypeProtection:
+    """Built-in types keep their identity, custom types stay editable (#730)."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_system_type_name_and_description_are_read_only(self, async_client: AsyncClient):
+        """Renaming or redescribing a built-in type is rejected and changes nothing."""
+        maint_type = await system_type(async_client)
+        url = f"/api/v1/maintenance/types/{maint_type['id']}"
+
+        renamed = await async_client.patch(url, json={"name": maint_type["name"] + " renamed"})
+        assert renamed.status_code == 400, renamed.text
+
+        redescribed = await async_client.patch(url, json={"description": "changed description"})
+        assert redescribed.status_code == 400, redescribed.text
+
+        after = await async_client.get("/api/v1/maintenance/types")
+        assert after.status_code == 200
+        stored = next(t for t in after.json() if t["id"] == maint_type["id"])
+        assert (stored["name"], stored["description"]) == (maint_type["name"], maint_type["description"])
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_rejected_rename_keeps_item_and_history(self, async_client, printer_factory, db_session):
+        """A rejected rename must not let ensure_default_types drop type, item and history."""
+        printer = await printer_factory(name="Rename Guard Printer")
+        item = next(
+            item
+            for item in (await async_client.get(f"/api/v1/maintenance/printers/{printer.id}")).json()[
+                "maintenance_items"
+            ]
+            if item["maintenance_type_is_system"]
+        )
+
+        performed = await async_client.post(f"/api/v1/maintenance/items/{item['id']}/perform", json={"notes": "done"})
+        assert performed.status_code == 200, performed.text
+        item_before = await overview_item(async_client, printer.id, item["id"])
+        history_before = (await async_client.get(f"/api/v1/maintenance/items/{item['id']}/history")).json()
+        assert len(history_before) == 1
+
+        renamed = await async_client.patch(
+            f"/api/v1/maintenance/types/{item['maintenance_type_id']}",
+            json={"name": item["maintenance_type_name"] + " renamed"},
+        )
+        assert renamed.status_code == 400, renamed.text
+
+        # GET /maintenance/types runs ensure_default_types, which used to delete
+        # a renamed system type and recreate it under a new id.
+        types = await async_client.get("/api/v1/maintenance/types")
+        assert types.status_code == 200
+        assert item["maintenance_type_id"] in [t["id"] for t in types.json()]
+
+        item_after = await overview_item(async_client, printer.id, item["id"])
+        assert item_after["last_performed_at"] == item_before["last_performed_at"]
+        history_after = (await async_client.get(f"/api/v1/maintenance/items/{item['id']}/history")).json()
+        assert [h["id"] for h in history_after] == [h["id"] for h in history_before]
+        assert history_after[0]["task_name_at_reset"] == item["maintenance_type_name"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_combined_rename_and_prints_switch_is_rejected(
+        self, async_client, printer_factory, archive_factory, db_session
+    ):
+        """The rejected request keeps the hours interval and does not seed last_performed_prints."""
+        printer = await printer_factory(name="Prints Guard Printer")
+        archive = await archive_factory(printer.id, with_run=False)
+        await finish_run(db_session, archive, when=START)
+        await finish_run(db_session, archive, when=START + timedelta(hours=1))
+        assert await get_confirmed_prints(db_session, printer.id) == 2
+
+        maint_type = await system_type(async_client, name="Check Belt Tension", interval_type="hours")
+        item = next(
+            item
+            for item in (await async_client.get(f"/api/v1/maintenance/printers/{printer.id}")).json()[
+                "maintenance_items"
+            ]
+            if item["maintenance_type_id"] == maint_type["id"]
+        )
+        row = await db_session.scalar(select(PrinterMaintenance).where(PrinterMaintenance.id == item["id"]))
+        assert row.last_performed_prints == 0
+
+        response = await async_client.patch(
+            f"/api/v1/maintenance/types/{maint_type['id']}",
+            json={"name": "Renamed Built-In", "interval_type": "prints"},
+        )
+        assert response.status_code == 400, response.text
+
+        types = await async_client.get("/api/v1/maintenance/types")
+        assert next(t for t in types.json() if t["id"] == maint_type["id"])["interval_type"] == "hours"
+        await db_session.refresh(row)
+        assert row.last_performed_prints == 0
+        assert (await overview_item(async_client, printer.id, item["id"]))["interval_type"] == "hours"
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_interval_change_with_unchanged_name_is_allowed(self, async_client: AsyncClient):
+        """Sending the unchanged name along with an interval change is accepted."""
+        maint_type = await system_type(async_client)
+        response = await async_client.patch(
+            f"/api/v1/maintenance/types/{maint_type['id']}",
+            json={
+                "name": maint_type["name"],
+                "description": maint_type["description"],
+                "default_interval_hours": 77.0,
+            },
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["default_interval_hours"] == 77.0
+        assert response.json()["name"] == maint_type["name"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_custom_type_can_be_renamed(self, async_client: AsyncClient):
+        """Custom types keep their editable name."""
+        created = await async_client.post(
+            "/api/v1/maintenance/types", json={"name": "Rename Me", "default_interval_hours": 10.0}
+        )
+        assert created.status_code == 200
+        type_id = created.json()["id"]
+
+        renamed = await async_client.patch(f"/api/v1/maintenance/types/{type_id}", json={"name": "Renamed Custom"})
+        assert renamed.status_code == 200, renamed.text
+        assert renamed.json()["name"] == "Renamed Custom"
+
+        listed = await async_client.get("/api/v1/maintenance/types")
+        assert "Renamed Custom" in [t["name"] for t in listed.json()]
 
 
 class TestPrinterMaintenanceAPI:
