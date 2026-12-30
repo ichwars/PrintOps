@@ -76,17 +76,17 @@ async def test_directory_walk_stops_after_videos_on_the_same_connection(monkeypa
     assert clients[0].paths == ["/timelapse", "/timelapse/video"]
 
 
-async def test_directory_walk_disconnects_after_listing_errors(monkeypatch):
-    error = OSError("unread")
+@pytest.mark.parametrize("error", [OSError("unread"), ftplib.Error("broken")])
+async def test_directory_walk_disconnects_after_transport_error(monkeypatch, error):
     clients = listing_client_factory(monkeypatch, dict.fromkeys(baseline.DIRECTORIES, error))
 
-    with pytest.raises(OSError, match="unread"):
+    with pytest.raises(type(error), match=str(error)):
         await baseline.list_videos(PRINTER)
 
     assert len(clients) == 1
     assert clients[0].connects == 1
     assert clients[0].disconnects == 1
-    assert clients[0].paths == list(baseline.DIRECTORIES)
+    assert clients[0].paths == ["/timelapse"]
 
 
 def recovery_context():
@@ -109,14 +109,16 @@ def recovery_context():
 
 
 async def test_one_empty_folder_cannot_vouch_for_unread_folders(monkeypatch):
+    error = bambu_ftp.FileListingError("wrapped")
+    error.__cause__ = OSError("unread")
     responses = {path: [] for path in baseline.DIRECTORIES}
-    responses["/timelapse/video"] = OSError("unread")
+    responses["/timelapse/video"] = error
     clients = listing_client_factory(monkeypatch, responses)
 
-    with pytest.raises(OSError, match="unread"):
+    with pytest.raises(bambu_ftp.FileListingError, match="wrapped"):
         await baseline.list_videos(PRINTER)
 
-    assert clients[0].paths == list(baseline.DIRECTORIES)
+    assert clients[0].paths == ["/timelapse", "/timelapse/video"]
 
 
 @pytest.mark.parametrize("message,missing", [("550 No such directory", True), ("550 Permission denied", False)])
@@ -138,13 +140,25 @@ async def test_missing_directory_is_distinct_from_permission_failure(monkeypatch
 async def test_later_directory_with_videos_can_answer_after_an_ordinary_failure(monkeypatch):
     videos = [{"name": "old.avi"}]
     responses = {path: [] for path in baseline.DIRECTORIES}
-    responses["/timelapse"] = OSError("path unavailable")
+    responses["/timelapse"] = bambu_ftp.FileListingError("path unavailable")
     responses["/timelapse/video"] = videos
     clients = listing_client_factory(monkeypatch, responses)
 
     assert await baseline.list_videos(PRINTER) == (videos, "/timelapse/video")
 
     assert clients[0].paths == ["/timelapse", "/timelapse/video"]
+
+
+async def test_first_ordinary_listing_failure_is_surfaced(monkeypatch):
+    responses = {path: [] for path in baseline.DIRECTORIES}
+    responses["/timelapse"] = bambu_ftp.FileListingError("first failure")
+    responses["/timelapse/video"] = bambu_ftp.FileListingError("second failure")
+    clients = listing_client_factory(monkeypatch, responses)
+
+    with pytest.raises(bambu_ftp.FileListingError, match="first failure"):
+        await baseline.list_videos(PRINTER)
+
+    assert clients[0].paths == list(baseline.DIRECTORIES)
 
 
 async def test_stall_stops_the_directory_walk_after_one_attempt(monkeypatch):

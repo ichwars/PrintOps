@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
 # Import the FTP reply type only. The caller supplies the printer transport.
-from ftplib import error_perm  # nosec B402
+from ftplib import Error as FTPError, error_perm  # nosec B402
 
 from backend.app.services.ftp_background import clear_stall, record_stall
 
@@ -26,14 +26,29 @@ class FileListResult:
         return listing_missing(self.error)
 
 
-def listing_missing(error):
-    """A missing directory differs from an unread one, including wrapped errors."""
+def _error_chain(error):
     seen = set()
     while error is not None and id(error) not in seen:
         seen.add(id(error))
-        if isinstance(error, error_perm) and str(error).startswith("550"):
-            return not any(word in str(error).lower() for word in ("denied", "permission", "access"))
+        yield error
         error = error.__cause__
+
+
+def listing_missing(error):
+    """A missing directory differs from an unread one, including wrapped errors."""
+    for cause in _error_chain(error):
+        if isinstance(cause, error_perm) and str(cause).startswith("550"):
+            return not any(word in str(cause).lower() for word in ("denied", "permission", "access"))
+    return False
+
+
+def _transport_failure(error):
+    """Return whether an error or its cause makes the FTP session unsafe to reuse."""
+    for cause in _error_chain(error):
+        if isinstance(cause, error_perm):
+            return False
+        if isinstance(cause, (OSError, FTPError)):
+            return True
     return False
 
 
@@ -100,10 +115,19 @@ async def list_files_result_many(
     before_path=None,
     stop_after=None,
 ):
-    """List directories sequentially over one connection, returning ``(path, result)`` pairs."""
+    """List directories sequentially over one connection, returning ``(path, result)`` pairs.
+
+    ``timeout`` is a per-directory budget; the aggregate deadline is
+    ``timeout * len(paths)``, matching the former independent listings. FTP
+    permission replies, including 550 missing-directory and permission
+    responses, are directory results and do not end the walk. An OSError,
+    TimeoutError, or other FTP error, including a wrapped cause, ends it
+    because the session may be wedged.
+    """
     paths = tuple(paths)
     if not paths:
         return []
+    timeout *= len(paths)
     loop = asyncio.get_running_loop()
     connected = threading.Event()
     results = []
@@ -141,10 +165,14 @@ async def list_files_result_many(
                     if isinstance(cause, TimeoutError):
                         record_stall(ip_address, "directory listing timed out")
                     result = FileListResult([], False, error=error)
+                    transport_failed = _transport_failure(error)
                 else:
                     clear_stall(ip_address)
                     result = FileListResult([dict(row) for row in files], True)
+                    transport_failed = False
                 add_result(path, result)
+                if transport_failed:
+                    break
                 if stop_after is not None and stop_after(path, result):
                     break
             return snapshot()

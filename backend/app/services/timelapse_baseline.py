@@ -32,6 +32,12 @@ def _video_files(files):
 
 
 async def list_videos(printer):
+    """Return the first videos found, or raise the first non-missing listing error.
+
+    A readable empty directory cannot vouch for an unread one. Transport
+    failures end the shared-session walk; ordinary directory failures do not
+    hide a video found in a later directory.
+    """
     from backend.app.services.bambu_ftp import FileListingError, ftps_background_blocked, list_files_result_many_async
     from backend.app.services.ftp_listing import listing_missing
 
@@ -51,7 +57,7 @@ async def list_videos(printer):
         before_path=before_path,
         stop_after=lambda _path, result: bool(_video_files(result.files)),
     )
-    last_error = None
+    first_error = None
     walk_completed = len(results) == len(DIRECTORIES)
     for index, (path, result) in enumerate(results):
         if result.available:
@@ -62,13 +68,13 @@ async def list_videos(printer):
             error = result.error
             if error is None:
                 error = FileListingError(f"FTP connection failed for {printer.ip_address}")
-            if not listing_missing(error):
-                last_error = error
+            if not listing_missing(error) and first_error is None:
+                first_error = error
         if not walk_completed and index + 1 < len(DIRECTORIES) and ftps_background_blocked(printer.ip_address):
             raise FileListingError(pause_message)
     # An empty successful directory cannot vouch for a different unread one.
-    if last_error is not None:
-        raise last_error
+    if first_error is not None:
+        raise first_error
     return [], None
 
 
