@@ -18,6 +18,7 @@ from backend.app.models.spool import Spool
 from backend.app.models.spool_assignment import SpoolAssignment
 from backend.app.models.spoolman_slot_assignment import SpoolmanSlotAssignment
 from backend.app.models.user import User
+from backend.app.services.bambu_mqtt import PrinterState
 from backend.app.services.filament_deficit import compute_deficit_for_queue_item, describe_filament_deficits
 from backend.app.services.library_queue_references import trashed_file_hold_reason, trashed_library_file_name
 from backend.app.services.notification_service import notification_service
@@ -218,6 +219,16 @@ def filament_constraints(candidate) -> tuple[list[str] | None, list[dict] | None
 
 class QueueFilamentMapping:
     """Mapping checks shared by dispatch and the explicit start preflight."""
+
+    # Provided by PrintScheduler, the only class that mixes this in. Declared
+    # here so the staged-hold re-read (#747) can use them without reaching
+    # across the mixin boundary.
+    @staticmethod
+    def _filament_printer_status(printer_id: int) -> PrinterState | None: ...
+
+    def _build_loaded_filaments(self, status) -> list[dict]: ...
+
+    async def _filament_short_on(self, db, item, printer_id, *, require_known=False) -> bool: ...
 
     async def _ensure_ams_mapping(self, db: AsyncSession, printer_id: int, item: PrintQueueItem) -> str | None:
         """Ensure the queue item carries a usable AMS mapping before dispatch.
