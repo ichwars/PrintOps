@@ -314,3 +314,27 @@ async def test_a_forced_colour_nowhere_loaded_still_names_the_colour(two_x1cs):
 
     assert printer_id is None
     assert reason == "No matching material/color. Waiting on PLA (Red)"
+
+
+@pytest.mark.asyncio
+async def test_a_forced_colour_nowhere_loaded_with_a_card_less_printer_still_names_the_colour(two_x1cs):
+    """A card-less printer without the colour does not suppress the colour request (#736)."""
+    scheduler = PrintScheduler()
+    overrides = [{"slot_id": 1, "type": "PLA", "color": "#FF0000", "force_color_match": True}]
+
+    with (
+        patch("backend.app.services.print_scheduler.printer_manager.is_connected", MagicMock(return_value=True)),
+        patch(
+            "backend.app.services.print_scheduler.printer_manager.get_status",
+            MagicMock(side_effect=_statuses({1})),
+        ),
+        patch.object(scheduler, "_is_printer_idle", MagicMock(return_value=True)),
+        patch.object(scheduler, "_get_missing_force_color_slots", MagicMock(return_value=["PLA (Red)"])),
+    ):
+        async with two_x1cs.session_maker() as db:
+            printer_id, reason = await scheduler._find_idle_printer_for_model(
+                db, "X1C", set(), filament_overrides=overrides
+            )
+
+    assert printer_id is None
+    assert reason == "No matching material/color. Waiting on PLA (Red)"
