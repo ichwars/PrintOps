@@ -119,6 +119,8 @@ All notable changes to PrintOps will be documented in this file.
 
 ### Security and operations
 
+- minimatch is pinned to 11.0.25, which closes the superlinear compile-time CPU denial of service in its `mergeRows` path (Dependabot alert 155). The pin is an override used by the build tooling; brace-expansion moves to 5.1.6 and @isaacs/nonrecursive-glob-match to 1.1.13 because minimatch 11.0.25 declares them; neither brings a new dependency and `npm ci` checks the lockfile. [#830](https://github.com/ichwars/PrintOps/issues/830)
+
 - Initial setup requires a one-time code retrieved from the server. Re-enabling sign-in requires a newly generated code. User and group administration requires a signed-in administrator. Complete initial setup before a full restore. [#570](https://github.com/ichwars/PrintOps/pull/570)
 - SSO providers require HTTPS for the authorization flow. Password and SSO sign-ins use the same server-side multifactor authentication policy. [#573](https://github.com/ichwars/PrintOps/pull/573) · [#589](https://github.com/ichwars/PrintOps/pull/589)
 - Stored backup credentials are bound to the configured destination. Changing providers or endpoints requires explicitly supplying credentials for the new destination. [#590](https://github.com/ichwars/PrintOps/pull/590)
