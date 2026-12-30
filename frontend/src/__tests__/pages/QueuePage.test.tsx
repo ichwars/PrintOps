@@ -1068,6 +1068,42 @@ describe('QueuePage', () => {
       await waitFor(() => expect(secondCallSkippedCheck).toBe(true));
       expect(attempts).toBe(2);
     });
+
+    it('names the printer of an any-model job with the short spool', async () => {
+      server.use(
+        http.get('/api/v1/queue/', () =>
+          HttpResponse.json([{ ...shortItem, printer_id: null, target_model: 'X1C' }]),
+        ),
+        http.post('/api/v1/queue/:id/start', () =>
+          HttpResponse.json(
+            {
+              detail: {
+                code: 'insufficient_filament',
+                deficit: [
+                  {
+                    slot_id: 1,
+                    ams_id: 0,
+                    tray_id: 0,
+                    filament_type: 'PLA',
+                    required_grams: 270,
+                    remaining_grams: 200,
+                    printer_name: 'X1C-1',
+                  },
+                ],
+              },
+            },
+            { status: 409 },
+          ),
+        ),
+      );
+
+      render(<QueuePage />);
+
+      await userEvent.click(await screen.findByTitle(/Start Print|do not have permission to start prints/i));
+
+      await screen.findByRole('button', { name: /Print Anyway/i });
+      expect(screen.getByText(/X1C-1: Slot 1: needs 270 g, 200 g remaining/i)).toBeInTheDocument();
+    });
   });
 
   // #2667: mobile can't drag-reorder the queue, so pending rows get up/down
@@ -1243,6 +1279,43 @@ describe('QueuePage: jobs held by failed prints on every printer of their model'
 
       await waitFor(() => expect(secondCallSkippedCheck).toBe(true));
       expect(attempts).toBe(2);
+    });
+
+    // "Print Anyway" skips both checks, so one question names both (#3966).
+    it('names the short spools in the same question', async () => {
+      server.use(
+        http.get('/api/v1/queue/', () => HttpResponse.json([heldItem])),
+        http.post('/api/v1/queue/:id/start', () =>
+          HttpResponse.json(
+            {
+              detail: {
+                code: 'unmatched_filament',
+                missing: ['PETG #2850E0'],
+                deficit: [
+                  {
+                    slot_id: 1,
+                    ams_id: 0,
+                    tray_id: 0,
+                    filament_type: 'PLA',
+                    required_grams: 270,
+                    remaining_grams: 200,
+                  },
+                ],
+              },
+            },
+            { status: 409 },
+          ),
+        ),
+      );
+
+      render(<QueuePage />);
+
+      await userEvent.click(await screen.findByTitle(/Start Print|do not have permission to start prints/i));
+
+      await screen.findByText('Filament not loaded');
+      expect(
+        screen.getByText(/no tray with this filament[\s\S]*PETG #2850E0[\s\S]*Slot 1: needs 270 g, 200 g remaining/),
+      ).toBeInTheDocument();
     });
   });
 

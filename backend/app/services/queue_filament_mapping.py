@@ -33,6 +33,8 @@ from backend.app.utils.tray_ids import TrayLayout
 logger = logging.getLogger(__name__)
 _UNMATCHED_HOLD_PREFIX = "Needs "
 _EXTERNAL_TRAY_ID_MIN = 254
+# The queue row's wording for a printer that is only short (#3964).
+_SHORT_FILAMENT_NEED = "more filament"
 _SHORT_HOLD_RECHECK_SECONDS = 120
 
 
@@ -378,20 +380,21 @@ class QueueFilamentMapping:
                 filled = True
         return merged if filled else None
 
-    async def missing_filament_for_start(self, db: AsyncSession, item: PrintQueueItem) -> list[str] | None:
-        """What a staged item would be held for if it were started now (#2799).
+    async def mapping_for_start(self, db: AsyncSession, item: PrintQueueItem) -> list | None:
+        """The mapping a pinned item would print with if it were started now (#2799, #3966).
 
-        The Start button asks this before releasing an item, so that a job whose
-        filament is still not loaded offers "Print Anyway" instead of being
-        released, held again by the scheduler and leaving no way past the hold.
-        It reaches the same answer the dispatch path would: a stored mapping
-        that fits is kept and only its gaps are matched again, and one that
-        does not fit (or is missing) is replaced by a fresh match.
+        The one dispatch reaches without "Print Anyway": a stored mapping that
+        fits the printer's trays is kept and only its gaps are matched again,
+        and one that does not fit (or is missing) is replaced by a fresh match.
+        Start asks its filament questions about this mapping and stores it, so
+        "Print Anyway", which keeps a stored mapping unchecked, prints with the
+        mapping the question named and not one the spools have since moved
+        away from.
 
-        Returns the missing filaments, described the way the queue row
-        describes them, or None when nothing is missing or there is not enough
-        evidence to say: no printer yet (a model-based item picks one at
-        dispatch), no status, no trays reported, or no readable 3MF.
+        None when there is nothing to judge: "Print Anyway" already given (a
+        mapping the user chose on purpose stays theirs), no printer yet (a
+        model-based item picks one at dispatch), no status or no trays
+        reported. Changes nothing.
         """
         if item.skip_filament_check or not item.printer_id:
             return None
@@ -419,6 +422,26 @@ class QueueFilamentMapping:
                 mapping = None
         if mapping is None:
             mapping = await self._compute_ams_mapping_for_printer(db, item.printer_id, item) or []
+        return mapping
+
+    async def missing_filament_for_start(self, db: AsyncSession, item: PrintQueueItem) -> list[str] | None:
+        """What a staged item would be held for if it were started now (#2799).
+
+        The Start button asks this before releasing an item, so that a job whose
+        filament is still not loaded offers "Print Anyway" instead of being
+        released, held again by the scheduler and leaving no way past the hold.
+        It reaches the same answer the dispatch path would: a stored mapping
+        that fits is kept and only its gaps are matched again, and one that
+        does not fit (or is missing) is replaced by a fresh match.
+
+        Returns the missing filaments, described the way the queue row
+        describes them, or None when nothing is missing or there is not enough
+        evidence to say: no printer yet (a model-based item picks one at
+        dispatch), no status, no trays reported, or no readable 3MF.
+        """
+        mapping = await self.mapping_for_start(db, item)
+        if mapping is None:
+            return None
 
         required = await self._get_filament_requirements(db, item)
         if required:
@@ -431,6 +454,95 @@ class QueueFilamentMapping:
                 return None
         missing = _unresolved_required(required, mapping)
         return [_describe_filament(req, "nozzle_id") for req in missing] or None
+
+    async def model_job_filament_deficit(self, db: AsyncSession, item: PrintQueueItem) -> list[dict]:
+        """The short spools of an "any model" job waiting for filament, per printer (#3659).
+
+        With Loaded filament first on (#3587) such a job is not staged, so Start
+        never reached the deficit check, and the check itself needs a printer.
+        This asks it on every printer of the model the job's creator may use
+        and that has its filament types loaded, with the mapping the job would
+        get there, the way the matcher does (``_filament_short_on``). Each entry
+        is a ``FilamentDeficit`` dict plus ``printer_name``.
+
+        Empty unless the job's reason says a printer is short: a job that
+        lacks a filament altogether, or one waiting only for a busy printer,
+        is not something "Print Anyway" should release. A job with versions
+        for other models (#671) is asked per version, on its model's printers
+        (#3966): each version's file has to be folded onto the row to be read
+        (``_resolve_variant``), which happens on a copy in a session of its
+        own that is never committed. Changes nothing.
+        """
+        from sqlalchemy.orm import selectinload
+
+        from backend.app.core.database import async_session
+        from backend.app.models.print_queue import PrintQueueVariant
+        from backend.app.services.queue_model_candidates import _candidates_for
+
+        if (
+            item.skip_filament_check
+            or item.printer_id is not None
+            or not (item.target_model or item.variants)
+            or f"(needs {_SHORT_FILAMENT_NEED})" not in (item.waiting_reason or "")
+        ):
+            return []
+        scope = await creator_printer_ids(db, item.created_by_id)
+        # Called from a request, as missing_filament_for_start.
+        self._filament_req_memo.clear()
+        if not item.variants:
+            candidates = _candidates_for(item)
+            if not candidates:
+                return []
+            return await self._model_deficit_rows(db, item, candidates[0], scope)
+
+        async with async_session() as scratch:
+            copy = (
+                await scratch.execute(
+                    select(PrintQueueItem)
+                    .options(
+                        selectinload(PrintQueueItem.archive),
+                        selectinload(PrintQueueItem.library_file),
+                        selectinload(PrintQueueItem.variants).selectinload(PrintQueueVariant.library_file),
+                    )
+                    .where(PrintQueueItem.id == item.id)
+                )
+            ).scalar_one_or_none()
+            if copy is None:
+                return []
+            result: list[dict] = []
+            for candidate in _candidates_for(copy):
+                self._resolve_variant(copy, candidate)
+                result.extend(await self._model_deficit_rows(scratch, copy, candidate, scope))
+            # Never committed: the copy's folded file goes with the session.
+            await scratch.rollback()
+            return result
+
+    async def _model_deficit_rows(
+        self, db: AsyncSession, item: PrintQueueItem, candidate, scope: set[int] | None
+    ) -> list[dict]:
+        """``model_job_filament_deficit`` for one candidate, whose file is on ``item``."""
+        from backend.app.services.queue_model_candidates import scoped_model_printer_query
+        from backend.app.utils.printer_models import normalize_printer_model
+
+        if not candidate.target_model:
+            return []
+        required_types, _overrides = filament_constraints(candidate)
+        model = normalize_printer_model(candidate.target_model) or candidate.target_model
+        printers = (await db.execute(scoped_model_printer_query(model, item.target_location, scope))).scalars().all()
+        result: list[dict] = []
+        for printer in printers:
+            if required_types and self._get_missing_filament_types(printer.id, required_types):
+                continue
+            try:
+                mapping = await self._compute_ams_mapping_for_printer(db, printer.id, item)
+                if not mapping:
+                    continue
+                deficit = await compute_deficit_for_queue_item(db, item, printer_id=printer.id, ams_mapping=mapping)
+            except Exception as e:
+                logger.warning("Filament deficit check failed for item %s on printer %s: %s", item.id, printer.id, e)
+                continue
+            result.extend({**d.to_dict(), "printer_name": printer.name} for d in deficit)
+        return result
 
     def start_mapping_unjudged(self, item: PrintQueueItem) -> bool:
         """Whether Start cannot see the trays a pinned item would print from (#4022).

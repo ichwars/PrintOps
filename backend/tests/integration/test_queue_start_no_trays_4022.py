@@ -23,6 +23,7 @@ from backend.app.services.print_scheduler import scheduler
 pytestmark = [pytest.mark.asyncio, pytest.mark.integration]
 
 ROUTE = "backend.app.api.routes.print_queue"
+VALID = "backend.app.api.queue_validation"
 SCHED = "backend.app.services.print_scheduler"
 SHORT_ON_A1 = [
     FilamentDeficit(slot_id=1, ams_id=0, tray_id=0, filament_type="PLA", required_grams=505.0, remaining_grams=196.0)
@@ -70,7 +71,7 @@ class TestStartWithoutTrays:
         _printer, item = staged
         deficit = AsyncMock(return_value=SHORT_ON_A1)
 
-        with _no_trays(), patch(f"{ROUTE}.compute_deficit_for_queue_item", deficit):
+        with _no_trays(), patch(f"{VALID}.compute_deficit_for_queue_item", deficit):
             query = "?skip_filament_check=true" if skip else ""
             response = await async_client.post(f"/api/v1/queue/{item.id}/start{query}")
 
@@ -83,7 +84,7 @@ class TestStartWithoutTrays:
     async def test_dispatch_then_checks_the_mapping_against_the_trays(self, async_client, db_session, staged):
         """The issue's scenario: A1 now holds PETG, the job's PLA is in A2."""
         printer, item = staged
-        with _no_trays(), patch(f"{ROUTE}.compute_deficit_for_queue_item", AsyncMock(return_value=SHORT_ON_A1)):
+        with _no_trays(), patch(f"{VALID}.compute_deficit_for_queue_item", AsyncMock(return_value=SHORT_ON_A1)):
             response = await async_client.post(f"/api/v1/queue/{item.id}/start?skip_filament_check=true")
         assert response.status_code == 200, response.text
         await db_session.refresh(item)
@@ -103,7 +104,7 @@ class TestStartWithTrays:
     async def test_the_question_is_asked_as_before(self, async_client, db_session, staged):
         _printer, item = staged
         p1, p2 = _trays()
-        with p1, p2, patch(f"{ROUTE}.compute_deficit_for_queue_item", AsyncMock(return_value=SHORT_ON_A1)):
+        with p1, p2, patch(f"{VALID}.compute_deficit_for_queue_item", AsyncMock(return_value=SHORT_ON_A1)):
             response = await async_client.post(f"/api/v1/queue/{item.id}/start")
 
         assert response.status_code == 409
