@@ -188,6 +188,19 @@ class ArchiveResponse(BaseModel):
         description="Select a run with ?run_id= or use the archive run history.",
         json_schema_extra={"deprecated": True},
     )
+    # Machine share of the displayed run (#633): print time × the hourly rate
+    # snapshotted on the run. None when the run has no measured duration or the
+    # printer has no rate — shown as empty, never as 0.
+    machine_cost: float | None = None
+    machine_hourly_rate: float | None = Field(
+        None,
+        description="Rate snapshotted on the run; later printer changes do not rewrite it.",
+    )
+    machine_duration_seconds: int | None = None
+    total_machine_cost: float | None = Field(
+        None,
+        description="Machine share summed over all print runs visible to the caller.",
+    )
 
     created_at: datetime | None
 

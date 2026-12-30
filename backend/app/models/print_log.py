@@ -83,6 +83,14 @@ class PrintLogEntry(Base):
     energy_start_plug_id: Mapped[int | None] = mapped_column(Integer)
     energy_kwh: Mapped[float | None] = mapped_column(Float)
     energy_cost: Mapped[float | None] = mapped_column(Float)
+    # Machine share of this run (#633). The printer's hourly rate is copied
+    # here at completion — the run keeps the rate that was valid then, so a
+    # later change to the acquisition value never rewrites it. Duration is the
+    # measured print time the share was billed on; both stay NULL when no
+    # measured duration exists (unknown is not zero).
+    machine_hourly_rate: Mapped[float | None] = mapped_column(Float)
+    machine_duration_seconds: Mapped[int | None] = mapped_column(Integer)
+    machine_cost: Mapped[float | None] = mapped_column(Float)
     failure_reason: Mapped[str | None] = mapped_column(String(100))
     thumbnail_path: Mapped[str | None] = mapped_column(String(500))
     timelapse_path: Mapped[str | None] = mapped_column(String(500))

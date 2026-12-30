@@ -22,6 +22,10 @@ async def lock_print_run(db: AsyncSession, run_id: int) -> bool:
 
 
 SNAPSHOT_FIELDS = frozenset({"project_id", "quantity", "confirm_requested", "queue_label"})
+# A run keeps the rate it was billed at (#633). Once a machine value is set,
+# later writes for the same run do not rewrite it — even if the printer's
+# acquisition value changed in between.
+MACHINE_SNAPSHOT_FIELDS = frozenset({"machine_hourly_rate", "machine_duration_seconds", "machine_cost"})
 KEEP_IF_UNREPORTED = frozenset(
     {
         "queue_item_id",
@@ -34,6 +38,9 @@ KEEP_IF_UNREPORTED = frozenset(
         "energy_start_plug_id",
         "energy_kwh",
         "energy_cost",
+        "machine_hourly_rate",
+        "machine_duration_seconds",
+        "machine_cost",
         "thumbnail_path",
         "created_by_id",
         "created_by_username",
@@ -99,12 +106,17 @@ async def merge_run_entry(db, fields, *, run_id=None):
         for name, value in fields.items():
             if name in SNAPSHOT_FIELDS or (value is None and name in KEEP_IF_UNREPORTED):
                 continue
+            if name in MACHINE_SNAPSHOT_FIELDS and getattr(entry, name) is not None:
+                continue
             setattr(entry, name, value)
     elif entry.duration_unmeasured and not fields["duration_unmeasured"]:
         # A real completion can refine a previously inferred end with the
         # same outcome, without erasing edits or already settled usage.
         for name in ("completed_at", "duration_seconds", "duration_unmeasured", "ended_offline"):
             setattr(entry, name, fields[name])
+        for name in ("machine_hourly_rate", "machine_duration_seconds", "machine_cost"):
+            if fields.get(name) is not None and getattr(entry, name) is None:
+                setattr(entry, name, fields[name])
     return entry
 
 

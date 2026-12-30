@@ -158,9 +158,13 @@ class PlateProgress:
     failed: int = 0
     cancelled: int = 0
     skipped: int = 0
-    # Actual material + energy cost of this plate's finished runs. None when no
-    # run has produced a cost yet — reported as "unknown", never as zero.
+    # Actual material + energy + machine cost of this plate's finished runs.
+    # None when no run has produced a cost yet — reported as "unknown", never
+    # as zero.
     actual_cost: float | None = None
+    # Machine share alone, so material/energy and machine stay separable
+    # (#633). None when no run of this plate has a measured machine share.
+    machine_cost: float | None = None
     filament_used_grams: float | None = None
     print_time_seconds: int = 0
     has_source: bool = False
@@ -275,6 +279,11 @@ class BatchProgress:
         return sum(costs) if costs else None
 
     @property
+    def machine_cost(self) -> float | None:
+        costs = [p.machine_cost for p in self.plates if p.machine_cost is not None]
+        return sum(costs) if costs else None
+
+    @property
     def estimated_remaining_cost(self) -> float | None:
         estimates = [p.estimated_remaining_cost for p in self.plates if p.estimated_remaining_cost is not None]
         return sum(estimates) if estimates else None
@@ -333,16 +342,24 @@ async def load_progress(db: AsyncSession, batch: PrintBatch) -> BatchProgress:
     # PrintLogEntry is the authoritative per-run record (#1378) and is already
     # scoped to the printed plate (#2614), so a multi-plate order gets each
     # plate's own cost rather than the whole file's.
+    material_energy = func.coalesce(
+        PrintLogEntry.cost + PrintLogEntry.energy_cost, PrintLogEntry.cost, PrintLogEntry.energy_cost
+    )
     cost_rows = (
         await db.execute(
             select(
                 PrintQueueItem.plate_id,
-                # NULL only when neither figure is known; 0 is a free run.
+                # NULL only when no figure is known; 0 is a free run. The
+                # machine share (#633) is part of the total and kept separate
+                # in the next column.
                 func.sum(
                     func.coalesce(
-                        PrintLogEntry.cost + PrintLogEntry.energy_cost, PrintLogEntry.cost, PrintLogEntry.energy_cost
+                        material_energy + PrintLogEntry.machine_cost,
+                        material_energy,
+                        PrintLogEntry.machine_cost,
                     )
                 ),
+                func.sum(PrintLogEntry.machine_cost),
                 func.sum(PrintLogEntry.filament_used_grams),
             )
             .select_from(PrintLogEntry)
@@ -364,14 +381,17 @@ async def load_progress(db: AsyncSession, batch: PrintBatch) -> BatchProgress:
             by_status[status] = (old_count + count, old_time + int(time_sum or 0))
         item_rows = [(None, status, count, time_sum) for status, (count, time_sum) in by_status.items()]
         if cost_rows:
+            totals = [float(cost) for _plate_id, cost, _machine, _grams in cost_rows if cost is not None]
+            machines = [float(machine) for _plate_id, _cost, machine, _grams in cost_rows if machine is not None]
             cost_rows = [
                 (
                     None,
-                    sum(known) if (known := [float(c) for _p, c, _g in cost_rows if c is not None]) else None,
-                    sum(float(gram_sum or 0) for _plate_id, _cost_sum, gram_sum in cost_rows),
+                    sum(totals) if totals else None,
+                    sum(machines) if machines else None,
+                    sum(float(gram_sum or 0) for _plate_id, _cost_sum, _machine_sum, gram_sum in cost_rows),
                 )
             ]
-    costs = {row[0]: (row[1], row[2]) for row in cost_rows}
+    costs = {row[0]: (row[1], row[2], row[3]) for row in cost_rows}
 
     progress = BatchProgress(has_targets=bool(plate_rows))
     by_plate: dict[int | None, PlateProgress] = {}
@@ -439,11 +459,12 @@ async def load_progress(db: AsyncSession, batch: PrintBatch) -> BatchProgress:
             # the completion callback has written its independent log entry.
             plate.unconfirmed += 1
 
-    for plate_id, (cost_sum, gram_sum) in costs.items():
+    for plate_id, (cost_sum, machine_sum, gram_sum) in costs.items():
         plate = by_plate.get(plate_id)
         if plate is None:
             continue
         plate.actual_cost = float(cost_sum) if cost_sum is not None else None
+        plate.machine_cost = float(machine_sum) if machine_sum is not None else None
         plate.filament_used_grams = float(gram_sum) if gram_sum else None
 
     progress.plates = sorted(by_plate.values(), key=lambda p: (p.sort_order, p.plate_id or 0))
