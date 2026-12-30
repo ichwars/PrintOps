@@ -195,6 +195,7 @@ export function AdditionalSection({
   availableLocations = [],
   onCreateLocation,
   globalLowStockThreshold,
+  spoolmanMode = false,
   drying,
 }: AdditionalSectionProps) {
   const { t, i18n } = useTranslation();
@@ -325,6 +326,26 @@ export function AdditionalSection({
           </div>
         </div>
       </div>
+
+      {!spoolmanMode && (
+        <NumberField
+          id="spool-threedfp-filament-id"
+          label={t('inventory.threedfpFilamentId')}
+          value={formData.threedfp_filament_id ?? ''}
+          min={1}
+          step={1}
+          onValueChange={(raw) => {
+            if (raw === '') {
+              updateField('threedfp_filament_id', null);
+              return;
+            }
+            const value = Number(raw);
+            if (Number.isSafeInteger(value) && value > 0) {
+              updateField('threedfp_filament_id', value);
+            }
+          }}
+        />
+      )}
 
       {/* Category (#729) */}
       <div>

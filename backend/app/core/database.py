@@ -7,6 +7,7 @@ from sqlalchemy.exc import OperationalError, ProgrammingError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
 
+from backend.app.core import inventory_migrations
 from backend.app.core.active_print_migrations import migrate_active_print_spoolman
 from backend.app.core.app_message_migration import migrate_notification_options
 from backend.app.core.archive_metadata_migration import repair_archive_metadata
@@ -24,7 +25,6 @@ from backend.app.core.h3c_queue_migration import (
     H3C_QUEUE_TRAY_MIGRATION_KEY as H3C_QUEUE_TRAY_MIGRATION_KEY,
     _migrate_h3c_queue_tray_ids as _migrate_h3c_queue_tray_ids,
 )
-from backend.app.core.inventory_migrations import migrate_inventory_fields, migrate_spool_scale_tracking
 from backend.app.core.library_migrations import reclassify_sliced_3mf_library_files, repair_compound_3mf_library_types
 from backend.app.core.number_sequence_migrations import migrate_number_sequence_monthly_reset_policy
 from backend.app.core.postgres_migration_ddl import (
@@ -780,7 +780,7 @@ async def run_migrations(conn):
     await migrate_number_sequence_monthly_reset_policy(conn, _safe_execute)
     await _migrate_document_payments(conn)
     await migrate_notification_options(conn, _safe_execute)
-    await migrate_inventory_fields(conn, _safe_execute)
+    await inventory_migrations.migrate_inventory_fields(conn, _safe_execute)
 
     await _safe_execute(conn, "ALTER TABLE spool_usage_history ADD COLUMN spoolman_spool_id INTEGER")
     await conn.exec_driver_sql(
@@ -1720,8 +1720,8 @@ async def run_migrations(conn):
     await _safe_execute(conn, "ALTER TABLE spool ADD COLUMN data_origin VARCHAR(20)")
     await _safe_execute(conn, "ALTER TABLE spool ADD COLUMN tag_type VARCHAR(20)")
 
-    # Migration: Add core_weight_catalog_id to track which catalog entry was used for empty spool weight
-    await _safe_execute(conn, "ALTER TABLE spool ADD COLUMN core_weight_catalog_id INTEGER")
+    # Migration: Add spool catalog and 3D Filament Profiles links
+    await inventory_migrations.migrate_spool_catalog_links(conn, _safe_execute)
 
     # Migration: Create spool_usage_history table for filament consumption tracking
     await _safe_execute(
@@ -1771,7 +1771,7 @@ async def run_migrations(conn):
     # Migration: Add weight_locked flag to spool table (skip AMS auto-sync for manually-entered weights)
     await _safe_execute(conn, "ALTER TABLE spool ADD COLUMN weight_locked BOOLEAN DEFAULT 0")
 
-    await migrate_spool_scale_tracking(conn, _safe_execute)
+    await inventory_migrations.migrate_spool_scale_tracking(conn, _safe_execute)
 
     # Migration: Add cost tracking fields to spool table
     await _safe_execute(conn, "ALTER TABLE spool ADD COLUMN cost_per_kg REAL")

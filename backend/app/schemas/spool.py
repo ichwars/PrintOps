@@ -110,6 +110,7 @@ class SpoolBase(BaseModel):
     weight_used_baseline: float = 0
     slicer_filament: str | None = None
     slicer_filament_name: str | None = None
+    threedfp_filament_id: int | None = Field(default=None, gt=0, le=2147483647)
     nozzle_temp_min: int | None = None
     nozzle_temp_max: int | None = None
     note: str | None = None
@@ -174,6 +175,7 @@ class SpoolUpdate(IgnoresNullForRequiredColumns):
     weight_used: float | None = Field(default=None, ge=0)
     slicer_filament: str | None = None
     slicer_filament_name: str | None = None
+    threedfp_filament_id: int | None = Field(default=None, gt=0, le=2147483647)
     nozzle_temp_min: int | None = None
     nozzle_temp_max: int | None = None
     note: str | None = None

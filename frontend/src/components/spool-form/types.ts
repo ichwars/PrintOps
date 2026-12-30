@@ -32,6 +32,7 @@ export interface SpoolFormData {
   weight_used: number;
   slicer_filament: string;
   slicer_filament_name: string | null;
+  threedfp_filament_id: number | null;
   note: string;
   cost_per_kg: number | null;
   // User-defined category + per-spool low-stock threshold override (#729).
@@ -57,6 +58,7 @@ export const defaultFormData: SpoolFormData = {
   weight_used: 0,
   slicer_filament: '',
   slicer_filament_name: null,
+  threedfp_filament_id: null,
   note: '',
   cost_per_kg: null,
   category: '',

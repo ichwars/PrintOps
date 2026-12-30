@@ -24,12 +24,36 @@ vi.mock('../../api/client', () => ({
   api: {
     getSpools: vi.fn().mockResolvedValue([]),
     createSpool: vi.fn().mockResolvedValue({ id: 1, material: 'PLA' }),
+    bulkCreateSpools: vi.fn().mockResolvedValue([{ id: 1, material: 'PLA' }]),
     getSpoolmanSettings: vi.fn().mockResolvedValue({
       spoolman_enabled: 'false',
       spoolman_url: '',
     }),
     getSpoolmanInventorySpools: vi.fn().mockResolvedValue([]),
     createSpoolmanInventorySpool: vi.fn().mockResolvedValue({ id: 1, material: 'PLA' }),
+    bulkCreateSpoolmanInventorySpools: vi.fn().mockResolvedValue({
+      created: [{ id: 1, material: 'PLA' }],
+      requested_count: 1,
+      failed_count: 0,
+    }),
+    getUiFlags: vi.fn().mockResolvedValue({}),
+    getCloudStatus: vi.fn().mockResolvedValue({ is_authenticated: false }),
+    getFilamentPresets: vi.fn().mockResolvedValue([]),
+    orcaCloudStatus: vi.fn().mockResolvedValue({ connected: false }),
+    orcaCloudListProfiles: vi.fn().mockResolvedValue({ filament: [] }),
+    getSpoolCatalog: vi.fn().mockResolvedValue([]),
+    getColorCatalog: vi.fn().mockResolvedValue([]),
+    getLocalPresets: vi.fn().mockResolvedValue({ filament: [] }),
+    getBuiltinFilaments: vi.fn().mockResolvedValue([]),
+    getPrinters: vi.fn().mockResolvedValue([]),
+    getPrinterStatus: vi.fn().mockResolvedValue(null),
+    saveSpoolKProfiles: vi.fn().mockResolvedValue([]),
+    saveSpoolmanKProfiles: vi.fn().mockResolvedValue([]),
+    getSpoolFilamentPresets: vi.fn().mockResolvedValue([]),
+    saveSpoolFilamentPresets: vi.fn().mockResolvedValue([]),
+    getSpoolmanFilamentPresets: vi.fn().mockResolvedValue([]),
+    saveSpoolmanFilamentPresets: vi.fn().mockResolvedValue([]),
+    getSlicerPrinterModels: vi.fn().mockResolvedValue({}),
   },
   spoolbuddyApi: {
     getDevices: vi.fn().mockResolvedValue([]),
@@ -41,10 +65,20 @@ vi.mock('../../api/client', () => ({
 // Mock i18n
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (key: string, fallback: string) => fallback,
+    t: (key: string, fallbackOrOptions?: string | Record<string, unknown>) =>
+      typeof fallbackOrOptions === 'string' ? fallbackOrOptions : key,
     i18n: { language: 'en', changeLanguage: vi.fn() },
   }),
 }));
+
+// Mock validateForm so form submission tests can bypass field requirements
+vi.mock('../../components/spool-form/types', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../components/spool-form/types')>();
+  return {
+    ...actual,
+    validateForm: vi.fn().mockReturnValue({ isValid: true, errors: {} }),
+  };
+});
 
 const mockOutletContext = {
   selectedPrinterId: null,
@@ -395,6 +429,81 @@ describe('SpoolBuddyWriteTagPage', () => {
       await waitFor(() => expect(screen.getByText('Tag detected — ready to write')).toBeDefined());
       expect(screen.getByText('04FFEE')).toBeDefined();
       mockOutletContext.sbState.deviceOnline = false;
+    });
+  });
+
+  describe('3DFP filament ID field (#691)', () => {
+    async function openFullNewSpoolForm() {
+      renderPage();
+      fireEvent.click(screen.getByText('New Spool'));
+      await waitFor(() => expect(screen.getByText('Material')).toBeDefined());
+      fireEvent.click(screen.getByText('Full'));
+      await waitFor(() => expect(screen.getByText('Filament')).toBeDefined());
+    }
+
+    function threedfpInput() {
+      return document.getElementById('spool-threedfp-filament-id') as HTMLInputElement | null;
+    }
+
+    it('shows the field in internal mode and includes it in the create payload', async () => {
+      vi.mocked(mockedApi.getSpoolmanSettings).mockResolvedValue({
+        spoolman_enabled: 'false',
+        spoolman_url: '',
+        spoolman_sync_mode: '',
+        spoolman_disable_weight_sync: '',
+        spoolman_report_partial_usage: '',
+      });
+      await openFullNewSpoolForm();
+
+      const input = await waitFor(() => {
+        const el = threedfpInput();
+        expect(el).not.toBeNull();
+        return el!;
+      });
+      fireEvent.change(input, { target: { value: '12345' } });
+
+      fireEvent.click(screen.getByText('Create Spool'));
+
+      await waitFor(() => expect(mockedApi.createSpool).toHaveBeenCalledTimes(1));
+      expect(vi.mocked(mockedApi.createSpool).mock.calls[0][0]).toEqual(
+        expect.objectContaining({ threedfp_filament_id: 12345 }),
+      );
+    });
+
+    it('hides the field in Spoolman mode and omits it from the create payload', async () => {
+      vi.mocked(mockedApi.getSpoolmanSettings).mockResolvedValue({
+        spoolman_enabled: 'true',
+        spoolman_url: 'http://spoolman.test',
+        spoolman_sync_mode: '',
+        spoolman_disable_weight_sync: '',
+        spoolman_report_partial_usage: '',
+      });
+      await openFullNewSpoolForm();
+
+      await waitFor(() => expect(screen.getByText('Create Spool')).toBeDefined());
+      expect(threedfpInput()).toBeNull();
+
+      fireEvent.click(screen.getByText('Create Spool'));
+
+      await waitFor(() => expect(mockedApi.createSpoolmanInventorySpool).toHaveBeenCalledTimes(1));
+      expect(vi.mocked(mockedApi.createSpoolmanInventorySpool).mock.calls[0][0]).not.toHaveProperty('threedfp_filament_id');
+    });
+
+    it('omits an empty field from the internal create payload', async () => {
+      vi.mocked(mockedApi.getSpoolmanSettings).mockResolvedValue({
+        spoolman_enabled: 'false',
+        spoolman_url: '',
+        spoolman_sync_mode: '',
+        spoolman_disable_weight_sync: '',
+        spoolman_report_partial_usage: '',
+      });
+      await openFullNewSpoolForm();
+
+      await waitFor(() => expect(threedfpInput()).not.toBeNull());
+      fireEvent.click(screen.getByText('Create Spool'));
+
+      await waitFor(() => expect(mockedApi.createSpool).toHaveBeenCalledTimes(1));
+      expect(vi.mocked(mockedApi.createSpool).mock.calls[0][0]).not.toHaveProperty('threedfp_filament_id');
     });
   });
 

@@ -802,6 +802,9 @@ function NewSpoolTouchForm({ currencySymbol, onCreated, selectedSpool, spoolmanM
       weight_used: formData.weight_used,
       slicer_filament: formData.slicer_filament || null,
       slicer_filament_name: formData.slicer_filament_name,
+      ...(!spoolmanMode && formData.threedfp_filament_id !== null
+        ? { threedfp_filament_id: formData.threedfp_filament_id }
+        : {}),
       nozzle_temp_min: null,
       nozzle_temp_max: null,
       note: formData.note || null,
@@ -1030,6 +1033,7 @@ function NewSpoolTouchForm({ currencySymbol, onCreated, selectedSpool, spoolmanM
                 allSpoolsForForm.map((s) => s.category?.trim()).filter((c): c is string => !!c),
               )).sort((a, b) => a.localeCompare(b))}
               globalLowStockThreshold={settingsForForm?.low_stock_threshold ?? 20}
+              spoolmanMode={spoolmanMode}
             />
           </div>
         ) : (
