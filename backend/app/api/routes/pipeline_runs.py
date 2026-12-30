@@ -85,6 +85,10 @@ from backend.app.services.slice_formats import (
 
 logger = logging.getLogger(__name__)
 
+# The pipeline orchestrator's default: no printer telemetry, so a slice
+# dispatched without a visibility scope never plans a filament map (#4074/#729).
+_NO_TELEMETRY_SCOPE = frozenset()
+
 
 pipeline_run_create_router = APIRouter(prefix="/slicer-pipelines", tags=["Slicer Pipelines"])
 pipeline_run_router = APIRouter(prefix="/pipeline-runs", tags=["Slicer Pipelines"])
@@ -569,6 +573,7 @@ def _make_orchestration_callable(
     copies: int,
     creator_restricted: bool = False,
     printer_ids: set[int] | None = None,
+    telemetry_scope: set[int] | frozenset[int] | None = _NO_TELEMETRY_SCOPE,
     allow_model_target: bool = True,
 ):
     """Returns the async callable that ``slice_dispatch.enqueue`` runs as the
@@ -637,6 +642,10 @@ def _make_orchestration_callable(
                     request=slice_request,
                     current_user_id=creator_user_id,
                     job_id=slice_job_id,
+                    printer_scope=telemetry_scope,
+                    # A pipeline names its printer, so the map is planned for
+                    # that one and no other printer can veto it (#4074/#729).
+                    target_printer_id=pipeline.target_printer_id,
                 )
             except HTTPException as exc:
                 run.status = "failed"
@@ -887,6 +896,8 @@ async def run_pipeline(
     await db.refresh(run)
     await _publish_run_event(db, run)
 
+    from backend.app.services.filament_map import slice_printer_scope
+
     orchestrate = _make_orchestration_callable(
         run_id=run.id,
         pipeline_id=pipeline.id,
@@ -898,6 +909,7 @@ async def run_pipeline(
         copies=body.copies,
         creator_restricted=visibility.printer_ids is not None,
         printer_ids=visibility.printer_ids,
+        telemetry_scope=slice_printer_scope(visibility),
         allow_model_target=visibility.can_use_model_target,
     )
     slice_job = await slice_dispatch.enqueue(

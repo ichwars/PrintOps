@@ -5,7 +5,6 @@ import base64
 import binascii
 import contextlib
 import hashlib
-import json
 import logging
 import os
 import re
@@ -3101,6 +3100,8 @@ async def _run_slicer_with_fallback(
     request: SliceRequest,
     current_user_id: int | None = None,
     job_id: int | None = None,
+    printer_scope: set[int] | frozenset[int] | None = frozenset(),
+    target_printer_id: int | None = None,
 ):
     """Validate presets, dispatch to the right sidecar, run the slicer with
     the auto-fallback for 3MF inputs whose `--load-settings` path crashes the
@@ -3117,6 +3118,12 @@ async def _run_slicer_with_fallback(
     toast can show "Generating G-code (75%)" instead of just elapsed
     time. Pass None for synchronous routes that aren't tracked by the
     dispatcher.
+
+    `printer_scope`: the printers whose telemetry the planned filament map
+    may read (``services.filament_map.slice_printer_scope``). ``None`` means
+    every printer, the empty default means none, so a caller that never had
+    ``printers:read`` reads nothing. `target_printer_id` narrows it further
+    to the one printer the slice is for, when the caller names one.
     """
     from backend.app.api.routes.settings import get_setting
     from backend.app.api.routes.slicer_presets import require_slicer_api_url, stock_process_changes
@@ -3290,6 +3297,58 @@ async def _run_slicer_with_fallback(
         except PlateCopiesError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    # #4074/#729: one planned filament map for the slice, or none at all.
+    # Two printers need it for two different reasons — the H2C's nozzle rack
+    # takes the side the spool is loaded on, every other dual-nozzle printer
+    # the side whose nozzle has the profile's size — and ``plan_filament_map``
+    # decides once which one applies. It reads printer telemetry, so only
+    # printers in the caller's scope and, when named, only the target printer.
+    # A Bambu Studio plate the user mapped by hand keeps that map: a planned
+    # one would overwrite it. A slice of all plates has no plate of its own,
+    # so any Manual plate map in the file blocks one map for all of them.
+    filament_map: list[int] | None = None
+    if not embedded_mode and filament_jsons:
+        from backend.app.services.filament_map import plan_filament_map
+
+        used_slots: set[int] | None = None
+        manual_plate_map = False
+        if is_3mf:
+            from backend.app.services.slicer_3mf_convert import (
+                has_manual_plate_filament_map,
+                plate_filament_slots,
+            )
+
+            manual_plate_map = has_manual_plate_filament_map(primary_bytes, request.plate or 0)
+            if request.plate and not manual_plate_map:
+                # Only the sliced plate's own slots count. For slice-all the
+                # slots stay ``None``: a map narrowed to one plate's single
+                # filament would force that choice onto every other plate.
+                used_slots = (
+                    plate_filament_slots(
+                        primary_bytes,
+                        request.plate or 1,
+                        process_profile_json=presets.get("process"),
+                    )
+                    or None
+                )
+        # An empty scope means the caller may not read printer telemetry at
+        # all, so not even a printer lookup is started for the map.
+        if not manual_plate_map and (printer_scope is None or printer_scope):
+
+            def _allows(printer_id: int) -> bool:
+                if target_printer_id is not None and printer_id != target_printer_id:
+                    return False
+                return printer_scope is None or printer_id in printer_scope
+
+            filament_map = await plan_filament_map(
+                db,
+                target_model=_printer_model_from_preset(presets["printer"]),
+                printer_json=presets["printer"],
+                filament_jsons=filament_jsons,
+                allows=_allows,
+                used_slots=used_slots,
+            )
+
     async def run_slice(slice_call, **kwargs):
         return await slice_preserving_layout(
             slice_call,
@@ -3360,6 +3419,7 @@ async def _run_slicer_with_fallback(
                             orient=orient_flag,
                             request_id=progress_request_id,
                             on_progress=plate_cb,
+                            filament_map=filament_map,
                         )
                     per_plate_results.append((plate_num, per_plate))
 
@@ -3418,6 +3478,7 @@ async def _run_slicer_with_fallback(
                     orient=orient_flag,
                     request_id=progress_request_id,
                     on_progress=progress_callback,
+                    filament_map=filament_map,
                 )
         except SlicerApiServerError as exc:
             rejection = _slicer_rejection_message(str(exc))
@@ -3432,6 +3493,13 @@ async def _run_slicer_with_fallback(
             if not is_3mf or embedded_mode or request.has_filament_overrides:
                 raise
             if high_flow:
+                raise
+            if filament_map is not None:
+                # #4074/#729, one rule for both: the planned map is why the
+                # slice was sent the way it was. The embedded-settings retry
+                # loads no printer profiles at all, so it would silently drop
+                # the map and let the slicer choose the sides (and the nozzle)
+                # again. Surface the CLI failure instead of slicing wrong.
                 raise
             if use_arrange_slice_all or source_model != target_model or source_model not in PRINTER_MODEL_MAP.values():
                 raise
@@ -3516,28 +3584,17 @@ def _raise_for_unsafe_slicer_output(
         raise HTTPException(status_code=502, detail=output_error)
 
 
-def _canonical_printer_model(raw: str | None) -> str | None:
-    """Normalise a printer-preset name or model field to a canonical model code."""
-    from backend.app.utils.printer_models import normalize_printer_model
-
-    if not raw:
-        return None
-    cleaned = str(raw).strip()
-    if cleaned.startswith("# "):
-        cleaned = cleaned[2:].strip()
-    cleaned = re.sub(r"\s+0\.\d+\s+nozzle$", "", cleaned, flags=re.IGNORECASE)
-    return normalize_printer_model(cleaned) if cleaned else None
-
-
 def _printer_model_from_preset(printer_json: str) -> str | None:
-    """Derive model identity from the same resolved profile sent to the slicer."""
-    try:
-        data = json.loads(printer_json)
-    except (ValueError, RecursionError):
-        return None
-    if not isinstance(data, dict):
-        return None
-    return _canonical_printer_model(data.get("printer_model") or data.get("printer_settings_id") or data.get("name"))
+    """Derive model identity from the same resolved profile sent to the slicer.
+
+    One resolver for the whole slice path (``filament_map.printer_profile_model``):
+    a renamed profile states only its own name and its parent in ``inherits``,
+    and both the cross-class check and the filament-map planner must still see
+    the model it really is.
+    """
+    from backend.app.services.filament_map import printer_profile_model
+
+    return printer_profile_model(printer_json)
 
 
 async def guard_nozzle_class_reslice(
@@ -3573,6 +3630,8 @@ async def slice_and_persist(
     request: SliceRequest,
     current_user_id: int | None,
     job_id: int | None = None,
+    printer_scope: set[int] | frozenset[int] | None = frozenset(),
+    target_printer_id: int | None = None,
 ) -> SliceResponse:
     """Slice a model and save the result as a new ``LibraryFile`` in
     ``folder_id`` (same folder as the source by convention).
@@ -3595,6 +3654,8 @@ async def slice_and_persist(
         request=library_request,
         current_user_id=current_user_id,
         job_id=job_id,
+        printer_scope=printer_scope,
+        target_printer_id=target_printer_id,
     )
 
     base_name = model_filename.rsplit(".", 1)[0]
@@ -3693,6 +3754,8 @@ async def slice_and_persist_as_archive(
     source_archive,  # PrintArchive — hint kept loose to avoid cyclic import
     current_user_id: int | None,
     job_id: int | None = None,
+    printer_scope: set[int] | frozenset[int] | None = frozenset(),
+    target_printer_id: int | None = None,
 ):
     """Slice a model and save the result as a new ``PrintArchive`` row,
     inheriting printer / project / makerworld metadata from the source
@@ -3718,6 +3781,8 @@ async def slice_and_persist_as_archive(
         request=archive_request,
         job_id=job_id,
         current_user_id=current_user_id,
+        printer_scope=printer_scope,
+        target_printer_id=target_printer_id,
     )
 
     base_name = model_filename.rsplit(".", 1)[0]
@@ -3902,6 +3967,11 @@ async def slice_library_file(
     )
 
     visibility = await resolve_row_visibility(db, read_access.user, read_access.api_key)
+    from backend.app.services.filament_map import slice_printer_scope
+
+    # A planned filament map reads printer telemetry; without printers:read
+    # this stays empty and the slice is sent without a map (#4074/#729).
+    telemetry_scope = slice_printer_scope(visibility)
     lib_file = await db.scalar(
         LibraryFile.active().where(LibraryFile.id == file_id, *library_read_criteria(visibility))
     )
@@ -3957,6 +4027,7 @@ async def slice_library_file(
                     request=request,
                     current_user_id=user_id,
                     job_id=job_id,
+                    printer_scope=telemetry_scope,
                 )
             except HTTPException as exc:
                 raise http_exception_to_job_error(exc) from exc

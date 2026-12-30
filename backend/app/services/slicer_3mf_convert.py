@@ -465,6 +465,73 @@ def _preserve_slot_colour(anchor_json: str, slot_json: str) -> str:
     return json.dumps({**anchor, "filament_colour": slot["filament_colour"]})
 
 
+def has_manual_plate_filament_map(source_3mf_bytes: bytes, plate_id: int) -> bool:
+    """Whether the selected plate, or any plate for slice-all, has a Manual map.
+
+    ``plate_id`` 0 means every plate: a slice of all plates has no plate of its
+    own, so one Manual plate map in the file must block a single planned map
+    that would overwrite it. An unreadable file answers ``False`` — the same
+    "keep the slicer's own settings" default as everywhere else here.
+    """
+    try:
+        with zipfile.ZipFile(BytesIO(source_3mf_bytes), "r") as zf:
+            validate_zip_archive(zf)
+            if _MODEL_SETTINGS_PATH not in zf.namelist():
+                return False
+            root = read_xml_member(zf, _MODEL_SETTINGS_PATH)
+    except (zipfile.BadZipFile, ArchiveBudgetError, OSError, ET.ParseError, ValueError):
+        return False
+    for plate in root.findall(".//plate"):
+        if plate_id > 0:
+            marker = plate.find("metadata[@key='plater_id']")
+            try:
+                if marker is None or int(marker.get("value", "")) != plate_id:
+                    continue
+            except ValueError:
+                continue
+        mode = plate.find("metadata[@key='filament_map_mode']")
+        if mode is not None and (mode.get("value") or "").strip().lower() == "manual":
+            return True
+    return False
+
+
+def plate_filament_slots(
+    source_3mf_bytes: bytes,
+    plate_id: int | None,
+    *,
+    process_profile_json: str | None = None,
+) -> set[int]:
+    """Return the 1-based filament slots used by one plate, including support."""
+    if plate_id is None or plate_id < 1:
+        return set()
+    # Local import keeps the bytes->ZipFile boundary in this module and
+    # avoids dragging the 3MF helpers into every caller.
+    from backend.app.utils.threemf_tools import (
+        extract_source_filament_slots,
+        extract_support_filament_slots_from_config,
+    )
+
+    try:
+        with zipfile.ZipFile(BytesIO(source_3mf_bytes), "r") as zf:
+            validate_zip_archive(zf)
+            used = extract_source_filament_slots(zf, plate_id)
+    except (zipfile.BadZipFile, ArchiveBudgetError, OSError) as exc:
+        logger.warning("Plate-filament parse failed (%s); leaving filament list unchanged", exc)
+        return set()
+    if not used:
+        return set()
+    if process_profile_json:
+        try:
+            process_config = json.loads(process_profile_json)
+        except (json.JSONDecodeError, TypeError):
+            process_config = None
+        if isinstance(process_config, dict):
+            # The selected process preset is the effective source of truth when
+            # the original 3MF has supports disabled or omits enable_support.
+            used |= extract_support_filament_slots_from_config(process_config)
+    return used
+
+
 def substitute_unused_plate_filaments(
     source_3mf_bytes: bytes,
     plate_id: int | None,
@@ -510,32 +577,10 @@ def substitute_unused_plate_filaments(
     """
     if plate_id is None or plate_id < 1 or len(items) < 2:
         return items
-    # Local import keeps the bytes->ZipFile boundary in this module and
-    # avoids dragging zipfile into every caller.
-    from backend.app.utils.threemf_tools import (
-        extract_source_filament_slots,
-        extract_support_filament_slots_from_config,
-    )
-
-    try:
-        with zipfile.ZipFile(BytesIO(source_3mf_bytes), "r") as zf:
-            validate_zip_archive(zf)
-            used = extract_source_filament_slots(zf, plate_id)
-    except (zipfile.BadZipFile, ArchiveBudgetError, OSError) as exc:
-        logger.warning("Plate-filament parse failed (%s); leaving filament list unchanged", exc)
-        return items
+    used = plate_filament_slots(source_3mf_bytes, plate_id, process_profile_json=process_profile_json)
     if not used:
         # Without geometry, support slots alone cannot be used as an anchor.
         return items
-    if process_profile_json:
-        try:
-            process_config = json.loads(process_profile_json)
-        except (json.JSONDecodeError, TypeError):
-            process_config = None
-        if isinstance(process_config, dict):
-            # The selected process preset is the effective source of truth when
-            # the original 3MF has supports disabled or omits enable_support.
-            used |= extract_support_filament_slots_from_config(process_config)
     out = list(items)
     # Anchor on the lowest used slot that actually exists in the list. A
     # plate can reference a slot beyond the submitted list (a truncated or

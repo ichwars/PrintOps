@@ -2265,26 +2265,25 @@ class TestSliceSlicerRejection:
 
 from fastapi import HTTPException  # noqa: E402
 
-from backend.app.api.routes.library import (  # noqa: E402
-    _canonical_printer_model,
-    guard_nozzle_class_reslice,
-)
+from backend.app.api.routes.library import guard_nozzle_class_reslice  # noqa: E402
+from backend.app.services.filament_map import printer_profile_model  # noqa: E402
 
 
-class TestCanonicalPrinterModel:
-    """_canonical_printer_model strips the '# ' clone prefix and the
-    ' 0.4 nozzle' variant suffix so preset names resolve to a model code."""
+class TestPrinterProfileModel:
+    """printer_profile_model (one resolver for the slice path) strips the
+    '# ' clone prefix and the ' 0.4 nozzle' variant suffix, so a preset name
+    resolves to the model code it really is."""
 
     def test_strips_nozzle_suffix(self):
-        assert _canonical_printer_model("Bambu Lab H2D 0.4 nozzle") == "H2D"
+        assert printer_profile_model(json.dumps({"name": "Bambu Lab H2D 0.4 nozzle"})) == "H2D"
 
     def test_strips_clone_prefix_and_suffix(self):
-        assert _canonical_printer_model("# Bambu Lab X1 Carbon 0.4 nozzle") == "X1C"
+        assert printer_profile_model(json.dumps({"name": "# Bambu Lab X1 Carbon 0.4 nozzle"})) == "X1C"
 
-    def test_bare_model_and_empty(self):
-        assert _canonical_printer_model("Bambu Lab H2D") == "H2D"
-        assert _canonical_printer_model(None) is None
-        assert _canonical_printer_model("") is None
+    def test_bare_model_and_unreadable(self):
+        assert printer_profile_model(json.dumps({"printer_model": "Bambu Lab H2D"})) == "H2D"
+        assert printer_profile_model("not json") is None
+        assert printer_profile_model(json.dumps({})) is None
 
 
 class TestNozzleClassGuard:
@@ -2425,3 +2424,194 @@ async def test_real_slice_and_retry_sanitize_project_indexes_before_sidecar_uplo
         }
         for config in observed
     )
+
+
+# ---------------------------------------------------------------------------
+# #4074/#729: the planned filament map reaches the sidecar
+# ---------------------------------------------------------------------------
+
+_X2D_06_PROFILE = json.dumps(
+    {
+        "type": "machine",
+        "name": "Bambu Lab X2D 0.6 nozzle",
+        "printer_model": "Bambu Lab X2D",
+        "nozzle_diameter": ["0.6", "0.6"],
+        "physical_extruder_map": ["1", "0"],
+    }
+)
+
+# A user's renamed copy names only itself and its system parent.
+_WORKSHOP_X2D_06_PROFILE = json.dumps(
+    {"type": "machine", "name": "Workshop printer", "inherits": "Bambu Lab X2D 0.6 nozzle"}
+)
+
+
+def _multipart_field(request: httpx.Request, name: str) -> str | None:
+    """The value of one multipart form field in a mocked sidecar request."""
+    headers = f"Content-Type: {request.headers['content-type']}\r\nMIME-Version: 1.0\r\n\r\n".encode()
+    message = BytesParser(policy=policy.default).parsebytes(headers + request.content)
+    for part in message.iter_parts():
+        if part.get_param("name", header="content-disposition") == name:
+            return part.get_payload(decode=True).decode("utf-8", "replace")
+    return None
+
+
+class TestPlannedFilamentMap:
+    async def _run(
+        self,
+        db_session,
+        slice_test_setup,
+        monkeypatch,
+        *,
+        fitted,
+        profile=_X2D_06_PROFILE,
+        printer_scope=None,
+        target_printer_id=None,
+        slice_effect=None,
+    ):
+        from unittest.mock import AsyncMock
+
+        from backend.app.api.routes.library import _run_slicer_with_fallback
+        from backend.app.schemas.slicer import SliceRequest
+        from backend.app.services import nozzle_fit
+
+        printer = await db_session.get(LocalPreset, slice_test_setup["printer_id"])
+        printer.setting = profile
+        await db_session.commit()
+        lookup = AsyncMock(return_value=[("X2D-1", fitted)] if fitted else [])
+        monkeypatch.setattr(nozzle_fit, "fitted_nozzles_for", lookup)
+
+        seen: list[httpx.Request] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            if not _is_slice_post(request):
+                return httpx.Response(404)
+            seen.append(request)
+            if slice_effect is not None:
+                return httpx.Response(500, json={"message": slice_effect})
+            return httpx.Response(
+                200,
+                content=_make_3mf_with_settings(),
+                headers={"x-print-time-seconds": "1", "x-filament-used-g": "1", "x-filament-used-mm": "10"},
+            )
+
+        _install_mock_sidecar(handler)
+        failure: Exception | None = None
+        try:
+            await _run_slicer_with_fallback(
+                db_session,
+                model_bytes=_make_3mf_with_settings({"printer_model": "Bambu Lab X2D"}),
+                model_filename="x2d.3mf",
+                request=SliceRequest(
+                    printer_preset_id=slice_test_setup["printer_id"],
+                    process_preset_id=slice_test_setup["process_id"],
+                    filament_preset_id=slice_test_setup["filament_id"],
+                    export_3mf=True,
+                ),
+                current_user_id=None,
+                printer_scope=printer_scope,
+                target_printer_id=target_printer_id,
+            )
+        except Exception as exc:  # noqa: BLE001 - the tests assert the failure
+            failure = exc
+        return seen, failure, lookup
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_the_fitting_side_is_named_when_nothing_moves(self, db_session, slice_test_setup, monkeypatch):
+        from backend.app.services.nozzle_fit import FittedNozzle
+
+        # 0.6 left, 0.4 right, a 0.6 profile: the sizes decide the left.
+        seen, failure, _ = await self._run(
+            db_session,
+            slice_test_setup,
+            monkeypatch,
+            fitted=[FittedNozzle(0, "0.4"), FittedNozzle(1, "0.6")],
+        )
+        assert failure is None
+        assert len(seen) == 1
+        assert _multipart_field(seen[0], "filamentMap") == "1"
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_a_renamed_profile_is_fitted_too(self, db_session, slice_test_setup, monkeypatch):
+        from backend.app.services.nozzle_fit import FittedNozzle
+
+        seen, failure, lookup = await self._run(
+            db_session,
+            slice_test_setup,
+            monkeypatch,
+            profile=_WORKSHOP_X2D_06_PROFILE,
+            fitted=[FittedNozzle(0, "0.4"), FittedNozzle(1, "0.6")],
+        )
+        assert failure is None
+        assert lookup.await_args.kwargs["target_model"] == "X2D"
+        assert _multipart_field(seen[0], "filamentMap") == "1"
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_both_sides_fitting_sends_no_map(self, db_session, slice_test_setup, monkeypatch):
+        from backend.app.services.nozzle_fit import FittedNozzle
+
+        seen, failure, _ = await self._run(
+            db_session,
+            slice_test_setup,
+            monkeypatch,
+            fitted=[FittedNozzle(0, "0.6"), FittedNozzle(1, "0.6")],
+        )
+        assert failure is None
+        assert len(seen) == 1
+        assert _multipart_field(seen[0], "filamentMap") is None
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_no_printer_read_permission_sends_no_map(self, db_session, slice_test_setup, monkeypatch):
+        from backend.app.services.nozzle_fit import FittedNozzle
+
+        seen, failure, lookup = await self._run(
+            db_session,
+            slice_test_setup,
+            monkeypatch,
+            fitted=[FittedNozzle(0, "0.4"), FittedNozzle(1, "0.6")],
+            printer_scope=frozenset(),
+        )
+        assert failure is None
+        lookup.assert_not_awaited()
+        assert _multipart_field(seen[0], "filamentMap") is None
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_the_lookup_is_narrowed_to_the_target_printer(self, db_session, slice_test_setup, monkeypatch):
+        from backend.app.services.nozzle_fit import FittedNozzle
+
+        _, failure, lookup = await self._run(
+            db_session,
+            slice_test_setup,
+            monkeypatch,
+            fitted=[FittedNozzle(0, "0.4"), FittedNozzle(1, "0.6")],
+            printer_scope={11, 12},
+            target_printer_id=12,
+        )
+        assert failure is None
+        allows = lookup.await_args.kwargs["allows"]
+        assert allows(11) is False
+        assert allows(12) is True
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_a_size_decided_map_is_not_retried_without_it(self, db_session, slice_test_setup, monkeypatch):
+        from fastapi import HTTPException
+
+        from backend.app.services.nozzle_fit import FittedNozzle
+
+        seen, failure, _ = await self._run(
+            db_session,
+            slice_test_setup,
+            monkeypatch,
+            fitted=[FittedNozzle(0, "0.4"), FittedNozzle(1, "0.6")],
+            slice_effect="Failed to slice the model",
+        )
+        assert isinstance(failure, HTTPException)
+        # One attempt only: retrying with embedded settings would drop the
+        # size-decided map and let the slicer choose the other nozzle.
+        assert len(seen) == 1

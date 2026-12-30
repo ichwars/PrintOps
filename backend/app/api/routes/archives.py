@@ -3925,6 +3925,11 @@ async def slice_archive(
     )
 
     visibility = await resolve_row_visibility(db, auth_result.user, auth_result.api_key)
+    from backend.app.services.filament_map import slice_printer_scope
+
+    # A planned filament map reads printer telemetry; without printers:read
+    # this stays empty and the slice is sent without a map (#4074/#729).
+    telemetry_scope = slice_printer_scope(visibility)
     archive = await require_archive_source(db, archive_id, visibility)
 
     src_relative = archive.source_3mf_path or archive.file_path
@@ -3958,6 +3963,9 @@ async def slice_archive(
     model_bytes = src_path.read_bytes()
     archive_id_local = archive.id
     user_id = current_user.id if current_user else None
+    # The re-slice keeps the source archive's printer, so a dual-nozzle map is
+    # planned for that one printer instead of every printer the caller sees.
+    target_printer_id = archive.printer_id
 
     # Block a cross-nozzle-class re-slice (single-nozzle <-> H2D) up front —
     # BambuStudio's multi-extruder validator would otherwise reject it with a
@@ -3981,6 +3989,8 @@ async def slice_archive(
                     source_archive=src_archive,
                     current_user_id=user_id,
                     job_id=job_id,
+                    printer_scope=telemetry_scope,
+                    target_printer_id=target_printer_id,
                 )
             except HTTPException as exc:
                 raise http_exception_to_job_error(exc) from exc
