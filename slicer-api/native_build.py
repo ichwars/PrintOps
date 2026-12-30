@@ -8,8 +8,12 @@ import subprocess
 import urllib.request
 from pathlib import Path
 
-WRAPPER_COMMIT = "4c05506e40a0057db33234837db164143cbf3ad3"
-WRAPPER_SHA256 = "911047b9f86d5400c823dc842b700c334376601c9b2943a25860534a58efb05f"
+# ``6ba1201`` adds the ``filamentMap`` field PrintOps sends for a planned
+# filament map (#4074/#729); the wrapper forwards it as ``--filament-map`` with
+# ``--filament-map-mode Manual``. An older pin accepts the whole slice request
+# but drops the field, which silently prints from the slicer's own side.
+WRAPPER_COMMIT = "6ba12014216e39325e2f87fe51d728fa798d9118"
+WRAPPER_SHA256 = "3682e45eac2acb544f31ec077c0f44af4aebed36fe1876c0ca2c6e8bb71a4964"
 ORCA_VERSION = "2.4.2"
 
 

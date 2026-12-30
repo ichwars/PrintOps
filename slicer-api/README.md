@@ -152,6 +152,30 @@ In the PrintOps UI: **Settings → Slicer**:
 Leaving the URL field blank uses the `SLICER_API_URL` /
 `BAMBU_STUDIO_API_URL` environment defaults from PrintOps's config.
 
+## Planned filament map for dual-nozzle printers
+
+For a dual-nozzle printer PrintOps sends the optional `filamentMap` form field
+with one 1-based extruder id per filament profile, comma-separated. It is
+planned per slice from printer telemetry: the side the spool is loaded on for a
+nozzle rack (H2C, #4074), the side whose nozzle has the profile's size for every
+other dual-nozzle model (#729). Reading the live spools and nozzles requires
+`printers:read` in addition to the slice permissions; without it PrintOps does
+not query printer telemetry and sends no map.
+
+The sidecar must forward the field to the CLI as `--filament-map` together with
+`--filament-map-mode Manual`; a value written only into a profile or 3MF is
+insufficient, because the CLI reads `filament_map` from its own flag alone.
+Both the pinned native wrapper (commit `6ba12014216e39325e2f87fe51d728fa798d9118`
+and later) and current `ghcr.io/maziggy/*` images accept the field; an older
+sidecar ignores it and slices from its own default, so check the configured
+sidecar version rather than assuming. Without the field, or when loading and
+nozzle sizes are ambiguous, PrintOps leaves the slicer's grouping unchanged,
+and a plate the user mapped by hand in Bambu Studio keeps that map.
+
+Slice-side selection does not release PrintOps's physical H2C
+`nozzle_mapping` dispatch, which remains subject to the hardware acceptance in
+`docs/h2c-nozzle-mapping-dispatch-audit.md`.
+
 ## H2S High Flow als lokales Profil / H2S High Flow as a local profile
 
 Der native OrcaSlicer-2.4.2-Sidecar kann High Flow für das mitgelieferte
@@ -194,10 +218,15 @@ The default services pin an image digest for `ghcr.io/maziggy/orca-slicer-api` a
 PrintOps does not publish those repositories or guarantee `printops-X.Y.Z` tags.
 
 The local native image pins the
-[`maziggy/orca-slicer-api`](https://github.com/maziggy/orca-slicer-api/tree/4c05506e40a0057db33234837db164143cbf3ad3)
-wrapper from `bambuddy/profile-resolver` at
-`4c05506e40a0057db33234837db164143cbf3ad3`. Its archive SHA256 is
-`911047b9f86d5400c823dc842b700c334376601c9b2943a25860534a58efb05f`.
+[`maziggy/orca-slicer-api`](https://github.com/maziggy/orca-slicer-api/tree/6ba12014216e39325e2f87fe51d728fa798d9118)
+wrapper at `6ba12014216e39325e2f87fe51d728fa798d9118` ("feat(slicing):
+accept a filament map for dual-nozzle printers"). Its archive SHA256 is
+`3682e45eac2acb544f31ec077c0f44af4aebed36fe1876c0ca2c6e8bb71a4964`.
+That commit is the first one whose `/slice` route parses `filamentMap` and
+forwards it as `--filament-map` with `--filament-map-mode Manual`; an earlier
+pin predates the field and would drop the planned map. The overlayed
+`package.json` / `package-lock.json` are unchanged between the two commits, so
+the manifest hashes below still apply.
 The fork preserves inherited profile flattening, user/clone normalization,
 sentinel removal, companion templates, library profiles, renamed printer
 compatibility and existing upload limits. Its locked npm dependencies are
