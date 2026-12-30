@@ -1403,6 +1403,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
         printers_offline = []
         printers_failed: list[str] = []
         printers_no_card: list[str] = []
+        color_on_no_card = False
         wrong_nozzle: list[str] = []
         printers_missing_filament: list[tuple[str, list[str]]] = []
         candidates: list[tuple[int, int]] = []  # (printer_id, color_match_count)
@@ -1468,8 +1469,10 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
 
             # No card in its slot (#3993): every upload to it would be refused.
             if reports_no_card(printer_manager.get_status(printer.id), printer.model):
-                # Out of its card, a printer with a short spool is named for it
-                # too (#4020): refilled, it would only hold the job again.
+                # A missing card takes precedence only if this printer has the colour (#736).
+                if force_overrides and not pref_overrides:
+                    color_on_no_card |= not self._get_missing_force_color_slots(printer.id, force_overrides)
+                # A short spool is also named on a card-less printer (#4020).
                 await short_while_taken(printer.id, printer.name)
                 printers_no_card.append(printer.name)
                 continue
@@ -1580,11 +1583,8 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
 
             # Filament/color mismatch is most actionable - show first
             if force_overrides and not pref_overrides:
-                # All mismatches are force-color failures — use descriptive message only;
-                # but only if there are no busy printers that DO have the matching color.
-                # If a printer has the right color but is busy, surface "Busy" instead so
-                # the user knows the job will start automatically once that printer is free.
-                if not printers_busy and not printers_refused and not printers_failed:
+                # Prefer Busy, refusal, or failure reasons over the colour request.
+                if not printers_busy and not printers_refused and not printers_failed and not color_on_no_card:
                     if colour_missing:
                         all_missing = sorted({c for _, cols in colour_missing for c in cols})
                         no_match = f"No matching material/color. Waiting on {', '.join(all_missing)}"

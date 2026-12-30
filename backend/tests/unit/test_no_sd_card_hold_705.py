@@ -249,3 +249,92 @@ async def test_the_hold_writes_the_reason_and_counts_the_skip(three_x1cs):
 
             assert item.waiting_reason == f"{NO_SD_CARD_HOLD_PREFIX} X1C-2"
             assert skip["no_sd_card"] == 1
+
+
+@pytest.fixture
+async def two_x1cs():
+    engine, ctx = await _db({1: "X1C", 2: "X1C"})
+    try:
+        yield ctx
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_a_forced_colour_on_a_card_less_printer_names_the_card(two_x1cs):
+    """The colour is loaded only on the printer without its card (#4039).
+
+    Asking for the colour on the other idle printer would not get the job
+    printed: the printer that has it needs someone to insert its card first.
+    """
+    scheduler = PrintScheduler()
+    overrides = [{"slot_id": 1, "type": "PLA", "color": "#FF0000", "force_color_match": True}]
+
+    def missing_colours(pid, _overrides):
+        # X1C-1 has the colour but no card; X1C-2 has a card but not the colour.
+        return [] if pid == 1 else ["PLA (Red)"]
+
+    with (
+        patch("backend.app.services.print_scheduler.printer_manager.is_connected", MagicMock(return_value=True)),
+        patch(
+            "backend.app.services.print_scheduler.printer_manager.get_status",
+            MagicMock(side_effect=_statuses({1})),
+        ),
+        patch.object(scheduler, "_is_printer_idle", MagicMock(return_value=True)),
+        patch.object(scheduler, "_get_missing_force_color_slots", MagicMock(side_effect=missing_colours)),
+    ):
+        async with two_x1cs.session_maker() as db:
+            printer_id, reason = await scheduler._find_idle_printer_for_model(
+                db, "X1C", set(), filament_overrides=overrides
+            )
+
+    assert printer_id is None
+    assert reason == f"{NO_SD_CARD_HOLD_PREFIX} X1C-1"
+
+
+@pytest.mark.asyncio
+async def test_a_forced_colour_nowhere_loaded_still_names_the_colour(two_x1cs):
+    """Without a card-less printer the colour request stays as it was."""
+    scheduler = PrintScheduler()
+    overrides = [{"slot_id": 1, "type": "PLA", "color": "#FF0000", "force_color_match": True}]
+
+    with (
+        patch("backend.app.services.print_scheduler.printer_manager.is_connected", MagicMock(return_value=True)),
+        patch(
+            "backend.app.services.print_scheduler.printer_manager.get_status",
+            MagicMock(side_effect=_statuses(set())),
+        ),
+        patch.object(scheduler, "_is_printer_idle", MagicMock(return_value=True)),
+        patch.object(scheduler, "_get_missing_force_color_slots", MagicMock(return_value=["PLA (Red)"])),
+    ):
+        async with two_x1cs.session_maker() as db:
+            printer_id, reason = await scheduler._find_idle_printer_for_model(
+                db, "X1C", set(), filament_overrides=overrides
+            )
+
+    assert printer_id is None
+    assert reason == "No matching material/color. Waiting on PLA (Red)"
+
+
+@pytest.mark.asyncio
+async def test_a_forced_colour_nowhere_loaded_with_a_card_less_printer_still_names_the_colour(two_x1cs):
+    """A card-less printer without the colour does not suppress the colour request (#736)."""
+    scheduler = PrintScheduler()
+    overrides = [{"slot_id": 1, "type": "PLA", "color": "#FF0000", "force_color_match": True}]
+
+    with (
+        patch("backend.app.services.print_scheduler.printer_manager.is_connected", MagicMock(return_value=True)),
+        patch(
+            "backend.app.services.print_scheduler.printer_manager.get_status",
+            MagicMock(side_effect=_statuses({1})),
+        ),
+        patch.object(scheduler, "_is_printer_idle", MagicMock(return_value=True)),
+        patch.object(scheduler, "_get_missing_force_color_slots", MagicMock(return_value=["PLA (Red)"])),
+    ):
+        async with two_x1cs.session_maker() as db:
+            printer_id, reason = await scheduler._find_idle_printer_for_model(
+                db, "X1C", set(), filament_overrides=overrides
+            )
+
+    assert printer_id is None
+    assert reason == "No matching material/color. Waiting on PLA (Red)"
