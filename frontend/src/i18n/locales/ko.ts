@@ -10024,6 +10024,7 @@ useEmbedded: '파일의 내장 설정 사용',
     confirmDelete: '라이브러리에서 {{filename}}을(를) 제거하시겠습니까? 로컬 파일이 삭제되지만 MakerWorld에서 다시 가져올 수 있습니다.',
     errors: {
       resolveFailed: 'MakerWorld URL을 확인할 수 없습니다.',
+      invalidSharedLink: '이 링크는 MakerWorld 모델 링크가 아닙니다. makerworld.com/models/… 형식의 링크를 공유하거나 붙여넣으세요.',
       downloadFailed: '다운로드 실패. 다시 시도하세요.',
       deleteFailed: '라이브러리에서 파일을 제거할 수 없습니다.'
     }

@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import DOMPurify from 'dompurify';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { AlertCircle, ArrowRight, Check, ChevronLeft, ChevronRight, Download, ExternalLink, FolderOpen, Globe, Images, Loader2, Trash2, X } from 'lucide-react';
@@ -12,6 +12,7 @@ import {
   type MakerworldResolvedModel,
 } from '../api/client';
 import { openInSlicer, type SlicerType } from '../utils/slicer';
+import { MAKERWORLD_LINK_PARAM, normalizeMakerworldLink } from '../utils/sharedLink';
 import { Button } from '../components/Button';
 import { Card, CardContent, CardHeader } from '../components/Card';
 import { ConfirmModal } from '../components/ConfirmModal';
@@ -156,6 +157,13 @@ export function MakerworldPage() {
   const [importsByProfile, setImportsByProfile] = useState<
     Record<number, MakerworldImportResponse>
   >({});
+  // Deep-link / share-target entry (#738). Both routes carry the shared link
+  // in the ``url`` query parameter; it is validated before anything else
+  // happens and then enters this page's normal resolve flow.
+  const [searchParams, setSearchParams] = useSearchParams();
+  // Last processed raw deep link. Guards against re-resolving on every render
+  // while the query parameter is still present.
+  const handledDeepLinkRef = useRef<string | null>(null);
 
   const statusQuery = useQuery({
     queryKey: ['makerworld-status'],
@@ -210,6 +218,35 @@ export function MakerworldPage() {
     },
     onError: (err: Error) => showToast(err.message || t('makerworld.errors.resolveFailed'), 'error'),
   });
+
+  // Deep-link / share-target entry (#738): ``/makerworld?url=…`` is filled in
+  // by the share-target page, a QR/OS link or an external app. Only a
+  // validated MakerWorld model link reaches the resolve mutation — a foreign,
+  // malformed or empty ``url`` shows an error and does nothing else. The
+  // parameter is removed afterwards (replace, so back does not re-resolve),
+  // keeping the address bar clean and a reload from triggering the import
+  // again.
+  useEffect(() => {
+    const sharedUrl = searchParams.get(MAKERWORLD_LINK_PARAM);
+    if (sharedUrl === null) {
+      handledDeepLinkRef.current = null;
+      return;
+    }
+    if (handledDeepLinkRef.current === sharedUrl) return;
+    handledDeepLinkRef.current = sharedUrl;
+
+    const rest = new URLSearchParams(searchParams);
+    rest.delete(MAKERWORLD_LINK_PARAM);
+    setSearchParams(rest, { replace: true });
+
+    const validated = normalizeMakerworldLink(sharedUrl);
+    if (!validated) {
+      showToast(t('makerworld.errors.invalidSharedLink'), 'error');
+      return;
+    }
+    setUrlInput(validated);
+    resolveMutation.mutate(validated);
+  }, [searchParams, setSearchParams, showToast, t, resolveMutation]);
 
   // URL-change detection: if the user edits the URL input away from what
   // ``resolved`` was fetched for, drop the stale preview so they can't

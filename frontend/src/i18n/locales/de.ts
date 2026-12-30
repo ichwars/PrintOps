@@ -10605,6 +10605,7 @@ useEmbedded: 'Datei-eigene Einstellungen verwenden',
     confirmDelete: '{{filename}} aus der Bibliothek entfernen? Die lokale Datei wird gelöscht, die Platte kann aber erneut von MakerWorld importiert werden.',
     errors: {
       resolveFailed: 'Diese MakerWorld-URL konnte nicht aufgelöst werden.',
+      invalidSharedLink: 'Dieser Link ist kein MakerWorld-Modelllink. Teile oder füge einen Link der Form makerworld.com/models/… ein.',
       downloadFailed: 'Download fehlgeschlagen. Bitte erneut versuchen.',
       deleteFailed: 'Datei konnte nicht aus der Bibliothek entfernt werden.',
     },

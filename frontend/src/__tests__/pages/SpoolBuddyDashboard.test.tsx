@@ -185,6 +185,13 @@ describe('SpoolBuddyDashboard', () => {
     });
   });
 
+  it('shows a decorative tag search icon in the idle state', async () => {
+    renderPage();
+    const icon = await screen.findByTestId('idle-tag-search-icon');
+    expect(icon).toHaveAttribute('aria-hidden', 'true');
+    expect(screen.getByText('Ready to scan')).toBeInTheDocument();
+  });
+
   it('shows device status section', async () => {
     renderPage();
     await waitFor(() => {

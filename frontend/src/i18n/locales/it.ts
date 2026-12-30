@@ -10556,6 +10556,7 @@ useEmbeddedHint: 'Esegue lo slicing come impostato dal designer (pareti, riempim
     confirmDelete: 'Rimuovere {{filename}} dalla libreria? Il file locale verrà eliminato, ma il piatto può essere re-importato da MakerWorld.',
     errors: {
       resolveFailed: 'Impossibile risolvere questo URL MakerWorld.',
+      invalidSharedLink: 'Quel collegamento non è un collegamento a un modello MakerWorld. Condividi o incolla un collegamento makerworld.com/models/….',
       downloadFailed: 'Download non riuscito. Riprova.',
       deleteFailed: 'Impossibile rimuovere il file dalla libreria.',
     },

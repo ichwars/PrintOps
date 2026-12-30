@@ -10556,6 +10556,7 @@ useEmbedded: 'Usar as configurações internas do arquivo',
     confirmDelete: 'Remover {{filename}} da biblioteca? O arquivo local será excluído, mas a placa pode ser reimportada do MakerWorld.',
     errors: {
       resolveFailed: 'Não foi possível resolver essa URL do MakerWorld.',
+      invalidSharedLink: 'Esse link não é um link de modelo do MakerWorld. Compartilhe ou cole um link makerworld.com/models/….',
       downloadFailed: 'Falha no download. Tente novamente.',
       deleteFailed: 'Não foi possível remover o arquivo da biblioteca.',
     },

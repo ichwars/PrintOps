@@ -10555,6 +10555,7 @@ useEmbedded: '使用檔案內建設定',
     confirmDelete: '從資料庫中移除 {{filename}}？本機檔案將被刪除，但可以從 MakerWorld 重新匯入。',
     errors: {
       resolveFailed: '無法解析該 MakerWorld 連結。',
+      invalidSharedLink: '該連結不是 MakerWorld 模型連結。請分享或貼上 makerworld.com/models/… 形式的連結。',
       downloadFailed: '下載失敗。請重試。',
       deleteFailed: '無法從資料庫中移除檔案。',
     },

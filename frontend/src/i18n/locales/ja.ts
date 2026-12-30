@@ -10568,6 +10568,7 @@ useEmbedded: 'ファイル内蔵設定を使用',
     confirmDelete: '{{filename}} をライブラリから削除しますか？ローカルファイルは削除されますが、MakerWorld から再インポートできます。',
     errors: {
       resolveFailed: 'この MakerWorld URL を解決できませんでした。',
+      invalidSharedLink: 'このリンクは MakerWorld のモデルリンクではありません。makerworld.com/models/… のリンクを共有または貼り付けてください。',
       downloadFailed: 'ダウンロードに失敗しました。もう一度お試しください。',
       deleteFailed: 'ライブラリからファイルを削除できませんでした。',
     },
