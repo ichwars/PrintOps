@@ -34,6 +34,9 @@ COPY --from=build /build/wrapper/package.json /app/package.json
 COPY --from=build /build/wrapper/src /app/wrapper-source/src
 COPY --from=build /build/wrapper/LICENSE /build/wrapper/package*.json /build/wrapper/tsconfig.json /app/wrapper-source/
 COPY --from=build /build/squashfs-root /app/squashfs-root
+# AppImage extraction can drop exec bits (OrcaSlicer 2.5.3); AppRun execs
+# libexec/orca-slicer-env, so directories and scripts must stay executable.
+RUN chmod -R a+rx /app/squashfs-root
 RUN groupadd --gid 10001 orca \
     && useradd --uid 10001 --gid 10001 --create-home --home-dir /home/orca orca \
     && install -d -o 10001 -g 10001 /app/data \
