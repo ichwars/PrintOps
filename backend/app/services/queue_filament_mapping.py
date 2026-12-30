@@ -232,6 +232,22 @@ class QueueFilamentMapping:
 
     async def _filament_short_on(self, db, item, printer_id, *, require_known=False) -> bool: ...
 
+    _filament_req_memo: dict[tuple, list[dict] | None]
+
+    def _get_missing_filament_types(self, printer_id: int, required_types: list[str]) -> list[str]: ...
+
+    def _resolve_variant(self, item, candidate) -> None: ...
+
+    async def _compute_ams_mapping_for_printer(
+        self,
+        db: AsyncSession,
+        printer_id: int,
+        item: PrintQueueItem,
+        *,
+        only_slots: set[int] | None = None,
+        reserved_trays: set[int] | None = None,
+    ) -> list[int] | None: ...
+
     async def _ensure_ams_mapping(self, db: AsyncSession, printer_id: int, item: PrintQueueItem) -> str | None:
         """Ensure the queue item carries a usable AMS mapping before dispatch.
 
