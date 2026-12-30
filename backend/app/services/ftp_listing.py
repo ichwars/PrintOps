@@ -88,6 +88,89 @@ async def list_files_result(client_factory, ip_address, access_code, path, timeo
     return FileListResult([dict(row) for row in result.files], result.available, result.timed_out, result.error)
 
 
+async def list_files_result_many(
+    client_factory,
+    ip_address,
+    access_code,
+    paths,
+    timeout,
+    socket_timeout,
+    printer_model,
+    *,
+    before_path=None,
+    stop_after=None,
+):
+    """List directories sequentially over one connection, returning ``(path, result)`` pairs."""
+    paths = tuple(paths)
+    if not paths:
+        return []
+    loop = asyncio.get_running_loop()
+    connected = threading.Event()
+    results = []
+    results_lock = threading.Lock()
+
+    def snapshot():
+        with results_lock:
+            return list(results)
+
+    def add_result(path, result):
+        with results_lock:
+            results.append((path, result))
+
+    def fetch():
+        client = client_factory(ip_address, access_code, timeout=socket_timeout, printer_model=printer_model)
+        try:
+            try:
+                if not client.connect():
+                    add_result(paths[0], FileListResult([], False))
+                    return snapshot()
+            except Exception as error:
+                cause = error.__cause__ or error
+                if isinstance(cause, TimeoutError):
+                    record_stall(ip_address, "directory listing timed out")
+                add_result(paths[0], FileListResult([], False, error=error))
+                return snapshot()
+            connected.set()
+            for path in paths:
+                if before_path is not None:
+                    before_path(path)
+                try:
+                    files = client.list_files(path, raise_on_error=True)
+                except Exception as error:
+                    cause = error.__cause__ or error
+                    if isinstance(cause, TimeoutError):
+                        record_stall(ip_address, "directory listing timed out")
+                    result = FileListResult([], False, error=error)
+                else:
+                    clear_stall(ip_address)
+                    result = FileListResult([dict(row) for row in files], True)
+                add_result(path, result)
+                if stop_after is not None and stop_after(path, result):
+                    break
+            return snapshot()
+        finally:
+            if connected.is_set():
+                client.disconnect()
+
+    future = loop.run_in_executor(None, fetch)
+
+    def consume_result(done):
+        if not done.cancelled():
+            done.exception()
+
+    future.add_done_callback(consume_result)
+    try:
+        return await asyncio.wait_for(asyncio.shield(future), timeout)
+    except TimeoutError as error:
+        record_stall(ip_address, "directory listing deadline expired")
+        logger.warning("FTP list_files timed out after %ss for %s", timeout, ", ".join(paths))
+        completed = snapshot()
+        if len(completed) < len(paths):
+            path = paths[len(completed)]
+            completed.append((path, FileListResult([], False, timed_out=connected.is_set(), error=error)))
+        return completed
+
+
 def _parse_list_mtime(month, day, time_or_year, *, now_utc=None):
     """Return a naive printer timestamp, choosing its year against UTC."""
     now_utc = now_utc or datetime.now(timezone.utc)

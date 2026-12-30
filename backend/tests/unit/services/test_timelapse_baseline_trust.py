@@ -16,6 +16,79 @@ pytestmark = pytest.mark.asyncio
 PRINTER = SimpleNamespace(id=1, ip_address="192.0.2.84", access_code="fixture", model="P1S")
 
 
+class FakeListingClient:
+    def __init__(self, responses):
+        self.responses = responses
+        self.paths = []
+        self.connects = 0
+        self.disconnects = 0
+
+    def connect(self):
+        self.connects += 1
+        return True
+
+    def list_files(self, path, raise_on_error=False):
+        self.paths.append(path)
+        response = self.responses[path]
+        if callable(response):
+            response = response()
+        if isinstance(response, Exception):
+            raise response
+        return response
+
+    def disconnect(self):
+        self.disconnects += 1
+
+
+def listing_client_factory(monkeypatch, responses):
+    clients = []
+
+    def factory(*args, **kwargs):
+        client = FakeListingClient(responses)
+        clients.append(client)
+        return client
+
+    monkeypatch.setattr(bambu_ftp, "BambuFTPClient", factory)
+    return clients
+
+
+async def test_directory_walk_uses_one_connection_and_disconnects(monkeypatch):
+    clients = listing_client_factory(monkeypatch, {path: [] for path in baseline.DIRECTORIES})
+
+    assert await baseline.list_videos(PRINTER) == ([], None)
+
+    assert len(clients) == 1
+    assert clients[0].connects == 1
+    assert clients[0].disconnects == 1
+    assert clients[0].paths == list(baseline.DIRECTORIES)
+
+
+async def test_directory_walk_stops_after_videos_on_the_same_connection(monkeypatch):
+    responses = {path: [] for path in baseline.DIRECTORIES}
+    responses["/timelapse/video"] = [{"name": "old.avi", "is_directory": False}]
+    clients = listing_client_factory(monkeypatch, responses)
+
+    assert await baseline.list_videos(PRINTER) == (responses["/timelapse/video"], "/timelapse/video")
+
+    assert len(clients) == 1
+    assert clients[0].connects == 1
+    assert clients[0].disconnects == 1
+    assert clients[0].paths == ["/timelapse", "/timelapse/video"]
+
+
+async def test_directory_walk_disconnects_after_listing_errors(monkeypatch):
+    error = OSError("unread")
+    clients = listing_client_factory(monkeypatch, dict.fromkeys(baseline.DIRECTORIES, error))
+
+    with pytest.raises(OSError, match="unread"):
+        await baseline.list_videos(PRINTER)
+
+    assert len(clients) == 1
+    assert clients[0].connects == 1
+    assert clients[0].disconnects == 1
+    assert clients[0].paths == list(baseline.DIRECTORIES)
+
+
 def recovery_context():
     names = baseline.BaselineNames()
     baselines = {1: names}
@@ -36,11 +109,14 @@ def recovery_context():
 
 
 async def test_one_empty_folder_cannot_vouch_for_unread_folders(monkeypatch):
-    read = AsyncMock(side_effect=[[], OSError("unread"), [], []])
-    monkeypatch.setattr(bambu_ftp, "list_files_strict_async", read)
+    responses = {path: [] for path in baseline.DIRECTORIES}
+    responses["/timelapse/video"] = OSError("unread")
+    clients = listing_client_factory(monkeypatch, responses)
+
     with pytest.raises(OSError, match="unread"):
         await baseline.list_videos(PRINTER)
-    assert read.await_count == 4
+
+    assert clients[0].paths == list(baseline.DIRECTORIES)
 
 
 @pytest.mark.parametrize("message,missing", [("550 No such directory", True), ("550 Permission denied", False)])
@@ -48,31 +124,42 @@ async def test_missing_directory_is_distinct_from_permission_failure(monkeypatch
     error = bambu_ftp.FileListingError("wrapped")
     error.__cause__ = ftplib.error_perm(message)
     assert FileListResult([], False, error=error).missing is missing
-    monkeypatch.setattr(bambu_ftp, "list_files_strict_async", AsyncMock(side_effect=[[], error, [], []]))
+    responses = {path: [] for path in baseline.DIRECTORIES}
+    responses["/timelapse/video"] = error
+    clients = listing_client_factory(monkeypatch, responses)
     if missing:
         assert await baseline.list_videos(PRINTER) == ([], None)
     else:
         with pytest.raises(bambu_ftp.FileListingError):
             await baseline.list_videos(PRINTER)
+    assert clients[0].paths == list(baseline.DIRECTORIES)
 
 
 async def test_later_directory_with_videos_can_answer_after_an_ordinary_failure(monkeypatch):
-    read = AsyncMock(side_effect=[OSError("path unavailable"), [{"name": "old.avi"}]])
-    monkeypatch.setattr(bambu_ftp, "list_files_strict_async", read)
-    assert await baseline.list_videos(PRINTER) == ([{"name": "old.avi"}], "/timelapse/video")
-    assert read.await_count == 2
+    videos = [{"name": "old.avi"}]
+    responses = {path: [] for path in baseline.DIRECTORIES}
+    responses["/timelapse"] = OSError("path unavailable")
+    responses["/timelapse/video"] = videos
+    clients = listing_client_factory(monkeypatch, responses)
+
+    assert await baseline.list_videos(PRINTER) == (videos, "/timelapse/video")
+
+    assert clients[0].paths == ["/timelapse", "/timelapse/video"]
 
 
 async def test_stall_stops_the_directory_walk_after_one_attempt(monkeypatch):
-    async def hung(*args, **kwargs):
+    def hung():
         record_stall(PRINTER.ip_address, "fixture")
-        raise TimeoutError("silent printer")
+        return TimeoutError("silent printer")
 
-    read = AsyncMock(side_effect=hung)
-    monkeypatch.setattr(bambu_ftp, "list_files_strict_async", read)
-    with pytest.raises(bambu_ftp.FileListingError, match="paused"):
-        await baseline.list_videos(PRINTER)
-    read.assert_awaited_once()
+    clients = listing_client_factory(monkeypatch, dict.fromkeys(baseline.DIRECTORIES, hung))
+    try:
+        with pytest.raises(bambu_ftp.FileListingError, match="paused"):
+            await baseline.list_videos(PRINTER)
+        assert clients[0].paths == ["/timelapse"]
+        assert clients[0].disconnects == 1
+    finally:
+        clear_stall(PRINTER.ip_address)
 
 
 async def test_unread_capture_keeps_trust_and_schedules_recovery():
