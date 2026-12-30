@@ -444,6 +444,9 @@ export interface SliceRequest {
   // model's deliberate orientation and layout.
   auto_orient?: boolean;
   auto_arrange?: boolean;
+  // 3MF only (#680): copies of the plate on one bed. Above 1 the backend
+  // repeats the plate's objects and slices with arrange on. One plate only.
+  copies?: number;
 }
 
 // GET /api/v1/slicer/presets — unified listing across cloud / local / standard.

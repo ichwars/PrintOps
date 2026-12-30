@@ -140,3 +140,26 @@ class TestUnjudged:
             patch.object(scheduler, "_build_loaded_filaments", MagicMock(return_value=[])),
         ):
             assert scheduler.start_mapping_unjudged(item) is True
+
+
+class TestUnjudgedDirect:
+    def _item(self, **fields):
+        defaults = {"skip_filament_check": False, "printer_id": 1}
+        defaults.update(fields)
+        return PrintQueueItem(**defaults)
+
+    async def test_nothing_to_judge_without_a_status(self):
+        with _no_trays():
+            assert scheduler.start_mapping_unjudged(self._item()) is True
+
+    async def test_nothing_to_judge_without_trays(self):
+        with (
+            patch(f"{SCHED}.printer_manager.get_status", MagicMock(return_value=object())),
+            patch.object(scheduler, "_build_loaded_filaments", MagicMock(return_value=[])),
+        ):
+            assert scheduler.start_mapping_unjudged(self._item()) is True
+
+    async def test_reported_trays_are_judged(self):
+        p1, p2 = _trays()
+        with p1, p2:
+            assert scheduler.start_mapping_unjudged(self._item()) is False

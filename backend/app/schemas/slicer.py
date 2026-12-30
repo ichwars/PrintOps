@@ -224,6 +224,21 @@ class SliceRequest(BaseModel):
         ),
     )
 
+    copies: int = Field(
+        default=1,
+        ge=1,
+        le=100,
+        description=(
+            "3MF only. How many copies of the plate to print on one bed (#680). "
+            "Above 1, PrintOps repeats every object on the plate that many times "
+            "(painting, modifiers and per-object settings kept) and slices with "
+            "auto-arrange on, whatever ``auto_arrange`` says: the slicer lays the "
+            "copies out, and the slice fails when they do not fit on the bed. "
+            "Needs one plate, so not ``plate=0``. An STL, or more than 400 "
+            "objects, fails the slice job."
+        ),
+    )
+
     @property
     def has_filament_overrides(self) -> bool:
         return (
@@ -265,6 +280,8 @@ class SliceRequest(BaseModel):
             for field, values in overrides:
                 if any(values):
                     raise ValueError(f"{field} require picked profiles, not embedded settings")
+        if self.copies > 1 and self.plate == 0:
+            raise ValueError("copies need one plate: pick a plate instead of slicing all of them")
         for slot, ref_attr, legacy_attr in (
             ("printer", "printer_preset", "printer_preset_id"),
             ("process", "process_preset", "process_preset_id"),
