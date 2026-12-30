@@ -650,10 +650,17 @@ export function PrinterCardOverlays({ model }: PrinterCardOverlaysProps) {
       return (
         <>
           {/* Backdrop */}
-          <div className="fixed inset-0 z-[100]" onClick={() => setDryingPopoverAmsId(null)} />
+          <div
+            className="fixed inset-0 z-[100] cursor-default"
+            data-testid="drying-popover-backdrop"
+            onClick={() => setDryingPopoverAmsId(null)}
+          />
           {/* Popover */}
           <div
-            className="fixed z-[101] flex flex-col w-[240px] bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-xl shadow-lg overflow-hidden"
+            role="dialog"
+            aria-label={t('printers.drying.start')}
+            tabIndex={-1}
+            className="fixed z-[101] flex flex-col w-[240px] cursor-default bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-xl shadow-lg overflow-hidden outline-none"
             style={{
               top: dryingPopoverPos.top,
               left: dryingPopoverPos.left,
@@ -830,6 +837,7 @@ export function PrinterCardOverlays({ model }: PrinterCardOverlaysProps) {
                   }
                 }}
                 disabled={startDryingMutation.isPending}
+                data-testid="drying-start-confirm"
                 className="w-full py-1.5 bg-bambu-green hover:bg-bambu-green/80 text-white text-xs font-medium rounded-lg transition-colors disabled:opacity-50"
               >
                 {startDryingMutation.isPending ? t('printers.drying.startingDrying') : t('printers.drying.start')}

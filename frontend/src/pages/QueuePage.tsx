@@ -22,6 +22,7 @@ import { CSS } from '@dnd-kit/utilities';
 import { compareQueueOrder } from '../utils/queueOrder';
 import { queueItemDisplayName } from '../utils/queueItemName';
 import { materialPolicyMessage } from '../utils/materialPolicyMessage';
+import { filamentDeficitLines, type FilamentDeficitRow } from '../utils/filamentDeficit';
 import { useQueueHistory } from '../hooks/useQueueHistory';
 import { RawGcodeQueueActions } from '../components/RawGcodeQueueActions';
 import { QueueDuplicateButton } from '../components/QueueDuplicateButton';
@@ -1385,17 +1386,13 @@ export function QueuePage() {
   // Anyway" path re-issues the start with `skipFilamentCheck=true`.
   const [filamentShortConfirm, setFilamentShortConfirm] = useState<{
     itemId: number;
-    deficit: Array<{
-      slot_id: number;
-      required_grams: number;
-      remaining_grams: number | null;
-      filament_type?: string | null;
-    }>;
+    deficit: FilamentDeficitRow[];
   } | null>(null);
 
   const [filamentMissingConfirm, setFilamentMissingConfirm] = useState<{
     itemId: number;
     missing: string[];
+    deficit: FilamentDeficitRow[];
   } | null>(null);
 
   const startMutation = useMutation({
@@ -1409,18 +1406,17 @@ export function QueuePage() {
     },
     onError: (error: unknown, variables) => {
       if (error instanceof ApiError && error.status === 409 && error.code === 'insufficient_filament') {
-        const deficitRaw = (error.detail?.deficit ?? []) as Array<{
-          slot_id: number;
-          required_grams: number;
-          remaining_grams: number | null;
-          filament_type?: string | null;
-        }>;
+        const deficitRaw = (error.detail?.deficit ?? []) as FilamentDeficitRow[];
         setFilamentShortConfirm({ itemId: variables.id, deficit: deficitRaw });
         return;
       }
       if (error instanceof ApiError && error.status === 409 && error.code === 'unmatched_filament') {
-        const missing = (error.detail?.missing ?? []) as string[];
-        setFilamentMissingConfirm({ itemId: variables.id, missing });
+        // The short spools come along (#3966): "Print Anyway" skips both checks.
+        setFilamentMissingConfirm({
+          itemId: variables.id,
+          missing: (error.detail?.missing ?? []) as string[],
+          deficit: (error.detail?.deficit ?? []) as FilamentDeficitRow[],
+        });
         return;
       }
       showToast(t('queue.toast.startFailed'), 'error');
@@ -2498,21 +2494,7 @@ export function QueuePage() {
       {filamentShortConfirm && (
         <ConfirmModal
           title={t('queue.filamentShort.confirmTitle')}
-          message={
-            t('queue.filamentShort.confirmIntro') + '\n\n' +
-            filamentShortConfirm.deficit
-              .map((d) =>
-                t('queue.filamentShort.lineItem', {
-                  slot: d.slot_id,
-                  required: Math.round(d.required_grams),
-                  remaining:
-                    d.remaining_grams == null
-                      ? t('queue.filamentShort.unknown')
-                      : Math.round(d.remaining_grams),
-                }),
-              )
-              .join('\n')
-          }
+          message={t('queue.filamentShort.confirmIntro') + '\n\n' + filamentDeficitLines(filamentShortConfirm.deficit, t)}
           confirmText={t('queue.filamentShort.printAnyway')}
           variant="warning"
           onConfirm={() => {
@@ -2525,7 +2507,12 @@ export function QueuePage() {
       {filamentMissingConfirm && (
         <ConfirmModal
           title={t('queue.filamentMissing.confirmTitle')}
-          message={t('queue.filamentMissing.confirmIntro') + '\n\n' + filamentMissingConfirm.missing.join('\n')}
+          message={
+            t('queue.filamentMissing.confirmIntro') + '\n\n' + filamentMissingConfirm.missing.join('\n') +
+            (filamentMissingConfirm.deficit.length
+              ? '\n\n' + filamentDeficitLines(filamentMissingConfirm.deficit, t)
+              : '')
+          }
           confirmText={t('queue.filamentShort.printAnyway')}
           variant="warning"
           onConfirm={() => startMutation.mutate({ id: filamentMissingConfirm.itemId, skipFilamentCheck: true })}
