@@ -1,13 +1,21 @@
 import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Package } from 'lucide-react';
 import { Button } from './Button';
-import { Checkbox, TextField } from './ui';
+import { Checkbox, Select, TextField } from './ui';
+import { ordersApi } from '../api/offers';
+
+/** A customer order a batch can produce (#632). */
+export interface BatchOrderOption {
+  id: number;
+  label: string;
+}
 
 interface GroupBatchModalProps {
   itemCount: number;
   defaultName: string;
   isSaving: boolean;
-  onSave: (name: string, ordered: boolean) => void;
+  onSave: (name: string, ordered: boolean, orderId: number | null) => void;
   onClose: () => void;
   t: (key: string, options?: Record<string, unknown>) => string;
 }
@@ -15,6 +23,19 @@ interface GroupBatchModalProps {
 export function GroupBatchModal({ itemCount, defaultName, isSaving, onSave, onClose, t }: GroupBatchModalProps) {
   const [name, setName] = useState(defaultName);
   const [ordered, setOrdered] = useState(false);
+  // 0 is the "no order" entry; a batch without an order behaves as before.
+  const [orderId, setOrderId] = useState(0);
+  // Orders worth linking: a cancelled order accepts no new production.
+  const { data: orders } = useQuery({
+    queryKey: ['orders', 'batch-link'],
+    queryFn: () => ordersApi.list(),
+    staleTime: 30_000,
+    // Without orders:read the selector simply stays hidden; no need to retry.
+    retry: false,
+  });
+  const orderOptions: BatchOrderOption[] = (orders ?? [])
+    .filter((order) => order.status !== 'cancelled')
+    .map((order) => ({ id: order.id, label: order.number }));
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
       <div className="bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-xl p-6 w-full max-w-md">
@@ -43,6 +64,18 @@ export function GroupBatchModal({ itemCount, defaultName, isSaving, onSave, onCl
           checked={ordered}
           onCheckedChange={setOrdered}
         />
+        {orderOptions.length > 0 && (
+          <Select
+            className="mb-5"
+            label={t('queue.batch.orderLabel')}
+            value={orderId}
+            onValueChange={(value) => setOrderId(Number(value))}
+            options={[
+              { value: 0, label: t('queue.batch.noOrder') },
+              ...orderOptions.map((order) => ({ value: order.id, label: order.label })),
+            ]}
+          />
+        )}
         <div className="flex justify-end gap-2">
           <Button variant="ghost" size="sm" onClick={onClose} disabled={isSaving}>
             {t('common.cancel')}
@@ -52,7 +85,7 @@ export function GroupBatchModal({ itemCount, defaultName, isSaving, onSave, onCl
             size="sm"
             onClick={() => {
               const trimmed = name.trim();
-              if (trimmed) onSave(trimmed, ordered);
+              if (trimmed) onSave(trimmed, ordered, orderId || null);
             }}
             disabled={isSaving || !name.trim()}
           >

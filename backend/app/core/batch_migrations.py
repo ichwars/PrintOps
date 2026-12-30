@@ -41,3 +41,19 @@ async def migrate_print_batch_schema(conn, safe_execute, *, sqlite: bool) -> Non
     await safe_execute(
         conn, "CREATE INDEX IF NOT EXISTS ix_print_log_entries_queue_item_id ON print_log_entries (queue_item_id)"
     )
+
+    # Migration (#632): link a batch to its customer order. RESTRICT so an
+    # order with production batches cannot be deleted out from under them.
+    await safe_execute(
+        conn,
+        "ALTER TABLE print_batches ADD COLUMN order_id INTEGER REFERENCES customer_orders(id) ON DELETE RESTRICT",
+    )
+    await safe_execute(conn, "CREATE INDEX IF NOT EXISTS ix_print_batches_order_id ON print_batches (order_id)")
+    # Partial unique index: at most one non-cancelled batch per order. A
+    # cancelled batch keeps its row but releases the assignment, so the order
+    # can be queued again. 'completed' still locks — the work was done.
+    await safe_execute(
+        conn,
+        "CREATE UNIQUE INDEX IF NOT EXISTS uq_print_batches_active_order "
+        "ON print_batches (order_id) WHERE order_id IS NOT NULL AND status != 'cancelled'",
+    )

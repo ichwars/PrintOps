@@ -1350,7 +1350,8 @@ export default {
         "remaining": "Remaining",
         "quantity": "Quantity",
         "issue": "Issue",
-        "reconcile": "Reconcile"
+        "reconcile": "Reconcile",
+        "batches": "製造バッチ"
       },
       "orderStatus": {
         "active": "active",
@@ -3539,6 +3540,7 @@ export default {
       costFullPrint: "全体を印刷した場合の費用です。この印刷での使用量は印刷ログに表示されます。",
       aborted: "中断",
       costEstimate: '見積もり — 最終コストは印刷完了時に確定します',
+      machineCost: '機械費（印刷時間 × 時間単価）',
       previousPlate: '前のプレート',
       nextPlate: '次のプレート',
       plateNumber: 'プレート {{index}}',
@@ -3603,6 +3605,8 @@ export default {
         duration: '時間',
         filament: 'フィラメント',
         cost: 'コスト',
+        machineCost: '機械費',
+        machineCostHint: '機械費の内訳：実測印刷時間 × その実行時の時間単価',
       },
       closeUnknown: {
         action: "結果不明として終了",
@@ -3909,7 +3913,9 @@ export default {
       wholeFile: 'ファイル全体',
       due: '期限 {{date}}',
       costSoFar: 'これまで {{amount}}',
+      machineCost: '機械費：{{amount}}',
       costRemaining: '(残り {{amount}})',
+      orderFallback: '注文 #{{id}}',
     },
     activeBatches: 'アクティブなバッチ',
     batchProgress: '{{total}}件中{{completed}}件完了',
@@ -3927,6 +3933,8 @@ export default {
       collapse: 'バッチを折りたたむ',
       groupAsBatch: 'バッチとしてグループ化…',
       runInOrder: "バッチの順番で印刷",
+      orderLabel: "注文に紐付け（任意）",
+      noOrder: "注文なし",
       waitingForStep: "バッチのステップ {{step}} を待機中",
       currentStep: "現在のステップ {{step}}",
       skipStep: "ステップをスキップ",

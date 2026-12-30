@@ -1347,7 +1347,8 @@ export default {
         "remaining": "Remaining",
         "quantity": "Quantity",
         "issue": "Issue",
-        "reconcile": "Reconcile"
+        "reconcile": "Reconcile",
+        "batches": "생산 배치"
       },
       "orderStatus": {
         "active": "active",
@@ -3496,6 +3497,7 @@ export default {
       costFullPrint: "전체를 출력할 때의 비용입니다. 이 작업의 사용량은 출력 로그에 표시됩니다.",
       aborted: "중단됨",
       costEstimate: '예상치 — 최종 비용은 출력이 끝나면 확정됩니다',
+      machineCost: '기계 비용(인쇄 시간 × 시간당 요율)',
       previousPlate: '이전 플레이트',
       nextPlate: '다음 플레이트',
       plateNumber: '플레이트 {{index}}',
@@ -3659,7 +3661,9 @@ export default {
         plate: "플레이트",
         duration: '소요 시간',
         filament: '필라멘트',
-        cost: '비용'
+        cost: '비용',
+        machineCost: '기계',
+        machineCostHint: '기계 비율: 측정된 인쇄 시간 × 해당 실행 시점의 시간당 요율',
       },
       closeUnknown: {
         action: "결과 없이 종료",
@@ -3843,7 +3847,9 @@ export default {
       wholeFile: '파일 전체',
       due: '기한 {{date}}',
       costSoFar: '현재까지 {{amount}}',
+      machineCost: '기계 비율: {{amount}}',
       costRemaining: '({{amount}} 남음)',
+      orderFallback: '주문 #{{id}}',
     },
     activeBatches: '활성 배치',
     batchProgress: '{{total}}개 중 {{completed}}개 완료',
@@ -3861,6 +3867,8 @@ export default {
       collapse: '배치 접기',
       groupAsBatch: '배치로 묶기…',
       runInOrder: "배치 순서대로 인쇄",
+      orderLabel: "주문에 연결(선택 사항)",
+      noOrder: "주문 없음",
       waitingForStep: "배치 단계 {{step}} 대기 중",
       currentStep: "현재 단계 {{step}}",
       skipStep: "단계 건너뛰기",

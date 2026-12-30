@@ -1350,7 +1350,8 @@ export default {
         "remaining": "Remaining",
         "quantity": "Quantity",
         "issue": "Issue",
-        "reconcile": "Reconcile"
+        "reconcile": "Reconcile",
+        "batches": "生產批次"
       },
       "orderStatus": {
         "active": "active",
@@ -3540,6 +3541,7 @@ export default {
       costFullPrint: "完整列印一次的費用。列印紀錄會顯示本次列印的耗用量。",
       aborted: "已中止",
       costEstimate: '估算值——最終成本在列印完成時確定',
+      machineCost: '機器費用（列印時間 × 小時費率）',
       previousPlate: '上一個板',
       nextPlate: '下一個板',
       plateNumber: '板 {{index}}',
@@ -3604,6 +3606,8 @@ export default {
         duration: '時長',
         filament: '耗材',
         cost: '成本',
+        machineCost: '機器',
+        machineCostHint: '機器費用：實測列印時間 × 該次執行生效的小時費率',
       },
       closeUnknown: {
         action: "關閉並標記為結果未知",
@@ -3910,7 +3914,9 @@ export default {
       wholeFile: '整個檔案',
       due: '截止 {{date}}',
       costSoFar: '已花費 {{amount}}',
+      machineCost: '機器費用：{{amount}}',
       costRemaining: '(還需 {{amount}})',
+      orderFallback: '訂單 #{{id}}',
     },
     activeBatches: '活躍批次',
     batchProgress: '已完成 {{completed}}/{{total}}',
@@ -3928,6 +3934,8 @@ export default {
       collapse: '收合批次',
       groupAsBatch: '組合為批次…',
       runInOrder: "按批次順序列印",
+      orderLabel: "關聯訂單（可選）",
+      noOrder: "無訂單",
       waitingForStep: "等待批次步驟 {{step}}",
       currentStep: "目前步驟 {{step}}",
       skipStep: "跳過步驟",

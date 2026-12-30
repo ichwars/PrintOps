@@ -1476,7 +1476,7 @@ export function QueuePage() {
   });
 
   const createBatchMutation = useMutation({
-    mutationFn: (data: { name: string; item_ids: number[]; run_in_order: boolean }) => api.createBatch(data),
+    mutationFn: (data: { name: string; item_ids: number[]; run_in_order: boolean; order_id?: number }) => api.createBatch(data),
     onSuccess: (batch) => {
       queryClient.invalidateQueries({ queryKey: ['queue'] });
       setSelectedItems([]);
@@ -1485,7 +1485,7 @@ export function QueuePage() {
       setBatchCollapsed((prev) => ({ ...prev, [batch.id]: false }));
       showToast(t('queue.toast.batchCreated', { name: batch.name }));
     },
-    onError: () => showToast(t('queue.toast.batchCreateFailed'), 'error'),
+    onError: (error: Error) => showToast(error.message || t('queue.toast.batchCreateFailed'), 'error'),
   });
 
   const ungroupBatchMutation = useMutation({
@@ -2611,7 +2611,7 @@ export function QueuePage() {
             const cleaned = raw.replace(/\.gcode\.3mf$/i, '').replace(/\.3mf$/i, '');
             return cleaned ? `${cleaned}` : t('queue.batch.defaultName');
           })()}
-          onSave={(name, ordered) => createBatchMutation.mutate({ name, item_ids: selectedItems, run_in_order: ordered })}
+          onSave={(name, ordered, orderId) => createBatchMutation.mutate({ name, item_ids: selectedItems, run_in_order: ordered, order_id: orderId ?? undefined })}
           onClose={() => setGroupBatchModal(false)}
           t={t}
         />

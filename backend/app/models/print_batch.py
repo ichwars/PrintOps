@@ -1,6 +1,18 @@
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, false, func
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    false,
+    func,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.app.core.database import Base
@@ -21,6 +33,20 @@ class PrintBatch(Base):
     """
 
     __tablename__ = "print_batches"
+    # At most one non-cancelled batch per customer order (#632). A cancelled
+    # batch keeps its row but releases the assignment, so the order can be
+    # queued again; a completed batch still locks — the work was done. Declared
+    # here as well as in the startup migration so a fresh database created from
+    # the models (create_all, tests) carries the same guard.
+    __table_args__ = (
+        Index(
+            "uq_print_batches_active_order",
+            "order_id",
+            unique=True,
+            sqlite_where=text("order_id IS NOT NULL AND status != 'cancelled'"),
+            postgresql_where=text("order_id IS NOT NULL AND status != 'cancelled'"),
+        ),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(255))
@@ -47,6 +73,14 @@ class PrintBatch(Base):
     due_date: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
 
+    # Optional link to a CustomerOrder (#632). RESTRICT so an order that has
+    # production batches cannot be deleted out from under them. A partial
+    # unique index (migration) allows only one non-cancelled batch per order;
+    # cancelling a batch releases the assignment without deleting the row.
+    order_id: Mapped[int | None] = mapped_column(
+        ForeignKey("customer_orders.id", ondelete="RESTRICT"), nullable=True, index=True
+    )
+
     # Timestamps
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
@@ -58,6 +92,7 @@ class PrintBatch(Base):
     archive: Mapped["PrintArchive | None"] = relationship()
     library_file: Mapped["LibraryFile | None"] = relationship()
     created_by: Mapped["User | None"] = relationship()
+    order: Mapped["CustomerOrder | None"] = relationship(back_populates="batches")
     queue_items: Mapped[list["PrintQueueItem"]] = relationship(back_populates="batch")
     plates: Mapped[list["PrintBatchPlate"]] = relationship(
         back_populates="batch",
@@ -98,6 +133,7 @@ class PrintBatchPlate(Base):
 
 
 from backend.app.models.archive import PrintArchive  # noqa: E402
+from backend.app.models.commerce import CustomerOrder  # noqa: E402
 from backend.app.models.library import LibraryFile  # noqa: E402
 from backend.app.models.print_queue import PrintQueueItem  # noqa: E402
 from backend.app.models.user import User  # noqa: E402

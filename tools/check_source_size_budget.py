@@ -99,7 +99,7 @@ FILE_ALLOWLIST = {
     "frontend/src/components/ForecastPanel.tsx": 1949,
     "frontend/src/components/KProfilesView.tsx": 1720,
     "frontend/src/lib/orderMasterDataValidation.ts": 1733,
-    "frontend/src/pages/ArchivesPage.tsx": 4296,
+    "frontend/src/pages/ArchivesPage.tsx": 4281,
     "frontend/src/pages/BusinessDashboardPage.tsx": 2941,
     "frontend/src/pages/FileManagerPage.tsx": 2488,
     "frontend/src/pages/InventoryPage.tsx": 2567,

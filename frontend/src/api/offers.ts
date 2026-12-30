@@ -94,9 +94,19 @@ export interface CustomerOrder {
   reservations: StockReservation[];
 }
 
+export interface OrderBatch {
+  id: number;
+  name: string;
+  status: string;
+  quantity: number;
+  created_at: string;
+  completed_at: string | null;
+}
+
 export interface OrderDetail extends CustomerOrder {
   customer_display_name: string | null;
   confirmation: CommercialAmounts | null;
+  batches?: OrderBatch[];
 }
 
 export interface AcceptanceResult { offer: Offer; order: CustomerOrder; project_id: number }

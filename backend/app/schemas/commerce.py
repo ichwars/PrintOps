@@ -109,9 +109,21 @@ class OrderRead(CommerceSchema):
     reservations: list[ReservationRead]
 
 
+class OrderBatchRead(CommerceSchema):
+    """Summary of a production batch linked to an order (#632)."""
+
+    id: int
+    name: str
+    status: str
+    quantity: int
+    created_at: datetime
+    completed_at: datetime | None
+
+
 class OrderDetailRead(OrderRead):
     customer_display_name: str | None
     confirmation: CommercialAmountsRead | None
+    batches: list[OrderBatchRead] = []
 
 
 class AcceptanceRead(CommerceSchema):

@@ -64,12 +64,13 @@ async def _load_run_aggregates(
             func.sum(case((PrintLogEntry.status == "completed", 1), else_=0)).label("successful"),
             func.sum(case((PrintLogEntry.status == "failed", 1), else_=0)).label("failed"),
             func.sum(case((PrintLogEntry.duration_unmeasured.is_(True), 1), else_=0)).label("unmeasured"),
+            func.sum(PrintLogEntry.machine_cost).label("machine_cost"),
         )
         .where(*filters)
         .group_by(PrintLogEntry.archive_id)
     )
     aggregates: dict[int, dict] = {}
-    for archive_id, run_count, last_run_at, total_filament, successful, failed, unmeasured in rows.all():
+    for archive_id, run_count, last_run_at, total_filament, successful, failed, unmeasured, machine in rows.all():
         aggregates[archive_id] = {
             "run_count": int(run_count or 0),
             "last_run_at": last_run_at,
@@ -77,6 +78,7 @@ async def _load_run_aggregates(
             "successful_run_count": int(successful or 0),
             "failed_run_count": int(failed or 0),
             "unmeasured_run_count": int(unmeasured or 0),
+            "total_machine_cost": float(machine) if machine is not None else None,
         }
     from backend.app.models.print_queue import PrintQueueItem
 
@@ -144,6 +146,9 @@ def _apply_scoped_run(data, run):
         "user_verdict_at",
         "energy_kwh",
         "energy_cost",
+        "machine_hourly_rate",
+        "machine_duration_seconds",
+        "machine_cost",
     )
     data.update({field: getattr(run, field, None) for field in fields})
     data.update(
@@ -254,6 +259,9 @@ def archive_to_response(
             "user_verdict_at",
             "energy_kwh",
             "energy_cost",
+            "machine_hourly_rate",
+            "machine_duration_seconds",
+            "machine_cost",
             "photos",
             "timelapse_path",
             "layer_timelapse_path",
@@ -266,11 +274,33 @@ def archive_to_response(
     if selected is not None:
         data.update(run_id=selected.id, outcome_run_id=selected.id, outcome_expected_parts=selected.quantity)
 
+    # Machine share of the run this response describes (#633). Follows the
+    # same run selection as energy/cost above; None stays empty, never zero.
+    # A still-running archive has no finished run of its own to bill, so a
+    # previous run's share must not leak onto it.
+    machine_run = selected
+    if machine_run is None and summary.get("scoped"):
+        machine_run = summary.get("latest_visible")
+    if machine_run is None and archive.status != RUN_OPEN:
+        machine_run = summary.get("latest_finished")
+    for field in ("machine_hourly_rate", "machine_duration_seconds", "machine_cost"):
+        data[field] = getattr(machine_run, field, None)
+    data["total_machine_cost"] = summary.get("total_machine_cost")
+
     # Compare the latest print with its selected plate.
     accuracy_data = archives.compute_time_accuracy(archive, run_aggregate)
     data.update(accuracy_data)
     if data["status"] == RUN_OUTCOME_UNKNOWN:
-        for field in ("filament_used_grams", "cost", "actual_time_seconds", "time_accuracy", "time_estimate_seconds"):
+        for field in (
+            "filament_used_grams",
+            "cost",
+            "actual_time_seconds",
+            "time_accuracy",
+            "time_estimate_seconds",
+            "machine_hourly_rate",
+            "machine_duration_seconds",
+            "machine_cost",
+        ):
             data[field] = None
 
     if run_aggregate:

@@ -34,6 +34,9 @@ class PrintLogEntrySchema(BaseModel):
     cost: float | None = None
     energy_kwh: float | None = None
     energy_cost: float | None = None
+    machine_hourly_rate: float | None = None
+    machine_duration_seconds: int | None = None
+    machine_cost: float | None = None
     failure_reason: str | None = None
     thumbnail_path: str | None = None
     photos: list[str] | None = None
