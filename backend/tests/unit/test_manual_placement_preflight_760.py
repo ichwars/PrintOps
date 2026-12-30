@@ -47,7 +47,7 @@ def _project(
     settings = {"printer_model": "Bambu Lab X1C"}
     if bed_area is not None:
         settings["printable_area"] = bed_area
-    plate = '<plate><metadata key="plater_id" value="1"/><model_instance><metadata key="object_id" value="1"/></model_instance></plate>'
+    plate = '<plate><metadata key="plater_id" value="1"/><model_instance><metadata key="object_id" value="1"/><metadata key="instance_id" value="0"/></model_instance></plate>'
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("3D/3dmodel.model", model)
