@@ -1586,7 +1586,7 @@ async def _unlink_stale_assignments(printer_id: int, ams_data: list, _print_acti
                         and loaded
                         and assignment.spool
                         and _print_active
-                        and slot_feeds_print(printer_id, assignment.ams_id, assignment.tray_id)
+                        and slot_feeds_print(printer_id, assignment.ams_id, assignment.tray_id, printer_manager)
                     ):
                         continue
                     if not fp_type.strip() and loaded and assignment.spool:

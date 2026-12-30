@@ -40,6 +40,11 @@ logger = logging.getLogger(__name__)
 MAX_AGE_SECONDS = 600.0
 
 
+def _now() -> float:
+    """Module-level clock, so tests can move it by patching this module's ``time``."""
+    return time.monotonic()
+
+
 @dataclass
 class PresetSend:
     """One preset send: its read-back expectations and the command to repeat."""
@@ -51,7 +56,7 @@ class PresetSend:
     calibration: dict | None = None
     baseline_idx: str = ""
     token: int = 0
-    sent_at: float = field(default_factory=time.monotonic)
+    sent_at: float = field(default_factory=_now)
     retried: bool = False
 
 
@@ -75,9 +80,11 @@ def _idx(value: object) -> str:
 
 
 def reset() -> None:
-    """Drop every record (tests and a full reset)."""
+    """Drop every record and restart the token sequence (tests and a full reset)."""
+    global _tokens
     with _lock:
         _sends.clear()
+        _tokens = 0
 
 
 def forget_printer(printer_id: int) -> None:
@@ -166,7 +173,7 @@ def claim_retry(
         send = _sends.get(key)
         if send is None:
             return None
-        if time.monotonic() - send.sent_at > MAX_AGE_SECONDS:
+        if _now() - send.sent_at > MAX_AGE_SECONDS:
             _sends.pop(key, None)
             return None
         if token is None or token != send.token or send.retried or not expected or expected != send.preset_idx:
