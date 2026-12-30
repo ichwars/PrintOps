@@ -1217,6 +1217,13 @@ class QueueFilamentMapping:
         stored = self._hold_states.get(item.id)
         if stored is not None and self._same_hold_state(stored, state):
             return
+        if stored is None and unmatched_hold and state[3] is None:
+            # No baseline yet and the printer reports no trays (switched off,
+            # or not heard from since a restart): nothing to read the hold
+            # against, so keep it and only establish the baseline. A re-read
+            # here would find no unmatched filaments and clear the reason.
+            self._hold_states[item.id] = state
+            return
         self._hold_states[item.id] = state
         try:
             await self._read_staged_filament_hold(db, item, unmatched_hold=unmatched_hold)
