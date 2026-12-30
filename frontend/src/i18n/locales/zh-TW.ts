@@ -3809,6 +3809,8 @@ export default {
       empty: "佇列中沒有需要處理的工作。",
       clearBed: "清空列印平台並確認",
       inactivePrinter: "印表機已停用",
+      fileInTrash: '檔案「{{filename}}」在垃圾桶中。',
+      openTrash: '開啟垃圾桶',
     },
     editSuccess: "已更新佇列項目。",
     filamentMissing: {

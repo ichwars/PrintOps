@@ -38,14 +38,18 @@ export function QueueTasks({
 
     const printer = item.printer_id == null ? undefined : printersById.get(item.printer_id);
     const reasons: string[] = [];
-    if (item.waiting_reason && item.wait_requires_attention) reasons.push(materialPolicyMessage(item.waiting_reason, t) ?? item.waiting_reason);
-    if (item.filament_short) reasons.push(t('queue.filamentShort.rowBadge'));
-    else if (item.manual_start) reasons.push(t('queue.cardPreview.manual'));
-    if (printer && !printer.is_active) reasons.push(t('queue.tasks.inactivePrinter'));
-    else if (printer && (printer.require_plate_clear ?? plateClearRequired) && statusByPrinter.get(printer.id)?.awaitingPlateClear) {
-      reasons.push(t('queue.tasks.clearBed'));
+    // A file in the library trash is the one thing the job asks for (#747):
+    // it cannot start until the file is restored, so other waits are not named.
+    if (!item.trashed_file) {
+      if (item.waiting_reason && item.wait_requires_attention) reasons.push(materialPolicyMessage(item.waiting_reason, t) ?? item.waiting_reason);
+      if (item.filament_short) reasons.push(t('queue.filamentShort.rowBadge'));
+      else if (item.manual_start) reasons.push(t('queue.cardPreview.manual'));
+      if (printer && !printer.is_active) reasons.push(t('queue.tasks.inactivePrinter'));
+      else if (printer && (printer.require_plate_clear ?? plateClearRequired) && statusByPrinter.get(printer.id)?.awaitingPlateClear) {
+        reasons.push(t('queue.tasks.clearBed'));
+      }
+      if (!reasons.length) continue;
     }
-    if (!reasons.length) continue;
 
     const models = item.variants?.length
       ? item.variants.map(variant => variant.target_model)
@@ -92,12 +96,22 @@ export function QueueTasks({
                       <p className="font-medium text-white">
                         {queueItemDisplayName(item, count => t('common.plusNMore', { count }))}
                       </p>
-                      {reasons.map(reason => <p key={reason} className="text-sm text-bambu-gray">{reason}</p>)}
+                      {item.trashed_file ? (
+                        <p className="text-sm text-bambu-gray">
+                          {t('queue.tasks.fileInTrash', { filename: item.trashed_file })}{' '}
+                          <Link
+                            to="/files/trash"
+                            className="text-bambu-green underline-offset-4 hover:underline focus-visible:underline"
+                          >
+                            {t('queue.tasks.openTrash')}
+                          </Link>
+                        </p>
+                      ) : reasons.map(reason => <p key={reason} className="text-sm text-bambu-gray">{reason}</p>)}
                     </div>
                     {canEdit(item) && (
                       <div className="flex flex-wrap gap-2 sm:justify-end">
                         <Button variant="ghost" className="min-h-11" onClick={() => onEdit(item)}>{t('common.edit')}</Button>
-                        {item.manual_start && (
+                        {item.manual_start && !item.trashed_file && (
                           <Button variant="secondary" className="min-h-11" disabled={startPending} onClick={() => onStart(item)}>
                             {t('queue.actions.startPrint')}
                           </Button>

@@ -3855,6 +3855,8 @@ export default {
       empty: "No queued jobs need attention.",
       clearBed: "Clear the print bed and confirm",
       inactivePrinter: "Printer is disabled",
+      fileInTrash: 'The file "{{filename}}" is in the trash.',
+      openTrash: 'Open trash',
     },
     editSuccess: "Queue item updated.",
     title: 'Print Queue',

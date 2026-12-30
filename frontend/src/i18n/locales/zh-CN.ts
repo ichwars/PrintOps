@@ -3809,6 +3809,8 @@ export default {
       empty: "队列中没有需要处理的任务。",
       clearBed: "清理打印平台并确认",
       inactivePrinter: "打印机已禁用",
+      fileInTrash: '文件“{{filename}}”在回收站中。',
+      openTrash: '打开回收站',
     },
     editSuccess: "队列项目已更新。",
     filamentMissing: {

@@ -16,6 +16,7 @@ from backend.app.models.library import LibraryFile
 from backend.app.models.print_queue import PrintQueueItem
 from backend.app.models.user import User
 from backend.app.services.filament_deficit import compute_deficit_for_queue_item, describe_filament_deficits
+from backend.app.services.library_queue_references import trashed_file_hold_reason, trashed_library_file_name
 from backend.app.services.notification_service import notification_service
 from backend.app.services.queue_color_substitutions import reported_rgb
 from backend.app.services.queue_dispatch_state import edited_since_loaded, failed_printers_for_model
@@ -1091,6 +1092,16 @@ class QueueFilamentMapping:
             return await self._filament_short_on(db, check_item, printer_id)
 
         return unmatched_on, is_short
+
+    async def _hold_trashed_library_file(self, db, item) -> bool:
+        """Hold a job whose library file is in the trash (#747); True when held."""
+        if (filename := trashed_library_file_name(item)) is None:
+            return False
+        reason = trashed_file_hold_reason(filename)
+        if item.waiting_reason != reason:
+            item.waiting_reason = reason
+            await db.commit()
+        return True
 
     async def _waiting_for_manual_start(self, db, item, unavailable, require_plate_clear) -> bool:
         if not item.manual_start:

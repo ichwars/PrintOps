@@ -695,14 +695,14 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
                     skip_reasons["maintenance"] = skip_reasons.get("maintenance", 0) + 1
                     continue
 
-                # Check scheduled time first (scheduled_time is stored in UTC from ISO string)
-                if item.scheduled_time:
-                    sched = item.scheduled_time
-                    if sched.tzinfo is None:
-                        sched = sched.replace(tzinfo=timezone.utc)
-                    if sched > datetime.now(timezone.utc):
-                        skip_reasons["scheduled_future"] = skip_reasons.get("scheduled_future", 0) + 1
-                        continue
+                sched = item.scheduled_time
+                sched = sched.replace(tzinfo=timezone.utc) if sched and sched.tzinfo is None else sched
+                if sched and sched > datetime.now(timezone.utc):
+                    skip_reasons["scheduled_future"] = skip_reasons.get("scheduled_future", 0) + 1
+                    continue
+                # A file in the library trash cannot print until restored (#747).
+                if await self._hold_trashed_library_file(db, item):
+                    continue
 
                 # Skip items that require manual start
                 if await self._waiting_for_manual_start(

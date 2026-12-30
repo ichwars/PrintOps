@@ -237,7 +237,6 @@ def _enrich_response(item: PrintQueueItem, shortest_first: bool | None = None) -
     ams_mapping_parsed = _queue_json_list(item.ams_mapping)
     required_filament_types_parsed = _queue_json_list(item.required_filament_types)
     filament_overrides_parsed = _queue_json_list(item.filament_overrides)
-
     nozzle_mapping_parsed = None
     if item.nozzle_mapping:
         try:
@@ -351,6 +350,7 @@ def _enrich_response(item: PrintQueueItem, shortest_first: bool | None = None) -
                     if plate_bed:
                         response.bed_type = plate_bed
     if item.library_file:
+        response.trashed_file = item.library_file.filename if item.library_file.deleted_at else None
         response.library_file_name = (
             item.library_file.file_metadata.get("print_name") if item.library_file.file_metadata else None
         )

@@ -331,6 +331,9 @@ export interface PrintQueueItem {
   target_location: string | null;  // Target location filter for model-based assignment
   required_filament_types: string[] | null;  // Required filament types for model-based assignment
   waiting_reason: string | null;  // Why a pending job hasn't started yet
+  // Name of the source library file when it is in the trash (#747). The
+  // Tasks view offers the trash link and asks for nothing else.
+  trashed_file?: string | null;
   // Models whose printers hold a waiting "any model" job by their failed last
   // print (#3965). The Resume banner reads this instead of the wording.
   gate_failed_models?: string[];

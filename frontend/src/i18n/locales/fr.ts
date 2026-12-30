@@ -3809,6 +3809,8 @@ export default {
       empty: "Aucun travail en file d’attente ne nécessite d’intervention.",
       clearBed: "Libérez le plateau d’impression et confirmez",
       inactivePrinter: "L’imprimante est désactivée",
+      fileInTrash: 'Le fichier « {{filename}} » est dans la corbeille.',
+      openTrash: 'Ouvrir la corbeille',
     },
     editSuccess: "Élément de la file d’attente mis à jour.",
     filamentMissing: {

@@ -208,22 +208,50 @@ async def consume_transient_library_source(
     await db.delete(library_file)
 
 
+def trashed_library_file_name(item: PrintQueueItem) -> str | None:
+    """The name of ``item``'s library file when it is in the trash (#747), else None.
+
+    Read from the loaded relationship; a trashed row stays in ``library_files``
+    (deletes are soft, #1008). ``None`` also when the relationship is not
+    loaded or the file is not trashed.
+    """
+    library_file = item.library_file
+    if library_file is None or library_file.deleted_at is None:
+        return None
+    return library_file.filename or ""
+
+
+def trashed_file_hold_reason(filename: str) -> str:
+    """The waiting text of a job whose file is in the library trash (#747)."""
+    return f"'{filename}' is in the library trash — restore it to print this job"
+
+
 async def fail_missing_library_source(db: AsyncSession, item: PrintQueueItem) -> bool:
-    """Fail a queued job whose library source was trashed or deleted."""
-    trashed_filename = (
-        await db.execute(select(LibraryFile.filename).where(LibraryFile.id == item.library_file_id))
-    ).scalar_one_or_none()
-    message = (
-        f"'{trashed_filename}' is in the library trash — restore it and queue the print again"
-        if trashed_filename
-        else "Library file not found — it was deleted after this job was queued"
-    )
+    """Hold a queued job whose library source is in the trash; fail it when gone.
+
+    A trashed file still has its row (and bytes, until the sweeper runs): the
+    job can run once the file is restored, so it waits with that reason instead
+    of failing at dispatch (#747). Only a row that is gone altogether fails.
+    """
+    row = (
+        await db.execute(
+            select(LibraryFile.filename, LibraryFile.deleted_at).where(LibraryFile.id == item.library_file_id)
+        )
+    ).one_or_none()
+    if row is not None and row.deleted_at is not None:
+        reason = trashed_file_hold_reason(row.filename or "")
+        if item.waiting_reason != reason:
+            item.waiting_reason = reason
+            await db.commit()
+        logger.info(
+            "Queue item %s: library file %s is in the trash — holding until it is restored",
+            item.id,
+            item.library_file_id,
+        )
+        return False
+
+    message = "Library file not found — it was deleted after this job was queued"
     if not await fail_dispatch(db, item, message):
         return False
-    logger.error(
-        "Queue item %s: library file %s is %s",
-        item.id,
-        item.library_file_id,
-        "in the trash" if trashed_filename else "gone",
-    )
+    logger.error("Queue item %s: library file %s is gone", item.id, item.library_file_id)
     return True

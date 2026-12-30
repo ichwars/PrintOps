@@ -3857,6 +3857,8 @@ export default {
       empty: "Geen wachtrijtaken vereisen aandacht.",
       clearBed: "Maak het printbed leeg en bevestig",
       inactivePrinter: "Printer is uitgeschakeld",
+      fileInTrash: 'Het bestand "{{filename}}" staat in de prullenbak.',
+      openTrash: 'Prullenbak openen',
     },
     editSuccess: "Wachtrij-item bijgewerkt.",
     title: "Afdrukwachtrij",

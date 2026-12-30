@@ -3809,6 +3809,8 @@ export default {
       empty: "Nenhum trabalho na fila precisa de atenção.",
       clearBed: "Libere a mesa de impressão e confirme",
       inactivePrinter: "A impressora está desativada",
+      fileInTrash: 'O arquivo "{{filename}}" está na lixeira.',
+      openTrash: 'Abrir lixeira',
     },
     editSuccess: "Item da fila atualizado.",
     filamentMissing: {

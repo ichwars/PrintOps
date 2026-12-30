@@ -3808,6 +3808,8 @@ export default {
       empty: "Kuyrukta işlem gerektiren iş yok.",
       clearBed: "Baskı tablasını boşaltıp onaylayın",
       inactivePrinter: "Yazıcı devre dışı",
+      fileInTrash: '"{{filename}}" dosyası çöp kutusunda.',
+      openTrash: 'Çöp kutusunu aç',
     },
     editSuccess: "Kuyruk öğesi güncellendi.",
     title: 'Baskı Kuyruğu',
