@@ -18,11 +18,12 @@ from io import BytesIO
 from pathlib import Path
 from typing import TypeVar
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Response, UploadFile, status
 from fastapi.responses import FileResponse as FastAPIFileResponse
 from sqlalchemy import and_, distinct, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
+from starlette.requests import ClientDisconnect
 
 from backend.app.api.gcode_preview import gcode_preview_response
 from backend.app.api.queue_validation import require_model_target_scope
@@ -4285,10 +4286,45 @@ async def slice_library_file(
     }
 
 
+async def _await_preview_or_disconnect(
+    http_request: Request,
+    computation,
+) -> tuple[bytes, bool]:
+    """Cancel this caller's shared preview waiter on a real ASGI disconnect.
+
+    A client that aborts a preview (another edit, the dialog closed) does not
+    cancel a normal FastAPI endpoint on its own, so without this listener its
+    waiter would hold a slot until the slice finished and abandoned previews
+    could exhaust the cache's bound. The listener only ever finishes on
+    ``http.disconnect``; either way both sides are cancelled when the wait ends,
+    and the cache drops this caller's reference.
+    """
+    call = asyncio.ensure_future(computation)
+
+    async def disconnected() -> None:
+        while True:
+            message = await http_request.receive()
+            if message.get("type") == "http.disconnect":
+                return
+
+    listener = asyncio.create_task(disconnected())
+    try:
+        await asyncio.wait({call, listener}, return_when=asyncio.FIRST_COMPLETED)
+        if listener.done():
+            raise ClientDisconnect()
+        return await call
+    finally:
+        if not call.done():
+            call.cancel()
+        if not listener.done():
+            listener.cancel()
+
+
 @router.post("/files/{file_id}/geometry-preview")
 async def preview_library_file_geometry(
     file_id: int,
     request: SliceRequest,
+    http_request: Request,
     db: AsyncSession = DB_SESSION,
     current_user: User | None = Depends(require_permission_if_auth_enabled(Permission.LIBRARY_UPLOAD)),
     api_key_cloud_owner: User | None = Depends(resolve_api_key_cloud_owner),
@@ -4374,7 +4410,9 @@ async def preview_library_file_geometry(
         return result.content
 
     try:
-        content, cache_hit = await geometry_preview_cache.get_or_compute(key, compute)
+        content, cache_hit = await _await_preview_or_disconnect(
+            http_request, geometry_preview_cache.get_or_compute(key, compute)
+        )
     except GeometryPreviewQueueFull as exc:
         raise HTTPException(status_code=503, detail=str(exc), headers={"Retry-After": "1"}) from exc
     return Response(
