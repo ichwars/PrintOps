@@ -69,6 +69,16 @@ def install_engine(arch: str, root: Path) -> None:
     image.chmod(0o755)
     # Extraction runs only a verified native runtime; FUSE is not required.
     subprocess.run([str(image.resolve()), "--appimage-extract"], cwd=root, check=True, stdout=subprocess.DEVNULL)
+    # OrcaSlicer 2.5.3 ships libexec/orca-slicer-env without the exec bit,
+    # which AppRun execs; the extracted tree must be runnable as-is.
+    app_run = root / "squashfs-root" / "AppRun"
+    if app_run.is_file():
+        app_run.chmod(0o755)
+    for directory in (root / "squashfs-root" / "libexec", root / "squashfs-root" / "bin"):
+        if directory.is_dir():
+            for file in directory.rglob("*"):
+                if file.is_file():
+                    file.chmod(0o755)
     verify_elf(root / "squashfs-root/bin/orca-slicer", arch)
     image.unlink()
 

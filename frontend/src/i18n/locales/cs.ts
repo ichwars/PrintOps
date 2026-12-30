@@ -7975,6 +7975,17 @@ export default {
     allPresetsRequired: 'Musí být vybrány všechny předvolby',
     useEmbedded: 'Použít vestavěná nastavení souboru',
     useEmbeddedHint: 'Slicovat tak, jak to nastavil autor (stěny, výplň, filament), místo profilů výše. Nabízí se, protože vaše tiskárna odpovídá tiskárně souboru.',
+    // Nozzle flow the slice is cut for (#438).
+    nozzleFlow: {
+      label: "Průtok trysky",
+      standard: "Standardní",
+      highFlow: "Vysoký průtok",
+      e3dHighFlow: "E3D vysoký průtok",
+      left: "Vlevo",
+      right: "Vpravo",
+      fromPrinter: "Jak je namontováno na {{name}}",
+      unknown: "Žádná online tiskárna tohoto modelu nehlásí průtok trysky této velikosti. Vyberte průtok trysky, se kterou tisknete.",
+    },
     autoOrient: 'Automaticky orientovat objekty',
     autoOrientHint: 'Nechte slicer nejprve otočit každý objekt na jeho nejlepší stranu pro tisk. Přepíše uložení modelu v souboru.',
     autoArrange: 'Automaticky rozmístit na podložce',

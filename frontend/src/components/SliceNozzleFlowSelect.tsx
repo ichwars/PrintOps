@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { NativeSelect } from './ui/NativeSelect';
 import { NOZZLE_FLOWS, type NozzleFlowName } from '../utils/sliceNozzleFlow';
 
 const LABELS: Record<NozzleFlowName, string> = {
@@ -35,7 +36,7 @@ export function SliceNozzleFlowSelect({
         {flows.map((flow, index) => (
           <label key={index} className="flex flex-1 min-w-[10rem] items-center gap-2 text-sm text-bambu-gray">
             {extruders === 2 && <span className="shrink-0">{side(index)}</span>}
-            <select
+            <NativeSelect
               value={flow}
               aria-label={extruders === 2 ? `${t('slice.nozzleFlow.label')}: ${side(index)}` : t('slice.nozzleFlow.label')}
               onChange={(e) => {
@@ -49,7 +50,7 @@ export function SliceNozzleFlowSelect({
               {NOZZLE_FLOWS.map((name) => (
                 <option key={name} value={name}>{t(LABELS[name])}</option>
               ))}
-            </select>
+            </NativeSelect>
           </label>
         ))}
       </div>
