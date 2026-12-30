@@ -3160,7 +3160,6 @@ export default {
       screenOnly: 'A secagem só pode ser controlada pela tela desta impressora',
       rotateTray: 'Girar o carretel durante a secagem',
       rotateUnavailableReason: 'Indisponível: um slot deste AMS ainda tem filamento inserido no tubo de alimentação, o que trava a unidade inteira. Use "Descarregar filamento" nesse slot primeiro para poder ativar a rotação.',
-      unassignSpool: 'Desatribuir {{spool}}',
     },
     amsBackup: {
       titleOn: 'AMS Filament Backup está LIGADO. Clique para desativar.',

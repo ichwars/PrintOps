@@ -3160,7 +3160,6 @@ export default {
       screenOnly: '只能從此印表機螢幕控制乾燥',
       rotateTray: '乾燥時旋轉料盤',
       rotateUnavailableReason: '無法使用：此 AMS 中有一個插槽的耗材仍在進料管中，導致整個單元無法旋轉。請先對該插槽執行「卸載耗材」，之後即可開啟旋轉。',
-      unassignSpool: '取消分配 {{spool}}',
     },
     amsBackup: {
       titleOn: 'AMS 備用料盤已開啟。點擊以停用。',

@@ -3202,7 +3202,6 @@ export default {
       stoppingDrying: "Drogen stoppen...",
       rotateTray: "Spoel draaien tijdens drogen",
       rotateUnavailableReason: "Niet beschikbaar: in een sleuf van deze AMS zit nog filament in de buis. Dit vergrendelt de hele eenheid en voorkomt dat deze draait. Gebruik eerst \"Filament ontladen\" voor die sleuf; daarna kan draaien worden ingeschakeld.",
-      unassignSpool: '{{spool}} loskoppelen',
     },
     // AMS Filament Backup status badge (printer-wide auto-switch to another spool)
     amsBackup: {

@@ -3159,7 +3159,6 @@ export default {
       screenOnly: '乾燥はこのプリンターの画面からのみ操作できます',
       rotateTray: '乾燥中にスプールを回転',
       rotateUnavailableReason: '利用不可: このAMSのスロットにまだフィラメントが供給チューブに通されており、ユニット全体の回転が止まっています。まずそのスロットで「フィラメントをアンロード」してから、回転を有効にできます。',
-      unassignSpool: '{{spool}} の割り当てを解除',
     },
     amsBackup: {
       titleOn: 'AMSフィラメントバックアップはONです。クリックして無効化します。',

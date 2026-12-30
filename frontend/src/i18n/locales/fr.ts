@@ -3160,7 +3160,6 @@ export default {
       rotateTray: 'Tourner la bobine pendant le séchage',
       ams3hDryerSlots: 'L\'AMS 3H ne sèche que les emplacements {{a}} et {{b}}',
       rotateUnavailableReason: 'Indisponible : un emplacement de cet AMS a encore du filament engagé dans le tube d\'alimentation, ce qui bloque toute l\'unité. Utilisez d\'abord « Décharger le filament » sur cet emplacement, la rotation pourra ensuite être activée.',
-      unassignSpool: 'Retirer {{spool}}',
     },
     amsBackup: {
       titleOn: "AMS Filament Backup est ACTIVÉ. Cliquez pour désactiver.",

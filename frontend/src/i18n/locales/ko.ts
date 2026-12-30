@@ -3122,7 +3122,6 @@ export default {
       screenOnly: '건조는 이 프린터의 화면에서만 제어할 수 있습니다',
       rotateTray: '건조 중 스풀 회전',
       rotateUnavailableReason: '사용할 수 없음: 이 AMS의 슬롯 하나가 아직 공급 튜브에 필라멘트가 들어 있어 전체 유닛이 회전할 수 없습니다. 먼저 해당 슬롯에서 "필라멘트 언로드"를 실행한 후 회전을 켤 수 있습니다.',
-      unassignSpool: '{{spool}} 할당 해제',
     },
     amsBackup: {
       titleOn: 'AMS 필라멘트 백업이 켜져 있습니다. 비활성화하려면 클릭하세요.',
