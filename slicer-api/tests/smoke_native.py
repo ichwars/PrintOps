@@ -86,6 +86,10 @@ def profiles():
                 "from": "User",
                 "wall_loops": "3",
                 "curr_bed_type": "Textured PEI Plate",
+                # OrcaSlicer 2.5.3 rejects relative extruder addressing without
+                # a per-layer G92 E0 reset; the inherited system profile
+                # carries none.
+                "layer_gcode": ["G92 E0"],
             },
         ),
         ("filamentProfile", {"type": "filament", "inherits": FILAMENT, "from": "User", "nozzle_temperature": ["-1"]}),
@@ -196,7 +200,12 @@ class NativeHttpSmoke(unittest.TestCase):
     def test_h2s_high_flow_machine_profile_and_standard(self):
         parent = "Bambu Lab H2S 0.4 nozzle"
         printer = {"type": "machine", "name": parent, "inherits": parent, "from": "system"}
-        process = {"type": "process", "inherits": "0.20mm Standard @BBL H2S", "from": "system"}
+        process = {
+            "type": "process",
+            "inherits": "0.20mm Standard @BBL H2S",
+            "from": "system",
+            "layer_gcode": ["G92 E0"],
+        }
         filament = {
             "type": "filament",
             "inherits": "Generic PLA @BBL H2S",
