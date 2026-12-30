@@ -13,9 +13,12 @@ import io
 import logging
 import zipfile
 from collections.abc import Callable
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 import httpx
+
+if TYPE_CHECKING:
+    from backend.app.services.hotend_rack import HotendRack
 
 logger = logging.getLogger(__name__)
 
@@ -262,6 +265,7 @@ class SlicerApiService:
         request_id: str | None = None,
         on_progress: Callable[[dict], None] | None = None,
         filament_map: list[int] | None = None,
+        hotend_rack: "HotendRack | None" = None,
     ) -> SliceResult:
         """POST /slice with model + printer/process/filament profiles.
 
@@ -302,6 +306,11 @@ class SlicerApiService:
         written into the output and ignored. ``None`` sends exactly the
         payload of a caller that never planned a map.
 
+        ``hotend_rack`` describes every addressable hotend in rack order. It
+        is sent as the sidecar's ``extruderNozzleCount``,
+        ``extruderNozzleVolumeType`` and ``extruderNozzleDiameter`` fields;
+        ``None`` omits all three.
+
         Raises:
             SlicerInputError: 4xx from sidecar (caller-supplied input is bad).
             SlicerApiUnavailableError: connection error or 5xx from sidecar.
@@ -329,6 +338,7 @@ class SlicerApiService:
             data["exportType"] = "3mf"
         _add_layout_flags(data, arrange=arrange, orient=orient)
         _add_filament_map(data, filament_map)
+        _add_hotend_rack(data, hotend_rack)
         if request_id is not None:
             data["requestId"] = request_id
 
@@ -454,6 +464,20 @@ def _add_filament_map(data: dict[str, str], filament_map: list[int] | None) -> N
     """
     if filament_map:
         data["filamentMap"] = ",".join(str(side) for side in filament_map)
+
+
+def _add_hotend_rack(data: dict[str, str], hotend_rack: "HotendRack | None") -> None:
+    """Set the sidecar's per-hotend fields for a printer with a hotend rack (#709).
+
+    One entry per hotend of the rack's one extruder, in rack order. Omitting
+    the fields keeps the payload of every slice without a rack byte-identical
+    to before #709.
+    """
+    if hotend_rack is None:
+        return
+    data["extruderNozzleCount"] = str(len(hotend_rack.volume_types))
+    data["extruderNozzleVolumeType"] = ",".join(hotend_rack.volume_types)
+    data["extruderNozzleDiameter"] = ",".join(hotend_rack.diameters)
 
 
 def _add_layout_flags(data: dict[str, str], *, arrange: bool, orient: bool) -> None:
