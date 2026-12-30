@@ -3101,6 +3101,51 @@ def _slicer_rejection_message(error_text: str) -> str | None:
     return reason
 
 
+def check_manual_placement_layout(
+    placed_bytes: bytes,
+    source_bytes: bytes,
+    model_filename: str,
+    *,
+    plate: int | None,
+    printer_preset: str | None,
+    embedded_mode: bool,
+    edited_instance_indices: set[int],
+) -> None:
+    """Refuse a manually moved or turned 3MF object that leaves the bed or overlaps.
+
+    Blocking: call it through ``asyncio.to_thread``. Only 3MF sources are checked
+    — the slicers centre an STL on the bed themselves and validate it there. The
+    bed comes from the file's own embedded settings in embedded mode, otherwise
+    from the picked printer profile. A profile that does not carry one (a
+    Standard preset is only an ``inherits`` stub the sidecar flattens) leaves the
+    placement unchecked: no bed is invented, and a valid stock profile never
+    blocks a slice it cannot judge. The slicer still validates the bed itself.
+
+    Raises ``HTTPException(400)`` with the reason the layout cannot be sliced.
+    """
+    from backend.app.services.model_layout import ModelLayoutError, validate_model_layout
+    from backend.app.services.printer_bed import bed_bounds_from_3mf, bed_bounds_from_profile
+
+    bed_bounds = bed_bounds_from_3mf(placed_bytes) if embedded_mode else None
+    if bed_bounds is None:
+        bed_bounds = bed_bounds_from_profile(printer_preset)
+    if bed_bounds is None:
+        logger.debug("Manual placement left unchecked: %s carries no printable area", model_filename)
+        return
+    try:
+        validate_model_layout(
+            placed_bytes,
+            source_bytes,
+            model_filename,
+            bed_bounds=bed_bounds,
+            plate=plate,
+            source_bed_bounds=bed_bounds_from_3mf(source_bytes),
+            edited_instance_indices=edited_instance_indices,
+        )
+    except ModelLayoutError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 async def _run_slicer_with_fallback(
     db: AsyncSession,
     *,
@@ -3212,6 +3257,8 @@ async def _run_slicer_with_fallback(
     # same geometry (#3978). Automatic layout options win over the matching
     # manual control: orient still allows a placement edit, arrange still allows
     # a rotation, and the UI locks the same pairs.
+    manual_edits = []
+    manual_edited_instance_indices: set[int] = set()
     if request.object_rotations:
         from backend.app.services.model_orientation import ObjectRotationError, apply_object_rotations
 
@@ -3231,6 +3278,11 @@ async def _run_slicer_with_fallback(
             primary_bytes = await asyncio.to_thread(apply_object_rotations, primary_bytes, model_filename, manual_edits)
         except ObjectRotationError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+        manual_edited_instance_indices = {
+            edit.instance_index
+            for edit in manual_edits
+            if edit.x != 0 or edit.y != 0 or edit.z != 0 or edit.translate_x_mm != 0 or edit.translate_y_mm != 0
+        }
     if is_3mf:
         # The edited archive, not the source: prepare_3mf_slice rewrites the
         # settings around the geometry it is handed, and passing the original
@@ -3301,6 +3353,28 @@ async def _run_slicer_with_fallback(
     # each other until they are arranged, so they need it too (#680).
     arrange_flag = cross_class_arrange or request.auto_arrange or request.copies > 1
     orient_flag = request.auto_orient
+    # A moved or turned 3MF object is checked against the selected printer's
+    # bed before dispatch (#3978): with --arrange off the slicer keeps the
+    # coordinates it is given, so an object off the plate would fail with its
+    # own wording, and two objects could end up on top of each other. Arrange
+    # owns placement itself, so it makes the check unnecessary. An STL is
+    # centred by the CLI on import, which is why its own placement is not
+    # checked here — the slicer validates the bed for it.
+    manual_placement_active = any(
+        edit.x != 0 or edit.y != 0 or edit.z != 0 or edit.translate_x_mm != 0 or edit.translate_y_mm != 0
+        for edit in manual_edits
+    )
+    if manual_placement_active and is_3mf and not arrange_flag:
+        await asyncio.to_thread(
+            check_manual_placement_layout,
+            primary_bytes,
+            model_bytes,
+            model_filename,
+            plate=request.plate,
+            printer_preset=presets.get("printer"),
+            embedded_mode=embedded_mode,
+            edited_instance_indices=manual_edited_instance_indices,
+        )
     progress_request_id, progress_callback = slicer_job_progress(job_id)
     if plate_of is not None:
         progress_callback = progress_for_slice_plate(progress_callback, plate_of[0], plate_of[1])
