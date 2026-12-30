@@ -49,6 +49,7 @@ const ExternalLinkPage = lazyPage(() => import('./pages/ExternalLinkPage').then(
 const GroupEditPage = lazyPage(() => import('./pages/GroupEditPage').then(({ GroupEditPage }) => ({ default: GroupEditPage })));
 const InventoryPage = lazyPage(() => import('./pages/InventoryPage'));
 const MakerworldPage = lazyPage(() => import('./pages/MakerworldPage').then(({ MakerworldPage }) => ({ default: MakerworldPage })));
+const MakerworldShareTargetPage = lazyPage(() => import('./pages/MakerworldShareTargetPage').then(({ MakerworldShareTargetPage }) => ({ default: MakerworldShareTargetPage })));
 const SystemInfoPage = lazyPage(() => import('./pages/SystemInfoPage').then(({ SystemInfoPage }) => ({ default: SystemInfoPage })));
 const LoginPage = lazyPage(() => import('./pages/LoginPage').then(({ LoginPage }) => ({ default: LoginPage })));
 const SetupPage = lazyPage(() => import('./pages/SetupPage').then(({ SetupPage }) => ({ default: SetupPage })));
@@ -294,6 +295,7 @@ function App() {
                   <Route path="files" element={<FileManagerPage />} />
                   <Route path="files/trash" element={<LibraryTrashPage />} />
                   <Route path="makerworld" element={<PermissionRoute permission="makerworld:view"><MakerworldPage /></PermissionRoute>} />
+                  <Route path="makerworld/share" element={<PermissionRoute permission="makerworld:view"><MakerworldShareTargetPage /></PermissionRoute>} />
                   <Route path="settings" element={<SettingsRoute />} />
                   <Route path="connect-slicer" element={<ConnectSlicerPage />} />
                   <Route path="groups/new" element={<PermissionRoute permission="groups:create" adminOnly><GroupEditPage /></PermissionRoute>} />

@@ -1386,7 +1386,8 @@ export default {
         "remaining": "Remaining",
         "quantity": "Quantity",
         "issue": "Issue",
-        "reconcile": "Reconcile"
+        "reconcile": "Reconcile",
+        "batches": "Production batches"
       },
       "orderStatus": {
         "active": "active",
@@ -3581,6 +3582,7 @@ export default {
       costFullPrint: "Cost of one full print. The Print Log shows what this run used.",
       aborted: "aborted",
       costEstimate: 'Estimate — the final cost is set when the print finishes',
+      machineCost: 'Machine cost (print time × hourly rate)',
       previousPlate: 'Previous plate',
       nextPlate: 'Next plate',
       plateNumber: 'Plate {{index}}',
@@ -3645,6 +3647,8 @@ export default {
         duration: 'Duration',
         filament: 'Filament',
         cost: 'Cost',
+        machineCost: 'Machine',
+        machineCostHint: 'Machine share: measured print time × the printer hourly rate valid at that run',
       },
       closeUnknown: {
         action: "Close without outcome",
@@ -3958,7 +3962,9 @@ export default {
       wholeFile: 'Whole file',
       due: 'Due {{date}}',
       costSoFar: '{{amount}} so far',
+      machineCost: 'Machine share: {{amount}}',
       costRemaining: '({{amount}} to go)',
+      orderFallback: 'Order #{{id}}',
     },
     activeBatches: 'Active Batches',
     batchProgress: '{{completed}} of {{total}} completed',
@@ -3976,6 +3982,8 @@ export default {
       collapse: 'Collapse batch',
       groupAsBatch: 'Group as batch…',
       runInOrder: "Run in batch order",
+      orderLabel: "Link to order (optional)",
+      noOrder: "No order",
       waitingForStep: "Waiting for batch step {{step}}",
       currentStep: "Current step {{step}}",
       skipStep: "Skip step",
@@ -10657,6 +10665,7 @@ export default {
     confirmDelete: 'Remove {{filename}} from the library? This deletes the local file but the plate can be re-imported from MakerWorld.',
     errors: {
       resolveFailed: 'Could not resolve that MakerWorld URL.',
+      invalidSharedLink: 'That link is not a MakerWorld model link. Share or paste a makerworld.com/models/… link.',
       downloadFailed: 'Download failed. Please try again.',
       deleteFailed: 'Could not remove the file from the library.',
     },

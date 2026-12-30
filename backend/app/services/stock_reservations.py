@@ -24,6 +24,7 @@ _ORDER_LOAD = (
     selectinload(CustomerOrder.reservations)
     .selectinload(StockReservation.allocations)
     .selectinload(StockReservationAllocation.spool),
+    selectinload(CustomerOrder.batches),
 )
 
 

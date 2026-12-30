@@ -1,6 +1,6 @@
 import { TablePagination } from '../components/ui/TablePagination';
 import { useTablePagination } from '../hooks/useTablePagination';
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import {
@@ -1377,21 +1377,37 @@ function CreatePresetModal({
       .sort((a, b) => a.name.localeCompare(b.name));
   }, [allPresets, presetType]);
 
-  // Set inherits field when base preset changes (don't pre-fill all values - they show as placeholders)
-  // In edit mode, don't reset settingsObj - keep the saved values
+  const appliedBaseId = useRef(initialData?.base_id || '');
   useEffect(() => {
     if (!baseId) return;
 
     const preset = availableBasePresets.find(p => p.setting_id === baseId);
     if (preset) {
       setBaseName(preset.name);
-      // Don't reset settings in edit mode - keep saved values
-      if (!isEditMode) {
-        setSettingsObj({ inherits: preset.name });
-        setJsonText(JSON.stringify({ inherits: preset.name }, null, 2));
+      if (!isEditMode && appliedBaseId.current !== baseId) {
+        appliedBaseId.current = baseId;
+        const next = { ...settingsObj, inherits: preset.name };
+        setSettingsObj(next);
+        setJsonText(JSON.stringify(next, null, 2));
       }
     }
-  }, [baseId, availableBasePresets, isEditMode]);
+  }, [baseId, availableBasePresets, isEditMode, settingsObj]);
+
+  const withBase = (settings: Record<string, unknown>): Record<string, unknown> =>
+    !isEditMode && baseName && !settings.inherits ? { ...settings, inherits: baseName } : settings;
+
+  const importPresetFile = (content: string): boolean => {
+    try {
+      const parsed = JSON.parse(content);
+      const settings = (parsed.setting || parsed) as Record<string, unknown>;
+      const next = withBase({ ...settingsObj, ...settings });
+      setSettingsObj(next);
+      setJsonText(JSON.stringify(next, null, 2));
+      return true;
+    } catch {
+      return false;
+    }
+  };
 
   // Build dynamic fields list: merge API definitions with discovered fields from user presets
   const dynamicFields = useMemo(() => {
@@ -1509,7 +1525,8 @@ function CreatePresetModal({
     setJsonText(text);
     try {
       const parsed = JSON.parse(text);
-      setSettingsObj(parsed);
+      const isObject = typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed);
+      setSettingsObj(isObject ? withBase(parsed) : parsed);
       setJsonError(null);
     } catch (e) {
       setJsonError((e as Error).message);
@@ -1523,14 +1540,9 @@ function CreatePresetModal({
     if (file && file.name.endsWith('.json')) {
       const reader = new FileReader();
       reader.onload = (event) => {
-        try {
-          const content = event.target?.result as string;
-          const parsed = JSON.parse(content);
-          const settings = parsed.setting || parsed;
-          setSettingsObj(prev => ({ ...prev, ...settings }));
-          setJsonText(JSON.stringify({ ...settingsObj, ...settings }, null, 2));
+        if (importPresetFile(event.target?.result as string)) {
           showToast(t('profiles.presets.fileImported'));
-        } catch {
+        } else {
           showToast(t('profiles.presets.invalidJsonFile'), 'error');
         }
       };
@@ -1866,12 +1878,9 @@ function CreatePresetModal({
                 if (file) {
                   const reader = new FileReader();
                   reader.onload = (event) => {
-                    try {
-                      const parsed = JSON.parse(event.target?.result as string);
-                      const settings = parsed.setting || parsed;
-                      setSettingsObj(prev => ({ ...prev, ...settings }));
+                    if (importPresetFile(event.target?.result as string)) {
                       showToast(t('profiles.presets.fileImported'));
-                    } catch {
+                    } else {
                       showToast(t('profiles.presets.invalidJson'), 'error');
                     }
                   };

@@ -1386,7 +1386,8 @@ export default {
         "remaining": "Offen",
         "quantity": "Menge",
         "issue": "Ausgeben",
-        "reconcile": "Verbrauch buchen"
+        "reconcile": "Verbrauch buchen",
+        "batches": "Produktionschargen"
       },
       "orderStatus": {
         "active": "active",
@@ -3577,6 +3578,7 @@ export default {
       costFullPrint: "Kosten eines vollständigen Drucks. Den Verbrauch dieses Laufs zeigt das Druckprotokoll.",
       aborted: "abgebrochen",
       costEstimate: 'Schätzung – die endgültigen Kosten stehen fest, wenn der Druck abgeschlossen ist',
+      machineCost: 'Maschinenkosten (Druckzeit × Stundensatz)',
       previousPlate: 'Vorherige Platte',
       nextPlate: 'Nächste Platte',
       plateNumber: 'Platte {{index}}',
@@ -3641,6 +3643,8 @@ export default {
         duration: 'Dauer',
         filament: 'Filament',
         cost: 'Kosten',
+        machineCost: 'Maschine',
+        machineCostHint: 'Maschinenanteil: gemessene Druckzeit × der zur Laufzeit gültige Stundensatz',
       },
       closeUnknown: {
         action: "Ohne Ergebnis abschließen",
@@ -3949,7 +3953,9 @@ export default {
       wholeFile: 'Gesamte Datei',
       due: 'Fällig {{date}}',
       costSoFar: '{{amount}} bisher',
+      machineCost: 'Maschinenanteil: {{amount}}',
       costRemaining: '({{amount}} verbleibend)',
+      orderFallback: 'Auftrag #{{id}}',
     },
     activeBatches: 'Aktive Stapel',
     batchProgress: '{{completed}} von {{total}} abgeschlossen',
@@ -3967,6 +3973,8 @@ export default {
       collapse: 'Stapel einklappen',
       groupAsBatch: 'Als Stapel gruppieren…',
       runInOrder: "In Batch-Reihenfolge drucken",
+      orderLabel: "Mit Auftrag verknüpfen (optional)",
+      noOrder: "Kein Auftrag",
       waitingForStep: "Wartet auf Batch-Schritt {{step}}",
       currentStep: "Aktueller Schritt {{step}}",
       skipStep: "Schritt überspringen",
@@ -10607,6 +10615,7 @@ useEmbedded: 'Datei-eigene Einstellungen verwenden',
     confirmDelete: '{{filename}} aus der Bibliothek entfernen? Die lokale Datei wird gelöscht, die Platte kann aber erneut von MakerWorld importiert werden.',
     errors: {
       resolveFailed: 'Diese MakerWorld-URL konnte nicht aufgelöst werden.',
+      invalidSharedLink: 'Dieser Link ist kein MakerWorld-Modelllink. Teile oder füge einen Link der Form makerworld.com/models/… ein.',
       downloadFailed: 'Download fehlgeschlagen. Bitte erneut versuchen.',
       deleteFailed: 'Datei konnte nicht aus der Bibliothek entfernt werden.',
     },

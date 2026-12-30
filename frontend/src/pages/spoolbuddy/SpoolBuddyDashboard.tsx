@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, useRef } from 'react';
 import { useOutletContext } from 'react-router';
 import { useQuery, useQueries, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { ScanSearch } from 'lucide-react';
 import type { SpoolBuddyOutletContext } from '../../components/spoolbuddy/SpoolBuddyLayout';
 import { api, ApiError, type InventorySpool, type Printer, type PrinterStatus } from '../../api/client';
 import type { MatchedSpool, UnknownTagData } from '../../hooks/useSpoolBuddyState';
@@ -77,6 +78,13 @@ function IdleSpool() {
           <div className="relative" style={{ transition: 'opacity 140ms linear' }}>
             <SpoolIcon color={currentColor} isEmpty={false} size={100} />
           </div>
+        </div>
+        <div className="pointer-events-none absolute bottom-1 right-1 flex h-10 w-10 items-center justify-center rounded-full border border-bambu-dark-tertiary bg-bambu-dark-secondary text-bambu-gray-light shadow-lg">
+          <ScanSearch
+            className="h-5 w-5"
+            aria-hidden="true"
+            data-testid="idle-tag-search-icon"
+          />
         </div>
       </div>
 

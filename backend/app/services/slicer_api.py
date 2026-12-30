@@ -261,6 +261,7 @@ class SlicerApiService:
         orient: bool = False,
         request_id: str | None = None,
         on_progress: Callable[[dict], None] | None = None,
+        filament_map: list[int] | None = None,
     ) -> SliceResult:
         """POST /slice with model + printer/process/filament profiles.
 
@@ -293,6 +294,14 @@ class SlicerApiService:
         dispatch polls ``GET /slice/progress/{request_id}`` in parallel
         to drive the live-progress toast.
 
+        ``filament_map``: one 1-based extruder id per filament in plate
+        order, planned once by ``services.filament_map.plan_filament_map``
+        and sent as the sidecar's ``filamentMap`` form field. The CLI honours
+        ``filament_map`` only from its own ``--filament-map`` flag (with
+        ``--filament-map-mode Manual``); the same value in the profile is
+        written into the output and ignored. ``None`` sends exactly the
+        payload of a caller that never planned a map.
+
         Raises:
             SlicerInputError: 4xx from sidecar (caller-supplied input is bad).
             SlicerApiUnavailableError: connection error or 5xx from sidecar.
@@ -319,6 +328,7 @@ class SlicerApiService:
         if export_3mf:
             data["exportType"] = "3mf"
         _add_layout_flags(data, arrange=arrange, orient=orient)
+        _add_filament_map(data, filament_map)
         if request_id is not None:
             data["requestId"] = request_id
 
@@ -431,6 +441,19 @@ class SlicerApiService:
                     pass
 
         return await asyncio.to_thread(_handle_slice_response, response, export_3mf=export_3mf)
+
+
+def _add_filament_map(data: dict[str, str], filament_map: list[int] | None) -> None:
+    """Set the sidecar's ``filamentMap`` field for the planned filament map.
+
+    The sidecar turns the comma-separated list into ``--filament-map`` plus
+    ``--filament-map-mode Manual`` (wrapper commit
+    ``6ba12014216e39325e2f87fe51d728fa798d9118``). Omitting the field keeps
+    the slicer's own grouping, so callers that pass ``None`` send the same
+    payload as before #4074/#729.
+    """
+    if filament_map:
+        data["filamentMap"] = ",".join(str(side) for side in filament_map)
 
 
 def _add_layout_flags(data: dict[str, str], *, arrange: bool, orient: bool) -> None:

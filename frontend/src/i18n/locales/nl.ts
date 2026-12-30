@@ -1388,7 +1388,8 @@ export default {
         "remaining": "Resterend",
         "quantity": "Hoeveelheid",
         "issue": "Uitgeven",
-        "reconcile": "Verbruik boeken"
+        "reconcile": "Verbruik boeken",
+        "batches": "Productiebatches"
       },
       "orderStatus": {
         "active": "Actief",
@@ -3583,6 +3584,7 @@ export default {
       costFullPrint: "Kosten voor één volledige afdruk. Het afdruklogboek toont het verbruik van deze taak.",
       aborted: "afgebroken",
       costEstimate: 'Schatting — de definitieve kosten worden vastgesteld als de print klaar is',
+      machineCost: 'Machinekosten (printtijd × uurtarief)',
       previousPlate: "Vorige plaat",
       nextPlate: "Volgende plaat",
       plateNumber: "Plaat {{index}}",
@@ -3647,6 +3649,8 @@ export default {
         duration: "Duur",
         filament: "Filament",
         cost: "Kosten",
+        machineCost: 'Machine',
+        machineCostHint: 'Machineaandeel: gemeten printtijd × het uurtarief dat voor die run gold',
       },
       closeUnknown: {
         action: "Afsluiten zonder resultaat",
@@ -3960,7 +3964,9 @@ export default {
       wholeFile: "Hele bestand",
       due: "Vervalt {{date}}",
       costSoFar: "{{amount}} tot nu toe",
+      machineCost: "Machineaandeel: {{amount}}",
       costRemaining: "({{amount}} te gaan)",
+      orderFallback: 'Bestelling #{{id}}',
     },
     activeBatches: "Actieve batches",
     batchProgress: "{{completed}} van {{total}} voltooid",
@@ -3978,6 +3984,8 @@ export default {
       collapse: "Batch inklappen",
       groupAsBatch: "Als batch groeperen…",
       runInOrder: "Afdrukken in batchvolgorde",
+      orderLabel: "Koppelen aan bestelling (optioneel)",
+      noOrder: "Geen bestelling",
       waitingForStep: "Wacht op batchstap {{step}}",
       currentStep: "Huidige stap {{step}}",
       skipStep: "Stap overslaan",
@@ -10659,6 +10667,7 @@ export default {
     confirmDelete: "{{filename}} uit de bibliotheek verwijderen? Hiermee wordt het lokale bestand verwijderd, maar de plaat kan opnieuw vanuit MakerWorld worden geïmporteerd.",
     errors: {
       resolveFailed: "Die MakerWorld-URL kon niet worden opgehaald.",
+      invalidSharedLink: 'Die link is geen MakerWorld-modellink. Deel of plak een link van de vorm makerworld.com/models/….',
       downloadFailed: "Download mislukt. Probeer het opnieuw.",
       deleteFailed: "Bestand kon niet uit de bibliotheek worden verwijderd.",
     },

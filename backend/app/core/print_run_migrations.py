@@ -34,6 +34,11 @@ async def migrate_print_run_columns(conn, safe_execute):
     energy_type = "REAL" if conn.dialect.name == "sqlite" else "DOUBLE PRECISION"
     await safe_execute(conn, f"ALTER TABLE print_log_entries ADD COLUMN energy_start_kwh {energy_type}")
     await safe_execute(conn, "ALTER TABLE print_log_entries ADD COLUMN energy_start_plug_id INTEGER")
+    # Machine share per run (#633). No backfill: runs recorded before this
+    # column existed keep NULL and are displayed as empty.
+    await safe_execute(conn, f"ALTER TABLE print_log_entries ADD COLUMN machine_hourly_rate {energy_type}")
+    await safe_execute(conn, "ALTER TABLE print_log_entries ADD COLUMN machine_duration_seconds INTEGER")
+    await safe_execute(conn, f"ALTER TABLE print_log_entries ADD COLUMN machine_cost {energy_type}")
     marker = "_backfill_print_log_plate_ids_done"
     params = {"key": marker}
     async with conn.begin_nested():

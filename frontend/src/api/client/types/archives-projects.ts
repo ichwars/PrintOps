@@ -86,6 +86,11 @@ export interface Archive {
   quantity: number;
   energy_kwh: number | null;
   energy_cost: number | null;
+  // Machine share of the displayed run (#633). Null = unknown, not zero.
+  machine_cost?: number | null;
+  machine_hourly_rate?: number | null;
+  machine_duration_seconds?: number | null;
+  total_machine_cost?: number | null;
   created_at: string;
   // User tracking (Issue #206)
   created_by_id: number | null;
@@ -147,6 +152,9 @@ export interface PrintLogEntry {
   cost: number | null;
   energy_kwh: number | null;
   energy_cost: number | null;
+  machine_hourly_rate?: number | null;
+  machine_duration_seconds?: number | null;
+  machine_cost?: number | null;
   failure_reason: string | null;
   thumbnail_path: string | null;
   created_by_id: number | null;

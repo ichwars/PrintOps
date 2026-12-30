@@ -69,7 +69,10 @@ export function PrintLogTable({ archiveId }: PrintLogTableProps) {
             <th className="text-right py-1.5 pr-2 font-medium">{t('archives.runLog.col.plate')}</th>
             <th className="text-right py-1.5 pr-2 font-medium">{t('archives.runLog.col.duration')}</th>
             <th className="text-right py-1.5 pr-2 font-medium">{t('archives.runLog.col.filament')}</th>
-            <th className="text-right py-1.5 font-medium">{t('archives.runLog.col.cost')}</th>
+            <th className="text-right py-1.5 pr-2 font-medium">{t('archives.runLog.col.cost')}</th>
+            <th className="text-right py-1.5 pr-2 font-medium" title={t('archives.runLog.col.machineCostHint')}>
+              {t('archives.runLog.col.machineCost')}
+            </th>
             <th className="text-right py-1.5 pl-2 font-medium">{t('productionQuality.title')}</th>
           </tr>
         </thead>
@@ -132,8 +135,16 @@ export function PrintLogTable({ archiveId }: PrintLogTableProps) {
                     {t('archives.runLog.estimate', { value: `${run.estimate_grams.toFixed(1)} g` })}
                   </span>}
                 </td>
-                <td className="py-1.5 text-right text-bambu-gray-light">
+                <td className="py-1.5 pr-2 text-right text-bambu-gray-light">
                   {run.cost != null ? run.cost.toFixed(2) : '—'}
+                </td>
+                <td className="py-1.5 pr-2 text-right text-bambu-gray-light">
+                  {run.machine_cost != null ? run.machine_cost.toFixed(2) : '—'}
+                  {run.machine_cost != null && run.machine_hourly_rate != null && (
+                    <span className="block text-bambu-gray">
+                      {run.machine_hourly_rate.toFixed(2)}/h
+                    </span>
+                  )}
                 </td>
                 <td className="py-1.5 pl-2 text-right">
                   {run.status === 'completed' && <button type="button" className="text-bambu-green hover:underline" onClick={() => setInspectRunId(run.id)}

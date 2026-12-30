@@ -1349,7 +1349,8 @@ export default {
         "remaining": "Remaining",
         "quantity": "Quantity",
         "issue": "Issue",
-        "reconcile": "Reconcile"
+        "reconcile": "Reconcile",
+        "batches": "Üretim partileri"
       },
       "orderStatus": {
         "active": "active",
@@ -3539,6 +3540,7 @@ export default {
       costFullPrint: "Bir tam baskının maliyeti. Bu çalışmanın tüketimi baskı günlüğünde gösterilir.",
       aborted: "durduruldu",
       costEstimate: 'Tahmin — nihai maliyet baskı bittiğinde belirlenir',
+      machineCost: 'Makine maliyeti (baskı süresi × saatlik ücret)',
       previousPlate: 'Önceki plaka',
       nextPlate: 'Sonraki plaka',
       plateNumber: 'Plaka {{index}}',
@@ -3603,6 +3605,8 @@ export default {
         duration: 'Süre',
         filament: 'Filament',
         cost: 'Maliyet',
+        machineCost: 'Makine',
+        machineCostHint: 'Makine payı: ölçülen baskı süresi × o çalıştırma için geçerli saatlik ücret',
       },
       closeUnknown: {
         action: "Sonuç belirtmeden kapat",
@@ -3911,7 +3915,9 @@ export default {
       wholeFile: 'Dosyanın tamamı',
       due: 'Son tarih {{date}}',
       costSoFar: 'şu ana kadar {{amount}}',
+      machineCost: 'Makine payı: {{amount}}',
       costRemaining: '({{amount}} kaldı)',
+      orderFallback: 'Sipariş #{{id}}',
     },
     activeBatches: 'Aktif Yığınlar',
     batchProgress: '{{total}} öğeden {{completed}} tanesi tamamlandı',
@@ -3929,6 +3935,8 @@ export default {
       collapse: 'Yığını daralt',
       groupAsBatch: 'Yığın olarak grupla…',
       runInOrder: "Parti sırasına göre yazdır",
+      orderLabel: "Siparişe bağla (isteğe bağlı)",
+      noOrder: "Sipariş yok",
       waitingForStep: "Partinin {{step}}. adımı bekleniyor",
       currentStep: "Geçerli adım {{step}}",
       skipStep: "Adımı atla",
@@ -10509,6 +10517,7 @@ useEmbeddedHint: 'Yukarıdaki profiller yerine tasarımcının ayarlarıyla (duv
     confirmDelete: '{{filename}} kütüphaneden kaldırılsın mı? Bu, yerel dosyayı siler ancak plaka MakerWorld\'den yeniden içe aktarılabilir.',
     errors: {
       resolveFailed: 'O MakerWorld URL\'si çözülemedi.',
+      invalidSharedLink: 'Bu bağlantı bir MakerWorld model bağlantısı değil. makerworld.com/models/… biçiminde bir bağlantı paylaşın veya yapıştırın.',
       downloadFailed: 'İndirme başarısız. Lütfen tekrar deneyin.',
       deleteFailed: 'Dosya kütüphaneden kaldırılamadı.',
     },

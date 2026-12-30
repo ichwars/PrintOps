@@ -392,6 +392,9 @@ class PrintBatchCreate(BaseModel):
     due_date: datetime | None = None
     notes: str | None = None
     run_in_order: bool = False
+    # Customer order this batch produces (#632). At most one non-cancelled
+    # batch may reference the same order.
+    order_id: int | None = None
 
 
 class PrintBatchUpdate(IgnoresNullForRequiredColumns):
@@ -412,6 +415,8 @@ class PrintBatchUpdate(IgnoresNullForRequiredColumns):
     due_date: datetime | None = None
     notes: str | None = None
     run_in_order: bool | None = None
+    # Customer order link (#632). Explicit null detaches; omission preserves.
+    order_id: int | None = None
 
 
 class PrintBatchDispatchRequest(BaseModel):
@@ -453,8 +458,10 @@ class PrintBatchPlateProgress(BaseModel):
     cancelled_count: int = 0
     skipped_count: int = 0
     # Measured from finished runs, never estimated from the file. Null until
-    # at least one run of this plate has produced a cost.
+    # at least one run of this plate has produced a cost. Includes the machine
+    # share; ``machine_cost`` keeps that share separable (#633).
     actual_cost: float | None = None
+    machine_cost: float | None = None
     estimated_remaining_cost: float | None = None
     filament_used_grams: float | None = None
     print_time_seconds: int = 0
@@ -491,6 +498,8 @@ class PrintBatchResponse(BaseModel):
     due_date: UTCDatetime | None = None
     notes: str | None = None
     run_in_order: bool = False
+    order_id: int | None = None
+    order_number: str | None = None
     sequence_head: PrintBatchStep | None = None
     # Derived counts
     pending_count: int = 0
@@ -507,6 +516,7 @@ class PrintBatchResponse(BaseModel):
     remaining_count: int = 0
     dispatchable_count: int = 0
     actual_cost: float | None = None
+    machine_cost: float | None = None
     estimated_remaining_cost: float | None = None
     filament_used_grams: float | None = None
     print_time_seconds: int = 0

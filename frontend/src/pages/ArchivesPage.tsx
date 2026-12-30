@@ -2,6 +2,7 @@ import { TablePagination } from '../components/ui/TablePagination';
 import { splitFilamentTypes } from '../utils/filamentTypes';
 import { ColumnConfigModal, type ColumnConfig } from '../components/ColumnConfigModal';
 import { ArchiveMergeButton } from '../components/ArchiveMergeButton';
+import { ArchiveCostRow } from '../components/ArchiveCostRow';
 import { useArchiveHighlight } from './archives/useArchiveHighlight';
 import { ArchiveStatusBadge } from './archives/ArchiveStatusBadge';
 import { unfinishedArchiveStatus } from './archives/unfinishedArchiveStatus';
@@ -20,7 +21,6 @@ import {
   Trash2,
   Clock,
   Package,
-  Coins,
   Layers,
   Search,
   Filter,
@@ -1049,22 +1049,7 @@ function ArchiveCard({
               {archive.filament_used_grams.toFixed(1)}g
             </div>
           )}
-          {(archive.cost != null || archive.energy_cost != null) && (
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-bambu-gray" data-testid="archive-costs">
-              {archive.cost != null && (
-                <div className="flex items-center gap-1.5" title={archive.status === 'printing' ? t('archives.card.costEstimate') : unfinishedArchiveStatus(archive.status) ? t('archives.card.costFullPrint') : undefined} data-testid="archive-cost">
-                  <Coins className="w-3 h-3" />
-                  {archive.status === 'printing' && '~'}{currency}{archive.cost.toFixed(2)}
-                </div>
-              )}
-                {archive.energy_cost != null && (
-                  <div className="flex items-center gap-1.5" title={`${t('stats.energyUsed')}: ${archive.energy_kwh?.toFixed(3) || 'N/A'} kWh`}>
-                    <Zap className="w-3 h-3" />
-                    {currency}{archive.energy_cost.toFixed(2)}
-                  </div>
-                )}
-            </div>
-          )}
+          <ArchiveCostRow archive={archive} currency={currency} />
           {(archive.layer_height || archive.total_layers) && (
             <div className="flex items-center gap-1.5 text-bambu-gray">
               <Layers className="w-3 h-3" />

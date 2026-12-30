@@ -1350,7 +1350,8 @@ export default {
         "remaining": "Remaining",
         "quantity": "Quantity",
         "issue": "Issue",
-        "reconcile": "Reconcile"
+        "reconcile": "Reconcile",
+        "batches": "Lotes de produção"
       },
       "orderStatus": {
         "active": "active",
@@ -3540,6 +3541,7 @@ export default {
       costFullPrint: "Custo de uma impressão completa. O registro de impressão mostra o consumo desta execução.",
       aborted: "interrompida",
       costEstimate: 'Estimativa — o custo final é definido quando a impressão termina',
+      machineCost: 'Custo de máquina (tempo de impressão × valor por hora)',
       previousPlate: 'Placa anterior',
       nextPlate: 'Próxima placa',
       plateNumber: 'Placa {{index}}',
@@ -3604,6 +3606,8 @@ export default {
         duration: 'Duração',
         filament: 'Filamento',
         cost: 'Custo',
+        machineCost: 'Máquina',
+        machineCostHint: 'Parcela da máquina: tempo de impressão medido × o valor por hora válido naquela execução',
       },
       closeUnknown: {
         action: "Encerrar sem resultado",
@@ -3912,7 +3916,9 @@ export default {
       wholeFile: 'Arquivo inteiro',
       due: 'Vence {{date}}',
       costSoFar: '{{amount}} até agora',
+      machineCost: 'Parcela da máquina: {{amount}}',
       costRemaining: '({{amount}} a gastar)',
+      orderFallback: 'Pedido #{{id}}',
     },
     activeBatches: 'Lotes ativos',
     batchProgress: '{{completed}} de {{total}} concluídos',
@@ -3930,6 +3936,8 @@ export default {
       collapse: 'Recolher lote',
       groupAsBatch: 'Agrupar como lote…',
       runInOrder: "Imprimir na ordem do lote",
+      orderLabel: "Vincular a um pedido (opcional)",
+      noOrder: "Sem pedido",
       waitingForStep: "Aguardando a etapa {{step}} do lote",
       currentStep: "Etapa atual {{step}}",
       skipStep: "Pular etapa",
@@ -10558,6 +10566,7 @@ useEmbedded: 'Usar as configurações internas do arquivo',
     confirmDelete: 'Remover {{filename}} da biblioteca? O arquivo local será excluído, mas a placa pode ser reimportada do MakerWorld.',
     errors: {
       resolveFailed: 'Não foi possível resolver essa URL do MakerWorld.',
+      invalidSharedLink: 'Esse link não é um link de modelo do MakerWorld. Compartilhe ou cole um link makerworld.com/models/….',
       downloadFailed: 'Falha no download. Tente novamente.',
       deleteFailed: 'Não foi possível remover o arquivo da biblioteca.',
     },

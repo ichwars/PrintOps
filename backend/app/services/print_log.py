@@ -15,6 +15,24 @@ from backend.app.utils.local_time import to_naive_utc
 logger = logging.getLogger(__name__)
 
 
+def machine_cost_snapshot(
+    hourly_rate, duration_seconds: int | None, *, duration_unmeasured: bool = False
+) -> tuple[float | None, int | None, float | None]:
+    """Rate, measured duration and machine share for one run (#633).
+
+    The rate is recorded even when no duration is known, so the run documents
+    which rate was valid at the time. The share itself stays ``None`` (not 0)
+    whenever the measured print time is missing or only inferred — unknown is
+    not the same as free.
+    """
+    if hourly_rate is None:
+        return None, None, None
+    rate = float(hourly_rate)
+    if duration_seconds is None or duration_seconds <= 0 or duration_unmeasured:
+        return rate, None, None
+    return rate, duration_seconds, round(rate * duration_seconds / 3600.0, 3)
+
+
 async def write_log_entry(
     db: AsyncSession,
     *,
@@ -56,6 +74,27 @@ async def write_log_entry(
         duration = int((to_naive_utc(completed_at) - to_naive_utc(started_at)).total_seconds())
     else:
         duration = None
+
+    # Machine share of this run (#633). The printer's rate is snapshotted at
+    # completion, so repricing the machine later does not alter finished runs.
+    machine_hourly_rate: float | None = None
+    machine_duration_seconds: int | None = None
+    machine_cost: float | None = None
+    if status != RUN_OPEN and printer_id is not None:
+        from backend.app.models.printer import PrinterIdentity
+
+        rate = None
+        if run_id is not None:
+            existing = await db.get(PrintLogEntry, run_id, execution_options={INCLUDE_OPEN_RUNS: True})
+            rate = existing.machine_hourly_rate if existing is not None else None
+        if rate is None:
+            printer = await db.get(PrinterIdentity, printer_id)
+            rate = printer.hourly_rate if printer is not None else None
+        machine_hourly_rate, machine_duration_seconds, machine_cost = machine_cost_snapshot(
+            rate,
+            duration,
+            duration_unmeasured=duration_unmeasured or reconciled,
+        )
 
     # Snapshot the run's intended quantity and project. Reprints reuse archives,
     # so later metadata edits must not move earlier production between orders.
@@ -107,6 +146,9 @@ async def write_log_entry(
         "energy_start_plug_id": archive.energy_start_plug_id if archive_is_this_run else None,
         "energy_kwh": energy_kwh,
         "energy_cost": energy_cost,
+        "machine_hourly_rate": machine_hourly_rate,
+        "machine_duration_seconds": machine_duration_seconds,
+        "machine_cost": machine_cost,
         "failure_reason": failure_reason,
         "thumbnail_path": thumbnail_path,
         "created_by_id": created_by_id,
