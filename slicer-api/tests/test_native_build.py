@@ -1,14 +1,26 @@
 """Integrity/architecture boundaries for the native image build (no network)."""
 
+import ast
 import hashlib
 import importlib.util
+import re
 import struct
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+REPO = Path(__file__).resolve().parents[2]
 SCRIPT = Path(__file__).resolve().parents[1] / "native_build.py"
+README = SCRIPT.parent / "README.md"
+SLICER_API = REPO / "backend" / "app" / "services" / "slicer_api.py"
+
+# The wrapper commit whose /slice route parses ``filamentMap`` and forwards it
+# as ``--filament-map`` with ``--filament-map-mode Manual``. PrintOps sends
+# that field for a planned filament map (#4074/#729); an older pin drops it
+# silently, so the pin is part of the slice contract.
+FILAMENT_MAP_COMMIT = "6ba12014216e39325e2f87fe51d728fa798d9118"
+FILAMENT_MAP_SHA256 = "3682e45eac2acb544f31ec077c0f44af4aebed36fe1876c0ca2c6e8bb71a4964"
 
 
 class NativeBuildTests(unittest.TestCase):
@@ -120,6 +132,80 @@ class NativeBuildTests(unittest.TestCase):
             self.assertRaisesRegex(ValueError, "ELF architecture mismatch"),
         ):
             self.build.install_engine("arm64", self.root)
+
+
+class SidecarContractTests(unittest.TestCase):
+    """The pinned wrapper understands the payload PrintOps sends (offline).
+
+    The pin and the wire format have to agree: a pin without ``filamentMap``
+    accepts the request and prints from the slicer's own side, and a payload
+    the wrapper cannot parse is a 400 instead of a slice.
+    """
+
+    def _backend_function(self, name):
+        """One top-level function of the backend slicer client, without imports."""
+        module = ast.parse(SLICER_API.read_text())
+        for node in module.body:
+            if isinstance(node, ast.FunctionDef) and node.name == name:
+                namespace = {}
+                exec(compile(ast.Module(body=[node], type_ignores=[]), str(SLICER_API), "exec"), namespace)
+                return namespace[name]
+        self.fail(f"{name} is missing from {SLICER_API}")
+
+    def test_the_pin_carries_the_filament_map_field(self):
+        spec = importlib.util.spec_from_file_location("native_build_pin", SCRIPT)
+        build = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(build)
+        self.assertEqual(
+            build.WRAPPER_COMMIT,
+            FILAMENT_MAP_COMMIT,
+            "the wrapper pin predates filamentMap; the planned map would be dropped",
+        )
+        self.assertEqual(build.WRAPPER_SHA256, FILAMENT_MAP_SHA256)
+        self.assertEqual(len(bytes.fromhex(build.WRAPPER_SHA256)), 32)
+
+    def test_the_archive_url_is_the_pinned_commit(self):
+        spec = importlib.util.spec_from_file_location("native_build_url", SCRIPT)
+        build = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(build)
+
+        def download(_url, _sha, target):
+            target.write_bytes(b"archive")
+
+        with (
+            tempfile.TemporaryDirectory() as temp,
+            patch.object(build, "download_verified", side_effect=download) as verified,
+            patch.object(build.subprocess, "run"),
+        ):
+            build.install_wrapper(Path(temp))
+            self.assertFalse((Path(temp) / "wrapper.tar.gz").exists())
+        url = verified.call_args.args[0]
+        self.assertEqual(url, f"https://codeload.github.com/maziggy/orca-slicer-api/tar.gz/{build.WRAPPER_COMMIT}")
+        self.assertEqual(verified.call_args.args[1], build.WRAPPER_SHA256)
+
+    def test_the_readme_documents_the_pin_hash_and_the_field(self):
+        readme = README.read_text()
+        self.assertIn(FILAMENT_MAP_COMMIT, readme)
+        self.assertIn(FILAMENT_MAP_SHA256, readme)
+        self.assertIn("filamentMap", readme)
+        self.assertNotIn("4c05506e40a0057db33234837db164143cbf3ad3", readme)
+        self.assertIsNotNone(re.search(r"`--filament-map`", readme))
+
+    def test_printops_sends_one_1_based_id_per_filament(self):
+        add_filament_map = self._backend_function("_add_filament_map")
+        data: dict[str, str] = {}
+        add_filament_map(data, [1, 2])
+        # The wrapper's parseFilamentMap splits on "," and requires [1-9][0-9]*.
+        self.assertEqual(data, {"filamentMap": "1,2"})
+        for side in data["filamentMap"].split(","):
+            self.assertRegex(side, r"^[1-9][0-9]*$")
+
+    def test_no_map_keeps_the_slice_request_unchanged(self):
+        add_filament_map = self._backend_function("_add_filament_map")
+        for filament_map in (None, []):
+            data: dict[str, str] = {}
+            add_filament_map(data, filament_map)
+            self.assertEqual(data, {})
 
 
 if __name__ == "__main__":

@@ -39,6 +39,49 @@ models never inherit the H2C field. The fallback is logged with display model,
 raw code, firmware and a machine-readable reason; the print command itself is
 still sent without `nozzle_mapping`.
 
+## Single-filament slice side (#4074, #729)
+
+The slice planner holds one filament map for a slice, derived by one planner in
+`backend/app/services/filament_map.py`. Two reasons lead to it, and only one
+applies per printer model:
+
+- A nozzle rack (H2C, O1C, O1C2) does not have "the job's" nozzle fitted, so
+  the side comes from the live spool report: for a plate that prints exactly one
+  filament, the extruder the matching spool is loaded in.
+- Every other dual-nozzle model (H2D, X2D) has two fitted nozzles; when only one
+  side carries the profile's nozzle size, every filament is placed on it.
+
+The map requires `printers:read` in addition to the slice permissions. Without
+it the planner is not called at all, so no printer row or status is read. The
+`RowVisibility` printer scope already intersects the user's grants with an API
+key's printer ids, and a named target printer narrows the lookup to that one
+printer (pipeline target, or the source archive's printer on a re-slice).
+
+Ambiguous loading, a plate or file the user mapped by hand in Bambu Studio,
+several filaments on the plate, offline printers and telemetry failures keep the
+previous slicer default. A slice of all plates is never narrowed to one plate's
+used slot: a Manual map on any plate stops the planned map, so no single map
+overwrites a per-plate manual assignment.
+
+When a map was planned, the embedded-settings fallback is refused instead of
+retried: that retry sends no printer profiles, so the map cannot be carried and
+the slicer would choose the side (and the nozzle) again. One rule covers both
+reasons.
+
+The sidecar must accept `filamentMap` and forward it as `--filament-map` with
+`--filament-map-mode Manual`. The native wrapper pin in
+`slicer-api/native_build.py` was updated to commit `6ba12014216e39325e2f87fe51d728fa798d9118`,
+the first wrapper whose `/slice` route parses the field;
+`slicer-api/tests/test_native_build.py` keeps pin, archive hash, README and the
+wire format in agreement. A configured prebuilt sidecar image may still be
+older and ignore the field.
+
+This read-only planning does not change printer, queue, order, inventory, or
+physical dispatch behavior, and it is not a hardware release. The empty
+`H2C_NOZZLE_MAPPING_MIN_FIRMWARE` table and every requirement below stay
+unchanged. An end-to-end fixed/rack print still needs both a compatible
+sidecar and the physical dispatch evidence required by #126/#150.
+
 ## Hardware release checklist
 
 Before adding any entry to the capability table, record all of the following
