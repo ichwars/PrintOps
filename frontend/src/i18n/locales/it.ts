@@ -3160,6 +3160,7 @@ export default {
       rotateTray: 'Ruota la bobina durante l\'essiccazione',
       ams3hDryerSlots: 'L\'AMS 3H asciuga solo gli slot {{a}} e {{b}}',
       rotateUnavailableReason: 'Non disponibile: uno slot di questo AMS ha ancora il filamento inserito nel tubo di alimentazione, il che blocca l\'intera unità. Usa prima "Scarica filamento" su quello slot, poi potrai attivare la rotazione.',
+      unassignSpool: 'Annulla assegnazione di {{spool}}',
     },
     amsBackup: {
       titleOn: 'AMS Filament Backup è ATTIVO. Clicca per disabilitare.',

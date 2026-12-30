@@ -3159,6 +3159,7 @@ export default {
       screenOnly: 'Kurutma yalnızca bu yazıcının ekranından kontrol edilebilir',
       rotateTray: 'Kurutma sırasında makarayı döndür',
       rotateUnavailableReason: 'Kullanılamaz: bu AMS\'deki bir yuvada filament hâlâ besleme borusuna takılı, bu da tüm üniteyi kilitliyor. Önce o yuvada "Filamenti çıkar" işlemini yapın, ardından döndürmeyi etkinleştirebilirsiniz.',
+      unassignSpool: '{{spool}} atamasını kaldır',
     },
     amsBackup: {
       titleOn: 'AMS Filament Backup AÇIK. Devre dışı bırakmak için tıklayın.',

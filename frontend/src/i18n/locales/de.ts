@@ -3197,6 +3197,7 @@ export default {
       rotateTray: 'Spule während der Trocknung drehen',
       ams3hDryerSlots: 'Der AMS 3H trocknet nur die Slots {{a}} und {{b}}',
       rotateUnavailableReason: 'Nicht verfügbar: Ein Fach in diesem AMS hat noch Filament im Zuführschlauch stecken — dadurch kann sich die ganze Einheit nicht drehen. Erst dieses Fach über „Filament entladen" zurückziehen, danach lässt sich die Drehfunktion aktivieren.',
+      unassignSpool: '{{spool}} Zuweisung aufheben',
     },
     amsBackup: {
       titleOn: 'AMS Filament Backup ist EIN. Zum Deaktivieren klicken.',
