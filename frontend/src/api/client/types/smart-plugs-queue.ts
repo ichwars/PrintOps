@@ -526,6 +526,8 @@ export interface PrintBatch {
   project_id: number | null;
   due_date: string | null;
   notes: string | null;
+  order_id: number | null;
+  order_number: string | null;
   pending_count: number;
   printing_count: number;
   completed_count: number;
@@ -537,6 +539,7 @@ export interface PrintBatch {
   remaining_count: number;
   dispatchable_count: number;
   actual_cost: number | null;
+  machine_cost: number | null;
   estimated_remaining_cost: number | null;
   filament_used_grams: number | null;
   print_time_seconds: number;
@@ -566,6 +569,7 @@ export interface PrintBatchPlateProgress extends PrintBatchPlateTarget {
   cancelled_count: number;
   skipped_count: number;
   actual_cost: number | null;
+  machine_cost: number | null;
   estimated_remaining_cost: number | null;
   filament_used_grams: number | null;
   print_time_seconds: number;
@@ -629,6 +633,7 @@ export interface PrintBatchCreate {
   project_id?: number | null;
   due_date?: string | null;
   notes?: string | null;
+  order_id?: number | null;
 }
 
 export interface PrintBatchUpdate {
@@ -638,6 +643,7 @@ export interface PrintBatchUpdate {
   project_id?: number | null;
   due_date?: string | null;
   notes?: string | null;
+  order_id?: number | null;
 }
 
 export interface PrintBatchDispatchRequest {

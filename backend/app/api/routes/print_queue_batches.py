@@ -6,6 +6,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -26,6 +27,7 @@ from backend.app.core.row_visibility import (
     require_queue_creation,
     resolve_row_visibility,
 )
+from backend.app.models.commerce import CustomerOrder
 from backend.app.models.print_batch import PrintBatch, PrintBatchPlate
 from backend.app.models.print_queue import PrintQueueItem, PrintQueueVariant
 from backend.app.models.project import Project
@@ -115,6 +117,54 @@ async def _validate_batch_project(db: AsyncSession, project_id: int | None, curr
         raise HTTPException(404, "Project not found")
 
 
+async def _validate_batch_order(db: AsyncSession, order_id: int | None) -> None:
+    """404 on a bogus order id rather than letting the FK blow up as a 500."""
+    if order_id is None:
+        return
+    result = await db.execute(select(CustomerOrder).where(CustomerOrder.id == order_id))
+    if not result.scalar_one_or_none():
+        raise HTTPException(404, "Order not found")
+
+
+async def _find_conflicting_batch(
+    db: AsyncSession, order_id: int, *, exclude_batch_id: int | None = None
+) -> PrintBatch | None:
+    """Return the existing non-cancelled batch for this order, if any (#632)."""
+    query = select(PrintBatch).where(
+        PrintBatch.order_id == order_id,
+        PrintBatch.status != "cancelled",
+    )
+    if exclude_batch_id is not None:
+        query = query.where(PrintBatch.id != exclude_batch_id)
+    result = await db.execute(query.limit(1))
+    return result.scalar_one_or_none()
+
+
+def _raise_order_conflict(batch: PrintBatch) -> None:
+    """409 naming the batch that already holds this order's assignment."""
+    raise HTTPException(
+        409,
+        f"Order already has an active batch: {batch.name} (id={batch.id}, status={batch.status})",
+    )
+
+
+async def _order_conflict_from_integrity(
+    db: AsyncSession, order_id: int | None, *, exclude_batch_id: int | None = None
+) -> HTTPException:
+    """Roll back a failed write and turn the order link's unique index into a 409.
+
+    The pre-check can lose a race to a concurrent request, and the partial
+    unique index then decides. Both paths answer the same way and name the
+    batch that holds the order (#632).
+    """
+    await db.rollback()
+    if order_id is not None:
+        conflict = await _find_conflicting_batch(db, order_id, exclude_batch_id=exclude_batch_id)
+        if conflict is not None:
+            _raise_order_conflict(conflict)
+    return HTTPException(409, "Batch conflicts with an existing order assignment")
+
+
 async def ensure_batch_in_scope(db: AsyncSession, batch_id: int, printer_scope: set[int] | None) -> None:
     if printer_scope is not None and await db.scalar(select(batch_jobs_outside_printer_scope(batch_id, printer_scope))):
         raise HTTPException(404, "Batch not found")
@@ -173,6 +223,11 @@ async def create_batch(
     current_user = visibility.user
     plate_targets = _validate_plate_targets(data.plates)
     await _validate_batch_project(db, data.project_id, current_user)
+    await _validate_batch_order(db, data.order_id)
+    if data.order_id is not None:
+        conflict = await _find_conflicting_batch(db, data.order_id)
+        if conflict is not None:
+            _raise_order_conflict(conflict)
 
     archive_id, library_file_id = data.archive_id or None, data.library_file_id or None
     if archive_id is not None:
@@ -191,9 +246,13 @@ async def create_batch(
         due_date=data.due_date,
         notes=data.notes,
         run_in_order=data.run_in_order,
+        order_id=data.order_id,
     )
     db.add(batch)
-    await db.flush()  # Need batch.id before assigning to items
+    try:
+        await db.flush()  # Need batch.id before assigning to items
+    except IntegrityError as exc:
+        raise await _order_conflict_from_integrity(db, data.order_id) from exc
 
     if plate_targets is not None:
         for target in plate_targets:
@@ -242,7 +301,10 @@ async def create_batch(
             raise HTTPException(409, "All jobs must be available for ordered grouping")
         batch.quantity = max(assigned, 1)
 
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError as exc:
+        raise await _order_conflict_from_integrity(db, data.order_id) from exc
     await db.refresh(batch)
 
     logger.info("Created batch %s '%s' with %s assigned items", batch.id, batch.name, assigned)
@@ -298,6 +360,13 @@ async def update_batch(
         if data.project_id is not None:
             await _validate_batch_project(db, data.project_id, current_user)
 
+        if "order_id" in data.model_fields_set:
+            await _validate_batch_order(db, data.order_id)
+            if data.order_id is not None and data.order_id != batch.order_id:
+                conflict = await _find_conflicting_batch(db, data.order_id, exclude_batch_id=batch.id)
+                if conflict is not None:
+                    _raise_order_conflict(conflict)
+
         if data.name is not None:
             if not data.name.strip():
                 raise HTTPException(400, "Batch name is required")
@@ -308,6 +377,8 @@ async def update_batch(
             batch.due_date = data.due_date
         if "notes" in data.model_fields_set:
             batch.notes = data.notes
+        if "order_id" in data.model_fields_set:
+            batch.order_id = data.order_id
 
         if plate_targets is not None:
             existing = {row.plate_id: row for row in batch.plates}
@@ -333,12 +404,19 @@ async def update_batch(
                 await db.delete(orphan)
             batch.quantity = max(1, sum(t.quantity_target for t in plate_targets))
 
-        await db.flush()
+        linked_order = data.order_id if "order_id" in data.model_fields_set else None
+        try:
+            await db.flush()
+        except IntegrityError as exc:
+            raise await _order_conflict_from_integrity(db, linked_order, exclude_batch_id=batch.id) from exc
         await db.refresh(batch)
         # Raising a target on a finished order reopens it; lowering one on a
         # running order can complete it.
         await refresh_batch_status(db, batch)
-        await db.commit()
+        try:
+            await db.commit()
+        except IntegrityError as exc:
+            raise await _order_conflict_from_integrity(db, linked_order, exclude_batch_id=batch.id) from exc
         await db.refresh(batch)
 
         logger.info("Updated batch %s", batch.id)
@@ -641,6 +719,12 @@ async def _build_batch_response(
                 or sequence_user.has_permission(Permission.QUEUE_UPDATE_ALL.value)
             ),
         )
+
+    order_number = None
+    if batch.order_id is not None:
+        result = await db.execute(select(CustomerOrder.number).where(CustomerOrder.id == batch.order_id))
+        order_number = result.scalar_one_or_none()
+
     return PrintBatchResponse(
         id=batch.id,
         name=batch.name,
@@ -656,6 +740,8 @@ async def _build_batch_response(
         due_date=batch.due_date,
         notes=batch.notes,
         run_in_order=batch.run_in_order,
+        order_id=batch.order_id,
+        order_number=order_number,
         sequence_head=step,
         pending_count=progress.pending,
         printing_count=progress.printing,
@@ -673,6 +759,7 @@ async def _build_batch_response(
         remaining_count=progress.remaining,
         dispatchable_count=progress.dispatchable_remaining,
         actual_cost=progress.actual_cost,
+        machine_cost=progress.machine_cost,
         estimated_remaining_cost=progress.estimated_remaining_cost,
         filament_used_grams=progress.filament_used_grams,
         print_time_seconds=progress.print_time_seconds,
@@ -695,6 +782,7 @@ async def _build_batch_response(
                 cancelled_count=plate.cancelled,
                 skipped_count=plate.skipped,
                 actual_cost=plate.actual_cost,
+                machine_cost=plate.machine_cost,
                 estimated_remaining_cost=plate.estimated_remaining_cost,
                 filament_used_grams=plate.filament_used_grams,
                 print_time_seconds=plate.print_time_seconds,

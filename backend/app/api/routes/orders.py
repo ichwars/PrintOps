@@ -12,6 +12,7 @@ from backend.app.models.api_key import APIKey
 from backend.app.models.user import User
 from backend.app.schemas.commerce import (
     CommercialAmountsRead,
+    OrderBatchRead,
     OrderDetailRead,
     OrderRead,
     ReservationCommand,
@@ -67,6 +68,17 @@ async def get_order(
         **OrderRead.model_validate(order).model_dump(),
         customer_display_name=names[order.id],
         confirmation=CommercialAmountsRead.model_validate(confirmation) if confirmation is not None else None,
+        batches=[
+            OrderBatchRead(
+                id=batch.id,
+                name=batch.name,
+                status=batch.status,
+                quantity=batch.quantity,
+                created_at=batch.created_at,
+                completed_at=batch.completed_at,
+            )
+            for batch in order.batches
+        ],
     )
 
 

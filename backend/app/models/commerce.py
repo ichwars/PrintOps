@@ -1,11 +1,15 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from sqlalchemy import JSON, DateTime, ForeignKey, Integer, String, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.app.core.database import Base
+
+if TYPE_CHECKING:
+    from backend.app.models.print_batch import PrintBatch
 
 
 class Offer(Base):
@@ -80,6 +84,7 @@ class CustomerOrder(Base):
         back_populates="source_order",
         lazy="selectin",
     )
+    batches: Mapped[list[PrintBatch]] = relationship("PrintBatch", back_populates="order", lazy="selectin")
 
 
 class OfferAcceptance(Base):

@@ -1350,7 +1350,8 @@ export default {
         "remaining": "Remaining",
         "quantity": "Quantity",
         "issue": "Issue",
-        "reconcile": "Reconcile"
+        "reconcile": "Reconcile",
+        "batches": "生产批次"
       },
       "orderStatus": {
         "active": "active",
@@ -3540,6 +3541,7 @@ export default {
       costFullPrint: "完成一次完整打印的费用。打印日志显示本次打印的消耗。",
       aborted: "已中止",
       costEstimate: '估算值——最终成本在打印完成时确定',
+      machineCost: '机器费用（打印时间 × 小时费率）',
       previousPlate: '上一个板',
       nextPlate: '下一个板',
       plateNumber: '板 {{index}}',
@@ -3604,6 +3606,8 @@ export default {
         duration: '时长',
         filament: '耗材',
         cost: '成本',
+        machineCost: '机器',
+        machineCostHint: '机器费用：实测打印时间 × 该次运行生效的小时费率',
       },
       closeUnknown: {
         action: "关闭并标记为结果未知",
@@ -3910,7 +3914,9 @@ export default {
       wholeFile: '整个文件',
       due: '截止 {{date}}',
       costSoFar: '已花费 {{amount}}',
+      machineCost: '机器费用：{{amount}}',
       costRemaining: '(还需 {{amount}})',
+      orderFallback: '订单 #{{id}}',
     },
     activeBatches: '活跃批次',
     batchProgress: '已完成 {{completed}}/{{total}}',
@@ -3928,6 +3934,8 @@ export default {
       collapse: '折叠批次',
       groupAsBatch: '组合为批次…',
       runInOrder: "按批次顺序打印",
+      orderLabel: "关联订单（可选）",
+      noOrder: "无订单",
       waitingForStep: "等待批次步骤 {{step}}",
       currentStep: "当前步骤 {{step}}",
       skipStep: "跳过步骤",

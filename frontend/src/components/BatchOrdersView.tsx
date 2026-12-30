@@ -1,7 +1,8 @@
 import { Checkbox } from './ui';
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Package, Layers, PlayCircle, XCircle, AlertTriangle, Clock, Coins } from 'lucide-react';
+import { Package, Layers, PlayCircle, XCircle, AlertTriangle, Clock, Coins, Cog } from 'lucide-react';
+import { Link } from 'react-router';
 import { api } from '../api/client';
 import type { PrintBatch, PrintBatchPlateProgress, Permission } from '../api/client';
 import { Card } from './Card';
@@ -257,6 +258,16 @@ function BatchOrderCard({
               </span>
             )}
           </p>
+          {batch.order_id != null && (
+            <p className="text-xs text-bambu-gray mt-1">
+              <Link
+                to={`/orders/${batch.order_id}`}
+                className="text-bambu-green hover:underline"
+              >
+                {batch.order_number ?? t('queue.batchOrders.orderFallback', { id: batch.order_id })}
+              </Link>
+            </p>
+          )}
           {batch.notes && <p className="text-xs text-bambu-gray mt-1 whitespace-pre-wrap">{batch.notes}</p>}
           {sequenceControls}
         </div>
@@ -327,6 +338,14 @@ function BatchOrderCard({
                 })}
               </span>
             )}
+          </span>
+        )}
+        {batch.machine_cost != null && (
+          <span className="flex items-center gap-1" data-testid="batch-machine-cost">
+            <Cog className="w-3 h-3" />
+            {t('queue.batchOrders.machineCost', {
+              amount: `${currency} ${batch.machine_cost.toFixed(2)}`,
+            })}
           </span>
         )}
       </div>

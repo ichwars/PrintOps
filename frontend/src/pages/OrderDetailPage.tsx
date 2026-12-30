@@ -149,6 +149,25 @@ export function OrderDetailPage() {
         <p className="mt-1 text-xs text-table-secondary">{t('productionQuality.deliverySeparate')}</p>
       </section>
 
+      {(order.batches?.length ?? 0) > 0 && (
+        <section className="space-y-3">
+          <h2 className={dashboardStyles.cardTitle}>{text('batches')}</h2>
+          {order.batches!.map((batch) => (
+            <article key={batch.id} className={orderPanelClass}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0 wrap-break-word text-sm">
+                  <Link to="/queue" className="font-medium text-white hover:underline">{batch.name}</Link>
+                  <span className="ml-2 text-xs text-table-secondary">#{batch.id}</span>
+                </div>
+                <OrderStatus tone={batch.status === 'completed' ? 'positive' : 'neutral'}>
+                  {t(`queue.batchOrders.status.${batch.status}`)}
+                </OrderStatus>
+              </div>
+            </article>
+          ))}
+        </section>
+      )}
+
       <section className="space-y-3">
         <h2 className={dashboardStyles.cardTitle}>{text('reservations')}</h2>
         {order.reservations.map((reservation) => {

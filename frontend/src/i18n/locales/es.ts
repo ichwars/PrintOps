@@ -1356,7 +1356,8 @@ export default {
         "remaining": "Remaining",
         "quantity": "Quantity",
         "issue": "Issue",
-        "reconcile": "Reconcile"
+        "reconcile": "Reconcile",
+        "batches": "Lotes de producción"
       },
       "orderStatus": {
         "active": "active",
@@ -3546,6 +3547,7 @@ export default {
       costFullPrint: "Coste de una impresión completa. El registro de impresión muestra lo que consumió esta ejecución.",
       aborted: "interrumpida",
       costEstimate: 'Estimación: el coste final se fija cuando termina la impresión',
+      machineCost: 'Coste de máquina (tiempo de impresión × tarifa horaria)',
       previousPlate: 'Cama anterior',
       nextPlate: 'Cama siguiente',
       plateNumber: 'Cama {{index}}',
@@ -3610,6 +3612,8 @@ export default {
         duration: 'Duración',
         filament: 'Filamento',
         cost: 'Coste',
+        machineCost: 'Máquina',
+        machineCostHint: 'Parte de máquina: tiempo de impresión medido × la tarifa horaria válida en ese trabajo',
       },
       closeUnknown: {
         action: "Cerrar sin resultado",
@@ -3916,7 +3920,9 @@ export default {
       wholeFile: 'Archivo completo',
       due: 'Vence {{date}}',
       costSoFar: '{{amount}} hasta ahora',
+      machineCost: 'Parte de máquina: {{amount}}',
       costRemaining: '({{amount}} por gastar)',
+      orderFallback: 'Pedido #{{id}}',
     },
     activeBatches: 'Lotes activos',
     batchProgress: '{{completed}} de {{total}} completados',
@@ -3934,6 +3940,8 @@ export default {
       collapse: 'Contraer lote',
       groupAsBatch: 'Agrupar como lote…',
       runInOrder: "Imprimir en orden de lote",
+      orderLabel: "Vincular a un pedido (opcional)",
+      noOrder: "Sin pedido",
       waitingForStep: "Esperando el paso {{step}} del lote",
       currentStep: "Paso actual {{step}}",
       skipStep: "Omitir paso",
