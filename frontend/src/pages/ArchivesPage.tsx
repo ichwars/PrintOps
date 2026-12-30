@@ -4,6 +4,7 @@ import { ColumnConfigModal, type ColumnConfig } from '../components/ColumnConfig
 import { ArchiveMergeButton } from '../components/ArchiveMergeButton';
 import { ArchiveCostRow } from '../components/ArchiveCostRow';
 import { useArchiveHighlight } from './archives/useArchiveHighlight';
+import { useAttachPrintFile } from './archives/useAttachPrintFile';
 import { ArchiveStatusBadge } from './archives/ArchiveStatusBadge';
 import { unfinishedArchiveStatus } from './archives/unfinishedArchiveStatus';
 import { ArchiveVideosButton } from './archives/ArchiveVideosButton';
@@ -231,7 +232,6 @@ function ArchiveCard({
   const [showPlateNav, setShowPlateNav] = useState(false);
   const [platePickerPlates, setPlatePickerPlates] = useState<PlateMetadata[] | null>(null);
   const source3mfInputRef = useRef<HTMLInputElement>(null);
-  const printFileInputRef = useRef<HTMLInputElement>(null);
   const f3dInputRef = useRef<HTMLInputElement>(null);
   const timelapseInputRef = useRef<HTMLInputElement>(null);
 
@@ -309,17 +309,7 @@ function ArchiveCard({
     },
   });
 
-  // An archive recorded without its print file is completed from it (#735).
-  const printFileAttachMutation = useMutation({
-    mutationFn: (file: File) => api.attachPrintFile(archive.id, file),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['archives'] });
-      showToast(t('archives.toast.printFileAttached'));
-    },
-    onError: (error: Error) => {
-      showToast(error.message || t('archives.toast.failedAttachPrintFile'), 'error');
-    },
-  });
+  const attachPrintFile = useAttachPrintFile(archive);
 
   const source3mfDeleteMutation = useMutation({
     mutationFn: () => api.deleteSource3mf(archive.id),
@@ -532,15 +522,7 @@ function ArchiveCard({
       title: !canModify('archives', 'update', archive.created_by_id) ? t('archives.permission.noUpdateArchives') : undefined,
     }] : []),
     { label: '', divider: true, onClick: () => {} },
-    ...(!archive.file_path ? [{
-      label: t('archives.menu.attachPrintFile'),
-      icon: <Upload className="w-4 h-4" />,
-      onClick: () => printFileInputRef.current?.click(),
-      disabled: !canModify('archives', 'update', archive.created_by_id),
-      title: !canModify('archives', 'update', archive.created_by_id)
-        ? t('archives.permission.noUploadFiles')
-        : t('archives.menu.attachPrintFileHint'),
-    }] : []),
+    ...(!archive.file_path ? [attachPrintFile.menuItem(canModify('archives', 'update', archive.created_by_id))] : []),
     {
       label: archive.source_3mf_path ? t('archives.menu.downloadSource3mf') : t('archives.menu.uploadSource3mf'),
       icon: <FileCode className="w-4 h-4" />,
@@ -1529,22 +1511,7 @@ function ArchiveCard({
           e.target.value = '';
         }}
       />
-      {/* Hidden file input for the print file of an archive without one (#735) */}
-      {!archive.file_path && (
-        <FileInput
-          ref={printFileInputRef}
-          accept=".3mf"
-          className="hidden"
-          data-testid="attach-print-file-input"
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            if (file) {
-              printFileAttachMutation.mutate(file);
-            }
-            e.target.value = '';
-          }}
-        />
-      )}
+      {attachPrintFile.input}
       {/* Hidden file input for F3D upload */}
       <FileInput
         ref={f3dInputRef}
@@ -1638,7 +1605,6 @@ function ArchiveListRow({
   const [showDeleteTimelapseConfirm, setShowDeleteTimelapseConfirm] = useState(false);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
   const source3mfInputRef = useRef<HTMLInputElement>(null);
-  const printFileInputRef = useRef<HTMLInputElement>(null);
   const f3dInputRef = useRef<HTMLInputElement>(null);
   const timelapseInputRef = useRef<HTMLInputElement>(null);
   const [platePickerPlates, setPlatePickerPlates] = useState<PlateMetadata[] | null>(null);
@@ -1697,17 +1663,7 @@ function ArchiveListRow({
     },
   });
 
-  // An archive recorded without its print file is completed from it (#735).
-  const printFileAttachMutation = useMutation({
-    mutationFn: (file: File) => api.attachPrintFile(archive.id, file),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['archives'] });
-      showToast(t('archives.toast.printFileAttached'));
-    },
-    onError: (error: Error) => {
-      showToast(error.message || t('archives.toast.failedAttachPrintFile'), 'error');
-    },
-  });
+  const attachPrintFile = useAttachPrintFile(archive);
 
   const source3mfDeleteMutation = useMutation({
     mutationFn: () => api.deleteSource3mf(archive.id),
@@ -1919,15 +1875,7 @@ function ArchiveListRow({
       title: !canModify('archives', 'update', archive.created_by_id) ? t('archives.permission.noUpdateArchives') : undefined,
     }] : []),
     { label: '', divider: true, onClick: () => {} },
-    ...(!archive.file_path ? [{
-      label: t('archives.menu.attachPrintFile'),
-      icon: <Upload className="w-4 h-4" />,
-      onClick: () => printFileInputRef.current?.click(),
-      disabled: !canModify('archives', 'update', archive.created_by_id),
-      title: !canModify('archives', 'update', archive.created_by_id)
-        ? t('archives.permission.noUploadFiles')
-        : t('archives.menu.attachPrintFileHint'),
-    }] : []),
+    ...(!archive.file_path ? [attachPrintFile.menuItem(canModify('archives', 'update', archive.created_by_id))] : []),
     {
       label: archive.source_3mf_path ? t('archives.menu.downloadSource3mf') : t('archives.menu.uploadSource3mf'),
       icon: <FileCode className="w-4 h-4" />,
@@ -2572,22 +2520,7 @@ function ArchiveListRow({
           e.target.value = '';
         }}
       />
-      {/* Hidden file input for the print file of an archive without one (#735) */}
-      {!archive.file_path && (
-        <FileInput
-          ref={printFileInputRef}
-          accept=".3mf"
-          className="hidden"
-          data-testid="attach-print-file-input"
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            if (file) {
-              printFileAttachMutation.mutate(file);
-            }
-            e.target.value = '';
-          }}
-        />
-      )}
+      {attachPrintFile.input}
       {/* Hidden file input for F3D upload */}
       <FileInput
         ref={f3dInputRef}
