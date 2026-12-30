@@ -77,6 +77,7 @@ from backend.app.services.location_service import (
 from backend.app.services.orca_filament_lookup import _ORCA_PROFILE_ID
 from backend.app.services.order_errors import ResourceNotFoundError, VersionConflictError
 from backend.app.services.slicer_filament_resolver import resolve_slicer_filament, reusable_slot_filament_id
+from backend.app.services.slot_preset_retry import calibration_command
 from backend.app.services.spool_assignment_cloud import assignment_preset_user
 from backend.app.services.spool_csv import (
     MAX_CSV_IMPORT_BYTES,
@@ -292,20 +293,22 @@ async def apply_spool_to_slot_via_mqtt(
         before_send = checks.slot_ready
     if before_send is not None and not before_send():
         return False
-    sent = client.ams_set_filament_setting(
-        ams_id=ams_id,
-        tray_id=tray_id,
-        tray_info_idx=effective_tray_info_idx,
-        tray_type=tray_type,
-        tray_sub_brands=tray_sub_brands,
-        tray_color=tray_color,
-        nozzle_temp_min=temp_min,
-        nozzle_temp_max=temp_max,
-        setting_id=effective_setting_id,
-    )
+    command = {
+        "ams_id": ams_id,
+        "tray_id": tray_id,
+        "tray_info_idx": effective_tray_info_idx,
+        "tray_type": tray_type,
+        "tray_sub_brands": tray_sub_brands,
+        "tray_color": tray_color,
+        "nozzle_temp_min": temp_min,
+        "nozzle_temp_max": temp_max,
+        "setting_id": effective_setting_id,
+    }
+    sent = client.ams_set_filament_setting(**command)
     if sent is False or (before_send is not None and not before_send()):
         return False
 
+    calibration = None
     if effective_tray_info_idx and matching_kp and matching_kp.cali_idx is not None:
         # cali_sel must reference the preset under which the K profile was registered.
         if printer_kp and printer_kp.filament_id:
@@ -314,23 +317,13 @@ async def apply_spool_to_slot_via_mqtt(
             cali_filament_id = normalize_slicer_filament(matching_kp.setting_id)[0] or matching_kp.setting_id
         else:
             cali_filament_id = effective_tray_info_idx
-        client.extrusion_cali_sel(
-            ams_id=ams_id,
-            tray_id=tray_id,
-            cali_idx=matching_kp.cali_idx,
-            filament_id=cali_filament_id,
-            nozzle_diameter=nozzle_diameter,
-        )
+        calibration = calibration_command(ams_id, tray_id, matching_kp.cali_idx, cali_filament_id, nozzle_diameter)
+        client.extrusion_cali_sel(**calibration)
     elif context is not None:
         # Reset the previous spool's calibration when the current context is known.
         cali_filament_id = effective_tray_info_idx
-        client.extrusion_cali_sel(
-            ams_id=ams_id,
-            tray_id=tray_id,
-            cali_idx=-1,
-            filament_id=cali_filament_id,
-            nozzle_diameter=nozzle_diameter,
-        )
+        calibration = calibration_command(ams_id, tray_id, -1, cali_filament_id, nozzle_diameter)
+        client.extrusion_cali_sel(**calibration)
         logger.info(
             "No stored K-profile for spool %d — reset slot to Default K (cali_idx=-1)",
             spool.id,
@@ -361,6 +354,9 @@ async def apply_spool_to_slot_via_mqtt(
         matching_kp.cali_idx
         if matching_kp and matching_kp.cali_idx is not None
         else (-1 if context is not None else None),
+        printer_id=printer_id,
+        command=command,
+        calibration=calibration,
     )
     logger.info(
         "Auto-configured AMS slot ams=%d tray=%d for spool %d on printer %d",

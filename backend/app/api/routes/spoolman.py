@@ -31,6 +31,7 @@ from backend.app.services.ams_assignment_lock import (
 from backend.app.services.assignment_verification import register_sent_assignment
 from backend.app.services.orca_filament_lookup import orca_cloud_caller
 from backend.app.services.printer_manager import printer_manager
+from backend.app.services.slot_preset_retry import calibration_command
 from backend.app.services.spool_slot_release import announce_freed_slots
 from backend.app.services.spoolman import (
     SpoolmanClientError,
@@ -982,29 +983,28 @@ async def link_spool(
                 async with get_ams_assignment_lock(p_id):
                     if not await slot_matches_spool(db, p_id, a_id, t_id, spool_id):
                         return {"success": True, "message": f"Spool {spool_id} linked to AMS tag"}
-                    mqtt_client.ams_set_filament_setting(
-                        ams_id=a_id,
-                        tray_id=t_id,
-                        tray_info_idx=effective_tray_info_idx,
-                        tray_type=tray_type,
-                        tray_sub_brands=tray_sub_brands,
-                        tray_color=tray_color,
-                        nozzle_temp_min=temp_min,
-                        nozzle_temp_max=temp_max,
-                        setting_id=effective_setting_id,
-                    )
+                    command = {
+                        "ams_id": a_id,
+                        "tray_id": t_id,
+                        "tray_info_idx": effective_tray_info_idx,
+                        "tray_type": tray_type,
+                        "tray_sub_brands": tray_sub_brands,
+                        "tray_color": tray_color,
+                        "nozzle_temp_min": temp_min,
+                        "nozzle_temp_max": temp_max,
+                        "setting_id": effective_setting_id,
+                    }
+                    mqtt_client.ams_set_filament_setting(**command)
 
+                    calibration = None
                     if effective_tray_info_idx and matching_kp and matching_kp.cali_idx is not None:
                         cali_filament_id = (
                             printer_kp.filament_id if printer_kp and printer_kp.filament_id else None
                         ) or effective_tray_info_idx
-                        mqtt_client.extrusion_cali_sel(
-                            ams_id=a_id,
-                            tray_id=t_id,
-                            cali_idx=matching_kp.cali_idx,
-                            filament_id=cali_filament_id,
-                            nozzle_diameter=nozzle_diameter,
+                        calibration = calibration_command(
+                            a_id, t_id, matching_kp.cali_idx, cali_filament_id, nozzle_diameter
                         )
+                        mqtt_client.extrusion_cali_sel(**calibration)
                         logger.info(
                             "Spoolman link: applied K-profile cali_idx=%d "
                             "(kp_id=%d, filament_id=%s) for spool %d on printer %d AMS%d-T%d",
@@ -1017,13 +1017,8 @@ async def link_spool(
                             t_id,
                         )
                     elif context is not None:
-                        mqtt_client.extrusion_cali_sel(
-                            ams_id=a_id,
-                            tray_id=t_id,
-                            cali_idx=-1,
-                            filament_id=effective_tray_info_idx,
-                            nozzle_diameter=nozzle_diameter,
-                        )
+                        calibration = calibration_command(a_id, t_id, -1, effective_tray_info_idx, nozzle_diameter)
+                        mqtt_client.extrusion_cali_sel(**calibration)
 
                     from backend.app.services.slot_preset_writer import upsert_slot_preset_for_spoolman_spool
 
@@ -1048,6 +1043,9 @@ async def link_spool(
                         effective_tray_info_idx,
                         tray_color,
                         applied_index,
+                        printer_id=p_id,
+                        command=command,
+                        calibration=calibration,
                     )
                 logger.info(
                     "Auto-configured AMS slot ams=%d tray=%d after linking Spoolman spool %d on printer %d",
