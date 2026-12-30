@@ -115,23 +115,21 @@ def test_embedded_settings_supply_the_bed():
     assert excinfo.value.status_code == 400
 
 
-def test_a_profile_without_a_bed_is_refused_instead_of_assuming_one():
+def test_a_profile_without_a_bed_leaves_the_check_to_the_slicer():
+    # A Standard preset is an ``inherits`` stub its sidecar flattens; blocking
+    # on the missing bed here would refuse a valid stock profile.
     source = _project()
     placed = _project(transform="1 0 0 0 1 0 0 0 1 10 10 0")
 
-    with pytest.raises(HTTPException) as excinfo:
-        check_manual_placement_layout(
-            placed,
-            source,
-            "cube.3mf",
-            plate=1,
-            printer_preset=_printer(bed_area=None),
-            embedded_mode=False,
-            edited_instance_indices={0},
-        )
-
-    assert excinfo.value.status_code == 400
-    assert "printable_area" in excinfo.value.detail
+    check_manual_placement_layout(
+        placed,
+        source,
+        "cube.3mf",
+        plate=1,
+        printer_preset=_printer(bed_area=None),
+        embedded_mode=False,
+        edited_instance_indices={0},
+    )
 
 
 def test_a_missing_preset_still_reads_the_embedded_bed():

@@ -3116,8 +3116,10 @@ def check_manual_placement_layout(
     Blocking: call it through ``asyncio.to_thread``. Only 3MF sources are checked
     — the slicers centre an STL on the bed themselves and validate it there. The
     bed comes from the file's own embedded settings in embedded mode, otherwise
-    from the picked printer profile; when neither carries a printable area the
-    slice is refused rather than approved against an invented 256 mm bed.
+    from the picked printer profile. A profile that does not carry one (a
+    Standard preset is only an ``inherits`` stub the sidecar flattens) leaves the
+    placement unchecked: no bed is invented, and a valid stock profile never
+    blocks a slice it cannot judge. The slicer still validates the bed itself.
 
     Raises ``HTTPException(400)`` with the reason the layout cannot be sliced.
     """
@@ -3128,13 +3130,8 @@ def check_manual_placement_layout(
     if bed_bounds is None:
         bed_bounds = bed_bounds_from_profile(printer_preset)
     if bed_bounds is None:
-        raise HTTPException(
-            status_code=400,
-            detail=(
-                "Manual placement needs the selected printer's printable_area or bed_shape, but it "
-                "could not be resolved. Supply a complete printer profile or switch Auto arrange on."
-            ),
-        )
+        logger.debug("Manual placement left unchecked: %s carries no printable area", model_filename)
+        return
     try:
         validate_model_layout(
             placed_bytes,
@@ -3374,7 +3371,7 @@ async def _run_slicer_with_fallback(
             model_bytes,
             model_filename,
             plate=request.plate,
-            printer_preset=presets["printer"],
+            printer_preset=presets.get("printer"),
             embedded_mode=embedded_mode,
             edited_instance_indices=manual_edited_instance_indices,
         )
