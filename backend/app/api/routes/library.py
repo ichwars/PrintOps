@@ -3206,8 +3206,36 @@ async def _run_slicer_with_fallback(
     api_url = await require_slicer_api_url(db, preferred)
 
     primary_bytes = model_bytes
+    # Manual per-instance rotations and placements are model edits, not profile
+    # settings. Apply them once, before the embedded/profile split, so the
+    # normal, embedded, cross-class and error-fallback calls all receive the
+    # same geometry (#3978). Automatic layout options win over the matching
+    # manual control: orient still allows a placement edit, arrange still allows
+    # a rotation, and the UI locks the same pairs.
+    if request.object_rotations:
+        from backend.app.services.model_orientation import ObjectRotationError, apply_object_rotations
+
+        manual_edits = [
+            rotation.model_copy(
+                update={
+                    "x": 0.0 if request.auto_orient else rotation.x,
+                    "y": 0.0 if request.auto_orient else rotation.y,
+                    "z": 0.0 if request.auto_orient else rotation.z,
+                    "translate_x_mm": 0.0 if request.auto_arrange else rotation.translate_x_mm,
+                    "translate_y_mm": 0.0 if request.auto_arrange else rotation.translate_y_mm,
+                }
+            )
+            for rotation in request.object_rotations
+        ]
+        try:
+            primary_bytes = await asyncio.to_thread(apply_object_rotations, primary_bytes, model_filename, manual_edits)
+        except ObjectRotationError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
     if is_3mf:
-        primary_bytes, process_profile = prepare_3mf_slice(model_bytes, presets.get("process"))
+        # The edited archive, not the source: prepare_3mf_slice rewrites the
+        # settings around the geometry it is handed, and passing the original
+        # would drop every manual rotation and translation (#3978).
+        primary_bytes, process_profile = prepare_3mf_slice(primary_bytes, presets.get("process"))
         if process_profile is not None:
             presets["process"] = process_profile
 

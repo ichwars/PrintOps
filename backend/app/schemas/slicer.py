@@ -85,6 +85,27 @@ class MixedRecipeEdit(BaseModel):
         return self
 
 
+class ObjectRotation(BaseModel):
+    """Additional rotation and placement for one build-plate object instance.
+
+    ``instance_index`` is the zero-based position of the instance in the
+    3MF's ``3D/3dmodel.model`` ``<build>`` list. That distinguishes copies
+    which share an ``objectid`` and its mesh. STL has exactly one instance,
+    at index 0. Printer XYZ angles are in degrees and follow the same X, Y,
+    then Z order as the Slice dialog's numeric controls.
+    """
+
+    instance_index: int = Field(ge=0)
+    x: float = Field(default=0, allow_inf_nan=False)
+    y: float = Field(default=0, allow_inf_nan=False)
+    z: float = Field(default=0, allow_inf_nan=False)
+    # Optional additive translations in millimetres, relative to the source
+    # instance's current centre. Z is deliberately not movable: print objects
+    # keep their existing relationship to the bed and its minimum-Z repair.
+    translate_x_mm: float = Field(default=0, allow_inf_nan=False)
+    translate_y_mm: float = Field(default=0, allow_inf_nan=False)
+
+
 class SliceRequest(BaseModel):
     """Body for `POST /library/files/{file_id}/slice`.
 
@@ -251,6 +272,21 @@ class SliceRequest(BaseModel):
         ),
     )
 
+    object_rotations: list[ObjectRotation] = Field(
+        default_factory=list,
+        max_length=1000,
+        description=(
+            "Additional printer XYZ rotations, in degrees, and X/Y translations, "
+            "in millimetres, for individual build-plate object instances (#3978). "
+            "Applied to a copy of the model before either slicer runs, including "
+            "the embedded-settings and fallback paths. ``instance_index`` "
+            "identifies a 3MF build item, not its shared mesh object id. With "
+            "auto_orient the slicer's automatic orientation takes precedence over "
+            "the angles; with auto_arrange its automatic placement takes "
+            "precedence over the translations. Empty leaves the geometry as it is."
+        ),
+    )
+
     @property
     def has_filament_overrides(self) -> bool:
         return (
@@ -298,6 +334,9 @@ class SliceRequest(BaseModel):
             raise ValueError(
                 "one_file_per_plate needs the all-plates slice: send plate=0, or slice the single plate it is asked for"
             )
+        instance_indexes = [rotation.instance_index for rotation in self.object_rotations]
+        if len(set(instance_indexes)) != len(instance_indexes):
+            raise ValueError("object_rotations must contain at most one entry per object instance")
         for slot, ref_attr, legacy_attr in (
             ("printer", "printer_preset", "printer_preset_id"),
             ("process", "process_preset", "process_preset_id"),
