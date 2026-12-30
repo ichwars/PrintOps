@@ -25,32 +25,56 @@ REREAD_MAX_ROUNDS = 720
 ACTIVE_STATES = {"PREPARE", "SLICING", "RUNNING", "PAUSE"}
 
 
+def _video_files(files):
+    return [
+        row for row in files if not row.get("is_directory") and row.get("name", "").lower().endswith(VIDEO_EXTENSIONS)
+    ]
+
+
 async def list_videos(printer):
-    from backend.app.services.bambu_ftp import FileListingError, ftps_background_blocked, list_files_strict_async
+    """Return the first videos found, or raise the first non-missing listing error.
+
+    A readable empty directory cannot vouch for an unread one. Transport
+    failures end the shared-session walk; ordinary directory failures do not
+    hide a video found in a later directory.
+    """
+    from backend.app.services.bambu_ftp import FileListingError, ftps_background_blocked, list_files_result_many_async
     from backend.app.services.ftp_listing import listing_missing
 
-    last_error = None
-    for path in DIRECTORIES:
+    pause_message = "Background timelapse read paused while the printer file service recovers"
+
+    def before_path(_path):
         if ftps_background_blocked(printer.ip_address):
-            raise FileListingError("Background timelapse read paused while the printer file service recovers")
-        try:
-            files = await list_files_strict_async(
-                printer.ip_address, printer.access_code, path, printer_model=printer.model
-            )
-        except Exception as error:
-            if not listing_missing(error):
-                last_error = error
-            continue
-        videos = [
-            row
-            for row in files
-            if not row.get("is_directory") and row.get("name", "").lower().endswith(VIDEO_EXTENSIONS)
-        ]
-        if videos:
-            return videos, path
+            raise FileListingError(pause_message)
+
+    if ftps_background_blocked(printer.ip_address):
+        raise FileListingError(pause_message)
+    results = await list_files_result_many_async(
+        printer.ip_address,
+        printer.access_code,
+        DIRECTORIES,
+        printer_model=printer.model,
+        before_path=before_path,
+        stop_after=lambda _path, result: bool(_video_files(result.files)),
+    )
+    first_error = None
+    walk_completed = len(results) == len(DIRECTORIES)
+    for index, (path, result) in enumerate(results):
+        if result.available:
+            videos = _video_files(result.files)
+            if videos:
+                return videos, path
+        else:
+            error = result.error
+            if error is None:
+                error = FileListingError(f"FTP connection failed for {printer.ip_address}")
+            if not listing_missing(error) and first_error is None:
+                first_error = error
+        if not walk_completed and index + 1 < len(DIRECTORIES) and ftps_background_blocked(printer.ip_address):
+            raise FileListingError(pause_message)
     # An empty successful directory cannot vouch for a different unread one.
-    if last_error is not None:
-        raise last_error
+    if first_error is not None:
+        raise first_error
     return [], None
 
 

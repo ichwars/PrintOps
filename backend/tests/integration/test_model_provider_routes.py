@@ -349,3 +349,67 @@ async def test_auth_disabled_anonymous_status_and_import_keep_global_token(async
         row = (await db_session.execute(select(LibraryFile))).scalar_one()
         assert row.created_by_id is None
         assert not client.is_closed
+
+
+@pytest.mark.asyncio
+async def test_library_status_is_db_only_and_matches_resolve(async_client, db_session):
+    """The membership route must not touch the provider or upstream HTTP.
+
+    Seeds the same row shapes resolve counts, then proves the response matches
+    resolve's ``already_imported_library_ids`` while the mock transport sees
+    no request at all.
+    """
+    from backend.app.services.makerworld import model_id_from_source_url
+
+    assert model_id_from_source_url("https://makerworld.com/models/123") == 123
+    assert model_id_from_source_url("https://makerworld.com/models/123#profileId-9") == 123
+    assert model_id_from_source_url(None) is None
+    assert model_id_from_source_url("") is None
+    assert model_id_from_source_url("manyfold:cube01/f1") is None
+
+    await _setup_auth_with_admin(async_client)
+    admin = await _store_admin_cloud_token(db_session, "mwadmin", "owner-token")
+    key = await _make_key(db_session, owner=admin, name="library-status-db-only")
+    headers = {"X-API-Key": key}
+
+    model_row = LibraryFile(
+        filename="whole.3mf",
+        file_path="library/files/whole.3mf",
+        file_type="3mf",
+        file_size=10,
+        source_type="makerworld",
+        source_url="https://makerworld.com/models/123",
+        created_by_id=admin.id,
+    )
+    plate_row = LibraryFile(
+        filename="plate.3mf",
+        file_path="library/files/plate.3mf",
+        file_type="3mf",
+        file_size=10,
+        source_type="makerworld",
+        source_url="https://makerworld.com/models/123#profileId-456",
+        created_by_id=admin.id,
+    )
+    db_session.add_all([model_row, plate_row])
+    await db_session.commit()
+    await db_session.refresh(model_row)
+    await db_session.refresh(plate_row)
+
+    async with upstream() as (requests, client):
+        with (
+            patch.object(model_providers, "for_source", wraps=model_providers.for_source) as by_source,
+            patch.object(model_providers, "for_url", wraps=model_providers.for_url) as by_url,
+        ):
+            status = await async_client.post(
+                "/api/v1/makerworld/library-status",
+                headers=headers,
+                json={"model_ids": [123, 999]},
+            )
+        assert status.status_code == 200, status.text
+        body = status.json()
+        assert sorted(body["123"]) == sorted([model_row.id, plate_row.id])
+        assert body["999"] == []
+        assert requests == []
+        by_source.assert_not_called()
+        by_url.assert_not_called()
+        assert not client.is_closed

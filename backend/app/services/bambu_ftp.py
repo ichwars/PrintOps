@@ -23,6 +23,7 @@ from backend.app.services.ftp_listing import (
     _inflight_listings as _inflight_listings,
     _parse_list_mtime,
     list_files_result,
+    list_files_result_many,
 )
 
 FTPProtocolError = ftplib.Error
@@ -1692,6 +1693,30 @@ async def list_files_result_async(
 ) -> FileListResult:
     return await list_files_result(
         BambuFTPClient, ip_address, access_code, path, timeout, socket_timeout, printer_model
+    )
+
+
+async def list_files_result_many_async(
+    ip_address: str,
+    access_code: str,
+    paths,
+    timeout: float = 30.0,
+    socket_timeout: float | None = None,
+    printer_model: str | None = None,
+    *,
+    before_path=None,
+    stop_after=None,
+):
+    return await list_files_result_many(
+        BambuFTPClient,
+        ip_address,
+        access_code,
+        paths,
+        timeout,
+        socket_timeout,
+        printer_model,
+        before_path=before_path,
+        stop_after=stop_after,
     )
 
 

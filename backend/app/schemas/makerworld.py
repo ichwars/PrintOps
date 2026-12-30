@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, RootModel
 
 
 class MakerWorldResolveRequest(BaseModel):
@@ -109,3 +109,30 @@ class MakerWorldStatus(BaseModel):
 
     has_cloud_token: bool = Field(description="Whether the caller's account has a stored Bambu Cloud token")
     can_download: bool = Field(description="Shortcut: has_cloud_token AND it looks valid. Downloads require it.")
+
+
+class MakerWorldLibraryStatusRequest(BaseModel):
+    """Body for POST /makerworld/library-status.
+
+    Bulk membership check against local library provenance only — no
+    MakerWorld / Bambu cloud I/O. Uses the same canonical URL matching rules
+    as ``resolve``'s ``already_imported_library_ids``.
+    """
+
+    model_ids: list[int] = Field(
+        ...,
+        max_length=200,
+        description=(
+            "MakerWorld design IDs (the number in /models/{id}). At most 200 "
+            "per request. Duplicates are collapsed in the response."
+        ),
+    )
+
+
+class MakerWorldLibraryStatusResponse(RootModel[dict[str, list[int]]]):
+    """Map of decimal model ID → readable LibraryFile IDs.
+
+    Every distinct requested model ID is a key; IDs with no matching library
+    file map to an empty list. JSON object keys are strings, hence ``str``
+    keys for the integer model IDs.
+    """

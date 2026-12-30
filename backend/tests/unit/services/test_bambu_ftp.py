@@ -1212,6 +1212,40 @@ class TestAsyncWrappers:
                 "/timelapse",
             )
 
+    @pytest.mark.asyncio
+    async def test_list_files_result_many_async_allows_slow_walk_within_aggregate_budget(self, monkeypatch):
+        """Four slow listings get four per-directory timeouts, not one shared timeout."""
+        disconnected = threading.Event()
+
+        class SlowClient:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def connect(self):
+                return True
+
+            def list_files(self, path, raise_on_error=False):
+                time.sleep(0.12)
+                return []
+
+            def disconnect(self):
+                disconnected.set()
+
+        monkeypatch.setattr(bambu_ftp, "BambuFTPClient", SlowClient)
+        paths = ("/timelapse", "/timelapse/video", "/record", "/recording")
+
+        results = await bambu_ftp.list_files_result_many_async(
+            "192.0.2.1",
+            "12345678",
+            paths,
+            timeout=0.2,
+            printer_model="X1C",
+        )
+
+        assert await asyncio.to_thread(disconnected.wait, 1.0)
+        assert [path for path, _result in results] == list(paths)
+        assert all(result.available for _path, result in results)
+
     def test_list_files_can_surface_directory_failure(self, ftp_client_factory, ftp_server):
         ftp_server.inject_failure("CWD", 550, "Directory not found.")
         client = ftp_client_factory()
