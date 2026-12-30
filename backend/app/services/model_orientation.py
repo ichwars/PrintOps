@@ -276,7 +276,7 @@ class _ThreeMFRotator:
         self.documents: dict[str, dict[str, _Object3MF]] = {}
         # One XML-node budget across every document of this edit, the same
         # bound _load_plate_geometry applies when it reads a plate.
-        self._xml_nodes: list[int] = []
+        self._xml_nodes: list[int] = [0]
         self.object_types: dict[str, dict[str, str]] = {}
         self.units_per_mm: dict[str, float] = {}
         self.part_types = _model_part_types(archive)
