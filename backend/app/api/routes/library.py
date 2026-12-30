@@ -11,10 +11,12 @@ import re
 import shutil
 import uuid
 import zipfile
+from collections.abc import Awaitable, Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import Path
+from typing import TypeVar
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
 from fastapi.responses import FileResponse as FastAPIFileResponse
@@ -151,6 +153,11 @@ from backend.app.utils.threemf_tools import (
 )
 
 logger = logging.getLogger(__name__)
+
+# The per-plate slice loop (#3542) is generic over the response type of the
+# sink it drives: a library slice returns SliceResponse, an archive re-slice
+# returns SliceArchiveResponse.
+ResponsT = TypeVar("ResponsT")
 
 router = APIRouter(prefix="/library", tags=["library"])
 
@@ -3998,11 +4005,11 @@ def plate_filename(model_filename: str, plate: int) -> str:
 
 
 async def slice_each_plate(
-    persist,
+    persist: Callable[[str, SliceRequest, tuple[int, int]], Awaitable[ResponsT]],
     model_bytes: bytes,
     model_filename: str,
     request: SliceRequest,
-) -> list[tuple[int, object]]:
+) -> list[tuple[int, ResponsT]]:
     """Slice every plate of a multi-plate project as its own file (#3542).
 
     ``persist`` is the calling route's own save helper, called once per plate
@@ -4027,7 +4034,7 @@ async def slice_each_plate(
             ),
         )
     plates = plates_with_objects(model_bytes) or list(range(1, total + 1))
-    saved: list[tuple[int, object]] = []
+    saved: list[tuple[int, ResponsT]] = []
     for plate in plates:
         part = request.model_copy(update={"plate": plate, "one_file_per_plate": False})
         try:
