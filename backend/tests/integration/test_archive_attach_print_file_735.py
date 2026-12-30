@@ -165,3 +165,44 @@ async def test_a_file_that_is_not_a_3mf_is_refused(async_client: AsyncClient, fa
 
     assert response.status_code == 400
     assert response.json()["detail"] == "File must be a sliced .3mf file"
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+async def test_the_stored_plate_is_preferred_over_a_3mf_name(
+    async_client: AsyncClient, printer_factory, archive_factory, db_session
+):
+    """A firmware that reports only a ``.3mf`` name has its plate from dispatch (#735)."""
+    printer = await printer_factory()
+    archive_id = (
+        await archive_factory(
+            printer.id,
+            filename="Lamps.3mf",
+            file_path="",
+            file_size=0,
+            status="completed",
+            plate_id=2,
+            extra_data={"no_3mf_available": True},
+        )
+    ).id
+
+    refused = await _post(async_client, archive_id, _sliced_3mf(plates=(1,)))
+
+    assert refused.status_code == 400
+    assert "plate 2" in refused.json()["detail"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+async def test_a_zip_that_breaks_the_archive_budgets_is_refused(async_client: AsyncClient, fallback, db_session):
+    """A small compressed upload must not expand past the shared ZIP budgets (#735)."""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("Metadata/plate_2.gcode", b"; plate 2\nG28\n")
+        zf.writestr("Metadata/bomb.bin", b"\0" * (8 * 1024 * 1024))
+
+    response = await _post(async_client, fallback, buf.getvalue())
+
+    assert response.status_code in (400, 413)
+    db_session.expire_all()
+    assert not (await db_session.get(PrintArchive, fallback)).file_path

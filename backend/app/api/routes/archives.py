@@ -4308,6 +4308,25 @@ async def attach_print_file(
         )
         if recovered is None:
             raise HTTPException(409, "The print file could not be attached")
+        # Attached while its print still runs: the 3MF's filament data belongs in
+        # Spoolman's tracking now, as the automatic recovery does it. Afterwards
+        # that recovery cannot repair it, as it only looks at file-less rows.
+        if recovered.status == "printing":
+            try:
+                from backend.app.services.printer_manager import printer_manager
+                from backend.app.services.spoolman_tracking import attach_recovered_3mf
+
+                await attach_recovered_3mf(
+                    printer_id,
+                    recovered.id,
+                    recovered.file_path or "",
+                    db,
+                    printer_manager,
+                    plate_id=plate if plate is not None else recovered.plate_id,
+                    may_start=True,
+                )
+            except Exception:
+                logger.warning("Could not attach the recovered 3MF to Spoolman tracking", exc_info=True)
     finally:
         temp_path.unlink(missing_ok=True)
 
@@ -4317,12 +4336,22 @@ async def attach_print_file(
 
 
 def _sliced_plates(path: Path) -> set[int] | None:
-    """The plates ``path`` carries G-code for, or None when it is no readable 3MF."""
+    """The plates a 3MF carries G-code for, or None when it is no readable 3MF.
+
+    The archive's shared ZIP budgets are enforced here (members, unpacked size),
+    so a small compressed upload cannot expand into gigabytes in the parser that
+    runs afterwards.
+    """
+    from backend.app.utils.archive_budget import ArchiveBudgetError, validate_zip_archive
+
     try:
         with zipfile.ZipFile(path) as zf:
+            validate_zip_archive(zf)
             names = zf.namelist()
     except (OSError, zipfile.BadZipFile):
         return None
+    except ArchiveBudgetError as exc:
+        raise HTTPException(413, f"File is not usable: {exc}") from exc
     plates: set[int] = set()
     for name in names:
         match = _re.fullmatch(r"Metadata/plate_(\d+)\.gcode", name)
@@ -4332,7 +4361,13 @@ def _sliced_plates(path: Path) -> set[int] | None:
 
 
 def _archive_plate(archive: PrintArchive) -> int | None:
-    """The plate an archive without its file printed, from what was reported."""
+    """The plate an archive without its file printed, from what was reported.
+
+    The stored plate comes first: for a firmware that reports only a ``.3mf``
+    name, dispatch evidence is what resolved it (#735).
+    """
+    if archive.plate_id:
+        return archive.plate_id
     print_data = (archive.extra_data or {}).get("_print_data") or {}
     for name in (print_data.get("filename"), archive.filename):
         match = _re.search(r"plate_(\d+)\.gcode$", name or "")
