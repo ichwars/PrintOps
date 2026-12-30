@@ -10657,6 +10657,7 @@ export default {
     confirmDelete: "{{filename}} uit de bibliotheek verwijderen? Hiermee wordt het lokale bestand verwijderd, maar de plaat kan opnieuw vanuit MakerWorld worden geïmporteerd.",
     errors: {
       resolveFailed: "Die MakerWorld-URL kon niet worden opgehaald.",
+      invalidSharedLink: 'Die link is geen MakerWorld-modellink. Deel of plak een link van de vorm makerworld.com/models/….',
       downloadFailed: "Download mislukt. Probeer het opnieuw.",
       deleteFailed: "Bestand kon niet uit de bibliotheek worden verwijderd.",
     },

@@ -10507,6 +10507,7 @@ useEmbeddedHint: 'Yukarıdaki profiller yerine tasarımcının ayarlarıyla (duv
     confirmDelete: '{{filename}} kütüphaneden kaldırılsın mı? Bu, yerel dosyayı siler ancak plaka MakerWorld\'den yeniden içe aktarılabilir.',
     errors: {
       resolveFailed: 'O MakerWorld URL\'si çözülemedi.',
+      invalidSharedLink: 'Bu bağlantı bir MakerWorld model bağlantısı değil. makerworld.com/models/… biçiminde bir bağlantı paylaşın veya yapıştırın.',
       downloadFailed: 'İndirme başarısız. Lütfen tekrar deneyin.',
       deleteFailed: 'Dosya kütüphaneden kaldırılamadı.',
     },

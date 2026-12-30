@@ -10555,6 +10555,7 @@ useEmbedded: '使用文件内置设置',
     confirmDelete: '从资料库中移除 {{filename}}？本地文件将被删除，但可以从 MakerWorld 重新导入。',
     errors: {
       resolveFailed: '无法解析该 MakerWorld 链接。',
+      invalidSharedLink: '该链接不是 MakerWorld 模型链接。请分享或粘贴 makerworld.com/models/… 形式的链接。',
       downloadFailed: '下载失败。请重试。',
       deleteFailed: '无法从资料库中移除文件。',
     },

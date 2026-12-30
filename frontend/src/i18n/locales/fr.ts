@@ -10557,6 +10557,7 @@ useEmbeddedHint: 'Découpe comme le concepteur l\'a configuré (parois, rempliss
     confirmDelete: 'Retirer {{filename}} de la bibliothèque ? Le fichier local est supprimé, mais la plaque peut être ré-importée depuis MakerWorld.',
     errors: {
       resolveFailed: 'Impossible de résoudre cette URL MakerWorld.',
+      invalidSharedLink: "Ce lien n'est pas un lien de modèle MakerWorld. Partagez ou collez un lien makerworld.com/models/….",
       downloadFailed: 'Le téléchargement a échoué. Veuillez réessayer.',
       deleteFailed: 'Impossible de retirer le fichier de la bibliothèque.',
     },

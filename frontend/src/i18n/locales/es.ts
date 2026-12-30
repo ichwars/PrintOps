@@ -10583,6 +10583,7 @@ useEmbedded: 'Usar los ajustes integrados del archivo',
     confirmDelete: '¿Quitar {{filename}} de la biblioteca? Esto elimina el archivo local, pero la cama se puede volver a importar desde MakerWorld.',
     errors: {
       resolveFailed: 'No se pudo resolver esa URL de MakerWorld.',
+      invalidSharedLink: 'Ese enlace no es un enlace de modelo de MakerWorld. Comparte o pega un enlace makerworld.com/models/….',
       downloadFailed: 'Error en la descarga. Inténtelo de nuevo.',
       deleteFailed: 'No se pudo quitar el archivo de la biblioteca.',
     },

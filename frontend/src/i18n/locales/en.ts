@@ -10655,6 +10655,7 @@ export default {
     confirmDelete: 'Remove {{filename}} from the library? This deletes the local file but the plate can be re-imported from MakerWorld.',
     errors: {
       resolveFailed: 'Could not resolve that MakerWorld URL.',
+      invalidSharedLink: 'That link is not a MakerWorld model link. Share or paste a makerworld.com/models/… link.',
       downloadFailed: 'Download failed. Please try again.',
       deleteFailed: 'Could not remove the file from the library.',
     },
