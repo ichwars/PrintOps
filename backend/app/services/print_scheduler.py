@@ -1579,7 +1579,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
                 # but only if there are no busy printers that DO have the matching color.
                 # If a printer has the right color but is busy, surface "Busy" instead so
                 # the user knows the job will start automatically once that printer is free.
-                if not printers_busy and not printers_refused and not printers_failed:
+                if not printers_busy and not printers_refused and not printers_failed and not printers_no_card:
                     if colour_missing:
                         all_missing = sorted({c for _, cols in colour_missing for c in cols})
                         no_match = f"No matching material/color. Waiting on {', '.join(all_missing)}"
