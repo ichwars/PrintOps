@@ -1,0 +1,1 @@
+import{t as e}from"./components-BXI69yYU.js";import{s as t}from"./hooks-RPhqO8BL.js";import{t as n}from"./sharedLink-TD1zIOn8.js";import{t as r}from"./jsx-runtime-CItBDpmr.js";var i=r();function a(){let{search:r}=t();return(0,i.jsx)(e,{to:n(new URLSearchParams(r)),replace:!0})}export{a as MakerworldShareTargetPage};

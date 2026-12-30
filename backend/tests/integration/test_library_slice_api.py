@@ -1941,6 +1941,97 @@ class TestSliceArchiveReslicedThumbnail:
             "Re-sliced archive's thumbnail should be the source's per-plate render, not the Auxiliaries cover art."
         )
 
+    @staticmethod
+    def _slice_info(filaments: list[tuple[str, str]]) -> str:
+        rows = "".join(
+            f'<filament id="{slot}" type="PLA" color="{colour}" used_m="1" used_g="1"/>' for slot, colour in filaments
+        )
+        return f'<config><plate><metadata key="index" value="1"/>{rows}</plate></config>'
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_skips_the_source_png_when_the_filament_colour_changed(
+        self, async_client: AsyncClient, db_session, slice_test_setup, printer_factory, archive_factory, monkeypatch
+    ):
+        """Re-slicing with another filament colour must not keep showing the
+        source's old-colour render (#725). The freshly drawn preview wins."""
+        from PIL import Image
+
+        from backend.app.models.archive import PrintArchive
+
+        tmp_path = slice_test_setup["tmp_path"]
+        monkeypatch.setattr(app_settings, "archive_dir", tmp_path / "archive")
+
+        source_plate_marker = b"SOURCE_PLATE_RENDER"
+        src_dir = tmp_path / "archives" / "src"
+        src_dir.mkdir(parents=True, exist_ok=True)
+        src_3mf = src_dir / "cube.3mf"
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("3D/3dmodel.model", "<model/>")
+            zf.writestr("Metadata/plate_1.png", source_plate_marker)
+            zf.writestr("Metadata/plate_1_small.png", source_plate_marker)
+            zf.writestr("Metadata/slice_info.config", self._slice_info([("1", "#0056B8")]))
+        src_3mf.write_bytes(buf.getvalue())
+        printer = await printer_factory()
+        source = await archive_factory(
+            printer.id,
+            filename="cube.3mf",
+            file_path=str(src_3mf.relative_to(tmp_path)),
+            sliced_for_model="X1C",
+            with_run=False,
+        )
+
+        triangle_model = (
+            '<model xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources>'
+            '<object id="1" type="model"><mesh><vertices>'
+            '<vertex x="0" y="0" z="0"/><vertex x="10" y="0" z="0"/><vertex x="0" y="10" z="0"/>'
+            '<vertex x="0" y="0" z="10"/></vertices><triangles>'
+            '<triangle v1="0" v2="1" v3="2"/><triangle v1="0" v2="1" v3="3"/>'
+            '<triangle v1="0" v2="2" v3="3"/><triangle v1="1" v2="2" v3="3"/>'
+            '</triangles></mesh></object></resources><build><item objectid="1"/></build></model>'
+        )
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            # The same plate, re-sliced in red; BS CLI writes no preview.
+            sliced_buf = io.BytesIO()
+            with zipfile.ZipFile(sliced_buf, "w") as zf:
+                zf.writestr("3D/3dmodel.model", triangle_model)
+                zf.writestr("Metadata/plate_1.gcode", b"G1")
+                zf.writestr("Metadata/slice_info.config", self._slice_info([("1", "#C8102E")]))
+            return httpx.Response(
+                status_code=200,
+                content=sliced_buf.getvalue(),
+                headers={"x-print-time-seconds": "60", "x-filament-used-g": "1", "x-filament-used-mm": "100"},
+            )
+
+        _install_mock_sidecar(handler)
+
+        resp = await async_client.post(
+            f"/api/v1/archives/{source.id}/slice",
+            json={
+                "printer_preset_id": slice_test_setup["printer_id"],
+                "process_preset_id": slice_test_setup["process_id"],
+                "filament_preset_id": slice_test_setup["filament_id"],
+            },
+        )
+        assert resp.status_code == 202, resp.text
+        final = await _wait_for_job(async_client, resp.json()["job_id"])
+        assert final["status"] == "completed", final
+
+        new = await db_session.get(PrintArchive, final["result"]["archive_id"])
+        assert new.thumbnail_path is not None
+        thumb_bytes = (tmp_path / new.thumbnail_path).read_bytes()
+        assert thumb_bytes != source_plate_marker, (
+            "The re-sliced archive kept the source's old-colour render instead of the new colour."
+        )
+        # Saturated pixels only: the dark background dominates the average.
+        pixels = list(Image.open(io.BytesIO(thumb_bytes)).convert("RGB").getdata())
+        saturated = [p for p in pixels if max(p) - min(p) > 25]
+        assert saturated
+        r, g, b = (sum(c[i] for c in saturated) / len(saturated) for i in range(3))
+        assert r > g and r > b, f"expected the red re-slice colour, got rgb=({r:.0f},{g:.0f},{b:.0f})"
+
     @pytest.mark.asyncio
     @pytest.mark.integration
     async def test_falls_back_to_auxiliaries_when_source_lacks_plate_png(

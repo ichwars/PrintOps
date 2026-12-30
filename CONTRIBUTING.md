@@ -253,12 +253,20 @@ Translations live in `frontend/src/i18n/locales/`:
 | File | Language |
 |------|----------|
 | `en.ts` | English (primary) |
+| `cs.ts` | Czech |
 | `de.ts` | German |
+| `es.ts` | Spanish |
 | `fr.ts` | French |
+| `it.ts` | Italian |
 | `ja.ts` | Japanese |
+| `ko.ts` | Korean |
+| `nl.ts` | Dutch |
 | `pt-BR.ts` | Brazilian Portuguese |
-[...]
-check for possibly more files!!!
+| `tr.ts` | Turkish |
+| `zh-CN.ts` | Chinese (Simplified) |
+| `zh-TW.ts` | Chinese (Traditional) |
+
+Every file is registered in `frontend/src/i18n/index.ts` (lazy loader, `supportedLngs`, language picker) and validated by `npm run check:i18n`.
 
 ### Adding New Strings
 

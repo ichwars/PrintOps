@@ -9,6 +9,7 @@ export type NotificationPhotoEvent =
   | 'print_failed'
   | 'print_stopped'
   | 'print_pause_scripted'
+  | 'print_paused'
   | 'printer_error'
   | 'ai_failure_detection'
   | 'plate_not_empty'
@@ -32,6 +33,7 @@ export interface NotificationProvider {
   on_print_stopped: boolean;
   on_print_progress: boolean;
   on_print_pause_upcoming?: boolean;
+  on_print_paused?: boolean;
   on_print_missing_spool_assignment: boolean;
   // Printer status events
   on_printer_offline: boolean;
@@ -101,6 +103,7 @@ export interface NotificationProviderCreate {
   on_print_stopped?: boolean;
   on_print_progress?: boolean;
   on_print_pause_upcoming?: boolean;
+  on_print_paused?: boolean;
   on_print_missing_spool_assignment?: boolean;
   // Printer status events
   on_printer_offline?: boolean;
@@ -163,6 +166,7 @@ export interface NotificationProviderUpdate {
   on_print_stopped?: boolean;
   on_print_progress?: boolean;
   on_print_pause_upcoming?: boolean;
+  on_print_paused?: boolean;
   on_print_missing_spool_assignment?: boolean;
   // Printer status events
   on_printer_offline?: boolean;

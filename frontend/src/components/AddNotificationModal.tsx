@@ -34,7 +34,9 @@ const PHOTO_EVENT_LABELS = {
   print_complete: 'notifications.eventTypes.print_complete',
   print_failed: 'notifications.eventTypes.print_failed',
   print_stopped: 'notifications.eventTypes.print_stopped',
+  // Legacy event retained for existing photo preferences; new pauses use print_paused.
   print_pause_scripted: 'notifications.eventTypes.print_pause_scripted',
+  print_paused: 'notifications.eventTypes.print_paused',
   printer_error: 'notifications.eventTypes.printer_error',
   ai_failure_detection: 'notifications.aiFailureDetection',
   plate_not_empty: 'notifications.plateNotEmpty',
@@ -72,6 +74,7 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
   const [onPrintFailed, setOnPrintFailed] = useState(provider?.on_print_failed ?? true);
   const [onPrintStopped, setOnPrintStopped] = useState(provider?.on_print_stopped ?? true);
   const [onPrintPauseUpcoming, setOnPrintPauseUpcoming] = useState(provider?.on_print_pause_upcoming ?? false);
+  const [onPrintPaused, setOnPrintPaused] = useState(provider?.on_print_paused ?? false);
   const [onPrintProgress, setOnPrintProgress] = useState(provider?.on_print_progress ?? false);
   const [onPrinterOffline, setOnPrinterOffline] = useState(provider?.on_printer_offline ?? false);
   const [onPrinterError, setOnPrinterError] = useState(provider?.on_printer_error ?? false);
@@ -230,6 +233,7 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
       on_print_stopped: onPrintStopped,
       on_print_progress: onPrintProgress,
       on_print_pause_upcoming: onPrintPauseUpcoming,
+      on_print_paused: onPrintPaused,
       on_printer_offline: onPrinterOffline,
       on_printer_error: onPrinterError,
       on_ai_failure_detection: onAiFailureDetection,
@@ -723,6 +727,13 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
                 </div>
                 <div className="flex items-center justify-between col-span-2">
                   <div>
+                    <span className="text-sm text-white">{t('notifications.printPausedLabel')}</span>
+                    <span className="text-xs text-table-secondary ml-1">{t('notifications.printPausedDescription')}</span>
+                  </div>
+                  <Toggle ariaLabel={t('notifications.printPausedLabel')} checked={onPrintPaused} onChange={setOnPrintPaused} />
+                </div>
+                <div className="flex items-center justify-between col-span-2">
+                  <div>
                     <span className="text-sm text-white">{t('notifications.bedCooled')}</span>
                     <span className="text-xs text-table-secondary ml-1">{t('notifications.bedCooledAfterPrint')}</span>
                   </div>
@@ -826,6 +837,7 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
               if (onPrintFailed) enabledEvents.push({ key: 'on_print_failed', label: t('notifications.failed') });
               if (onPrintStopped) enabledEvents.push({ key: 'on_print_stopped', label: t('notifications.stopped') });
               if (onPrintPauseUpcoming) enabledEvents.push({ key: 'on_print_pause_upcoming', label: t('notifications.pauseUpcoming') });
+              if (onPrintPaused) enabledEvents.push({ key: 'on_print_paused', label: t('notifications.printPausedLabel') });
               if (onPrintProgress) enabledEvents.push({ key: 'on_print_progress', label: t('notifications.progress') });
               if (onBedCooled) enabledEvents.push({ key: 'on_bed_cooled', label: t('notifications.bedCooled') });
               if (onFirstLayerComplete) enabledEvents.push({ key: 'on_first_layer_complete', label: t('notifications.firstLayerCompleteLabel') });

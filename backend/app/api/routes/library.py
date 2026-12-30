@@ -97,7 +97,7 @@ from backend.app.services.library_queue_references import (
     prepare_folder_hard_delete,
     release_queue_references,
 )
-from backend.app.services.plate_thumbnail import inject_plate_thumbnails_if_missing
+from backend.app.services.plate_thumbnail import inject_plate_thumbnails_if_missing, plate_colour_changed
 from backend.app.services.queue_announcements import announce_queue_jobs_added
 from backend.app.services.raw_gcode_upload import require_beta_gcode_upload, store_beta_gcode
 from backend.app.services.slice_formats import (
@@ -138,6 +138,7 @@ from backend.app.utils.library_files import (
 from backend.app.utils.library_paths import library_photos_dir, remove_library_photos_dir
 from backend.app.utils.safe_path import safe_join_under
 from backend.app.utils.threemf_tools import (
+    PRINTED_3MF_WITHOUT_MODEL_DETAIL,
     extract_embedded_presets_from_3mf,
     extract_nozzle_mapping_from_3mf,
     extract_project_filaments_from_3mf,
@@ -145,6 +146,7 @@ from backend.app.utils.threemf_tools import (
     extract_support_filament_slots_from_3mf,
     model_plate_names_and_objects,
     preview_metadata_from_3mf,
+    printed_3mf_without_model,
     slice_filament_is_used,
 )
 
@@ -3306,6 +3308,11 @@ async def _run_slicer_with_fallback(
     # A Bambu Studio plate the user mapped by hand keeps that map: a planned
     # one would overwrite it. A slice of all plates has no plate of its own,
     # so any Manual plate map in the file blocks one map for all of them.
+    def _allows(printer_id: int) -> bool:
+        if target_printer_id is not None and printer_id != target_printer_id:
+            return False
+        return printer_scope is None or printer_id in printer_scope
+
     filament_map: list[int] | None = None
     if not embedded_mode and filament_jsons:
         from backend.app.services.filament_map import plan_filament_map
@@ -3334,12 +3341,6 @@ async def _run_slicer_with_fallback(
         # An empty scope means the caller may not read printer telemetry at
         # all, so not even a printer lookup is started for the map.
         if not manual_plate_map and (printer_scope is None or printer_scope):
-
-            def _allows(printer_id: int) -> bool:
-                if target_printer_id is not None and printer_id != target_printer_id:
-                    return False
-                return printer_scope is None or printer_id in printer_scope
-
             filament_map = await plan_filament_map(
                 db,
                 target_model=_printer_model_from_preset(presets["printer"]),
@@ -3348,6 +3349,17 @@ async def _run_slicer_with_fallback(
                 allows=_allows,
                 used_slots=used_slots,
             )
+
+    hotend_rack = None
+    if not embedded_mode and preferred == "bambu_studio" and (printer_scope is None or printer_scope):
+        from backend.app.services.hotend_rack import auto_hotend_rack
+
+        hotend_rack = await auto_hotend_rack(
+            db,
+            target_model=_printer_model_from_preset(presets["printer"]),
+            printer_json=presets["printer"],
+            allows=_allows,
+        )
 
     async def run_slice(slice_call, **kwargs):
         return await slice_preserving_layout(
@@ -3420,6 +3432,7 @@ async def _run_slicer_with_fallback(
                             request_id=progress_request_id,
                             on_progress=plate_cb,
                             filament_map=filament_map,
+                            hotend_rack=hotend_rack,
                         )
                     per_plate_results.append((plate_num, per_plate))
 
@@ -3479,6 +3492,7 @@ async def _run_slicer_with_fallback(
                     request_id=progress_request_id,
                     on_progress=progress_callback,
                     filament_map=filament_map,
+                    hotend_rack=hotend_rack,
                 )
         except SlicerApiServerError as exc:
             rejection = _slicer_rejection_message(str(exc))
@@ -3500,6 +3514,12 @@ async def _run_slicer_with_fallback(
                 # loads no printer profiles at all, so it would silently drop
                 # the map and let the slicer choose the sides (and the nozzle)
                 # again. Surface the CLI failure instead of slicing wrong.
+                raise
+            if hotend_rack is not None:
+                # #709: the rack is why the slice was sent the way it was.
+                # The embedded-settings retry loads no printer profiles and
+                # no rack, so it would silently slice for one Standard
+                # hotend again and put TPU 2.85 mm on the wrong hotend.
                 raise
             if use_arrange_slice_all or source_model != target_model or source_model not in PRINTER_MODEL_MAP.values():
                 raise
@@ -3666,7 +3686,9 @@ async def slice_and_persist(
     # inject server-side so the library card has a thumbnail. Best-effort:
     # no-op when the slicer did embed thumbs (desktop Studio path), and
     # falls through to the unmodified bytes on any render error.
-    result = result._replace(content=await asyncio.to_thread(inject_plate_thumbnails_if_missing, result.content))
+    result = result._replace(
+        content=await asyncio.to_thread(inject_plate_thumbnails_if_missing, result.content, source_bytes=model_bytes)
+    )
     out_path.write_bytes(result.content)
 
     # Extract thumbnail from the produced 3MF so the library card shows a
@@ -3802,7 +3824,9 @@ async def slice_and_persist_as_archive(
     # in headless --export-3mf, so the produced 3MF often has no thumbnail
     # at all. Server-side render fills the gap; no-op when the slicer did
     # embed (desktop Studio path) and best-effort on any render error.
-    result = result._replace(content=await asyncio.to_thread(inject_plate_thumbnails_if_missing, result.content))
+    result = result._replace(
+        content=await asyncio.to_thread(inject_plate_thumbnails_if_missing, result.content, source_bytes=model_bytes)
+    )
     out_path.write_bytes(result.content)
 
     # Extract a thumbnail for the new archive card. Priority order:
@@ -3825,7 +3849,11 @@ async def slice_and_persist_as_archive(
     parsed_metadata: dict = {}
 
     src_3mf_path = app_settings.base_dir / source_archive.file_path
-    source_plate_bytes = _read_3mf_entry(src_3mf_path, f"Metadata/plate_{plate_num}.png")
+    # The carried-over render keeps the colour the source was sliced in. When
+    # the re-slice changed a single filament's colour, that render is stale:
+    # skip it so the parser picks up the freshly injected one (#725).
+    preview_stale = await asyncio.to_thread(plate_colour_changed, src_3mf_path, result.content, plate_num)
+    source_plate_bytes = None if preview_stale else _read_3mf_entry(src_3mf_path, f"Metadata/plate_{plate_num}.png")
     if source_plate_bytes:
         thumb_dest = archive_dir / "thumbnail.png"
         thumb_dest.write_bytes(source_plate_bytes)
@@ -3988,6 +4016,9 @@ async def slice_library_file(
     # Capture inputs the bg task needs — the request DB session is closed
     # before the background task runs.
     model_bytes = src_path.read_bytes()
+    # A print file from Studio or the printer has no model left to slice (#725).
+    if await asyncio.to_thread(printed_3mf_without_model, model_bytes):
+        raise HTTPException(status_code=400, detail=PRINTED_3MF_WITHOUT_MODEL_DETAIL)
     folder_id = lib_file.folder_id
     source_lib_file_id = lib_file.id
     cloud_token_user = current_user or api_key_cloud_owner

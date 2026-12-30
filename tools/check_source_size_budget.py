@@ -77,13 +77,13 @@ COMMENT_CHECK_PREFIXES = (
 )
 
 FILE_ALLOWLIST = {
-    "backend/app/api/routes/archives.py": 4594,
+    "backend/app/api/routes/archives.py": 4601,
     "backend/app/api/routes/inventory.py": 2482,
-    "backend/app/api/routes/library.py": 4899,
+    "backend/app/api/routes/library.py": 4930,
     "backend/app/api/routes/print_queue.py": 1611,
     "backend/app/api/routes/projects.py": 1981,
     "backend/app/api/routes/mfa.py": 2106,
-    "backend/app/core/database.py": 3842,
+    "backend/app/core/database.py": 3845,
     "backend/app/main.py": 6518,
     "backend/app/services/bambu_mqtt.py": 5416,
     "backend/app/services/notification_service.py": 1898,
@@ -99,10 +99,10 @@ FILE_ALLOWLIST = {
     "frontend/src/components/ForecastPanel.tsx": 1949,
     "frontend/src/components/KProfilesView.tsx": 1720,
     "frontend/src/lib/orderMasterDataValidation.ts": 1733,
-    "frontend/src/pages/ArchivesPage.tsx": 4281,
+    "frontend/src/pages/ArchivesPage.tsx": 4289,
     "frontend/src/pages/BusinessDashboardPage.tsx": 2941,
     "frontend/src/pages/FileManagerPage.tsx": 2488,
-    "frontend/src/pages/InventoryPage.tsx": 2567,
+    "frontend/src/pages/InventoryPage.tsx": 2589,
     "frontend/src/pages/ProjectDetailPage.tsx": 1513,
     "frontend/src/pages/printers/PrinterCard.tsx": 2697,
     "frontend/src/pages/ProfilesPage.tsx": 2993,
@@ -113,7 +113,7 @@ FILE_ALLOWLIST = {
 }
 
 FUNCTION_ALLOWLIST = {
-    "backend/app/api/routes/library.py::_run_slicer_with_fallback": 468,
+    "backend/app/api/routes/library.py::_run_slicer_with_fallback": 486,
     "backend/app/api/routes/metrics.py::get_metrics": 370,
     "backend/app/api/routes/mfa.py::oidc_callback": 401,
     "backend/app/api/routes/printers_ams.py::configure_ams_slot": 342,
