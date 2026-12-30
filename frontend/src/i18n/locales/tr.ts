@@ -7924,6 +7924,7 @@ useEmbeddedHint: 'Yukarıdaki profiller yerine tasarımcının ayarlarıyla (duv
     categoryPlaceholder: 'örn. Üretim, Prototip, Müşteri A',
     categoryNone: 'Kategorisiz',
     storageLocationNone: 'Konum ayarlanmamış',
+    threedfpFilamentId: '3D Filament Profiles filament kimliği',
     lowStockThresholdOverride: 'Düşük stok eşiği (bu makara)',
     lowStockThresholdOverrideHelp: 'Global eşiği kullanmak için boş bırakın (%{{global}}).',
     materialNumber: 'Malzeme numarası',

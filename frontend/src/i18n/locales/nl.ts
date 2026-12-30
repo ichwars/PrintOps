@@ -8014,6 +8014,7 @@ export default {
     // dropdown header. `storageLocationNone` is new (the "no location set"
     // group, mirrors `categoryNone`).
     storageLocationNone: "Geen locatie ingesteld",
+    threedfpFilamentId: '3D Filament Profiles-filament-ID',
     lowStockThresholdOverride: "Drempel lage voorraad (deze spoel)",
     lowStockThresholdOverrideHelp: "Laat leeg om de globale drempel ({{global}}%) te gebruiken.",
     // RFID button rename (was "Delete Tag" — confusing because it sounds like a

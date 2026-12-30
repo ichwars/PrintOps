@@ -131,6 +131,8 @@ export function SpoolFormModal({
   const [nozzleError, setNozzleError] = useState(false);
   const authSession = useSyncExternalStore(subscribeAuthSession, getAuthSessionId);
   const [formData, setFormData] = useState<SpoolFormData>(defaultFormData);
+  const threedfpFilamentIdRef = useRef<number | null>(null);
+  const threedfpTouchedRef = useRef(false);
   const presetIdentitySources = useRef<PresetIdentitySources>({});
   const [errors, setErrors] = useState<Partial<Record<keyof SpoolFormData, string>>>({});
   const [activeTab, setActiveTab] = useState<TabId>('filament');
@@ -448,6 +450,8 @@ export function SpoolFormModal({
   useEffect(() => {
     if (isOpen) {
       presetIdentitySources.current = {};
+      threedfpFilamentIdRef.current = spool?.threedfp_filament_id ?? null;
+      threedfpTouchedRef.current = false;
       if (spool) {
         // Legacy rows may carry a malformed rgba (e.g. the 7-char 'FFFFFFF'
         // from #1055 before the create/update pattern was enforced). The
@@ -477,6 +481,7 @@ export function SpoolFormModal({
           weight_used: isCopying ? 0 : spool.weight_used || 0,
           slicer_filament: repairLegacyBambuFilamentId(spool.slicer_filament, spool.slicer_filament_name),
           slicer_filament_name: spool.slicer_filament_name ?? null,
+          threedfp_filament_id: spool.threedfp_filament_id ?? null,
           note: spool.note || '',
           cost_per_kg: spool.cost_per_kg ?? null,
           category: spool.category || '',
@@ -556,6 +561,10 @@ export function SpoolFormModal({
     const isLinkedField = SPOOLMAN_LINKED_FIELDS.has(key);
     if (spoolmanMode && isLinkedField && formData.spoolman_filament_id !== null) {
       showToast(t('inventory.spoolmanFilamentUnlinked'), 'info');
+    }
+    if (key === 'threedfp_filament_id') {
+      threedfpFilamentIdRef.current = value as number | null;
+      threedfpTouchedRef.current = true;
     }
     setFormData(prev => ({
       ...prev,
@@ -953,6 +962,8 @@ export function SpoolFormModal({
         : { core_weight: formData.core_weight, core_weight_catalog_id: formData.core_weight_catalog_id }),
       slicer_filament: formData.slicer_filament || null,
       slicer_filament_name: formData.slicer_filament_name || selectedPresetOption?.displayName || null,
+      ...(!spoolmanMode && (threedfpTouchedRef.current || (!isEditing && threedfpFilamentIdRef.current !== null))
+        ? { threedfp_filament_id: threedfpFilamentIdRef.current } : {}),
       ...(!spoolmanMode && (!isEditing || nozzleDraft)
         ? { nozzle_temp_min: rangeMin, nozzle_temp_max: rangeMax }
         : {}),

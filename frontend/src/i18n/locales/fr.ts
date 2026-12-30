@@ -7925,6 +7925,7 @@ useEmbeddedHint: 'Découpe comme le concepteur l\'a configuré (parois, rempliss
     categoryPlaceholder: 'ex. Production, Prototype, Client A',
     categoryNone: 'Sans catégorie',
     storageLocationNone: 'Aucun emplacement défini',
+    threedfpFilamentId: 'ID de filament 3D Filament Profiles',
     lowStockThresholdOverride: 'Seuil bas (cette bobine)',
     lowStockThresholdOverrideHelp: 'Laisser vide pour utiliser le seuil global ({{global}} %).',
     materialNumber: 'Numéro de matériau',

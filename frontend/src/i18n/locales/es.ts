@@ -7946,6 +7946,7 @@ useEmbedded: 'Usar los ajustes integrados del archivo',
     categoryNone: 'Sin categoría',
     // #1400: storage-location filter chip
     storageLocationNone: 'Sin ubicación establecida',
+    threedfpFilamentId: 'ID de filamento de 3D Filament Profiles',
     lowStockThresholdOverride: 'Umbral de existencias bajas (esta bobina)',
     lowStockThresholdOverrideHelp: 'Déjelo en blanco para usar el umbral global ({{global}}%).',
     // RFID button rename

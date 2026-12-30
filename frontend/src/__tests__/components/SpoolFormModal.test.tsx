@@ -1794,3 +1794,85 @@ describe('SpoolFormModal nozzle temperature range', () => {
     ));
   });
 });
+
+
+describe('SpoolFormModal 3DFP filament link', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(suppliersApi.list).mockResolvedValue({ items: [], total: 0, limit: 50, offset: 0 });
+    vi.mocked(procurementOffersApi.list).mockResolvedValue([]);
+    vi.mocked(procurementOffersApi.replace).mockResolvedValue([]);
+  });
+
+  it('saves the latest id from the ref when input and Add are batched', async () => {
+    render(<SpoolFormModal isOpen onClose={vi.fn()} mode="create" currencySymbol="$" />);
+    const input = await screen.findByRole('spinbutton', { name: '3D Filament Profiles filament ID' });
+
+    React.act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, '202');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      screen.getByRole('button', { name: 'Add Spool' }).click();
+    });
+
+    await waitFor(() => expect(api.createSpool).toHaveBeenCalledWith(
+      expect.objectContaining({ threedfp_filament_id: 202 }),
+    ));
+  });
+
+  it('loads an existing id and saves an explicit unlink as null', async () => {
+    render(<SpoolFormModal isOpen onClose={vi.fn()} mode="edit" currencySymbol="$"
+      spool={{ ...existingSpool, threedfp_filament_id: 101 }} />);
+    const input = await screen.findByRole('spinbutton', { name: '3D Filament Profiles filament ID' });
+    expect(input).toHaveValue(101);
+
+    fireEvent.change(input, { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(api.updateSpool).toHaveBeenCalledWith(1,
+      expect.objectContaining({ threedfp_filament_id: null })));
+  });
+
+  it('omits an unchanged link from an unrelated edit', async () => {
+    render(<SpoolFormModal isOpen onClose={vi.fn()} mode="edit" currencySymbol="$"
+      spool={{ ...existingSpool, threedfp_filament_id: 101 }} />);
+    await screen.findByRole('spinbutton', { name: '3D Filament Profiles filament ID' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(api.updateSpool).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(api.updateSpool).mock.calls[0][1]).not.toHaveProperty('threedfp_filament_id');
+  });
+
+  it('omits an empty link from a new spool', async () => {
+    render(<SpoolFormModal isOpen onClose={vi.fn()} mode="create" currencySymbol="$" />);
+    await screen.findByRole('spinbutton', { name: '3D Filament Profiles filament ID' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add Spool' }));
+
+    await waitFor(() => expect(api.createSpool).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(api.createSpool).mock.calls[0][0]).not.toHaveProperty('threedfp_filament_id');
+  });
+
+  it('carries an existing link into a copy', async () => {
+    render(<SpoolFormModal isOpen onClose={vi.fn()} mode="copy" currencySymbol="$"
+      spool={{ ...existingSpool, threedfp_filament_id: 101 }} />);
+    expect(await screen.findByRole('spinbutton', { name: '3D Filament Profiles filament ID' })).toHaveValue(101);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Copy Spool' }));
+
+    await waitFor(() => expect(api.createSpool).toHaveBeenCalledWith(
+      expect.objectContaining({ threedfp_filament_id: 101 }),
+    ));
+  });
+
+  it('does not show or send the local link in Spoolman mode', async () => {
+    render(<SpoolFormModal isOpen onClose={vi.fn()} mode="edit" currencySymbol="$" spoolmanMode
+      spool={{ ...existingSpool, threedfp_filament_id: 101 }} />);
+    expect(screen.queryByRole('spinbutton', { name: '3D Filament Profiles filament ID' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(api.updateSpoolmanInventorySpool).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(api.updateSpoolmanInventorySpool).mock.calls[0][1]).not.toHaveProperty('threedfp_filament_id');
+  });
+});

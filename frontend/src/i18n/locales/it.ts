@@ -7924,6 +7924,7 @@ useEmbeddedHint: 'Esegue lo slicing come impostato dal designer (pareti, riempim
     categoryPlaceholder: 'es. Produzione, Prototipo, Cliente A',
     categoryNone: 'Senza categoria',
     storageLocationNone: 'Nessuna posizione impostata',
+    threedfpFilamentId: 'ID filamento 3D Filament Profiles',
     lowStockThresholdOverride: 'Soglia scorte basse (questa bobina)',
     lowStockThresholdOverrideHelp: 'Lascia vuoto per usare la soglia globale ({{global}}%).',
     materialNumber: 'Numero materiale',
