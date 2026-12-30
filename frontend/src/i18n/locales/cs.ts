@@ -3615,6 +3615,8 @@ export default {
     },
     toast: {
       source3mfAttached: 'Zdrojový 3MF připojen: {{filename}}',
+      printFileAttached: 'Tiskový soubor připojen',
+      failedAttachPrintFile: 'Tiskový soubor se nepodařilo připojit',
       failedUploadSource3mf: 'Zdrojový 3MF se nepodařilo nahrát',
       source3mfRemoved: 'Zdrojový 3MF odebrán',
       failedRemoveSource3mf: 'Zdrojový 3MF se nepodařilo odebrat',
@@ -3659,6 +3661,8 @@ export default {
       removeTimelapse: 'Odebrat časosběrné video',
       downloadSource3mf: 'Stáhnout zdrojový 3MF',
       uploadSource3mf: 'Nahrát zdrojový 3MF',
+      attachPrintFile: 'Připojit tiskový soubor',
+      attachPrintFileHint: 'Doplnit tento archiv rozřezaným 3MF, které se tisklo',
       replaceSource3mf: 'Nahradit zdrojový 3MF',
       removeSource3mf: 'Odebrat zdrojový 3MF',
       uploadF3d: 'Nahrát F3D',
