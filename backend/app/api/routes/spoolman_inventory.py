@@ -71,6 +71,7 @@ from backend.app.services.location_service import (
 from backend.app.services.orca_filament_lookup import orca_cloud_caller
 from backend.app.services.printer_manager import printer_manager
 from backend.app.services.slicer_filament_resolver import resolve_slicer_filament, reusable_slot_filament_id
+from backend.app.services.slot_preset_retry import calibration_command
 from backend.app.services.spool_drying import ensure_spoolman_drying_fields, spoolman_drying_fields
 from backend.app.services.spool_filament_presets import resolve_spool_preset
 from backend.app.services.spool_relocation import save_spoolman_assignment
@@ -1626,18 +1627,20 @@ async def assign_spoolman_slot(
             async with get_ams_assignment_lock(body.printer_id):
                 if not await slot_matches_spool(db, body.printer_id, body.ams_id, body.tray_id, body.spoolman_spool_id):
                     return mapped
-                mqtt_client.ams_set_filament_setting(
-                    ams_id=body.ams_id,
-                    tray_id=body.tray_id,
-                    tray_info_idx=effective_tray_info_idx,
-                    tray_type=tray_type,
-                    tray_sub_brands=tray_sub_brands,
-                    tray_color=tray_color,
-                    nozzle_temp_min=temp_min,
-                    nozzle_temp_max=temp_max,
-                    setting_id=effective_setting_id,
-                )
+                command = {
+                    "ams_id": body.ams_id,
+                    "tray_id": body.tray_id,
+                    "tray_info_idx": effective_tray_info_idx,
+                    "tray_type": tray_type,
+                    "tray_sub_brands": tray_sub_brands,
+                    "tray_color": tray_color,
+                    "nozzle_temp_min": temp_min,
+                    "nozzle_temp_max": temp_max,
+                    "setting_id": effective_setting_id,
+                }
+                mqtt_client.ams_set_filament_setting(**command)
 
+                calibration = None
                 if effective_tray_info_idx and matching_kp and matching_kp.cali_idx is not None:
                     # Use printer-reported filament_id when available, otherwise
                     # fall back to the realigned tray_info_idx so both commands
@@ -1645,13 +1648,10 @@ async def assign_spoolman_slot(
                     cali_filament_id = (
                         printer_kp.filament_id if printer_kp and printer_kp.filament_id else None
                     ) or effective_tray_info_idx
-                    mqtt_client.extrusion_cali_sel(
-                        ams_id=body.ams_id,
-                        tray_id=body.tray_id,
-                        cali_idx=matching_kp.cali_idx,
-                        filament_id=cali_filament_id,
-                        nozzle_diameter=nozzle_diameter,
+                    calibration = calibration_command(
+                        body.ams_id, body.tray_id, matching_kp.cali_idx, cali_filament_id, nozzle_diameter
                     )
+                    mqtt_client.extrusion_cali_sel(**calibration)
                     logger.info(
                         "Spoolman assign: applied K-profile cali_idx=%d "
                         "(kp_id=%d, filament_id=%s) for spool %d on printer %d AMS%d-T%d",
@@ -1668,13 +1668,10 @@ async def assign_spoolman_slot(
                     # Default K (cali_idx=-1). The live cali_idx belongs to whatever
                     # filament was there before, so preserving it would apply the
                     # wrong filament's calibration to the new spool.
-                    mqtt_client.extrusion_cali_sel(
-                        ams_id=body.ams_id,
-                        tray_id=body.tray_id,
-                        cali_idx=-1,
-                        filament_id=effective_tray_info_idx,
-                        nozzle_diameter=nozzle_diameter,
+                    calibration = calibration_command(
+                        body.ams_id, body.tray_id, -1, effective_tray_info_idx, nozzle_diameter
                     )
+                    mqtt_client.extrusion_cali_sel(**calibration)
                     logger.info(
                         "No stored K-profile for Spoolman spool %d — reset slot to Default K (cali_idx=-1)",
                         body.spoolman_spool_id,
@@ -1702,6 +1699,9 @@ async def assign_spoolman_slot(
                     matching_kp.cali_idx
                     if matching_kp and matching_kp.cali_idx is not None
                     else (-1 if context is not None else None),
+                    printer_id=body.printer_id,
+                    command=command,
+                    calibration=calibration,
                 )
             logger.info(
                 "Auto-configured AMS slot ams=%d tray=%d for Spoolman spool %d on printer %d",

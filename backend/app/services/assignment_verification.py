@@ -169,8 +169,27 @@ def find_reported_tray(state, ams_id: int, tray_id: int) -> dict | None:
     return None
 
 
-def register_sent_assignment(client, state, ams_id, tray_id, preset, color, cali_idx, *, request_update=True):
-    """Start read-back for a sent configuration; empty slots cannot echo it yet."""
+def register_sent_assignment(
+    client,
+    state,
+    ams_id,
+    tray_id,
+    preset,
+    color,
+    cali_idx,
+    *,
+    request_update=True,
+    printer_id: int | None = None,
+    command: dict | None = None,
+    calibration: dict | None = None,
+):
+    """Start read-back for a sent configuration; empty slots cannot echo it yet.
+
+    ``printer_id``, ``command`` (``ams_set_filament_setting`` arguments) and
+    ``calibration`` (matching ``extrusion_cali_sel`` arguments) let an
+    unconfirmed read-back repeat exactly this send once
+    (``services.slot_preset_retry``, #743).
+    """
     from backend.app.services.ams_slot_presence import spool_present
 
     tray = find_reported_tray(state, ams_id, tray_id)
@@ -188,5 +207,19 @@ def register_sent_assignment(client, state, ams_id, tray_id, preset, color, cali
         tray_color=color,
         cali_idx=cali_idx,
     )
+    if printer_id is not None and command:
+        from backend.app.services import slot_preset_retry
+
+        slot_preset_retry.note_preset_sent(
+            printer_id=printer_id,
+            ams_id=ams_id,
+            tray_id=tray_id,
+            preset_idx=preset,
+            tray_color=color,
+            cali_idx=cali_idx,
+            command=command,
+            calibration=calibration,
+            baseline_idx=str((tray or {}).get("tray_info_idx") or ""),
+        )
     if request_update:
         client.request_status_update()

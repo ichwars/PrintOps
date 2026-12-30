@@ -2,7 +2,7 @@ import asyncio
 import logging
 import re
 import traceback
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -344,7 +344,7 @@ class PrinterManager:
         self._on_finish_photo_moment: Callable[[int, dict], None] | None = None
         self._on_status_change: Callable[[int, PrinterState], None] | None = None
         self._on_ams_change: Callable[[int, list], None] | None = None
-        self._on_assignment_verified: Callable[[int, int, int, bool, dict], None] | None = None
+        self._on_assignment_verified: Callable[[int, int, int, bool, dict], Awaitable[None]] | None = None
         self._on_tray_change: Callable[[int, int, int], None] | None = None
         self._on_layer_change: Callable[[int, int], None] | None = None
         self._on_bed_temp_update: Callable[[int, float], None] | None = None
@@ -540,7 +540,7 @@ class PrinterManager:
         """Set callback for status change events."""
         self._on_status_change = callback
 
-    def set_assignment_verified_callback(self, callback: Callable[[int, int, int, bool, dict], None]):
+    def set_assignment_verified_callback(self, callback: Callable[[int, int, int, bool, dict], Awaitable[None]]):
         """Set the async receiver for slot configuration read-back results."""
         self._on_assignment_verified = callback
 
@@ -1288,3 +1288,19 @@ def printer_tray_layout(printer_id: int | None, manager: PrinterManager | None =
         return TrayLayout()
     manager = manager or printer_manager
     return TrayLayout.from_state(manager.get_status(printer_id), has_ams3h(manager.get_model(printer_id)))
+
+
+def slot_feeds_print(printer_id: int, ams_id: int, tray_id: int, manager: PrinterManager | None = None) -> bool:
+    """Check the reported feed slot and either extruder's slot during a print."""
+    manager = manager or printer_manager
+    status = manager.get_status(printer_id)
+    if status is None:
+        return False
+    global_id = printer_tray_layout(printer_id, manager).tray_from_slot_key(ams_id, tray_id)
+    if getattr(status, "tray_now", None) == global_id:
+        return True
+    slots = getattr(status, "extruder_slots", None) or {}
+    if any(slot.has_filament and slot.holds(ams_id, tray_id) for slot in slots.values()):
+        return True
+    # PrintOps retains normalized per-extruder tray IDs from the H2D snow reports.
+    return global_id in (getattr(status, "h2d_extruder_snow", None) or {}).values()
