@@ -36,18 +36,19 @@ PLANNED_PAUSE_CODES = frozenset({"0300_8001", "0300_8013"})
 
 
 def planned_pause_code(error) -> str | None:
-    full_code = (getattr(error, "full_code", "") or "").upper().replace("_", "")
-    if full_code.startswith("0X"):
-        full_code = full_code[2:]
-    if len(full_code) == 8:
-        short_code = f"{full_code[:4]}_{full_code[4:]}"
-    elif len(full_code) == 16:
-        short_code = f"{full_code[:4]}_{full_code[-4:]}"
-    else:
-        from backend.app.services.archive_hms import _hms_short_code
+    from backend.app.services.archive_hms import _hms_short_code
 
-        short_code = _hms_short_code(getattr(error, "attr", 0), getattr(error, "code", ""))
+    short_code = _hms_short_code(getattr(error, "attr", 0), getattr(error, "code", ""))
     return short_code if short_code in PLANNED_PAUSE_CODES else None
+
+
+def hms_notification_inputs(state: PrinterState) -> list[HMSError]:
+    errors = getattr(state, "hms_errors", []) or []
+    # Status, stage and code can arrive in separate MQTT reports. Keep planned
+    # pauses pending until the firmware reports PAUSE with a valid stage.
+    if state.connected and state.state == "PAUSE" and 0 < state.stg_cur < 255:
+        return errors
+    return [error for error in errors if not planned_pause_code(error)]
 
 
 def partition_planned_pauses(errors: list[HMSError]) -> tuple[list[HMSError], list[HMSError]]:

@@ -17,6 +17,7 @@ class EventType(StrEnum):
     PRINT_STOPPED = "print_stopped"
     PRINT_PROGRESS = "print_progress"
     PRINT_PAUSE_UPCOMING = "print_pause_upcoming"
+    # Legacy event retained for existing templates and photo preferences.
     PRINT_PAUSE_SCRIPTED = "print_pause_scripted"
     PRINT_PAUSED = "print_paused"
     PRINT_CONFIRM_REQUEST = "print_confirm_request"

@@ -166,6 +166,7 @@ DEFAULT_TEMPLATES = [
         "body_template": "{printer}: {filename}\nPauses in {time_to_pause} (about {eta}), at layer {layer}/{total_layers}",
     },
     {
+        # Legacy: retained for existing templates; planned pauses use print_paused.
         "event_type": "print_pause_scripted",
         "name": "Slicer Pause Reached",
         "title_template": "Slicer Pause Reached",

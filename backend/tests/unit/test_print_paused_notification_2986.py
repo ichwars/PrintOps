@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from backend.app import main
+from backend.app.services import notification_pauses
 from backend.app.services.bambu_mqtt import HMSError, PrinterState
 from backend.app.services.hms_errors import describe_fault
 
@@ -34,18 +35,24 @@ class _Session:
 _printer_ids = iter(range(29860, 29990))
 
 
-def _status_with(fault: HMSError):
+def _status_with(fault: HMSError, state_name="PAUSE", stage=5, connected=True):
     state = PrinterState()
-    state.state = "PAUSE"
+    state.connected = connected
+    state.state = state_name
+    state.stg_cur = stage
     state.subtask_name = "Wifi_QR_NFC"
     state.hms_errors = [fault]
     error, paused = AsyncMock(), AsyncMock()
     with (
-        patch.object(main, "_take_new_hms_faults_and_save", AsyncMock(return_value=[fault])),
+        patch.object(
+            main,
+            "_take_new_hms_faults_and_save",
+            AsyncMock(side_effect=lambda _printer_id, errors, *_args, **_kwargs: errors),
+        ),
         patch.object(main, "_capture_snapshot_for_notification", AsyncMock(return_value=None)),
         patch.object(main, "async_session", return_value=_Session()),
         patch.object(main.notification_service, "on_printer_error", error),
-        patch.object(main.notification_service, "on_print_paused", paused),
+        patch.object(main.notification_pauses, "send_print_paused", paused),
         patch.object(main.mqtt_relay, "on_printer_error", AsyncMock()),
         patch.object(main.mqtt_relay, "on_printer_status", AsyncMock()),
         patch.object(main.printer_manager, "get_printer", return_value=None),
@@ -71,8 +78,21 @@ def test_a_pause_is_print_paused_with_bambus_reason(value, prefix, said):
     error.assert_not_awaited()
     paused.assert_awaited_once()
     args = paused.await_args.args
-    assert args[2] == "Wifi_QR_NFC"
-    assert said in args[3]
+    assert args[3] == "Wifi_QR_NFC"
+    assert said in args[4]
+
+
+@pytest.mark.parametrize(
+    ("state_name", "stage", "connected"),
+    [("RUNNING", 5, True), ("PAUSE", 0, True), ("PAUSE", 255, True), ("PAUSE", 5, False)],
+)
+def test_a_planned_pause_waits_for_the_pause_state_and_stage(state_name, stage, connected):
+    error, paused = _status_with(
+        _print_error(0x03008001, "00M"), state_name=state_name, stage=stage, connected=connected
+    )
+
+    error.assert_not_awaited()
+    paused.assert_not_awaited()
 
 
 @pytest.mark.parametrize("value", [0x07008011, 0x07008013])
@@ -97,7 +117,9 @@ async def test_the_paused_event_uses_its_own_toggle_and_template():
         patch.object(service, "_build_message_from_template", AsyncMock(return_value=("T", "M"))) as build,
         patch.object(service, "_send_to_providers", AsyncMock()) as send,
     ):
-        await service.on_print_paused(1, "X1C", "Wifi_QR_NFC.3mf", "Paused by the file.", MagicMock())
+        await notification_pauses.send_print_paused(
+            service, 1, "X1C", "Wifi_QR_NFC.3mf", "Paused by the file.", MagicMock()
+        )
 
     assert providers.await_args.args[1] == "on_print_paused"
     assert build.await_args.args[1] == "print_paused"
@@ -107,7 +129,6 @@ async def test_the_paused_event_uses_its_own_toggle_and_template():
 
 def test_planned_pause_keys_are_stable_across_telemetry_stages():
     fault = _print_error(0x03008001, "00M")
-    assert main._hms_notify_key(fault) == main._hms_notify_key(fault, scripted_pause=True)
     assert main._hms_notify_key(fault) == "print_paused:0300_8001"
     fault.full_code = "0300_8001"
     assert main._hms_notify_key(fault) == "print_paused:0300_8001"
@@ -133,7 +154,9 @@ async def test_the_paused_event_is_opt_in_and_defaults_off():
         patch.object(service, "_build_message_from_template", AsyncMock()) as build,
         patch.object(service, "_send_to_providers", AsyncMock()) as send,
     ):
-        await service.on_print_paused(1, "X1C", "Wifi_QR_NFC.3mf", "Paused by the file.", MagicMock())
+        await notification_pauses.send_print_paused(
+            service, 1, "X1C", "Wifi_QR_NFC.3mf", "Paused by the file.", MagicMock()
+        )
 
     assert providers.await_args.args[1] == "on_print_paused"
     build.assert_not_awaited()

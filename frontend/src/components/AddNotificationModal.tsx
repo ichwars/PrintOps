@@ -34,6 +34,7 @@ const PHOTO_EVENT_LABELS = {
   print_complete: 'notifications.eventTypes.print_complete',
   print_failed: 'notifications.eventTypes.print_failed',
   print_stopped: 'notifications.eventTypes.print_stopped',
+  // Legacy event retained for existing photo preferences; new pauses use print_paused.
   print_pause_scripted: 'notifications.eventTypes.print_pause_scripted',
   print_paused: 'notifications.eventTypes.print_paused',
   printer_error: 'notifications.eventTypes.printer_error',

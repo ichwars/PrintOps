@@ -100,6 +100,8 @@ async def test_real_status_callback_notifies_new_task_stopping_fault_on_same_par
         (5, 0x03008001, [{"attr": 0x03000200, "code": 0x00010008}], ["printer_error", "print_paused"], ()),
         (4, 0x03008001, [], ["print_paused"], ()),
         (6, 0x03008001, [], ["print_paused"], ()),
+        (0, 0x03008001, [], [], ()),
+        (255, 0x03008001, [], [], ()),
         (5, 0, [{"attr": 0x03000200, "code": 0x00010008}], ["printer_error"], ()),
     ],
 )
