@@ -7313,6 +7313,17 @@ export default {
     allPresetsRequired: '모든 프리셋을 선택해야 합니다',
 useEmbedded: '파일의 내장 설정 사용',
     useEmbeddedHint: '위 프로필 대신 디자이너가 설정한 방식(벽, 인필, 필라멘트)으로 슬라이스합니다. 프린터가 파일과 일치하므로 제공됩니다.',
+    // Nozzle flow the slice is cut for (#438).
+    nozzleFlow: {
+      label: "노즐 흐름",
+      standard: "표준",
+      highFlow: "고유량",
+      e3dHighFlow: "E3D 고유량",
+      left: "왼쪽",
+      right: "오른쪽",
+      fromPrinter: "{{name}}에 장착됨",
+      unknown: "이 모델의 온라인 프린터가 이 크기의 노즐 흐름을 보고하지 않습니다. 사용하는 노즐의 흐름을 선택하세요.",
+    },
     autoOrient: '개체 방향 자동 조정',
     autoOrientHint: '슬라이싱하기 전에 각 개체를 출력하기 좋은 면으로 회전시킵니다. 파일에 저장된 방향을 덮어씁니다.',
     autoArrange: '플레이트에 자동 배치',

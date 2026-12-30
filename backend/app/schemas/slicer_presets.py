@@ -111,6 +111,14 @@ class LoadedSpoolUnit(BaseModel):
     trays: list[LoadedSpoolTray]
 
 
+class LoadedSpoolNozzle(BaseModel):
+    """One fitted nozzle, for the Slice dialog's flow default (#438)."""
+
+    extruder_id: int
+    diameter: str | None = None
+    flow: str | None = None  # Standard, High Flow or E3D High Flow; None when unknown
+
+
 class LoadedSpoolPrinter(BaseModel):
     id: int
     name: str
@@ -118,6 +126,7 @@ class LoadedSpoolPrinter(BaseModel):
     ams: list[LoadedSpoolUnit]
     external: list[LoadedSpoolTray]
     external_holders: int
+    nozzles: list[LoadedSpoolNozzle] = Field(default_factory=list)
 
 
 class LoadedSpoolsResponse(BaseModel):

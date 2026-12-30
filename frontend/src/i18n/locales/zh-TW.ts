@@ -7516,6 +7516,17 @@ export default {
     allPresetsRequired: '必須選擇所有預設',
 useEmbedded: '使用檔案內建設定',
     useEmbeddedHint: '依照設計者設定的方式切片（壁數、填充、耗材），而不是使用上方設定檔。因為你的印表機與檔案相符，所以可用。',
+    // Nozzle flow the slice is cut for (#438).
+    nozzleFlow: {
+      label: "噴嘴流量",
+      standard: "標準",
+      highFlow: "高流量",
+      e3dHighFlow: "E3D 高流量",
+      left: "左",
+      right: "右",
+      fromPrinter: "依 {{name}} 的配置",
+      unknown: "此型號沒有線上印表機回報此尺寸的噴嘴流量。請選擇你列印所用噴嘴的流量。",
+    },
     autoOrient: '自動擺正模型',
     autoOrientHint: '切片前由切片器將每個模型轉到最適合列印的一面，會覆蓋檔案中儲存的朝向。',
     autoArrange: '自動排列在熱床上',

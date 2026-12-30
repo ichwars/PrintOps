@@ -7537,6 +7537,17 @@ export default {
     allPresetsRequired: 'Deben seleccionarse todos los preajustes',
 useEmbedded: 'Usar los ajustes integrados del archivo',
     useEmbeddedHint: 'Lamina como lo configuró el diseñador (paredes, relleno, filamento) en lugar de los perfiles de arriba. Disponible porque tu impresora coincide con el archivo.',
+    // Nozzle flow the slice is cut for (#438).
+    nozzleFlow: {
+      label: "Flujo de boquilla",
+      standard: "Estándar",
+      highFlow: "Alto flujo",
+      e3dHighFlow: "Alto flujo E3D",
+      left: "Izquierda",
+      right: "Derecha",
+      fromPrinter: "Según {{name}}",
+      unknown: "Ninguna impresora en línea de este modelo informa el flujo de su boquilla en este tamaño. Elige el flujo de la boquilla con la que imprimes.",
+    },
     autoOrient: 'Orientar los objetos automáticamente',
     autoOrientHint: 'El laminador gira cada objeto hacia su mejor cara de impresión antes de laminar. Sustituye la orientación del archivo.',
     autoArrange: 'Organizar automáticamente en la base',

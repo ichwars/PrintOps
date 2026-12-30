@@ -92,7 +92,7 @@ def profiles():
     ]
 
 
-def slice_request(export_type, *, malformed=False, renamed=False, selected_profiles=None):
+def slice_request(export_type, *, malformed=False, renamed=False, selected_profiles=None, nozzle_volume_type=None):
     files = [("file", "cube.stl", "model/stl", cube_stl())]
     inputs = profiles() if selected_profiles is None else selected_profiles
     for field, profile in inputs:
@@ -100,7 +100,11 @@ def slice_request(export_type, *, malformed=False, renamed=False, selected_profi
             profile["name"] = "PrintOps smoke custom printer"
         data = b"{invalid" if malformed and field == "filamentProfile" else json.dumps(profile).encode()
         files.append((field, f"{field}.json", "application/json", data))
-    body, headers = multipart({"exportType": export_type, "plate": "1", "arrange": "true"}, files)
+    fields = {"exportType": export_type, "plate": "1", "arrange": "true"}
+    if nozzle_volume_type is not None:
+        # PrintOps' own field for a High Flow knob (#438), see backend/app/services/slicer_api.py.
+        fields["nozzleVolumeType"] = nozzle_volume_type
+    body, headers = multipart(fields, files)
     return request("POST", "/slice", body, headers)
 
 
@@ -119,7 +123,7 @@ class NativeHttpSmoke(unittest.TestCase):
         health = self.json_request("/health")
         self.assertEqual(health["status"], "healthy")
         self.assertTrue(health["checks"]["orcaslicer"]["available"])
-        self.assertEqual(health["checks"]["orcaslicer"]["version"], "2.4.2")
+        self.assertEqual(health["checks"]["orcaslicer"]["version"], "2.5.3")
         print("Native engine health:", json.dumps(health), flush=True)
 
     def test_bundled_listing_and_inherited_profile_triplet(self):
@@ -230,6 +234,27 @@ class NativeHttpSmoke(unittest.TestCase):
         self.assertGreater(standard_time, high_flow_time)
         self.assertEqual(run(printer, "Standard", 2), standard_time)
         print(f"H2S 0.4 variant smoke with fixture limits: Standard {standard_time}s, High Flow {high_flow_time}s")
+
+    def check_nozzle_volume_type(self, flow):
+        """The sidecar's nozzleVolumeType field reaches the CLI (#438)."""
+        parent = "Bambu Lab H2S 0.4 nozzle"
+        selected = [
+            ("printerProfile", {"type": "machine", "name": parent, "inherits": parent, "from": "system"}),
+            ("presetProfile", {"type": "process", "inherits": "0.20mm Standard @BBL H2S", "from": "system"}),
+            ("filamentProfile", {"type": "filament", "inherits": "Generic PLA @BBL H2S", "from": "system"}),
+        ]
+        status, _, body = slice_request("3mf", selected_profiles=selected, nozzle_volume_type=flow)
+        self.assertEqual(status, 200, body[:2000])
+        with zipfile.ZipFile(io.BytesIO(body)) as archive:
+            settings = json.loads(archive.read("Metadata/project_settings.config"))
+        self.assertEqual(settings["nozzle_volume_type"], [flow])
+        print(f"nozzleVolumeType {flow!r} reached the slicer: {settings['nozzle_volume_type']}", flush=True)
+
+    def test_nozzle_volume_type_high_flow_forwarded(self):
+        self.check_nozzle_volume_type("High Flow")
+
+    def test_nozzle_volume_type_e3d_high_flow_forwarded(self):
+        self.check_nozzle_volume_type("E3D High Flow")
 
     def test_malformed_uploaded_json_rejected(self):
         status, _, body = slice_request("gcode", malformed=True)

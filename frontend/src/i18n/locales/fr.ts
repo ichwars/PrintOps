@@ -7517,6 +7517,17 @@ export default {
     allPresetsRequired: 'Tous les préréglages doivent être sélectionnés',
     useEmbedded: 'Utiliser les réglages intégrés du fichier',
 useEmbeddedHint: 'Découpe comme le concepteur l\'a configuré (parois, remplissage, filament) au lieu des profils ci-dessus. Disponible car votre imprimante correspond au fichier.',
+    // Nozzle flow the slice is cut for (#438).
+    nozzleFlow: {
+      label: "Débit de buse",
+      standard: "Standard",
+      highFlow: "Haut débit",
+      e3dHighFlow: "Haut débit E3D",
+      left: "Gauche",
+      right: "Droite",
+      fromPrinter: "Tel que monté sur {{name}}",
+      unknown: "Aucune imprimante en ligne de ce modèle ne signale le débit de sa buse à cette taille. Choisissez le débit de la buse avec laquelle vous imprimez.",
+    },
     autoOrient: 'Orienter les objets automatiquement',
     autoOrientHint: "Le trancheur fait pivoter chaque objet sur sa meilleure face d'impression avant de trancher. Remplace l'orientation enregistrée dans le fichier.",
     autoArrange: 'Disposer automatiquement sur le plateau',

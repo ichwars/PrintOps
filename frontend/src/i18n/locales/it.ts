@@ -7516,6 +7516,17 @@ export default {
     allPresetsRequired: 'Tutti i preset devono essere selezionati',
     useEmbedded: 'Usa le impostazioni integrate del file',
 useEmbeddedHint: 'Esegue lo slicing come impostato dal designer (pareti, riempimento, filamento) invece dei profili sopra. Disponibile perché la stampante corrisponde al file.',
+    // Nozzle flow the slice is cut for (#438).
+    nozzleFlow: {
+      label: "Flusso dell'ugello",
+      standard: "Standard",
+      highFlow: "Flusso elevato",
+      e3dHighFlow: "Flusso elevato E3D",
+      left: "Sinistra",
+      right: "Destra",
+      fromPrinter: "Come montato su {{name}}",
+      unknown: "Nessuna stampante online di questo modello riporta il flusso dell'ugello di questa dimensione. Scegli il flusso dell'ugello con cui stampi.",
+    },
     autoOrient: 'Orienta automaticamente gli oggetti',
     autoOrientHint: "Lo slicer ruota ogni oggetto sul lato che si stampa meglio prima di affettare. Sostituisce l'orientamento salvato nel file.",
     autoArrange: 'Disponi automaticamente sul piatto',

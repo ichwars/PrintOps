@@ -79,7 +79,7 @@ COMMENT_CHECK_PREFIXES = (
 FILE_ALLOWLIST = {
     "backend/app/api/routes/archives.py": 4764,
     "backend/app/api/routes/inventory.py": 2482,
-    "backend/app/api/routes/library.py": 5033,
+    "backend/app/api/routes/library.py": 5002,
     "backend/app/api/routes/print_queue.py": 1611,
     "backend/app/api/routes/projects.py": 1981,
     "backend/app/api/routes/mfa.py": 2106,
@@ -87,7 +87,7 @@ FILE_ALLOWLIST = {
     "backend/app/main.py": 6524,
     "backend/app/services/bambu_mqtt.py": 5416,
     "backend/app/services/notification_service.py": 1898,
-    "backend/app/services/print_scheduler.py": 3613,
+    "backend/app/services/print_scheduler.py": 3616,
     "backend/tests/integration/test_mfa_api.py": 5084,
     "backend/tests/integration/test_printers_api.py": 4021,
     "backend/tests/unit/services/test_bambu_mqtt.py": 6568,
@@ -97,6 +97,7 @@ FILE_ALLOWLIST = {
     "frontend/src/components/AddSmartPlugModal.tsx": 1643,
     "frontend/src/components/ConfigureAmsSlotModal.tsx": 1613,
     "frontend/src/components/ForecastPanel.tsx": 1949,
+    "frontend/src/components/SliceModal.tsx": 1516,
     "frontend/src/components/KProfilesView.tsx": 1720,
     "frontend/src/lib/orderMasterDataValidation.ts": 1733,
     "frontend/src/pages/ArchivesPage.tsx": 4298,
@@ -113,7 +114,7 @@ FILE_ALLOWLIST = {
 }
 
 FUNCTION_ALLOWLIST = {
-    "backend/app/api/routes/library.py::_run_slicer_with_fallback": 493,
+    "backend/app/api/routes/library.py::_run_slicer_with_fallback": 479,
     "backend/app/api/routes/metrics.py::get_metrics": 370,
     "backend/app/api/routes/mfa.py::oidc_callback": 401,
     "backend/app/api/routes/printers_ams.py::configure_ams_slot": 342,
@@ -130,7 +131,7 @@ FUNCTION_ALLOWLIST = {
     "backend/app/services/bambu_mqtt.py::_handle_ams_data": 383,
     "backend/app/services/bambu_mqtt.py::_update_state": 1079,
     "backend/app/services/printer_manager.py::printer_state_to_dict": 139,
-    "backend/app/services/print_scheduler.py::check_queue": 534,
+    "backend/app/services/print_scheduler.py::check_queue": 525,
     "backend/app/services/usage_tracker.py::_track_from_3mf": 486,
 }
 

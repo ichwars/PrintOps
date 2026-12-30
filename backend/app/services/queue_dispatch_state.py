@@ -1,6 +1,7 @@
 """Conditional dispatch outcomes that preserve a concurrently completed user action."""
 
 import logging
+from collections.abc import Callable
 from datetime import datetime, timezone
 from typing import cast
 
@@ -291,3 +292,34 @@ async def find_ungated_printer(scheduler, db, item, gate_blocked, model, exclude
             # rather than loop on it.
             return None, reason
         gate_blocked.add(printer_id)
+
+
+def starved_items(
+    item: PrintQueueItem,
+    items: list[PrintQueueItem],
+    printer_id: int,
+    printer_model: str | None,
+    dispatch_ids: list[int],
+    *,
+    could_take: Callable[[PrintQueueItem, int, str | None], bool],
+) -> list[PrintQueueItem]:
+    """Items a shortest-job-first pass jumped, to mark after it dispatches.
+
+    An older item that is still pending, could have taken this printer and runs
+    at least as long was passed over for a shorter job. Marking it keeps the
+    order from starving it. Empty when this job states no print time, so SJF
+    could not have ranked it.
+    """
+    if item.print_time_seconds is None:
+        return []
+    return [
+        other
+        for other in items
+        if other.id != item.id
+        and other.id not in dispatch_ids
+        and other.status == "pending"
+        and could_take(other, printer_id, printer_model)
+        and not other.been_jumped
+        and other.position < item.position
+        and (other.print_time_seconds is None or other.print_time_seconds > item.print_time_seconds)
+    ]

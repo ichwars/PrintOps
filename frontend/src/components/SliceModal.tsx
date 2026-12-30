@@ -16,8 +16,10 @@ import {
 import { useSliceJobTracker } from '../contexts/SliceJobTrackerContext';
 import { useToast } from '../contexts/ToastContext';
 import { useSliceLoadedSpools } from '../hooks/useSliceLoadedSpools';
+import { useSliceNozzleFlows } from '../hooks/useSliceNozzleFlows';
 import { printerPresetModel, sameModel } from '../utils/sliceLoadedSpools';
 import { SliceLoadedSpoolSelect } from './SliceLoadedSpoolSelect';
+import { SliceNozzleFlowSelect } from './SliceNozzleFlowSelect';
 import { SliceFilamentSettings } from './SliceFilamentSettings';
 import { SliceMixedRecipes } from './SliceMixedRecipes';
 import { mixedRecipeEdits } from '../utils/sliceMixedRecipes';
@@ -472,6 +474,16 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
     && filamentReqsQuery.data?.filaments?.length === 1
     && sourceFilamentSlots[0].slot_id === 1;
   const hasExtraFilament = supportsExtraFilament && addSupportInterface;
+  // Nozzle flow (#438): the slicer cuts for a Standard nozzle unless told
+  // otherwise, and a High Flow or E3D High Flow printer then warns that the
+  // file does not match it. Defaulted from the online printers, one per
+  // extruder; see ``useSliceNozzleFlows``.
+  const nozzleFlows = useSliceNozzleFlows({
+    printers: loadedSpools.printers,
+    model: targetModel,
+    profileNames: [selectedPrinterName, ...(compatIndex.printerParents ?? [])],
+    enabled: !useEmbedded,
+  });
   // Copies need one plate and a 3MF: the backend repeats the plate's objects and
   // slices one bed, so "all plates" is not offered (#680).
   const canCopy = source.filename.toLowerCase().endsWith('.3mf');
@@ -661,6 +673,7 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
       ...(copiesActive ? { copies } : {}),
       // Slice-all only: one file per plate instead of one multi-plate 3MF.
       ...(sliceAllPlates && oneFilePerPlate ? { one_file_per_plate: true } : {}),
+      ...(nozzleFlows.send ? { nozzle_volume_type: nozzleFlows.flows } : {}),
     };
   }
 
@@ -954,6 +967,16 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
                     </span>
                   </span>
                 </label>
+              )}
+              {nozzleFlows.show && (
+                <SliceNozzleFlowSelect
+                  flows={nozzleFlows.flows}
+                  extruders={nozzleFlows.extruders}
+                  picked={nozzleFlows.picked}
+                  fromPrinterName={nozzleFlows.fromPrinterName}
+                  disabled={isEnqueuing}
+                  onPick={nozzleFlows.pick}
+                />
               )}
               <PresetDropdown
                 label={t('slice.process')}

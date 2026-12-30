@@ -451,6 +451,9 @@ export interface SliceRequest {
   // instead of one multi-plate 3MF. Empty plates are skipped; a failing
   // plate names itself in the error.
   one_file_per_plate?: boolean;
+  // The nozzle flow per slicer extruder (#438). Omitted, the backend reads it
+  // from the printers and slices for Standard when none says.
+  nozzle_volume_type?: ('Standard' | 'High Flow' | 'E3D High Flow')[];
 }
 
 // GET /api/v1/slicer/presets — unified listing across cloud / local / standard.
@@ -844,6 +847,14 @@ export interface LoadedSpoolTray {
   saved_preset: LoadedSpoolPreset | null;
 }
 
+export interface LoadedSpoolNozzle {
+  extruder_id: number;
+  diameter: string | null;
+  // Standard, High Flow or E3D High Flow; null when the model reports a
+  // material instead (X1 / P1) or nothing.
+  flow: string | null;
+}
+
 export interface LoadedSpoolPrinter {
   id: number;
   name: string;
@@ -851,6 +862,7 @@ export interface LoadedSpoolPrinter {
   ams: { id: number; trays: LoadedSpoolTray[] }[];
   external: LoadedSpoolTray[];
   external_holders: number;
+  nozzles: LoadedSpoolNozzle[];
 }
 
 export interface LoadedSpoolsResponse {

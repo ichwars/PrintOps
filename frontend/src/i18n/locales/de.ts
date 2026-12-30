@@ -7565,6 +7565,17 @@ export default {
     allPresetsRequired: 'Alle Profile müssen ausgewählt sein',
 useEmbedded: 'Datei-eigene Einstellungen verwenden',
     useEmbeddedHint: 'Slice mit den Einstellungen des Designers (Wände, Infill, Filament) statt mit den Profilen oben. Verfügbar, weil dein Drucker zur Datei passt.',
+    // Nozzle flow the slice is cut for (#438).
+    nozzleFlow: {
+      label: "Düsendurchfluss",
+      standard: "Standard",
+      highFlow: "High Flow",
+      e3dHighFlow: "E3D-Hochdurchfluss",
+      left: "Links",
+      right: "Rechts",
+      fromPrinter: "Wie in {{name}} eingebaut",
+      unknown: "Kein Drucker dieses Modells ist online und meldet den Durchfluss seiner Düse in dieser Größe. Wähle den Durchfluss der Düse, mit der du druckst.",
+    },
     autoOrient: 'Objekte automatisch ausrichten',
     autoOrientHint: 'Der Slicer dreht jedes Objekt zuerst auf die am besten druckbare Seite. Überschreibt die Ausrichtung aus der Datei.',
     autoArrange: 'Automatisch auf dem Druckbett anordnen',

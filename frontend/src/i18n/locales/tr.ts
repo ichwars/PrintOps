@@ -7517,6 +7517,17 @@ export default {
     allPresetsRequired: 'Tüm ön ayarlar seçilmelidir',
     useEmbedded: 'Dosyanın yerleşik ayarlarını kullan',
 useEmbeddedHint: 'Yukarıdaki profiller yerine tasarımcının ayarlarıyla (duvarlar, dolgu, filament) dilimle. Yazıcınız dosyayla eşleştiği için sunulur.',
+    // Nozzle flow the slice is cut for (#438).
+    nozzleFlow: {
+      label: "Nozzle akışı",
+      standard: "Standart",
+      highFlow: "Yüksek akış",
+      e3dHighFlow: "E3D yüksek akış",
+      left: "Sol",
+      right: "Sağ",
+      fromPrinter: "{{name}} üzerindeki gibi",
+      unknown: "Bu modelin çevrimiçi yazıcısı bu boyuttaki nozul akışını bildirmiyor. Yazdırdığınız nozulun akışını seçin.",
+    },
     autoOrient: 'Nesneleri otomatik yönlendir',
     autoOrientHint: 'Dilimleyici, dilimlemeden önce her nesneyi en iyi basılan yüzüne çevirir. Dosyada kayıtlı yönlendirmenin yerini alır.',
     autoArrange: 'Tablaya otomatik yerleştir',

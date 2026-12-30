@@ -7528,6 +7528,17 @@ export default {
     allPresetsRequired: 'すべてのプリセットを選択する必要があります',
 useEmbedded: 'ファイル内蔵設定を使用',
     useEmbeddedHint: '上のプロファイルではなく、設計者の設定（壁、インフィル、フィラメント）でスライスします。プリンターがファイルと一致するため利用できます。',
+    // Nozzle flow the slice is cut for (#438).
+    nozzleFlow: {
+      label: "ノズル流量",
+      standard: "標準",
+      highFlow: "ハイフロー",
+      e3dHighFlow: "E3D ハイフロー",
+      left: "左",
+      right: "右",
+      fromPrinter: "{{name}} に装着中",
+      unknown: "このモデルのオンライン プリンターは、このサイズのノズル流量を報告していません。使用するノズルの流量を選択してください。",
+    },
     autoOrient: 'オブジェクトの向きを自動で調整',
     autoOrientHint: 'スライスする前に、各オブジェクトを印刷に適した面へ自動で回転させます。ファイルに保存された向きは上書きされます。',
     autoArrange: 'プレート上に自動配置',

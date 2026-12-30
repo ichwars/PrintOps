@@ -56,6 +56,7 @@ PRINTER_MODEL_ID_MAP = {
     "N1": "A1 Mini",
     "N2S": "A1",
     "A04": "A1 Mini",
+    "A1M": "A1 Mini",  # The terse rename of the A1 mini (#1649).
     # H2 series (Office/H series)
     "O1D": "H2D",
     "O1E": "H2D Pro",  # Some devices report O1E
@@ -537,6 +538,21 @@ def normalize_printer_model(raw_model: str | None) -> str | None:
     # Strip "Bambu Lab " prefix for unknown models
     stripped = raw_model.replace("Bambu Lab ", "").strip()
     return stripped or None
+
+
+def canonical_printer_model(raw_model: str | None) -> str | None:
+    """The short name of a printer model, its internal code resolved (#438).
+
+    The same printer is spelled several ways in this codebase: the 3MF display
+    name ("Bambu Lab P2S"), the short name ("P2S") and the internal code that
+    3MF metadata and SSDP discovery report ("N7", "N10"). Model lists compare
+    short names, so a code is resolved through the one map above before any
+    list sees it: ``N10`` is the H3C, ``N11`` the P3C.
+    """
+    if not raw_model:
+        return None
+    name = normalize_printer_model(raw_model) or raw_model
+    return normalize_printer_model_id(name.strip().upper()) or name
 
 
 LEGACY_RFID_REFRESH_MODELS = frozenset(["X1", "X1C", "X1E", "P1P", "P1S", "A1", "A1MINI"])
