@@ -372,8 +372,12 @@ python3 tools/check_pr_scope.py docs "$base"
 
 The docs command applies to the `docs` profile. It verifies newly added relative
 Markdown links, heading anchors, whitespace, and the current changelog structure.
-The `full` profile covers code, dependencies, migrations, CI, security and
-maintenance policy, as well as changes outside the editorial allowlist.
+The other profiles are `backend` (only `backend/`), `frontend` (only `frontend/`
+and the committed build in `static/`) and `full` for everything else:
+dependencies, CI, security and maintenance policy, both sides at once, and the
+few files one side reads from the other. Those files are listed in
+`tools/check_pr_scope.py`; add a file there when a test on one side starts
+reading it from the other.
 
 `test_docker.sh` runs the complete backend suite once, then checks the running
 production image. Use `--integration-only` to run the production checks and
@@ -420,14 +424,26 @@ Pull requests trigger automated CI checks via GitHub Actions (`.github/workflows
 
 - **Backend Lint**: Ruff, BasedPyright, tool tests, size budget and dependency boundaries (Python 3.13)
 - **Backend tests**: pull requests run the whole suite in the Docker test image
-  (Python 3.13) in four shards. Pushes to `main` and manual runs additionally
+  (Python 3.13) in six shards. Pushes to `main` and manual runs additionally
   run it in two shards on the runner with Python 3.11, the oldest supported
-  version
+  version; a push that only touches docs or the frontend leaves those two out
 - **PostgreSQL** migration compatibility and the Windows PDF runtime check
-- **Frontend**: ESLint and type check, Vitest in three shards with coverage
+- **Frontend**: ESLint and type check, Vitest in four shards with coverage
   thresholds enforced on the merged report, production build
-- **Docker**: production image build, HTTP and runtime-privilege checks
-- **Security**: dependency audits, Bandit, Gitleaks, Trivy and CodeQL
+- **Docker**: production image build, HTTP and runtime-privilege checks, Trivy
+  scan of that image
+- **Security**: dependency audits, Bandit, Gitleaks and CodeQL
+- **Workflow Lint**: actionlint over `.github/workflows/`
+
+A `backend` pull request skips the frontend jobs. A `frontend` pull request
+skips the backend suite, the PostgreSQL migrations, the SpoolBuddy daemon tests
+and the Windows PDF check. Pushes to `main` run both sides.
+
+A failed test gets one second chance: `tools/pytest_retry.sh` repeats only the
+failed backend tests, Vitest runs with `--retry=1`. A test that passes only then
+is reported as a warning on the run; one that fails twice fails the job. Treat
+the warning as a bug report for that test. Failed backend shards upload their
+JUnit reports.
 
 Jobs start independently. `PrintOps PR Validation` fails when a job it expects
 did not succeed. Shard counts are set by each job's `matrix.shard` list. A new
@@ -436,7 +452,7 @@ commit cancels the older runs of its pull request, but never runs on `main`.
 Docker layer caches are written on `main` only. For the production image only
 the FFmpeg stage is cached; the final stage is always rebuilt so that Debian
 security updates are current. A pull request that changes the FFmpeg stage (or
-its base image updates) compiles FFmpeg in both `Docker Build` and the Trivy job.
+its base image updates) compiles FFmpeg in `Docker Build`.
 The Trivy action's database cache is off: at about 1 GB per branch and day it
 evicted the other caches.
 

@@ -20,6 +20,14 @@ from tools.check_security_audit import findings
 PILLOW_VERSION = "13.0.0+printops.1"
 PILLOW_UPSTREAM = "13.0.0"
 PILLOW_ADVISORIES = {"CVE-2026-137940", "GHSA-rr9w-vmjp-9cg9"}
+# Never list a Pillow advisory here: that one requires the attested backport.
+IGNORED_ADVISORIES = (
+    # No Pygments fix yet; remove once a patched version is released.
+    "CVE-2026-4539",
+    # PyJWT maintainers dispute this: key length is chosen by the application.
+    # PrintOps uses secrets.token_urlsafe(64) and rejects short secrets; keep permanently.
+    "CVE-2025-45768",
+)
 MANIFEST = Path(__file__).resolve().parents[1] / "packaging/pillow/wheels.json"
 
 
@@ -98,7 +106,7 @@ def classify(report: dict, expected: dict[str, str], verified_wheel: str | None)
     return report
 
 
-def audit(output: Path, ignore: list[str]) -> int:
+def audit(output: Path) -> int:
     packages, verified_wheel = inventory()
     with tempfile.TemporaryDirectory(prefix="printops-pip-audit-") as directory:
         requirements = Path(directory) / "inventory.txt"
@@ -121,7 +129,7 @@ def audit(output: Path, ignore: list[str]) -> int:
             "--output",
             str(raw_report),
         ]
-        for advisory in ignore:
+        for advisory in IGNORED_ADVISORIES:
             arguments.extend(("--ignore-vuln", advisory))
         process = subprocess.run(arguments, check=False)
         if process.returncode not in {0, 1}:
@@ -143,12 +151,9 @@ def audit(output: Path, ignore: list[str]) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--ignore-vuln", action="append", default=[])
     args = parser.parse_args()
-    if PILLOW_ADVISORIES.intersection(args.ignore_vuln):
-        parser.error("The Pillow advisory requires an attested installed backport")
     try:
-        return audit(args.output, args.ignore_vuln)
+        return audit(args.output)
     except (OSError, ValueError, TypeError, KeyError) as error:
         print(f"Python dependency audit could not be verified: {error}", file=sys.stderr)
         return 2

@@ -11,6 +11,20 @@ from urllib.parse import unquote, urlsplit
 
 EDITORIAL_ROOT_FILES = {"CHANGELOG.md", "README.md"}
 OPERATIONAL_DOCS = {"docs/release-security.md", "docs/repository-layout.md"}
+# Backend sources the frontend build and its tests read, and frontend sources the
+# backend tests read. A change here needs both suites.
+READ_BY_FRONTEND = (
+    "backend/app/resources/filaments/",
+    "backend/app/api/routes/inventory.py",
+    "backend/app/api/routes/small_parts.py",
+    "backend/app/services/small_parts.py",
+    "backend/app/services/stock_reservations.py",
+    "backend/app/services/stock_availability.py",
+)
+READ_BY_BACKEND_TESTS = (
+    "frontend/src/components/settings/WebhookEndpoints.tsx",
+    "frontend/src/utils/filamentIdTables.ts",
+)
 MARKDOWN_LINK = re.compile(r"\[[^\]\n]+\]\(\s*(<[^>\n]+>|(?:[^\s()]|\([^()\s]*\))+)")
 REFERENCE_LINK = re.compile(r"^ {0,3}\[[^\]\n]+\]:\s*(<[^>\n]+>|\S+)", re.M)
 RELEASE_HEADING = re.compile(r"\[(\d+(?:\.\d+){3})\] - (\d{4}-\d{2}-\d{2})")
@@ -45,6 +59,16 @@ def docs_only(changed: list[tuple[str, str]], head: str) -> bool:
     return bool(changed) and all(
         status in {"A", "M"} and editorial(path) and git("ls-tree", head, "--", path).startswith("100644 blob ")
         for status, path in changed
+    )
+
+
+def limited_to(changed: list[tuple[str, str]], prefixes: tuple[str, ...], read_elsewhere: tuple[str, ...]) -> bool:
+    """Whether only this side changed, editorial files aside, and nothing the other side reads."""
+    paths = [path for _, path in changed]
+    return (
+        any(not editorial(path) for path in paths)
+        and all(editorial(path) or path.startswith(prefixes) for path in paths)
+        and not any(path.startswith(read_elsewhere) for path in paths)
     )
 
 
@@ -167,7 +191,14 @@ def main() -> int:
     changed = changes(base, head)
     is_docs = docs_only(changed, head)
     if args.command == "profile":
-        print("docs" if is_docs else "full")
+        if is_docs:
+            print("docs")
+        elif limited_to(changed, ("backend/",), READ_BY_FRONTEND):
+            print("backend")
+        elif limited_to(changed, ("frontend/", "static/"), READ_BY_BACKEND_TESTS):
+            print("frontend")
+        else:
+            print("full")
         return 0
     if not is_docs:
         parser.error("the diff is outside the editorial documentation profile")

@@ -44,12 +44,16 @@ jobs:
 
   gitleaks:
     name: Secret Scanning (Gitleaks)
-    runs-on: ubuntu-latest
+    needs: change-profile
+    if: ${{ !cancelled() && (vars.PRINTOPS_CI_FAST_PATH != 'enabled' || needs.change-profile.outputs.run_full == 'true') }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          persist-credentials: false
           # Full history so gitleaks can scan all reachable commits; the
           # repo-root .gitleaks.toml (with its allowlist for the rotated
           # historical credentials) is picked up automatically.
@@ -66,20 +70,25 @@ jobs:
     name: Python Security Analysis (Bandit)
     needs: change-profile
     if: ${{ !cancelled() && (vars.PRINTOPS_CI_FAST_PATH != 'enabled' || needs.change-profile.outputs.run_full == 'true') }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
     permissions:
       contents: read
       security-events: write
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements-dev.lock.txt
 
       - name: Install Bandit
-        run: pip install bandit[sarif]
+        run: pip install --require-hashes -r requirements-dev.lock.txt
 
       - name: Run Bandit
         # Gating: medium+ findings fail the build (no `|| true`).
@@ -89,25 +98,29 @@ jobs:
           bandit -r backend/ -x backend/tests/ -f sarif -o bandit-results.sarif --severity-level medium
 
       - name: Upload Bandit results to GitHub Security
-        uses: github/codeql-action/upload-sarif@v4
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
         if: always()
         with:
           sarif_file: bandit-results.sarif
           category: bandit
 
+  # ci.yml audits and scans pull requests and pushes; these jobs keep the
+  # weekly run and its issues, and skipped jobs still satisfy required checks.
   trivy:
     name: Container Security Scan (Trivy)
-    needs: change-profile
-    if: ${{ !cancelled() && (vars.PRINTOPS_CI_FAST_PATH != 'enabled' || needs.change-profile.outputs.run_full == 'true') }}
-    runs-on: ubuntu-latest
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
     permissions:
       contents: read
       security-events: write
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
         with:
           # Removing the builder takes 20 s and the runner is discarded anyway.
           cleanup: false
@@ -115,7 +128,7 @@ jobs:
       # Reads the FFmpeg stage ci.yml stores on main. The final stage is rebuilt so the
       # scan sees today's Debian updates.
       - name: Build Docker image
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
           load: true
@@ -147,7 +160,7 @@ jobs:
           cache: 'false'
 
       - name: Upload Trivy results to GitHub Security
-        uses: github/codeql-action/upload-sarif@v4
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
         if: always() && hashFiles('trivy-results.sarif') != ''
         with:
           sarif_file: trivy-results.sarif
@@ -170,7 +183,7 @@ jobs:
           version: 'v0.74.0'
 
       - name: Upload Trivy config results
-        uses: github/codeql-action/upload-sarif@v4
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
         if: always() && hashFiles('trivy-config-results.sarif') != ''
         with:
           sarif_file: trivy-config-results.sarif
@@ -178,17 +191,19 @@ jobs:
 
   backend-audit:
     name: Backend Security Audit
-    needs: change-profile
-    if: ${{ !cancelled() && (vars.PRINTOPS_CI_FAST_PATH != 'enabled' || needs.change-profile.outputs.run_full == 'true') }}
-    runs-on: ubuntu-latest
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
     permissions:
       contents: read
       issues: write
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
@@ -201,16 +216,8 @@ jobs:
       - name: Run pip-audit
         id: pip-audit
         run: |
-          # CVE-2025-45768 (PYSEC-2025-183 / GHSA-65pc-fj4g-8rjx): disputed by PyJWT maintainers.
-          # Advisory says "key length is chosen by the application that uses the library" — no
-          # PyJWT fix exists or will exist. PrintOps is safe: backend/app/core/auth.py:184 uses
-          # secrets.token_urlsafe(64) (~86 chars of entropy) for auto-generated secrets and
-          # rejects file-loaded secrets shorter than 32 chars at :177. Keep ignored permanently.
-          # CVE-2026-4539 has no patched Pygments release yet.
           status=0
-          python -m tools.audit_python_dependencies --output pip-audit-results.json \
-            --ignore-vuln CVE-2026-4539 \
-            --ignore-vuln CVE-2025-45768 || status=$?
+          python -m tools.audit_python_dependencies --output pip-audit-results.json || status=$?
           case "$status" in
             0) ;;
             1) echo "vulnerabilities_found=true" >> "$GITHUB_OUTPUT" ;;
@@ -219,7 +226,7 @@ jobs:
 
       - name: Upload audit results
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: pip-audit-results
           path: pip-audit-results.json
@@ -227,7 +234,7 @@ jobs:
 
       - name: Create or close pip security issue
         if: always() && steps.pip-audit.outcome == 'success' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
         with:
           script: |
             const fs = require('fs');
@@ -343,17 +350,19 @@ jobs:
 
   frontend-audit:
     name: Frontend Security Audit
-    needs: change-profile
-    if: ${{ !cancelled() && (vars.PRINTOPS_CI_FAST_PATH != 'enabled' || needs.change-profile.outputs.run_full == 'true') }}
-    runs-on: ubuntu-latest
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
     permissions:
       contents: read
       issues: write
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: ${{ env.NODE_VERSION }}
 
@@ -395,7 +404,7 @@ jobs:
 
       - name: Upload audit results
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: npm-audit-results
           path: frontend/npm-audit-results.json
@@ -403,7 +412,7 @@ jobs:
 
       - name: Create or close npm security issue
         if: always() && steps.npm-audit.outcome == 'success' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
         with:
           script: |
             const fs = require('fs');

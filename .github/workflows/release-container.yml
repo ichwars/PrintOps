@@ -161,7 +161,7 @@ jobs:
   publish:
     if: github.event_name == 'workflow_dispatch' && inputs.operation == 'build'
     needs: [release-source, build-native]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     environment: release
     permissions:
@@ -227,7 +227,7 @@ jobs:
   promote-latest:
     if: github.event_name == 'workflow_dispatch' && inputs.operation == 'promote'
     needs: release-source
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     environment: release
     permissions:

@@ -196,9 +196,7 @@ scan_pip_audit() {
         echo "SKIP: 'pip-audit' not found. Install: pip install pip-audit"
         return 2
     fi
-    python3 -m tools.audit_python_dependencies --output "$WORK_DIR/pip-audit.json" \
-        --ignore-vuln CVE-2026-4539 \
-        --ignore-vuln CVE-2025-45768 2>&1
+    python3 -m tools.audit_python_dependencies --output "$WORK_DIR/pip-audit.json" 2>&1
 }
 
 scan_npm_audit() {

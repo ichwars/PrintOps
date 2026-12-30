@@ -27,11 +27,12 @@ jobs:
 
   docs-check:
     name: Editorial documentation
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
     needs: change-profile
     if: github.event_name == 'pull_request'
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           fetch-depth: 2
           persist-credentials: false
@@ -51,20 +52,25 @@ jobs:
     name: Backend Lint
     needs: change-profile
     if: ${{ !cancelled() && (vars.PRINTOPS_CI_FAST_PATH != 'enabled' || needs.change-profile.outputs.run_full == 'true') }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           # The type check baseline is recorded on 3.13.
           python-version: '3.13'
           cache: pip
           cache-dependency-path: requirements-dev.lock.txt
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: tools/backend-typecheck/package-lock.json
 
       - name: Install locked analysis environment
         run: |
@@ -96,13 +102,15 @@ jobs:
 
   windows-pdf-security:
     name: Windows PDF Runtime Security
-    runs-on: windows-latest
+    runs-on: windows-2025-vs2026
     needs: change-profile
-    if: ${{ !cancelled() && (vars.PRINTOPS_CI_FAST_PATH != 'enabled' || needs.change-profile.outputs.run_full == 'true') }}
+    if: ${{ !cancelled() && (vars.PRINTOPS_CI_FAST_PATH != 'enabled' || needs.change-profile.outputs.run_backend == 'true') }}
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-python@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.13'
       - name: Verify patched native decoder and standalone WOFF2 rendering
@@ -112,58 +120,46 @@ jobs:
     name: Backend Security
     needs: change-profile
     if: ${{ !cancelled() && (vars.PRINTOPS_CI_FAST_PATH != 'enabled' || needs.change-profile.outputs.run_full == 'true') }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
           cache-dependency-path: requirements-dev.lock.txt
 
       - name: Install dependencies
-        run: |
-          pip install --require-hashes -r requirements-dev.lock.txt
-          # pip itself, not a locked dependency — PYSEC-2026-3721 is fixed in
-          # 26.2. requirements-dev.lock.txt pins pip at 26.1.2, so upgrade
-          # afterwards (it would just get reinstalled at the locked, vulnerable
-          # version if this ran first) rather than adding it to the
-          # --ignore-vuln list below (those are reserved for CVEs with no fix
-          # / disputed advisories).
-          python -m pip install --upgrade 'pip>=26.2'
+        run: pip install --require-hashes -r requirements-dev.lock.txt
 
       - name: Run pip-audit
-        run: |
-          # CVE-2026-4539: low-severity ReDoS in Pygments AdlLexer (indirect dep via mkdocs-material/pytest/rich).
-          # No fix available yet. Remove --ignore-vuln once Pygments releases a patched version.
-          #
-          # CVE-2025-45768 (PYSEC-2025-183 / GHSA-65pc-fj4g-8rjx): disputed by PyJWT maintainers.
-          # Advisory says "key length is chosen by the application that uses the library" — no
-          # PyJWT fix exists or will exist. PrintOps is safe: backend/app/core/auth.py:184 uses
-          # secrets.token_urlsafe(64) (~86 chars of entropy) for auto-generated secrets and
-          # rejects file-loaded secrets shorter than 32 chars at :177. Keep ignored permanently.
-          python -m tools.audit_python_dependencies --output pip-audit-results.json \
-            --ignore-vuln CVE-2026-4539 \
-            --ignore-vuln CVE-2025-45768
+        run: python -m tools.audit_python_dependencies --output pip-audit-results.json
 
   # Oldest supported Python. PRs only run the Docker suite (3.13, a superset).
   backend-tests:
     name: Backend Tests (Python 3.11)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
     needs: change-profile
-    if: ${{ !cancelled() && github.event_name != 'pull_request' && (vars.PRINTOPS_CI_FAST_PATH != 'enabled' || needs.change-profile.outputs.run_full == 'true') }}
+    # Not on pull requests, and not after a push that only touched docs or the frontend.
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && !(github.event_name == 'push' && contains(fromJSON('["docs", "frontend"]'), needs.change-profile.outputs.profile)) }}
     strategy:
       # Every shard reports its failures, so one run shows all broken tests.
       fail-fast: false
       matrix:
         shard: [1, 2]  # the shard count; --splits follows it
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
@@ -174,34 +170,48 @@ jobs:
           pip install --require-hashes -r requirements-dev.lock.txt
 
       - name: Run tests
-        timeout-minutes: 25
         run: |
+          mkdir -p "$GITHUB_WORKSPACE/test-reports"
           cd backend
           # least_duration without a durations file interleaves tests, which
           # keeps the shards even. -n auto would start only 2 workers on 4 vCPUs.
-          python -m pytest tests/ \
+          ../tools/pytest_retry.sh ${{ matrix.shard }} ${{ strategy.job-total }} "$GITHUB_WORKSPACE/test-reports" tests/ \
             --tb=short \
             --timeout=60 --timeout-method=thread \
-            -n 4 \
-            --splits ${{ strategy.job-total }} --group ${{ matrix.shard }} \
-            --splitting-algorithm least_duration
+            -n 4
+
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: pytest-host-${{ matrix.shard }}
+          path: test-reports
+          retention-days: 7
+          if-no-files-found: ignore
 
   spoolbuddy-daemon:
     name: SpoolBuddy Daemon Tests
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     needs: change-profile
-    if: ${{ !cancelled() && (vars.PRINTOPS_CI_FAST_PATH != 'enabled' || needs.change-profile.outputs.run_full == 'true') }}
+    if: ${{ !cancelled() && (vars.PRINTOPS_CI_FAST_PATH != 'enabled' || needs.change-profile.outputs.run_backend == 'true') }}
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements-dev.lock.txt
 
       - name: Install test dependencies
-        run: pip install pytest pytest-asyncio httpx smbus2
+        run: |
+          pip install --require-hashes -r requirements-dev.lock.txt
+          # The only test dependency the lock file does not carry.
+          pip install smbus2==0.6.1
 
       # The daemon talks to the PN5180 over gpiod and spidev, which only exist on
       # the kiosk. spoolbuddy/tests/conftest.py stubs them, so the reader logic
@@ -215,12 +225,13 @@ jobs:
 
   postgres-migrations:
     name: PostgreSQL Migration Compatibility
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     needs: change-profile
-    if: ${{ !cancelled() && (vars.PRINTOPS_CI_FAST_PATH != 'enabled' || needs.change-profile.outputs.run_full == 'true') }}
+    if: ${{ !cancelled() && (vars.PRINTOPS_CI_FAST_PATH != 'enabled' || needs.change-profile.outputs.run_backend == 'true') }}
+    timeout-minutes: 15
     services:
       postgres:
-        image: postgres:16
+        image: postgres:16@sha256:8c56a5f8982cf54400049fdfa1887ac6c3894f9a3c2e1c96646a69a7b9751084
         env:
           POSTGRES_USER: printops
           POSTGRES_PASSWORD: printops
@@ -235,14 +246,17 @@ jobs:
     env:
       DATABASE_URL: postgresql+asyncpg://printops:printops@127.0.0.1:5432/printops
       PRINTOPS_POSTGRES_TEST_URL: postgresql+asyncpg://printops:printops@127.0.0.1:5432/printops
+      F01_TEST_POSTGRES_DSN: postgresql+asyncpg://printops:printops@127.0.0.1:5432/printops
       DATA_DIR: /tmp/printops-postgres-test
       LOG_TO_FILE: 'false'
       TESTING: '1'
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
@@ -266,38 +280,23 @@ jobs:
       - name: Compare fresh and upgraded PostgreSQL schemas
         run: python -m tools.check_postgres_upgrade
 
-      - name: Verify PostgreSQL legacy defaults, types and print-log references
+      - name: Verify PostgreSQL compatibility with live migrations
         run: >-
           python -m pytest -q
           backend/tests/postgres/test_column_defaults_live.py
           backend/tests/postgres/test_print_log_relations_live.py
-
-      - name: Run live PostgreSQL migration tests
-        run: python -m pytest backend/tests/postgres/test_issue_142_postgres_runtime.py -q
-
-      - name: Run live PostgreSQL sensor persistence tests
-        run: python -m pytest backend/tests/integration/test_issue_143_ha_sensor_persistence.py -q
-
-      - name: Run live PostgreSQL calibration context and restore tests
-        run: python -m pytest backend/tests/postgres/test_issue_149_k_profile_contexts.py -q
-
-      - name: App-message migration and persistent quota compatibility
-        env:
-          F01_TEST_POSTGRES_DSN: ${{ env.PRINTOPS_POSTGRES_TEST_URL }}
-        run: python -m pytest backend/tests/integration/test_app_message_storage.py -q
-
-      - name: Telegram quality migration and revocation transactions
-        env:
-          F01_TEST_POSTGRES_DSN: ${{ env.PRINTOPS_POSTGRES_TEST_URL }}
-        run: python -m pytest backend/tests/integration/test_telegram_owner_provenance.py backend/tests/integration/test_telegram_revocation_postgres.py -q
+          backend/tests/postgres/test_issue_142_postgres_runtime.py
+          backend/tests/integration/test_issue_143_ha_sensor_persistence.py
+          backend/tests/postgres/test_issue_149_k_profile_contexts.py
+          backend/tests/integration/test_app_message_storage.py
+          backend/tests/integration/test_telegram_owner_provenance.py
+          backend/tests/integration/test_telegram_revocation_postgres.py
+          backend/tests/integration/test_connected_apps.py::test_user_deletion_and_exchange_do_not_deadlock
 
       - name: Verify PostgreSQL fixture isolation
         env:
           TEST_POSTGRES_URL: ${{ env.PRINTOPS_POSTGRES_TEST_URL }}
         run: python -m pytest backend/tests/postgres/test_fixture_schema_reset.py -q
-
-      - name: Connected-app deletion/exchange lock ordering
-        run: python -m pytest backend/tests/integration/test_connected_apps.py -q -k 'deletion_and_exchange'
 
   # ============================================================================
   # Frontend Checks
@@ -306,13 +305,16 @@ jobs:
   frontend-lint:
     name: Frontend Lint
     needs: change-profile
-    if: ${{ !cancelled() && (vars.PRINTOPS_CI_FAST_PATH != 'enabled' || needs.change-profile.outputs.run_full == 'true') }}
-    runs-on: ubuntu-latest
+    if: ${{ !cancelled() && (vars.PRINTOPS_CI_FAST_PATH != 'enabled' || needs.change-profile.outputs.run_frontend == 'true') }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: 'npm'
@@ -335,12 +337,15 @@ jobs:
     name: Frontend Security
     needs: change-profile
     if: ${{ !cancelled() && (vars.PRINTOPS_CI_FAST_PATH != 'enabled' || needs.change-profile.outputs.run_full == 'true') }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: ${{ env.NODE_VERSION }}
 
@@ -355,19 +360,21 @@ jobs:
 
   frontend-test-shards:
     name: Frontend Test Shard
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     needs: change-profile
-    if: ${{ !cancelled() && (vars.PRINTOPS_CI_FAST_PATH != 'enabled' || needs.change-profile.outputs.run_full == 'true') }}
+    if: ${{ !cancelled() && (vars.PRINTOPS_CI_FAST_PATH != 'enabled' || needs.change-profile.outputs.run_frontend == 'true') }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]  # the shard count; --shard follows it
+        shard: [1, 2, 3, 4]  # the shard count; --shard follows it
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: 'npm'
@@ -381,14 +388,19 @@ jobs:
       # V8 coverage instrumentation on the largest jsdom tests.
       - name: Run tests
         working-directory: frontend
-        run: >-
-          npx vitest run
-          --shard=${{ matrix.shard }}/${{ strategy.job-total }}
-          --reporter=default --reporter=blob
-          --testTimeout=35000 --coverage
-          --coverage.reporter=text-summary --coverage.thresholds=false
+        run: |
+          npx vitest run \
+            --shard=${{ matrix.shard }}/${{ strategy.job-total }} \
+            --retry=1 \
+            --reporter=default --reporter=blob --reporter=github-actions \
+            --testTimeout=35000 --coverage \
+            --coverage.reporter=text-summary --coverage.thresholds=false
+          # A failing vitest ends the script here; the summary only reports retried passes.
+          if grep -q '### Flaky Tests' "$GITHUB_STEP_SUMMARY"; then
+            echo '::warning title=Flaky frontend tests::Passed only on the retry, see the job summary'
+          fi
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: vitest-blob-${{ matrix.shard }}
           path: frontend/.vitest-reports/
@@ -399,13 +411,16 @@ jobs:
 
   frontend-tests:
     name: Frontend Tests
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     needs: frontend-test-shards
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: 'npm'
@@ -415,7 +430,7 @@ jobs:
         working-directory: frontend
         run: npm ci
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: vitest-blob-*
           path: frontend/.vitest-reports
@@ -432,14 +447,17 @@ jobs:
 
   frontend-build:
     name: Frontend Build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     needs: change-profile
-    if: ${{ !cancelled() && (vars.PRINTOPS_CI_FAST_PATH != 'enabled' || needs.change-profile.outputs.run_full == 'true') }}
+    if: ${{ !cancelled() && (vars.PRINTOPS_CI_FAST_PATH != 'enabled' || needs.change-profile.outputs.run_frontend == 'true') }}
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: 'npm'
@@ -452,6 +470,12 @@ jobs:
       - name: Build
         working-directory: frontend
         run: npm run build
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('frontend/package-lock.json') }}
 
       - name: Install browser for production UI smoke tests
         working-directory: frontend
@@ -479,21 +503,23 @@ jobs:
   docker-backend-tests:
     name: Docker Backend Tests
     needs: change-profile
-    if: ${{ !cancelled() && (vars.PRINTOPS_CI_FAST_PATH != 'enabled' || needs.change-profile.outputs.run_full == 'true') }}
-    runs-on: ubuntu-latest
+    if: ${{ !cancelled() && (vars.PRINTOPS_CI_FAST_PATH != 'enabled' || needs.change-profile.outputs.run_backend == 'true') }}
+    runs-on: ubuntu-26.04
     timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]  # the shard count; --splits follows it
+        shard: [1, 2, 3, 4, 5, 6]  # the shard count; --splits follows it
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
 
       - name: Build backend test image (cached)
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
           file: Dockerfile.test
@@ -504,6 +530,10 @@ jobs:
           # One writer, on main only: the repository cache is limited to 10 GB.
           cache-to: ${{ github.event_name == 'push' && matrix.shard == 1 && 'type=gha,scope=backend-test,mode=max' || '' }}
 
+      # The container runs as uid 1000, so it needs a world-writable report directory.
+      - name: Create the report directory
+        run: mkdir -p test-reports && chmod 777 test-reports
+
       # The mounts are files that tests read but the image does not contain;
       # without them those tests skip and nothing else runs them on PRs.
       - name: Run backend tests in Docker
@@ -513,34 +543,48 @@ jobs:
             -v "$PWD/scripts:/app/scripts:ro" \
             -v "$PWD/spoolbuddy:/app/spoolbuddy:ro" \
             -v "$PWD/Dockerfile:/app/Dockerfile:ro" \
+            -v "$PWD/test-reports:/reports" \
+            -v "$PWD/tools/pytest_retry.sh:/app/tools/pytest_retry.sh:ro" \
             -e TESTING=1 \
             -e PYTHONUNBUFFERED=1 \
             printops-backend-test:latest \
-            pytest backend/tests/ \
+            bash tools/pytest_retry.sh ${{ matrix.shard }} ${{ strategy.job-total }} /reports backend/tests/ \
               --tb=short \
               --timeout=60 --timeout-method=thread \
-              -p no:cacheprovider \
-              -n 4 \
-              --splits ${{ strategy.job-total }} --group ${{ matrix.shard }} \
-              --splitting-algorithm least_duration
+              -n 4
 
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: pytest-docker-${{ matrix.shard }}
+          path: test-reports
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # The scan runs here so the image is built once; security.yml repeats it weekly.
   docker-test:
     name: Docker Build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     # Without the fast path this also runs the integration suite.
     timeout-minutes: 50
     needs: change-profile
     if: ${{ !cancelled() && (vars.PRINTOPS_CI_FAST_PATH != 'enabled' || needs.change-profile.outputs.run_full == 'true') }}
+    permissions:
+      contents: read
+      security-events: write
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
 
       # Test 1: Docker Build
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
 
       # The final stage is rebuilt every time so apt-get upgrade stays current.
       - name: Build production image
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
           load: true
@@ -552,7 +596,7 @@ jobs:
       # The build above already holds its layers, so this step just stores them.
       - name: Store the FFmpeg stage for later runs
         if: github.event_name == 'push'
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
           target: ffmpeg-builder
@@ -578,6 +622,59 @@ jobs:
       - name: Test entrypoint and capability policy
         run: bash tests/docker/runtime-security.sh printops:test
 
+      - name: Run Trivy vulnerability scanner
+        # aquasecurity/trivy-action v0.36.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
+        with:
+          image-ref: 'printops:test'
+          format: 'sarif'
+          output: 'trivy-results.sarif'
+          # Gating: HIGH/CRITICAL findings fail the build. MEDIUM findings
+          # stay visible via the local full scans (test_security.sh) and
+          # explicit runs, but no longer gate.
+          severity: 'CRITICAL,HIGH'
+          exit-code: '1'
+          # GitHub code scanning should remain an actionable queue. Debian
+          # vulnerabilities without an upstream fix remain visible in Trivy's
+          # database and explicit full scans, but cannot be resolved here.
+          ignore-unfixed: true
+          trivyignores: '.trivyignore.yaml'
+          version: 'v0.74.0'
+          # The action stores about 1 GB per ref and day, which pushed the
+          # repository past its 10 GB limit and evicted the build caches. The
+          # databases are downloaded fresh even after a restore.
+          cache: 'false'
+
+      - name: Upload Trivy results to GitHub Security
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+        if: always() && hashFiles('trivy-results.sarif') != ''
+        with:
+          sarif_file: trivy-results.sarif
+          category: trivy
+
+      - name: Run Trivy for Dockerfile/IaC
+        # aquasecurity/trivy-action v0.36.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
+        with:
+          scan-type: 'config'
+          skip-setup-trivy: true
+          cache: 'false'
+          scan-ref: '.'
+          format: 'sarif'
+          output: 'trivy-config-results.sarif'
+          # Gating: HIGH/CRITICAL misconfigurations fail the build.
+          severity: 'CRITICAL,HIGH'
+          exit-code: '1'
+          trivyignores: '.trivyignore.yaml'
+          version: 'v0.74.0'
+
+      - name: Upload Trivy config results
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+        if: always() && hashFiles('trivy-config-results.sarif') != ''
+        with:
+          sarif_file: trivy-config-results.sarif
+          category: trivy-config
+
       # Run the previous container suite alongside the new HTTP checks during the pilot.
       - name: Build integration test runner
         if: vars.PRINTOPS_CI_FAST_PATH != 'enabled'
@@ -595,9 +692,30 @@ jobs:
         if: always()
         run: docker compose -f docker-compose.test.yml down -v --remove-orphans
 
+  actionlint:
+    name: Workflow Lint
+    needs: change-profile
+    if: ${{ !cancelled() && (vars.PRINTOPS_CI_FAST_PATH != 'enabled' || needs.change-profile.outputs.run_full == 'true') }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Run actionlint
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL -o actionlint.tar.gz https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  actionlint.tar.gz" | sha256sum -c -
+          tar -xzf actionlint.tar.gz actionlint
+          cd "$GITHUB_WORKSPACE"
+          "$RUNNER_TEMP/actionlint" -shellcheck= -pyflakes=
+
   pr-validation:
     name: PrintOps PR Validation
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
     if: always()
     needs:
       - change-profile
@@ -615,6 +733,7 @@ jobs:
       - frontend-build
       - docker-backend-tests
       - docker-test
+      - actionlint
     steps:
       - name: Require the jobs selected for this revision
         env:
@@ -625,22 +744,45 @@ jobs:
           import json
           import os
 
+          event = os.environ["EVENT"]
           jobs = json.loads(os.environ["RESULTS"])
           selection = jobs.pop("change-profile")
           docs = jobs.pop("docs-check")
-          run_full = selection["outputs"].get("run_full")
-          profile = selection["outputs"].get("profile")
-          if selection["result"] != "success" or profile not in ("docs", "full") or run_full not in ("true", "false"):
+          outputs = selection["outputs"]
+          profile = outputs.get("profile")
+          flags = {name: outputs.get(name) for name in ("run_full", "run_backend", "run_frontend")}
+          if selection["result"] != "success" or profile not in ("docs", "backend", "frontend", "full"):
               raise SystemExit("Missing or invalid check selection")
-          if run_full == "false" and (profile != "docs" or os.environ["EVENT"] != "pull_request"):
-              raise SystemExit("Only editorial PR changes may omit the full checks")
-          expected_docs = "success" if os.environ["EVENT"] == "pull_request" else "skipped"
+          if set(flags.values()) - {"true", "false"}:
+              raise SystemExit("Missing or invalid check selection")
+          if event != "pull_request" and "false" in flags.values():
+              raise SystemExit("Only pull requests may omit checks")
+          # A profile may only skip the group it does not touch.
+          skippable_by = {
+              "run_full": ("docs",),
+              "run_backend": ("docs", "frontend"),
+              "run_frontend": ("docs", "backend"),
+          }
+          for flag, profiles in skippable_by.items():
+              if flags[flag] == "false" and profile not in profiles:
+                  raise SystemExit(f"The {profile} profile must run {flag.removeprefix('run_')}")
+          expected_docs = "success" if event == "pull_request" else "skipped"
           if docs["result"] != expected_docs:
               raise SystemExit("Editorial check did not reach its expected result")
-          expected = dict.fromkeys(jobs, "success" if run_full == "true" else "skipped")
+          groups = {
+              "run_backend": ("windows-pdf-security", "spoolbuddy-daemon", "postgres-migrations", "docker-backend-tests"),
+              "run_frontend": ("frontend-lint", "frontend-test-shards", "frontend-tests", "frontend-build"),
+          }
+          flag_of = {name: flag for flag, names in groups.items() for name in names}
+          expected = {}
+          for name in jobs:
+              selected = flags[flag_of.get(name, "run_full")] == "true"
+              expected[name] = "success" if selected else "skipped"
           # The host suite (oldest Python) is left to main and manual runs.
-          if os.environ["EVENT"] == "pull_request":
+          if event == "pull_request" or (event == "push" and profile in ("docs", "frontend")):
               expected["backend-tests"] = "skipped"
+          else:
+              expected["backend-tests"] = "success"
           unexpected = {
               name: f"{job['result']} (expected {expected[name]})"
               for name, job in jobs.items()

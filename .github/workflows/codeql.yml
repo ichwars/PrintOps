@@ -26,26 +26,29 @@ jobs:
     name: Analyze (python)
     needs: change-profile
     if: &run-codeql ${{ !cancelled() && (vars.PRINTOPS_CI_FAST_PATH != 'enabled' || needs.change-profile.result != 'success' || needs.change-profile.outputs.run_full != 'false') }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
     permissions: &codeql-permissions
       security-events: write
     env:
       CODEQL_LANGUAGE: python
     steps: &codeql-steps
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@v4
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
         with:
           languages: ${{ env.CODEQL_LANGUAGE }}
           config-file: ./.codeql/codeql-config.yml
 
       - name: Autobuild
-        uses: github/codeql-action/autobuild@v4
+        uses: github/codeql-action/autobuild@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
 
       - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@v4
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
         with:
           category: "/language:${{ env.CODEQL_LANGUAGE }}"
 
@@ -53,7 +56,8 @@ jobs:
     name: Analyze (javascript-typescript)
     needs: change-profile
     if: *run-codeql
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
     permissions: *codeql-permissions
     env:
       CODEQL_LANGUAGE: javascript-typescript
@@ -63,7 +67,8 @@ jobs:
     name: Analyze (actions)
     needs: change-profile
     if: *run-codeql
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
     permissions: *codeql-permissions
     env:
       CODEQL_LANGUAGE: actions
