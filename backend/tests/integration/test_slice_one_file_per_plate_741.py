@@ -105,18 +105,19 @@ async def test_slices_and_saves_one_file_per_plate(db_session):
     source = _project_with_plates([(1, True), (2, True), (3, False)])
     slices: list[int] = []
 
-    async def fake_slice(_db, *, model_filename, request, **kwargs):
+    async def fake_slice(name, request, plate_of):
         slices.append(request.plate)
+        assert plate_of == (request.plate, 3)
         assert request.one_file_per_plate is False
         return await slice_and_persist(
-            _db,
+            db_session,
             model_bytes=source,
-            model_filename=model_filename,
+            model_filename=name,
             folder_id=None,
             extra_metadata=None,
             request=request,
             current_user_id=None,
-            **kwargs,
+            plate_of=plate_of,
         )
 
     with patch(
