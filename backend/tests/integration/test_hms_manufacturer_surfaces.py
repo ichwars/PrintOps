@@ -86,24 +86,26 @@ async def test_real_status_callback_notifies_new_task_stopping_fault_on_same_par
 @pytest.mark.parametrize(
     "stage,print_error,hms,events,initial_stages",
     [
-        (5, 0x03008001, [], ["print_pause_scripted"], ()),
-        (5, 0x03008001, [], ["print_pause_scripted"], (("RUNNING", 0), ("PAUSE", 0))),
-        (5, 0x03008001, [], ["print_pause_scripted"], (("RUNNING", 0), ("RUNNING", 5))),
-        (5, 0x03008001, [], ["printer_error", "print_pause_scripted"], (("PAUSE", 16),)),
+        (5, 0x03008001, [], ["print_paused"], ()),
+        (5, 0x03008001, [], ["print_paused"], (("RUNNING", 0), ("PAUSE", 0))),
+        (5, 0x03008001, [], ["print_paused"], (("RUNNING", 0), ("RUNNING", 5))),
+        (5, 0x03008001, [], ["print_paused"], (("PAUSE", 16),)),
         (
             5,
             0x03008001,
             [{"attr": 0x03000200, "code": 0x00010008}],
-            ["printer_error", "print_pause_scripted"],
+            ["printer_error", "print_paused"],
             (("RUNNING", 0), ("PAUSE", 0)),
         ),
-        (5, 0x03008001, [{"attr": 0x03000200, "code": 0x00010008}], ["print_pause_scripted", "printer_error"], ()),
-        (4, 0x03008001, [], ["printer_error"], ()),
-        (6, 0x03008001, [], ["printer_error"], ()),
+        (5, 0x03008001, [{"attr": 0x03000200, "code": 0x00010008}], ["printer_error", "print_paused"], ()),
+        (4, 0x03008001, [], ["print_paused"], ()),
+        (6, 0x03008001, [], ["print_paused"], ()),
+        (0, 0x03008001, [], [], ()),
+        (255, 0x03008001, [], [], ()),
         (5, 0, [{"attr": 0x03000200, "code": 0x00010008}], ["printer_error"], ()),
     ],
 )
-async def test_paused_print_keeps_scripted_and_hms_notifications_distinct(
+async def test_paused_print_keeps_planned_and_hms_notifications_distinct(
     async_client,
     printer_factory,
     notification_provider_factory,
@@ -125,7 +127,11 @@ async def test_paused_print_keeps_scripted_and_hms_notifications_distinct(
     other = await printer_factory()
     config = {"webhook_url": "https://webhook.example.test/notify"}
     await notification_provider_factory(
-        printer_id=printer.id, provider_type="webhook", config=config, on_printer_error=True
+        printer_id=printer.id,
+        provider_type="webhook",
+        config=config,
+        on_printer_error=True,
+        on_print_paused=True,
     )
     await notification_provider_factory(
         printer_id=other.id, provider_type="webhook", config=config, on_printer_error=True
@@ -184,11 +190,11 @@ async def test_paused_print_keeps_scripted_and_hms_notifications_distinct(
         await main.on_printer_status_change(printer.id, mqtt.state)
 
     assert [payload["event"] for payload in payloads] == events
-    if "print_pause_scripted" in events:
-        pause = next(payload for payload in payloads if payload["event"] == "print_pause_scripted")
-        assert pause["title"] == "Slicer Pause Reached"
+    if "print_paused" in events:
+        pause = next(payload for payload in payloads if payload["event"] == "print_paused")
+        assert pause["title"] == "Print Paused"
         assert pause["filename"] == "Mounting bracket"
-        assert "programmed pause" in pause["message"]
+        assert "pause command" in pause["message"]
     if "printer_error" in events:
         relay_error.assert_awaited_once()
         errors = relay_error.await_args.args[-1]

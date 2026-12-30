@@ -153,6 +153,9 @@ export function NotificationProviderCard({ provider, onEdit }: NotificationProvi
             {provider.on_print_pause_upcoming && (
               <span className="px-2 py-0.5 bg-blue-100 dark:bg-blue-500/20 text-blue-800 dark:text-blue-300 text-xs rounded">{t('notifications.pauseUpcoming')}</span>
             )}
+            {provider.on_print_paused && (
+              <span className="px-2 py-0.5 bg-blue-100 dark:bg-blue-500/20 text-blue-800 dark:text-blue-300 text-xs rounded">{t('notifications.printPausedBadge')}</span>
+            )}
             {provider.on_printer_offline && (
               <span className="px-2 py-0.5 bg-bambu-dark-tertiary text-table-secondary text-xs rounded">{t('notifications.offline')}</span>
             )}
@@ -398,6 +401,17 @@ export function NotificationProviderCard({ provider, onEdit }: NotificationProvi
                     ariaLabel={t('notifications.pauseUpcoming')}
                     checked={provider.on_print_pause_upcoming ?? false}
                     onChange={(checked) => updateMutation.mutate({ on_print_pause_upcoming: checked })}
+                  />
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <p className="text-sm text-white">{t('notifications.printPausedLabel')}</p>
+                    <p className="text-xs text-table-secondary">{t('notifications.printPausedDescription')}</p>
+                  </div>
+                  <Toggle
+                    ariaLabel={t('notifications.printPausedLabel')}
+                    checked={provider.on_print_paused ?? false}
+                    onChange={(checked) => updateMutation.mutate({ on_print_paused: checked })}
                   />
                 </div>
               </div>
