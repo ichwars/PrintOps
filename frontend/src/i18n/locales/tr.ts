@@ -3447,6 +3447,8 @@ export default {
     },
     toast: {
       source3mfAttached: 'Kaynak 3MF eklendi: {{filename}}',
+      printFileAttached: 'Baskı dosyası eklendi',
+      failedAttachPrintFile: 'Baskı dosyası eklenemedi',
       failedUploadSource3mf: 'Kaynak 3MF yüklenemedi',
       source3mfRemoved: 'Kaynak 3MF kaldırıldı',
       failedRemoveSource3mf: 'Kaynak 3MF kaldırılamadı',
@@ -3491,6 +3493,8 @@ export default {
       removeTimelapse: 'Zaman Atlamalı Videoyu Kaldır',
       downloadSource3mf: 'Kaynak 3MF İndir',
       uploadSource3mf: 'Kaynak 3MF Yükle',
+      attachPrintFile: 'Baskı dosyası ekle',
+      attachPrintFileHint: 'Bu arşivi yazdırılan dilimlenmiş 3MF ile tamamla',
       replaceSource3mf: 'Kaynak 3MF Değiştir',
       removeSource3mf: 'Kaynak 3MF Kaldır',
       uploadF3d: 'F3D Yükle',

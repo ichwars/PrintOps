@@ -19,6 +19,7 @@ from backend.app.services.threemf_identity import (
     expected_plate_from_paths,
     normalized_model_name,
 )
+from backend.app.utils.filename import unescape_markup
 
 logger = logging.getLogger(__name__)
 _recovery_locks: dict[int, asyncio.Lock] = {}
@@ -32,8 +33,11 @@ def fallback_print_name(filename: str | None, subtask_name: str | None) -> str:
     name = raw.replace("\\", "/").rsplit("/", 1)[-1]
     for suffix in (".gcode.3mf", ".gcode", ".3mf"):
         if name.casefold().endswith(suffix):
-            return name[: -len(suffix)]
-    return name
+            name = name[: -len(suffix)]
+            break
+    # A project title with "&" is reported entity-encoded, sometimes twice
+    # (#735): the archive name shows the plain character.
+    return unescape_markup(name)
 
 
 def fallback_print_time(data: dict) -> int | None:

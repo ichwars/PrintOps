@@ -3448,6 +3448,8 @@ export default {
     },
     toast: {
       source3mfAttached: 'Sorgente 3MF allegata: {{filename}}',
+      printFileAttached: 'File di stampa allegato',
+      failedAttachPrintFile: 'Impossibile allegare il file di stampa',
       failedUploadSource3mf: 'Caricamento sorgente 3MF non riuscito',
       source3mfRemoved: 'Sorgente 3MF rimossa',
       failedRemoveSource3mf: 'Rimozione sorgente 3MF non riuscita',
@@ -3492,6 +3494,8 @@ export default {
       removeTimelapse: 'Rimuovi timelapse',
       downloadSource3mf: 'Scarica Sorgente 3MF',
       uploadSource3mf: 'Carica Sorgente 3MF',
+      attachPrintFile: 'Allega file di stampa',
+      attachPrintFileHint: 'Completa questo archivio con il 3MF slicizzato stampato',
       replaceSource3mf: 'Sostituisci Sorgente 3MF',
       removeSource3mf: 'Rimuovi Sorgente 3MF',
       uploadF3d: 'Carica F3D',

@@ -77,14 +77,14 @@ COMMENT_CHECK_PREFIXES = (
 )
 
 FILE_ALLOWLIST = {
-    "backend/app/api/routes/archives.py": 4601,
+    "backend/app/api/routes/archives.py": 4696,
     "backend/app/api/routes/inventory.py": 2482,
     "backend/app/api/routes/library.py": 4912,
     "backend/app/api/routes/print_queue.py": 1620,
     "backend/app/api/routes/projects.py": 1981,
     "backend/app/api/routes/mfa.py": 2106,
     "backend/app/core/database.py": 3842,
-    "backend/app/main.py": 6518,
+    "backend/app/main.py": 6524,
     "backend/app/services/bambu_mqtt.py": 5416,
     "backend/app/services/notification_service.py": 1898,
     "backend/app/services/print_scheduler.py": 3613,

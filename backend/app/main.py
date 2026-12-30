@@ -2814,6 +2814,12 @@ async def on_print_start(printer_id: int, data: dict):
                 space_variants.append(name.replace(" ", "_"))
         possible_names.extend(space_variants)
 
+        # A title with "&" can reach the report entity-encoded (#735); the file
+        # on the card carries the plain character.
+        from backend.app.utils.filename import unescape_markup
+
+        possible_names.extend(unescape_markup(name) for name in list(possible_names))
+
         # Remove duplicates while preserving order
         seen = set()
         possible_names = [x for x in possible_names if not (x in seen or seen.add(x))]

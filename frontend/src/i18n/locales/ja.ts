@@ -3447,6 +3447,8 @@ export default {
     },
     toast: {
       source3mfAttached: 'ソース3MFを添付しました: {{filename}}',
+      printFileAttached: '印刷ファイルを添付しました',
+      failedAttachPrintFile: '印刷ファイルを添付できませんでした',
       failedUploadSource3mf: 'ソース3MFのアップロードに失敗しました',
       source3mfRemoved: 'ソース3MFを削除しました',
       failedRemoveSource3mf: 'ソース3MFの削除に失敗しました',
@@ -3491,6 +3493,8 @@ export default {
       removeTimelapse: 'タイムラプスを削除',
       downloadSource3mf: 'ソース3MFをダウンロード',
       uploadSource3mf: 'ソース3MFをアップロード',
+      attachPrintFile: '印刷ファイルを添付',
+      attachPrintFileHint: '印刷したスライス済み3MFでこのアーカイブを補完します',
       replaceSource3mf: 'ソース3MFを置換',
       removeSource3mf: 'ソース3MFを削除',
       uploadF3d: 'F3Dをアップロード',
