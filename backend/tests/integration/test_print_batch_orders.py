@@ -1116,6 +1116,24 @@ class TestBatchOrderHeader:
 @pytest.mark.asyncio
 @pytest.mark.integration
 class TestBatchOrderCost:
+    @pytest.mark.parametrize("target_plate", [1, None])
+    @pytest.mark.parametrize(("logged", "expected"), [(0.0, 0.0), (None, None)])
+    async def test_a_free_run_costs_zero_and_an_unpriced_one_is_unknown(
+        self, async_client, printer_factory, archive_factory, db_session, logged, expected, target_plate
+    ):
+        from backend.app.models.print_log import PrintLogEntry
+
+        printer = await printer_factory()
+        archive = await archive_factory()
+        order = await _create_order(async_client, archive.id, [{"plate_id": target_plate, "quantity_target": 1}])
+        item = await _queue_item(async_client, printer.id, archive.id, order["id"], plate_id=1)
+        await _set_status(db_session, item["id"], "completed")
+        db_session.add(PrintLogEntry(archive_id=archive.id, queue_item_id=item["id"], status="completed", cost=logged))
+        await db_session.commit()
+
+        result = (await async_client.get(f"/api/v1/queue/batches/{order['id']}")).json()
+        assert result["actual_cost"] == expected
+
     async def test_cost_rolls_up_from_logged_runs(self, async_client, printer_factory, archive_factory, db_session):
         """Cost is attributed through queue_item_id, not guessed from the archive."""
         from backend.app.models.print_log import PrintLogEntry

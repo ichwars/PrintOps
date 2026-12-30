@@ -125,6 +125,7 @@ async def reprice_usage(db, archives, inherited_runs, default_rate, *, include_d
     measured_runs = set()
     deltas = defaultdict(float)
     runs_to_update = {}
+    newly_free = set()
     for row, spool_id, own_rate in rows:
         run = owners[row.id]
         if run is None and (row.archive_id is None or row.spoolman_spool_id is not None or own_rate is None):
@@ -159,7 +160,7 @@ async def reprice_usage(db, archives, inherited_runs, default_rate, *, include_d
             priced = nonnegative_finite_number((grams / 1000) * rate)
             if priced is None:
                 continue
-            cost = round(priced, 2) if rate > 0 else None
+            cost = round(priced, 2)
             fallback_cost = 0.0
         else:
             continue
@@ -170,8 +171,26 @@ async def reprice_usage(db, archives, inherited_runs, default_rate, *, include_d
             current = cost if cost is not None else fallback_cost
             deltas[measured_run.id] += current - previous
             runs_to_update[measured_run.id] = measured_run
+            if row.cost is None and cost == 0 and row.spoolman_spool_id is None:
+                newly_free.add(measured_run.id)
         row.cost = cost
         updated += 1
+    # A free row had no cost before #694, so its run logged the archive's figure.
+    # Leave a run alone that was edited by hand or used grams no spool recorded.
+    archives_by_id = {archive.id: archive for archive in archives}
+    for run_id in newly_free:
+        run = runs_to_update[run_id]
+        archive = archives_by_id.get(run.archive_id)
+        charged = [row for row, _, _ in rows if (owner := owners[row.id]) is not None and owner.id == run_id]
+        if (
+            archive is not None
+            and run.cost is not None
+            and run.cost == archive.cost
+            and archive.filament_used_grams is not None
+            and archive.filament_used_grams - sum(row.weight_used or 0.0 for row in charged) < 0.1
+            and all(row.cost == 0 for row in charged)
+        ):
+            run.cost = 0.0
     for run_id, delta in deltas.items():
         run = runs_to_update[run_id]
         run.cost = round(max(0.0, (run.cost or 0.0) + delta), 2)

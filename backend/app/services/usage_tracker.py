@@ -1072,7 +1072,7 @@ async def on_print_complete(
                 # Calculate cost for this usage
                 cost = None
                 cost_per_kg = spool.cost_per_kg if spool.cost_per_kg is not None else default_filament_cost
-                if cost_per_kg > 0:
+                if cost_per_kg >= 0:
                     cost = round((weight_grams / 1000.0) * cost_per_kg, 2)
 
                 # Insert usage history record
@@ -1142,7 +1142,8 @@ async def on_print_complete(
             untracked_grams = max(0.0, archive_grams - tracked_grams)
             if untracked_grams > 0 and default_filament_cost > 0:
                 total_cost += (untracked_grams / 1000.0) * default_filament_cost
-            if total_cost > 0:
+            # 0 is a real total for free filament, not for usage without a price.
+            if total_cost > 0 or all(r.get("cost") is not None for r in results):
                 # Only overwrite archive.cost on the first run. Reprint actuals
                 # live in PrintLogEntry; the archive card keeps the first run's
                 # cost so a failed reprint doesn't visually clobber a successful
@@ -1958,7 +1959,7 @@ async def _book_spool_usage(
         return None
     percent = round(grams / (spool.label_weight or 1000) * 100)
     rate = spool.cost_per_kg if spool.cost_per_kg is not None else default_filament_cost
-    cost = round(grams / 1000.0 * rate, 2) if rate > 0 else None
+    cost = round(grams / 1000.0 * rate, 2) if rate >= 0 else None
     db.add(
         SpoolUsageHistory(
             spool_id=spool.id,

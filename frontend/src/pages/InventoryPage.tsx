@@ -368,7 +368,7 @@ const columnCells: Record<string, (ctx: CellCtx) => ReactNode> = {
   },
   cost_per_kg: ({ spool, currencySymbol, t }) => {
     const rate = shownCostPerKg(spool);
-    const inherited = spool.effective_cost_per_kg != null && !(spool.cost_per_kg && spool.cost_per_kg > 0);
+    const inherited = spool.effective_cost_per_kg != null && spool.cost_per_kg == null;
     return <span className="text-sm text-table-secondary" title={inherited ? t('inventory.costFromFilament') : undefined}>{rate != null ? `${currencySymbol}${rate.toFixed(2)}` : '-'}</span>;
   },
   weight_check: ({ spool, onSyncWeight }) => {
@@ -1116,7 +1116,7 @@ function InventoryPage({ spoolmanMode = false, spoolmanModeReady = true }: { spo
         return s.label_weight > 0 && pct <= threshold;
       });
     } else if (focusFilter === 'missing-cost') {
-      filtered = filtered.filter((s) => (shownCostPerKg(s) ?? 0) <= 0);
+      filtered = filtered.filter((s) => shownCostPerKg(s) == null);
     } else if (focusFilter === 'missing-location') {
       filtered = filtered.filter((s) => !s.location_id && !s.storage_location?.trim());
     } else if (focusFilter === 'used') {

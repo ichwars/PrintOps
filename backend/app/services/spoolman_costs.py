@@ -61,11 +61,13 @@ def spoolman_usage_cost(spool: dict | None, grams_used) -> float | None:
     if not isinstance(filament, dict):
         filament = {}
 
-    price = positive_finite_number(spool.get("price"))
+    price = nonnegative_finite_number(spool.get("price"))
     weight = positive_finite_number(spoolman_net_weight(spool))
     if price is None:
-        price = positive_finite_number(filament.get("price"))
+        price = nonnegative_finite_number(filament.get("price"))
         weight = positive_finite_number(filament.get("weight"))
+    if price == 0:
+        return 0.0  # free filament costs nothing whatever it weighs
     if price is None or weight is None:
         return None
 
@@ -78,15 +80,22 @@ def resolve_print_log_cost(
     usage_results: list[dict],
     status: str,
     archive_cost: float | None,
+    print_grams: float | None = None,
 ) -> float | None:
     """Choose this run's measured cost before falling back to the archive estimate."""
     measured_cost = nonnegative_finite_number(spoolman_run_cost)
     if measured_cost is not None:
         return measured_cost
-    usage_cost = sum(positive_finite_number(result.get("cost")) or 0.0 for result in usage_results)
-    finite_usage_cost = positive_finite_number(usage_cost)
-    if finite_usage_cost is not None:
-        return finite_usage_cost
+    costs = [nonnegative_finite_number(result.get("cost")) for result in usage_results]
+    usage_cost = nonnegative_finite_number(sum(cost or 0.0 for cost in costs))
+    if usage_cost is not None and usage_cost > 0:
+        return usage_cost
+    # 0 is this run's cost only when every row is free and, for a completed
+    # print, no grams are left that the archive prices at the default rate.
+    tracked_grams = sum(result.get("weight_used") or 0.0 for result in usage_results)
+    covered = status != "completed" or (print_grams or 0.0) - tracked_grams < 0.1
+    if usage_cost is not None and costs and None not in costs and covered:
+        return 0.0
     return nonnegative_finite_number(archive_cost) if status == "completed" else None
 
 

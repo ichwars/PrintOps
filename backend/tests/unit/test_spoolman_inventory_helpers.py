@@ -192,7 +192,7 @@ class TestMapSpoolmanSpool:
         result = _map_spoolman_spool(spool)
         assert result["cost_per_kg"] == pytest.approx(20.0)
 
-    @pytest.mark.parametrize(("own", "rate"), [(None, 24), (0, 24), (9, 36)])
+    @pytest.mark.parametrize(("own", "rate"), [(None, 24), (0, 0), (9, 36)])
     def test_display_rate_matches_spoolman_charge_without_replacing_own_price(self, own, rate):
         spool = {
             **MINIMAL_SPOOL,

@@ -19,16 +19,31 @@ def test_spool_price_is_spread_over_net_filament_weight(weight, expected):
     assert _spoolman_usage_cost(_spool(price=20, weight=weight), 100) == pytest.approx(expected)
 
 
-def test_spool_price_overrides_filament_price_and_zero_falls_back():
+def test_spool_price_overrides_filament_price():
     assert _spoolman_usage_cost(_spool(price=40, filament_price=25), 100) == pytest.approx(4.0)
-    assert _spoolman_usage_cost(_spool(price=0, filament_price=25), 100) == pytest.approx(2.5)
+
+
+@pytest.mark.parametrize(
+    "spool",
+    [
+        _spool(price=0, filament_price=25),
+        _spool(filament_price=0),
+        _spool(price=0, weight=None),
+    ],
+)
+def test_a_price_of_zero_is_free_not_unknown(spool):
+    assert _spoolman_usage_cost(spool, 100) == 0.0
+
+
+def test_an_unknown_spool_price_falls_back_to_the_filament_price():
+    for price in (None, -1, float("nan"), True, "n/a"):
+        assert _spoolman_usage_cost(_spool(price=price, filament_price=25), 100) == pytest.approx(2.5)
 
 
 @pytest.mark.parametrize(
     "spool",
     [
         _spool(),
-        _spool(filament_price=0),
         _spool(filament_price=-1),
         _spool(filament_price=True),
         _spool(filament_price=float("nan")),
@@ -145,6 +160,39 @@ async def test_aggregate_overflow_does_not_create_an_infinite_cost():
     assert run_cost is None
     assert archive.cost == pytest.approx(2.5)
     db.commit.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    ("usage", "expected"),
+    [
+        # 10 g free + 10 g at 20/kg + 10 g untracked at the default 25/kg
+        ([(10.0, 0.0), (10.0, 0.2)], 0.45),
+        ([(30.0, 0.0)], 0.0),
+    ],
+)
+@pytest.mark.asyncio
+async def test_free_grams_count_as_tracked(usage, expected):
+    archive = SimpleNamespace(id=7, printer_id=1, started_at=None, cost=0.75, filament_used_grams=30.0, extra_data=None)
+    db = AsyncMock()
+    db.execute = AsyncMock(side_effect=[_result(row=archive), _result(count=0)])
+
+    with patch("backend.app.api.routes.settings.get_setting", AsyncMock(return_value="25")):
+        run_cost = await _apply_spoolman_costs_to_archive(db, 7, usage)
+
+    assert run_cost == pytest.approx(expected)
+    assert archive.cost == pytest.approx(expected)
+
+
+def test_a_measured_zero_wins_over_the_archive_estimate_but_no_price_does_not():
+    assert resolve_print_log_cost(None, [{"cost": 0.0}], "completed", 9.0) == 0.0
+    assert resolve_print_log_cost(None, [{"cost": 0.0}], "failed", 9.0) == 0.0
+    free = [{"cost": 0.0, "weight_used": 10.0}]
+    assert resolve_print_log_cost(None, free, "completed", 9.0, 10.04) == 0.0
+    assert resolve_print_log_cost(None, free, "completed", 9.0, 40.0) == 9.0
+    assert resolve_print_log_cost(None, free, "failed", 9.0, 40.0) == 0.0
+    assert resolve_print_log_cost(None, [{"cost": None}], "completed", 9.0) == 9.0
+    assert resolve_print_log_cost(None, [{"cost": 0.0}, {"cost": None}], "completed", 9.0) == 9.0
+    assert resolve_print_log_cost(None, [{"cost": None}], "failed", 9.0) is None
 
 
 def test_multi_material_costs_are_summed_at_their_own_rates():

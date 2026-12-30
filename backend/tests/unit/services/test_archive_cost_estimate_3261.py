@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from sqlalchemy import select
 
 from backend.app.models.settings import Settings
 from backend.app.models.spool import Spool
@@ -120,6 +121,23 @@ class TestInternalInventory:
 
         await db_session.refresh(archive)
         assert archive.cost == 34.00
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("cost_per_kg", "default"), [(0.0, DEFAULT_PER_KG), (None, "0")])
+    async def test_free_filament_prices_the_card_at_zero(
+        self, db_session, printer_factory, archive_factory, three_mf, ws, cost_per_kg, default
+    ):
+        """A free spool, or an unpriced one while the default rate is 0."""
+        printer, archive = await _setup(db_session, printer_factory, archive_factory, grams=10.0)
+        setting = await db_session.scalar(select(Settings).where(Settings.key == "default_filament_cost"))
+        setting.value = default
+        await _assign_spool(db_session, printer.id, 0, 0, cost_per_kg=cost_per_kg)
+        three_mf.append({"slot_id": 1, "used_g": 10.0})
+
+        await estimate_archive_cost_at_start(db_session, printer.id, archive.id, _printer_manager(), ams_mapping=[0])
+
+        await db_session.refresh(archive)
+        assert archive.cost == 0.0
 
     @pytest.mark.asyncio
     async def test_queue_item_mapping_is_used(self, db_session, printer_factory, archive_factory, three_mf, ws):

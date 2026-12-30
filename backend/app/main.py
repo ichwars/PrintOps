@@ -4179,7 +4179,7 @@ async def on_print_complete(printer_id: int, data: dict):
             )
 
             # Partial runs use measured spool usage without topping up to the estimate.
-            _run_cost = resolve_print_log_cost(spoolman_run_cost, usage_results, status, estimate_cost)
+            _run_cost = resolve_print_log_cost(spoolman_run_cost, usage_results, status, estimate_cost, estimate_grams)
 
             if active_run is not None:
                 previous = await db.get(PrintLogEntry, active_run.id, execution_options={INCLUDE_OPEN_RUNS: True})

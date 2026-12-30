@@ -24,6 +24,7 @@ from backend.app.services.spoolman import (
 )
 from backend.app.services.spoolman_costs import (
     mark_spoolman_actual_cost,
+    nonnegative_finite_number,
     positive_finite_number,
     spoolman_usage_cost as _spoolman_usage_cost,
 )
@@ -79,7 +80,7 @@ async def _apply_spoolman_costs_to_archive(
     valid_usage = []
     for grams, cost in usage_costs:
         valid_grams = positive_finite_number(grams)
-        valid_cost = positive_finite_number(cost)
+        valid_cost = nonnegative_finite_number(cost)
         if valid_grams is not None and valid_cost is not None:
             valid_usage.append((valid_grams, valid_cost))
     if not valid_usage:
@@ -99,7 +100,7 @@ async def _apply_spoolman_costs_to_archive(
         if default_cost_per_kg > 0:
             total_cost += (untracked_grams / 1000.0) * default_cost_per_kg
 
-    finite_total = positive_finite_number(total_cost)
+    finite_total = nonnegative_finite_number(total_cost)
     if finite_total is None:
         return None
     total = Decimal(str(finite_total)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
