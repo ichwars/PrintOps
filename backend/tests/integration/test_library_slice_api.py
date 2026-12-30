@@ -2706,3 +2706,88 @@ class TestPlannedFilamentMap:
         # One attempt only: retrying with embedded settings would drop the
         # size-decided map and let the slicer choose the other nozzle.
         assert len(seen) == 1
+
+
+class TestGeometryPreview:
+    """POST /library/files/{id}/geometry-preview — the editor's exact preview.
+
+    Runs the same slice as the real request (presets, manual edits), returns the
+    3MF, and saves nothing: no slice job, no library file.
+    """
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_returns_the_sliced_geometry_without_saving_anything(
+        self, async_client: AsyncClient, db_session, slice_test_setup
+    ):
+        from sqlalchemy import func, select
+
+        from backend.app.services.geometry_preview import geometry_preview_cache
+
+        geometry_preview_cache.clear()
+        calls: list[str] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            calls.append(str(request.url))
+            return httpx.Response(
+                status_code=200,
+                content=_make_3mf_with_settings(),
+                headers={"x-print-time-seconds": "120", "x-filament-used-g": "1.5"},
+            )
+
+        _install_mock_sidecar(handler)
+        before = await db_session.scalar(select(func.count()).select_from(LibraryFile))
+
+        response = await async_client.post(
+            f"/api/v1/library/files/{slice_test_setup['src_file_id']}/geometry-preview",
+            json={
+                "printer_preset_id": slice_test_setup["printer_id"],
+                "process_preset_id": slice_test_setup["process_id"],
+                "filament_preset_id": slice_test_setup["filament_id"],
+                "plate": 1,
+                "object_rotations": [{"instance_index": 0, "z": 45}],
+            },
+        )
+
+        assert response.status_code == 200, response.text
+        assert response.headers["x-geometry-preview-cache"] == "miss"
+        assert response.content[:2] == b"PK"
+        assert len(calls) == 1
+
+        after = await db_session.scalar(select(func.count()).select_from(LibraryFile))
+        assert after == before
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_a_finished_preview_is_not_reused(self, async_client: AsyncClient, slice_test_setup):
+        from backend.app.services.geometry_preview import geometry_preview_cache
+
+        geometry_preview_cache.clear()
+        calls: list[str] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            calls.append(str(request.url))
+            return httpx.Response(
+                status_code=200,
+                content=_make_3mf_with_settings(),
+                headers={"x-print-time-seconds": "120", "x-filament-used-g": "1.5"},
+            )
+
+        _install_mock_sidecar(handler)
+        body = {
+            "printer_preset_id": slice_test_setup["printer_id"],
+            "process_preset_id": slice_test_setup["process_id"],
+            "filament_preset_id": slice_test_setup["filament_id"],
+            "plate": 1,
+        }
+        for _ in range(2):
+            response = await async_client.post(
+                f"/api/v1/library/files/{slice_test_setup['src_file_id']}/geometry-preview",
+                json=body,
+            )
+            assert response.status_code == 200, response.text
+            # Presets, sidecar configuration and printer state can change while
+            # the source stays the same, so only in-flight work is shared.
+            assert response.headers["x-geometry-preview-cache"] == "miss"
+
+        assert len(calls) == 2

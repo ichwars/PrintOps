@@ -36,6 +36,7 @@ from backend.app.core.auth import (
     require_ownership_permission,
     require_permission_if_auth_enabled,
     require_permission_with_key,
+    resolve_optional_api_key,
 )
 from backend.app.core.config import settings as app_settings
 from backend.app.core.database import DB_SESSION, async_session
@@ -48,6 +49,7 @@ from backend.app.core.row_visibility import (
     visible_archive_names,
 )
 from backend.app.core.tasks import spawn_background_task as spawn_background_task
+from backend.app.models.api_key import APIKey
 from backend.app.models.archive import PrintArchive
 from backend.app.models.library import LibraryFile, LibraryFileTag, LibraryFolder
 from backend.app.models.printer import Printer
@@ -4281,6 +4283,108 @@ async def slice_library_file(
         "status": job.status,
         "status_url": f"/api/v1/slice-jobs/{job.id}",
     }
+
+
+@router.post("/files/{file_id}/geometry-preview")
+async def preview_library_file_geometry(
+    file_id: int,
+    request: SliceRequest,
+    db: AsyncSession = DB_SESSION,
+    current_user: User | None = Depends(require_permission_if_auth_enabled(Permission.LIBRARY_UPLOAD)),
+    api_key_cloud_owner: User | None = Depends(resolve_api_key_cloud_owner),
+    api_key: APIKey | None = Depends(resolve_optional_api_key),
+):
+    """Return the geometry the slicer would produce, without saving anything.
+
+    The Slice dialog's object editor needs to show what an orientation or
+    placement edit actually does (#3978). This runs the same slice as
+    ``POST /files/{id}/slice`` — same presets, same manual edits — and returns
+    the 3MF bytes, but creates no slice job, no library file and no archive.
+
+    Identical in-flight previews share one slicer run; a finished one is never
+    reused, because the presets, the sidecar configuration and the printers'
+    state can all change while the source stays the same.
+    """
+    from backend.app.services.filament_map import slice_printer_scope
+    from backend.app.services.geometry_preview import (
+        GeometryPreviewQueueFull,
+        geometry_preview_cache,
+        read_geometry_preview_source,
+    )
+
+    visibility = await resolve_row_visibility(db, current_user, api_key)
+    lib_file = await db.scalar(
+        LibraryFile.active().where(LibraryFile.id == file_id, *library_read_criteria(visibility))
+    )
+    if lib_file is None:
+        raise HTTPException(404, "Library file not found")
+    if not lib_file.filename.lower().endswith((".stl", ".3mf")):
+        raise HTTPException(status_code=400, detail="Source file must be STL or 3MF")
+
+    src_path = Path(app_settings.base_dir) / lib_file.file_path
+    if not await asyncio.to_thread(src_path.exists):
+        raise HTTPException(status_code=404, detail="Source file missing on disk")
+
+    src_print_name = None
+    if lib_file.file_metadata:
+        candidate = lib_file.file_metadata.get("print_name")
+        if isinstance(candidate, str) and candidate.strip():
+            src_print_name = candidate.strip()
+    src_ext = Path(lib_file.filename).suffix.lower() or ".3mf"
+    model_filename = safe_archive_basename(f"{src_print_name}{src_ext}" if src_print_name else lib_file.filename)
+
+    cloud_token_user = current_user or api_key_cloud_owner
+    user_id = cloud_token_user.id if cloud_token_user else None
+    await guard_nozzle_class_reslice(
+        db,
+        cloud_token_user,
+        request,
+        (lib_file.file_metadata or {}).get("sliced_for_model"),
+    )
+    telemetry_scope = slice_printer_scope(visibility)
+
+    model_bytes, model_sha256 = await asyncio.to_thread(read_geometry_preview_source, src_path)
+    preview_request = request.model_copy(update={"export_3mf": True})
+    # API-key callers carry no user id, so the key's own row identifies the
+    # scope; the printer set is what the presets may read telemetry from.
+    scope_key = (
+        f"user={user_id};key={api_key.id if api_key is not None else 'none'}"
+        f";printers={','.join(map(str, sorted(telemetry_scope))) if telemetry_scope is not None else 'all'}"
+    )
+    key = geometry_preview_cache.key(
+        source_kind="library_file",
+        source_id=file_id,
+        user_id=user_id,
+        scope_key=scope_key,
+        model_bytes=model_bytes,
+        model_sha256=model_sha256,
+        model_filename=model_filename,
+        request=preview_request,
+    )
+
+    async def compute(owned_db: AsyncSession) -> bytes:
+        result, _used_embedded = await _run_slicer_with_fallback(
+            owned_db,
+            model_bytes=model_bytes,
+            model_filename=model_filename,
+            request=preview_request,
+            current_user_id=user_id,
+            printer_scope=telemetry_scope,
+        )
+        return result.content
+
+    try:
+        content, cache_hit = await geometry_preview_cache.get_or_compute(key, compute)
+    except GeometryPreviewQueueFull as exc:
+        raise HTTPException(status_code=503, detail=str(exc), headers={"Retry-After": "1"}) from exc
+    return Response(
+        content,
+        media_type="application/vnd.ms-package.3dmanufacturing-3dmodel",
+        headers={
+            "Content-Disposition": 'inline; filename="orientation-preview.3mf"',
+            "X-Geometry-Preview-Cache": "hit" if cache_hit else "miss",
+        },
+    )
 
 
 @router.post("/files/{file_id}/print")
