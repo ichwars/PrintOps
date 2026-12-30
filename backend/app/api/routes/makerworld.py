@@ -14,11 +14,12 @@ from __future__ import annotations
 
 import logging
 import os
+from collections.abc import Sequence
 from urllib.parse import unquote
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.api.routes.cloud import get_stored_token, resolve_api_key_cloud_owner
@@ -33,6 +34,8 @@ from backend.app.models.user import User
 from backend.app.schemas.makerworld import (
     MakerWorldImportRequest,
     MakerWorldImportResponse,
+    MakerWorldLibraryStatusRequest,
+    MakerWorldLibraryStatusResponse,
     MakerWorldRecentImport,
     MakerWorldResolvedModel,
     MakerWorldResolveRequest,
@@ -45,6 +48,7 @@ from backend.app.services.makerworld import (
     MakerWorldNotFoundError,
     MakerWorldUnavailableError,
     MakerWorldUrlError,
+    model_id_from_source_url,
 )
 from backend.app.services.model_providers.base import ModelProvider
 from backend.app.services.model_providers.catalog import model_providers
@@ -96,6 +100,33 @@ def _canonical_url(model_id: int, profile_id: int | None = None) -> str:
     if profile_id:
         return f"https://makerworld.com/models/{model_id}#profileId-{profile_id}"
     return f"https://makerworld.com/models/{model_id}"
+
+
+def _source_url_matches_model(model_id: int):
+    """SQL predicate for every library row sourced from one MakerWorld model.
+
+    Covers the legacy whole-model canonical URL (``…/models/{id}``) and every
+    per-plate URL (``…/models/{id}#profileId-{pid}``). ``resolve`` and
+    ``library-status`` share this predicate so membership can never drift
+    between the two endpoints. The exact ``==`` plus the ``#profileId-``
+    suffix also keep prefix siblings (``140037`` vs ``1400373``) apart.
+    """
+    model_prefix = _canonical_url(model_id)
+    return (LibraryFile.source_url == model_prefix) | (LibraryFile.source_url.like(f"{model_prefix}#profileId-%"))
+
+
+def _library_status_map(model_ids: list[int], rows: Sequence[tuple[int, str | None]]) -> dict[str, list[int]]:
+    """Group ``(library_file_id, source_url)`` rows under their model IDs.
+
+    Every requested ID appears in the result (empty list when nothing
+    matches); duplicate request IDs collapse to one key.
+    """
+    by_model: dict[str, list[int]] = {str(mid): [] for mid in dict.fromkeys(model_ids)}
+    for file_id, source_url in rows:
+        model_id = model_id_from_source_url(source_url)
+        if model_id is not None and str(model_id) in by_model:
+            by_model[str(model_id)].append(file_id)
+    return by_model
 
 
 def _map_service_error(exc: MakerWorldError) -> HTTPException:
@@ -250,12 +281,12 @@ async def resolve_url(
     # Find every library row whose source_url is either the model-level
     # canonical URL (legacy whole-model imports) or any plate-level URL
     # (``...#profileId-{n}``) under this model. The frontend surfaces this
-    # to mark imported plates in the instance picker.
-    model_prefix = _canonical_url(model_id)
+    # to mark imported plates in the instance picker. ``library-status`` uses
+    # the same predicate for its bulk membership check.
     visibility = await resolve_row_visibility(db, current_user, api_key)
     existing_q = await db.execute(
         select(LibraryFile.id).where(
-            (LibraryFile.source_url == model_prefix) | (LibraryFile.source_url.like(f"{model_prefix}#profileId-%")),
+            _source_url_matches_model(model_id),
             LibraryFile.deleted_at.is_(None),
             *library_read_criteria(visibility),
         )
@@ -397,6 +428,51 @@ async def import_instance(
         profile_id=profile_id,
         was_existing=was_existing,
     )
+
+
+@router.post(
+    "/library-status",
+    response_model=MakerWorldLibraryStatusResponse,
+    summary="Local MakerWorld library membership (no cloud I/O)",
+)
+async def library_status(
+    body: MakerWorldLibraryStatusRequest,
+    db: AsyncSession = DB_SESSION,
+    current_user: User | None = RequirePermissionIfAuthEnabled(Permission.MAKERWORLD_VIEW),
+    api_key: APIKey | None = Depends(resolve_optional_api_key),
+):
+    """Report which of the given MakerWorld model IDs already have library files.
+
+    DB-only: queries local ``LibraryFile`` provenance with the same canonical
+    source-URL predicate ``/resolve`` uses for ``already_imported_library_ids``.
+    Does **not** construct a model provider or call MakerWorld / Bambu cloud,
+    so bulk collection/grid scans cannot trigger upstream rate limits.
+
+    Response keys are decimal strings of each distinct requested ``model_id``;
+    values are LibraryFile IDs the caller may read (empty list when none).
+    Soft-deleted rows are excluded, and the caller's library ownership scope
+    applies exactly as it does on resolve.
+    """
+    # Preserve request order while collapsing duplicates — JSON object keys
+    # cannot repeat, and clients rarely care about duplicate lookups.
+    unique_ids = list(dict.fromkeys(body.model_ids))
+    if not unique_ids:
+        return {}
+
+    visibility = await resolve_row_visibility(db, current_user, api_key)
+    # One OR of the per-model predicates — a 200-ID scan is one round-trip,
+    # not 200. ``library_read_criteria`` collapses to ``false()`` when the
+    # caller has neither library:read_own nor library:read_all, so the
+    # response stays empty instead of leaking rows.
+    membership = or_(*(_source_url_matches_model(model_id) for model_id in unique_ids))
+    existing_q = await db.execute(
+        select(LibraryFile.id, LibraryFile.source_url).where(
+            membership,
+            LibraryFile.deleted_at.is_(None),
+            *library_read_criteria(visibility),
+        )
+    )
+    return _library_status_map(unique_ids, [(row[0], row[1]) for row in existing_q.all()])
 
 
 @router.get("/recent-imports", response_model=list[MakerWorldRecentImport])

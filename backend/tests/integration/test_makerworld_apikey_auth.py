@@ -18,6 +18,7 @@ The contract being pinned (mirrors the slice path's #1182 follow-up):
 
 from __future__ import annotations
 
+from datetime import datetime
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -26,7 +27,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.auth import generate_api_key
+from backend.app.core.permissions import Permission
 from backend.app.models.api_key import APIKey
+from backend.app.models.group import Group
 from backend.app.models.library import LibraryFile
 from backend.app.models.user import User
 from backend.app.services.makerworld import MakerWorldService
@@ -70,12 +73,13 @@ async def _make_key(
 ) -> str:
     """Mint an API key with the scopes /makerworld/* expects.
 
-    /status + /resolve gate on ``Permission.MAKERWORLD_VIEW`` which maps
-    to the ``can_read_status`` scope (see ``_APIKEY_SCOPE_BY_PERMISSION``
-    in core/auth.py). /import gates on ``Permission.MAKERWORLD_IMPORT``
-    which maps to ``can_manage_library``. ``can_access_cloud`` is what
-    ``resolve_api_key_cloud_owner`` checks before returning the owner —
-    the separate field this PR's fix actually depends on.
+    /status + /resolve + /library-status gate on ``Permission.MAKERWORLD_VIEW``
+    which maps to the ``can_read_status`` scope (see
+    ``_APIKEY_SCOPE_BY_PERMISSION`` in core/auth.py). /import gates on
+    ``Permission.MAKERWORLD_IMPORT`` which maps to ``can_manage_library``.
+    ``can_access_cloud`` is what ``resolve_api_key_cloud_owner`` checks
+    before returning the owner — the separate field this PR's fix actually
+    depends on.
     """
     full_key, key_hash, key_prefix = generate_api_key()
     row = APIKey(
@@ -272,6 +276,193 @@ class TestImportEndpoint:
         result = await db_session.execute(select(LibraryFile).where(LibraryFile.id == body["library_file_id"]))
         saved = result.scalar_one()
         assert saved.created_by_id == admin.id
+
+
+class TestLibraryStatusEndpoint:
+    """POST /makerworld/library-status — DB-only membership for API keys (#3493).
+
+    Same ``makerworld:view`` / ``can_read_status`` gate as resolve, ownership
+    through ``resolve_row_visibility``, and never a ``_build_service`` call.
+    """
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_api_key_with_read_status_gets_membership_without_cloud(
+        self, async_client: AsyncClient, db_session: AsyncSession
+    ):
+        await _setup_auth_with_admin(async_client)
+        admin = await _store_admin_cloud_token(db_session, "mwadmin", token="fake-bambu-token")
+        key = await _make_key(db_session, owner=admin, name="library-status-ok")
+
+        db_session.add(
+            LibraryFile(
+                filename="cube.3mf",
+                file_path="library/files/cube.3mf",
+                file_type="3mf",
+                file_size=10,
+                source_type="makerworld",
+                source_url="https://makerworld.com/models/1400373#profileId-1",
+                created_by_id=admin.id,
+            )
+        )
+        await db_session.commit()
+
+        with patch("backend.app.api.routes.makerworld._build_service") as build:
+            resp = await async_client.post(
+                "/api/v1/makerworld/library-status",
+                json={"model_ids": [1400373, 999]},
+                headers={"X-API-Key": key},
+            )
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert body["999"] == []
+        assert len(body["1400373"]) == 1
+        build.assert_not_called()
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_api_key_without_read_status_is_forbidden(self, async_client: AsyncClient, db_session: AsyncSession):
+        await _setup_auth_with_admin(async_client)
+        admin = await _store_admin_cloud_token(db_session, "mwadmin", token="fake-bambu-token")
+        key = await _make_key(
+            db_session,
+            owner=admin,
+            name="library-status-denied",
+            can_read_status=False,
+            can_manage_library=True,
+        )
+
+        resp = await async_client.post(
+            "/api/v1/makerworld/library-status",
+            json={"model_ids": [1400373]},
+            headers={"X-API-Key": key},
+        )
+        assert resp.status_code == 403, resp.text
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_api_key_membership_respects_owner_and_soft_deletion(
+        self, async_client: AsyncClient, db_session: AsyncSession
+    ):
+        """A ``library:read_own`` key sees only its owner's live rows."""
+        await _setup_auth_with_admin(async_client)
+        owner = User(
+            username="mw-lib-owner",
+            groups=[
+                Group(
+                    name="MakerWorld own library",
+                    permissions=[
+                        Permission.MAKERWORLD_VIEW.value,
+                        Permission.LIBRARY_READ_OWN.value,
+                    ],
+                )
+            ],
+        )
+        other = User(
+            username="mw-lib-other",
+            groups=[
+                Group(
+                    name="MakerWorld other library",
+                    permissions=[
+                        Permission.MAKERWORLD_VIEW.value,
+                        Permission.LIBRARY_READ_OWN.value,
+                    ],
+                )
+            ],
+        )
+        db_session.add_all([owner, other])
+        await db_session.flush()
+
+        mine = LibraryFile(
+            filename="mine.3mf",
+            file_path="library/files/mine.3mf",
+            file_type="3mf",
+            file_size=10,
+            source_type="makerworld",
+            source_url="https://makerworld.com/models/77",
+            created_by_id=owner.id,
+        )
+        deleted = LibraryFile(
+            filename="deleted.3mf",
+            file_path="library/files/deleted.3mf",
+            file_type="3mf",
+            file_size=10,
+            source_type="makerworld",
+            source_url="https://makerworld.com/models/77#profileId-5",
+            created_by_id=owner.id,
+            deleted_at=datetime(2025, 6, 1, 12, 0, 0),
+        )
+        theirs = LibraryFile(
+            filename="theirs.3mf",
+            file_path="library/files/theirs.3mf",
+            file_type="3mf",
+            file_size=10,
+            source_type="makerworld",
+            source_url="https://makerworld.com/models/77#profileId-9",
+            created_by_id=other.id,
+        )
+        db_session.add_all([mine, deleted, theirs])
+        await db_session.commit()
+        await db_session.refresh(mine)
+
+        key = await _make_key(db_session, owner=owner, name="library-status-own")
+
+        with patch("backend.app.api.routes.makerworld._build_service") as build:
+            resp = await async_client.post(
+                "/api/v1/makerworld/library-status",
+                json={"model_ids": [77]},
+                headers={"X-API-Key": key},
+            )
+        assert resp.status_code == 200, resp.text
+        assert resp.json() == {"77": [mine.id]}
+        build.assert_not_called()
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_jwt_makerworld_view_without_library_read_gets_empty_map(
+        self, async_client: AsyncClient, db_session: AsyncSession
+    ):
+        """``makerworld:view`` alone may call the endpoint, but rows stay
+        hidden without ``library:read_own`` / ``library:read_all``."""
+        admin_token = await _setup_auth_with_admin(async_client)
+        admin = await _store_admin_cloud_token(db_session, "mwadmin", token="fake-bambu-token")
+        db_session.add(
+            LibraryFile(
+                filename="admin.3mf",
+                file_path="library/files/admin.3mf",
+                file_type="3mf",
+                file_size=10,
+                source_type="makerworld",
+                source_url="https://makerworld.com/models/1400373",
+                created_by_id=admin.id,
+            )
+        )
+        viewer = User(
+            username="mw-view-only",
+            groups=[Group(name="MakerWorld view only", permissions=[Permission.MAKERWORLD_VIEW.value])],
+        )
+        db_session.add(viewer)
+        await db_session.commit()
+
+        from backend.app.core.auth import create_access_token
+
+        viewer_token = create_access_token({"sub": viewer.username})
+        resp = await async_client.post(
+            "/api/v1/makerworld/library-status",
+            json={"model_ids": [1400373]},
+            headers={"Authorization": f"Bearer {viewer_token}"},
+        )
+        assert resp.status_code == 200, resp.text
+        assert resp.json() == {"1400373": []}
+
+        # Sanity: the admin JWT still sees the row.
+        admin_resp = await async_client.post(
+            "/api/v1/makerworld/library-status",
+            json={"model_ids": [1400373]},
+            headers={"Authorization": f"Bearer {admin_token}"},
+        )
+        assert admin_resp.status_code == 200, admin_resp.text
+        assert len(admin_resp.json()["1400373"]) == 1
 
 
 class TestJwtPathUnchanged:

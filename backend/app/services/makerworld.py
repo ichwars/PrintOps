@@ -75,6 +75,22 @@ _CLIENT_HEADERS = {
 
 _MODEL_ID_RE = re.compile(r"/models/(\d+)")
 _PROFILE_ID_RE = re.compile(r"#profileId[-=](\d+)")
+
+
+def model_id_from_source_url(source_url: str | None) -> int | None:
+    """Extract the MakerWorld design ID from a library ``source_url``.
+
+    Accepts the canonical shapes written by the MakerWorld routes
+    (``https://makerworld.com/models/{id}`` and
+    ``https://makerworld.com/models/{id}#profileId-{pid}``). Returns ``None``
+    when the string is empty or has no ``/models/{digits}`` segment.
+    """
+    if not source_url:
+        return None
+    match = _MODEL_ID_RE.search(source_url)
+    return int(match.group(1)) if match else None
+
+
 _MAX_3MF_BYTES = 200 * 1024 * 1024  # 200 MB hard cap
 _MAX_THUMBNAIL_BYTES = 10 * 1024 * 1024  # 10 MB hard cap — MakerWorld's "thumbnails" can be 2–3 MB source images
 _IMAGE_EXT_TO_MIME = {
