@@ -7487,7 +7487,7 @@ export default {
     actionAllTitle: "Slicer tous les plateaux dans une sortie multi-plateaux (une seule archive). La sélection de filament couvre chaque emplacement défini par le projet.",
     allPlatesToggle: 'Slicer les {{count}} plateaux',
     oneFilePerPlate: 'Un fichier par plateau',
-    oneFilePerPlateHint: 'Enregistrer chaque plateau dans son propre fichier au lieu d'un fichier contenant tous les plateaux. Les plateaux vides sont ignorés et un plateau en échec se nomme.',
+    oneFilePerPlateHint: 'Enregistrer chaque plateau dans son propre fichier au lieu d\'un fichier contenant tous les plateaux. Les plateaux vides sont ignorés et un plateau en échec se nomme.',
     completedPlatesToast: '{{count}} plateaux enregistrés, un fichier chacun',
     slicing: 'Découpage…',
     printer: 'Profil d\'imprimante',
