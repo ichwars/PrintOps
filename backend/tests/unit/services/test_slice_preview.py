@@ -121,6 +121,68 @@ class TestParseFilamentsFromSliced3mf:
 # ---------------------------------------------------------------------------
 
 
+def _printed_3mf_without_model() -> bytes:
+    """What Studio and the printer save: plate G-code, no objects, empty build."""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr(
+            "3D/3dmodel.model",
+            '<model xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">'
+            "<resources>\n </resources>\n <build/>\n</model>",
+        )
+        zf.writestr("Metadata/plate_1.gcode", b"G28\n")
+    return buf.getvalue()
+
+
+def _project_3mf() -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr(
+            "3D/3dmodel.model",
+            '<model xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources>'
+            '<object id="1" type="model"><mesh><vertices><vertex x="0" y="0" z="0"/></vertices>'
+            '</mesh></object></resources><build><item objectid="1"/></build></model>',
+        )
+    return buf.getvalue()
+
+
+class TestPrintedFileWithoutModel:
+    """A print file keeps no 3D model, so a preview slice can only fail (#725)."""
+
+    @pytest.mark.asyncio
+    async def test_the_sidecar_is_not_asked_to_slice_it(self):
+        stub = _StubService(response_bytes=b"")
+        with patch.object(slice_preview, "SlicerApiService", lambda **kw: stub):
+            result = await get_preview_filaments(
+                kind="archive",
+                source_id=1,
+                plate_id=1,
+                file_bytes=_printed_3mf_without_model(),
+                file_name="Cube.gcode.3mf",
+                api_url="http://sidecar",
+            )
+        assert result is None
+        assert stub.calls == []
+        # Nothing is cached either: the file itself cannot yield filaments.
+        assert slice_preview._preview_cache == {}
+
+    @pytest.mark.asyncio
+    async def test_a_project_file_still_previews(self):
+        body = _make_sliced_3mf(plate_id=1, filaments=[{"id": "1", "type": "PLA", "color": "#000"}])
+        stub = _StubService(response_bytes=body)
+        with patch.object(slice_preview, "SlicerApiService", lambda **kw: stub):
+            result = await get_preview_filaments(
+                kind="archive",
+                source_id=2,
+                plate_id=1,
+                file_bytes=_project_3mf(),
+                file_name="Cube.3mf",
+                api_url="http://sidecar",
+            )
+        assert result is not None
+        assert len(stub.calls) == 1
+
+
 class TestGetPreviewFilaments:
     @pytest.mark.asyncio
     async def test_happy_path_caches_result(self):

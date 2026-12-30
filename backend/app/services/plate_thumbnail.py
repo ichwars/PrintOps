@@ -29,6 +29,7 @@ import threading
 import zipfile
 from collections import defaultdict
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from backend.app.services.thumbnail_lighting import (
     BACKGROUND_COLOR as _BACKGROUND_COLOR,
@@ -72,7 +73,11 @@ _render_lock = threading.Lock()
 _PLATE_GCODE_RE = re.compile(r"^Metadata/plate_(\d+)\.gcode$")
 
 
-def inject_plate_thumbnails_if_missing(threemf_bytes: bytes) -> bytes:
+def inject_plate_thumbnails_if_missing(
+    threemf_bytes: bytes,
+    *,
+    source_bytes: bytes | None = None,
+) -> bytes:
     """Return ``threemf_bytes`` with ``plate_N.png`` injected for every
     plate that's missing one.
 
@@ -80,6 +85,14 @@ def inject_plate_thumbnails_if_missing(threemf_bytes: bytes) -> bytes:
     bytes are returned verbatim (same object identity), so the common
     case of a desktop-Studio-sliced 3MF flowing through this function
     is essentially free.
+
+    ``source_bytes`` is the project 3MF the slice was made from. A re-slice
+    often carries the source's GUI-rendered ``plate_N.png`` over unchanged,
+    which then still shows the old colour although one filament's colour
+    changed. Such a plate is redrawn in the new colour (#725). The redraw is
+    a whole-model render: there is no per-plate instance mapping here, so the
+    model is drawn again in one colour. When the plates to draw do not all
+    share one colour, the render stays Bambu green.
 
     On any failure the input bytes are returned unchanged. A missing
     thumbnail is a visual degradation; failing the slice would be worse.
@@ -91,21 +104,37 @@ def inject_plate_thumbnails_if_missing(threemf_bytes: bytes) -> bytes:
             validate_zip_archive(zf)
             names = set(zf.namelist())
             missing = _missing_plate_ids(names)
-            if not missing:
+            # A carried-over preview is only redrawn when it exists: a plate
+            # without one is already covered by ``missing``.
+            stale = (
+                [
+                    plate_id
+                    for plate_id in _recoloured_plate_ids(zf, source_bytes)
+                    if f"Metadata/plate_{plate_id}.png" in names
+                ]
+                if source_bytes is not None
+                else []
+            )
+            targets = sorted({*missing, *stale})
+            if not targets:
                 return threemf_bytes
             if "3D/3dmodel.model" not in names:
                 logger.debug(
                     "plate_thumbnail: sliced 3MF has no 3D/3dmodel.model — skipping (plates %s)",
-                    sorted(missing),
+                    targets,
                 )
                 return threemf_bytes
+            colours = _single_filament_colours(zf)
     except (ArchiveBudgetError, zipfile.BadZipFile, OSError) as exc:
         logger.warning("plate_thumbnail: input is not a readable zip: %s", exc)
         return threemf_bytes
 
+    shared = {colours.get(plate_id, _BAMBU_GREEN) for plate_id in targets}
+    colour = shared.pop() if len(shared) == 1 else _BAMBU_GREEN
+
     try:
         with _render_lock:
-            large_png, small_png = _render_model_thumbnails(threemf_bytes)
+            large_png, small_png = _render_model_thumbnails(threemf_bytes, colour=colour)
     except Exception as exc:
         logger.warning(
             "plate_thumbnail: render failed, returning sliced 3MF without injected thumbs: %s",
@@ -118,7 +147,7 @@ def inject_plate_thumbnails_if_missing(threemf_bytes: bytes) -> bytes:
         return threemf_bytes
 
     try:
-        return _inject_pngs(threemf_bytes, missing, large_png, small_png)
+        return _inject_pngs(threemf_bytes, targets, large_png, small_png, stale_plate_ids=set(stale))
     except (ArchiveBudgetError, zipfile.BadZipFile, OSError) as exc:
         logger.warning("plate_thumbnail: zip re-pack failed: %s", exc)
         return threemf_bytes
@@ -146,13 +175,116 @@ def _missing_plate_ids(names: set[str]) -> list[int]:
     return sorted(plate_ids)
 
 
-def _render_model_thumbnails(threemf_bytes: bytes) -> tuple[bytes | None, bytes | None]:
+_HEX_COLOUR_RE = re.compile(r"^#?([0-9A-Fa-f]{6})(?:[0-9A-Fa-f]{2})?$")
+
+
+def _normalise_colour(value: object) -> str | None:
+    """``#RRGGBB`` (upper case) of a ``#RRGGBB`` / ``#RRGGBBAA`` string, else None."""
+    if not isinstance(value, str):
+        return None
+    match = _HEX_COLOUR_RE.match(value.strip())
+    return f"#{match.group(1).upper()}" if match else None
+
+
+def _used_filaments(zf: zipfile.ZipFile) -> dict[int, list[tuple[int, str | None]]]:
+    """Per plate index, the ``(slot id, colour)`` of each filament ``slice_info.config`` lists as used."""
+    import defusedxml.ElementTree as ET
+
+    try:
+        root = ET.fromstring(zf.read("Metadata/slice_info.config"))
+    except (KeyError, ET.ParseError, ValueError, zipfile.BadZipFile, OSError, RuntimeError):
+        return {}
+    plates: dict[int, list[tuple[int, str | None]]] = {}
+    for plate in root.iter("plate"):
+        index = next(
+            (m.get("value") for m in plate.findall("metadata") if m.get("key") == "index"),
+            None,
+        )
+        try:
+            plate_id = int(index) if index is not None else None
+        except ValueError:
+            plate_id = None
+        if plate_id is None:
+            continue
+        used: list[tuple[int, str | None]] = []
+        for fil in plate.findall("filament"):
+            try:
+                if float(fil.get("used_g") or 0) <= 0 and float(fil.get("used_m") or 0) <= 0:
+                    continue
+                slot = int(fil.get("id") or 0)
+            except ValueError:
+                continue
+            used.append((slot, _normalise_colour(fil.get("color"))))
+        plates[plate_id] = used
+    return plates
+
+
+def _single_filament_colours(zf: zipfile.ZipFile) -> dict[int, str]:
+    """The colour of each plate printed with exactly one filament."""
+    return {
+        plate_id: used[0][1]
+        for plate_id, used in _used_filaments(zf).items()
+        if len(used) == 1 and used[0][1] is not None
+    }
+
+
+def _recoloured_plate_ids(zf: zipfile.ZipFile, source_bytes: bytes) -> list[int]:
+    """Plates whose single-filament colour differs from the source project.
+
+    A re-slice carries the source's ``plate_N.png`` over, so a plate whose
+    one filament changed colour still shows the old colour. Only plates that
+    are single-filament on both sides have a colour to compare: a multi-colour
+    plate has no one colour, and a plate missing from either side's
+    ``slice_info.config`` is left alone. Returns ``[]`` when the source isn't
+    a readable 3MF.
+    """
+    current = _single_filament_colours(zf)
+    if not current:
+        return []
+    previous = _single_filament_colours_at(source_bytes)
+    return sorted(
+        plate_id for plate_id, colour in current.items() if plate_id in previous and previous[plate_id] != colour
+    )
+
+
+def plate_colour_changed(
+    source: bytes | str | Path | None,
+    sliced: bytes | str | Path,
+    plate_id: int,
+) -> bool:
+    """Whether ``plate_id``'s single-filament colour differs between two 3MFs.
+
+    Callers that would otherwise copy an archive's old per-plate render onto
+    a re-sliced file (#1493 follow-up) use this to skip the copy and keep the
+    freshly rendered preview instead (#725). False whenever either side has no
+    single colour for the plate — then there is nothing provably stale.
+    Both arguments are 3MF bytes or a path to one.
+    """
+    before = _single_filament_colours_at(source).get(plate_id)
+    after = _single_filament_colours_at(sliced).get(plate_id)
+    return before is not None and after is not None and before != after
+
+
+def _single_filament_colours_at(source: bytes | str | Path | None) -> dict[int, str]:
+    """``_single_filament_colours`` of 3MF bytes or a path to one; empty when unreadable."""
+    if source is None or (isinstance(source, bytes) and len(source) > MAX_UPLOAD_BYTES):
+        return {}
+    try:
+        with zipfile.ZipFile(io.BytesIO(source) if isinstance(source, bytes) else source, "r") as zf:
+            return _single_filament_colours(zf)
+    except (zipfile.BadZipFile, OSError, RuntimeError) as exc:
+        logger.debug("plate_thumbnail: 3MF is not readable, no colour to compare: %s", exc)
+        return {}
+
+
+def _render_model_thumbnails(threemf_bytes: bytes, *, colour: str = _BAMBU_GREEN) -> tuple[bytes | None, bytes | None]:
     """Render an isometric view of the 3MF's model at both plate sizes.
 
     Returns (large, small) PNG bytes, or (None, None) if the model
-    couldn't be loaded. Mirrors stl_thumbnail.py's style (Bambu green
-    mesh on dark background, ~25deg elev / 45deg azim) so this output
-    blends into PrintOps's existing library/archive cards.
+    couldn't be loaded. Mirrors stl_thumbnail.py's style (mesh in the
+    plate's filament colour, Bambu green when that is unknown, on a dark
+    background, ~25deg elev / 45deg azim) so this output blends into
+    PrintOps's existing library/archive cards.
     """
     # Local imports so a `import backend.app.services.plate_thumbnail` from
     # an environment without matplotlib/trimesh doesn't fail at import time —
@@ -175,8 +307,8 @@ def _render_model_thumbnails(threemf_bytes: bytes) -> tuple[bytes | None, bytes 
     max_extent = (bounds_max - bounds_min).max()
     scaled = centered / max_extent if max_extent > 0 else centered
     poly3d = scaled[faces]
-    large = _render_at_size(poly3d, _PLATE_PNG_SIZE, Poly3DCollection)
-    small = _render_at_size(poly3d, _PLATE_PNG_SMALL_SIZE, Poly3DCollection)
+    large = _render_at_size(poly3d, _PLATE_PNG_SIZE, Poly3DCollection, colour)
+    small = _render_at_size(poly3d, _PLATE_PNG_SMALL_SIZE, Poly3DCollection, colour)
     return large, small
 
 
@@ -439,7 +571,40 @@ def _load_plate_geometry(zf: zipfile.ZipFile, trimesh):
     return np.vstack(all_vertices), np.vstack(all_faces)
 
 
-def _render_at_size(poly3d, size: int, Poly3DCollection) -> bytes:
+# Lowest relative luminance a model colour is drawn with. Black or near-black
+# filament on the dark background would leave an empty square, so such colours
+# are lifted towards grey; the hue stays.
+_MIN_MODEL_LUMINANCE = 0.15
+
+
+def _visible_colour(colour: str) -> str:
+    """``colour`` lightened just enough to stand out from the dark background."""
+    hex_value = colour.lstrip("#")
+    if len(hex_value) != 6:
+        return colour
+    try:
+        rgb = [int(hex_value[i : i + 2], 16) / 255 for i in (0, 2, 4)]
+    except ValueError:
+        return colour
+
+    def luminance(channels: list[float]) -> float:
+        linear = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
+        return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+    if luminance(rgb) >= _MIN_MODEL_LUMINANCE:
+        return colour
+    low, high = 0.0, 1.0
+    for _ in range(20):
+        mid = (low + high) / 2
+        if luminance([c + (1 - c) * mid for c in rgb]) < _MIN_MODEL_LUMINANCE:
+            low = mid
+        else:
+            high = mid
+    lifted = [round((c + (1 - c) * high) * 255) for c in rgb]
+    return "#" + "".join(f"{c:02X}" for c in lifted)
+
+
+def _render_at_size(poly3d, size: int, Poly3DCollection, colour: str = _BAMBU_GREEN) -> bytes:
     """Render the prepared poly3d collection to an in-memory PNG."""
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.figure import Figure
@@ -449,11 +614,12 @@ def _render_at_size(poly3d, size: int, Poly3DCollection) -> bytes:
     fig.patch.set_facecolor(_BACKGROUND_COLOR)
     ax = fig.add_subplot(111, projection="3d")
     ax.set_facecolor(_BACKGROUND_COLOR)
+    colour = _visible_colour(colour)
     ax.add_collection3d(
         Poly3DCollection(
             poly3d,
-            facecolors=_BAMBU_GREEN,
-            edgecolors=_BAMBU_GREEN,
+            facecolors=colour,
+            edgecolors=colour,
             linewidths=0.1,
             alpha=0.9,
             **thumbnail_shading(poly3d),
@@ -507,10 +673,21 @@ def _inject_pngs(
     plate_ids: list[int],
     large_png: bytes,
     small_png: bytes,
+    *,
+    stale_plate_ids: set[int] | None = None,
 ) -> bytes:
     """Copy every entry from the input zip to a new one, then append the
     plate PNGs. Re-pack rather than mutate-in-place because zipfile doesn't
-    support adding entries to an existing archive read from bytes."""
+    support adding entries to an existing archive read from bytes.
+
+    A plate's existing ``plate_N.png`` is dropped from the copy, so a
+    redrawn preview replaces it instead of being appended as a duplicate
+    member. Existing small previews are kept unless the plate is being
+    redrawn (``stale_plate_ids``), where they are just as out of date.
+    """
+    replace_small = stale_plate_ids or set()
+    replaced = {f"Metadata/plate_{n}.png" for n in plate_ids}
+    replaced |= {f"Metadata/plate_{n}_small.png" for n in replace_small}
     out_buf = io.BytesIO()
     with (
         zipfile.ZipFile(io.BytesIO(threemf_bytes), "r") as src,
@@ -518,11 +695,13 @@ def _inject_pngs(
     ):
         validate_zip_archive(src)
         for item in src.infolist():
+            if item.filename in replaced:
+                continue
             dst.writestr(item, read_zip_member(src, item))
         names = set(src.namelist())
         for n in plate_ids:
             dst.writestr(f"Metadata/plate_{n}.png", large_png)
-            if f"Metadata/plate_{n}_small.png" not in names:
+            if n in replace_small or f"Metadata/plate_{n}_small.png" not in names:
                 dst.writestr(f"Metadata/plate_{n}_small.png", small_png)
     result = out_buf.getvalue()
     if len(result) > MAX_UPLOAD_BYTES:

@@ -23,6 +23,7 @@ can call ``trackJob`` directly.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from datetime import datetime, timezone
@@ -81,6 +82,11 @@ from backend.app.services.queue_announcements import announce_queue_jobs_added
 from backend.app.services.slice_formats import (
     is_unsliceable_cad_filename,
     unsliceable_detail,
+)
+from backend.app.utils.threemf_tools import (
+    PRINTED_3MF_WITHOUT_MODEL_DETAIL,
+    PRINTED_ARCHIVE_WITHOUT_MODEL_DETAIL,
+    printed_3mf_without_model,
 )
 
 logger = logging.getLogger(__name__)
@@ -613,6 +619,20 @@ def _make_orchestration_callable(
                     folder_id = lib.folder_id
 
             try:
+                # A print file from Studio or the printer keeps only the
+                # G-code, so there is no model left to slice (#725). An
+                # archive without a source project falls back to exactly
+                # such a file, so this is the guard that matters here.
+                src_bytes = await asyncio.to_thread(src_path.read_bytes)
+                if await asyncio.to_thread(printed_3mf_without_model, src_bytes):
+                    raise HTTPException(
+                        status_code=400,
+                        detail=(
+                            PRINTED_ARCHIVE_WITHOUT_MODEL_DETAIL
+                            if src_kind == "archive"
+                            else PRINTED_3MF_WITHOUT_MODEL_DETAIL
+                        ),
+                    )
                 slice_request = _slice_request_from_pipeline(pipeline)
                 printer_ref = slice_request.printer_preset
                 process_ref = slice_request.process_preset
@@ -631,7 +651,7 @@ def _make_orchestration_callable(
                     ]
                 slice_response = await slice_and_persist(
                     session,
-                    model_bytes=src_path.read_bytes(),
+                    model_bytes=src_bytes,
                     model_filename=src_filename,
                     folder_id=folder_id,
                     extra_metadata={

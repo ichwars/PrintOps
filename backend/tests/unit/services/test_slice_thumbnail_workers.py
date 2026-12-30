@@ -19,7 +19,9 @@ async def test_thumbnail_renderer_runs_in_worker_thread(sink, monkeypatch, tmp_p
     class RenderProbe(Exception):
         pass
 
-    def render(_payload):
+    # The real renderer also takes the project the slice came from (#725), so
+    # the stub accepts it; naming it keeps a changed call from slipping past.
+    def render(_payload, *, source_bytes=None):
         nonlocal render_thread
         render_thread = threading.get_ident()
         raise RenderProbe
