@@ -239,6 +239,10 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
   // just the slots the currently-visible plate happens to use — see
   // ``allProjectFilamentSlots`` below.
   const [sliceAllPlates, setSliceAllPlates] = useState(false);
+  // "One file per plate" (#3542) sits under the all-plates slice: instead of
+  // one multi-plate 3MF the backend saves each plate as its own file, so it
+  // resets when ``sliceAllPlates`` goes off.
+  const [oneFilePerPlate, setOneFilePerPlate] = useState(false);
   // Build-plate override (#1337). null = inherit from the process preset
   // (the default). Set to a canonical slicer enum value to patch
   // curr_bed_type into the resolved process JSON before slicing — needed
@@ -618,6 +622,7 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
         use_embedded_settings: true,
         mixed_recipe_edits: recipeEdits,
         ...(plate != null ? { plate } : {}),
+        ...(sliceAllPlates && oneFilePerPlate ? { one_file_per_plate: true } : {}),
       };
     }
     if (
@@ -654,6 +659,8 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
       ...(autoArrange ? { auto_arrange: true } : {}),
       // Only when there is something to repeat: the backend defaults to one.
       ...(copiesActive ? { copies } : {}),
+      // Slice-all only: one file per plate instead of one multi-plate 3MF.
+      ...(sliceAllPlates && oneFilePerPlate ? { one_file_per_plate: true } : {}),
     };
   }
 
@@ -1138,17 +1145,35 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
             {t('common.cancel')}
           </button>
           {canSliceAll && (
-            <label
-              className="flex items-center gap-2 mr-auto text-sm text-bambu-gray cursor-pointer select-none"
-              title={t('slice.actionAllTitle', { count: totalPlateCount })}
-            >
-              <Checkbox
-                checked={sliceAllPlates}
-                onChange={(e) => setSliceAllPlates(e.target.checked)}
-                disabled={isEnqueuing}
-              />
-              {t('slice.allPlatesToggle', { count: totalPlateCount })}
-            </label>
+            <div className="flex items-center gap-4 mr-auto">
+              <label
+                className="flex items-center gap-2 text-sm text-bambu-gray cursor-pointer select-none"
+                title={t('slice.actionAllTitle', { count: totalPlateCount })}
+              >
+                <Checkbox
+                  checked={sliceAllPlates}
+                  onChange={(e) => {
+                    setSliceAllPlates(e.target.checked);
+                    if (!e.target.checked) setOneFilePerPlate(false);
+                  }}
+                  disabled={isEnqueuing}
+                />
+                {t('slice.allPlatesToggle', { count: totalPlateCount })}
+              </label>
+              {sliceAllPlates && (
+                <label
+                  className="flex items-center gap-2 text-sm text-bambu-gray cursor-pointer select-none"
+                  title={t('slice.oneFilePerPlateHint')}
+                >
+                  <Checkbox
+                    checked={oneFilePerPlate}
+                    onChange={(e) => setOneFilePerPlate(e.target.checked)}
+                    disabled={isEnqueuing}
+                  />
+                  {t('slice.oneFilePerPlate')}
+                </label>
+              )}
+            </div>
           )}
           <button
             type="button"

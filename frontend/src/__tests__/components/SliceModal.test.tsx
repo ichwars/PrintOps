@@ -827,6 +827,72 @@ describe('SliceModal', () => {
     expect((body as { plate?: number }).plate).toBe(0);
   });
 
+  it('"One file per plate" sits under the all-plates slice and sends the flag (#3542)', async () => {
+    mockApi.getLibraryFilePlates.mockResolvedValue(makeMultiPlateLibraryResponse());
+    mockApi.sliceLibraryFile.mockResolvedValue({
+      job_id: 42,
+      status: 'pending',
+      status_url: '/api/v1/slice-jobs/42',
+    });
+
+    renderWithTracker({
+      source: { kind: 'libraryFile', id: 100, filename: 'Multi.3mf' },
+      onClose: vi.fn(),
+    });
+
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: /Plate 1.*Cube/ }));
+    await waitForPrinterSelection('Imported X1C 0.4');
+
+    // Not offered until the whole project is being sliced.
+    expect(screen.queryByRole('checkbox', { name: /One file per plate/i })).toBeNull();
+
+    await user.click(await screen.findByRole('checkbox', { name: /Slice all 2 plates/i }));
+    await user.click(await screen.findByRole('checkbox', { name: /One file per plate/i }));
+    await user.click(screen.getByRole('button', { name: /Slice all 2 plates/i }));
+
+    await waitFor(() => {
+      expect(mockApi.sliceLibraryFile).toHaveBeenCalledTimes(1);
+    });
+    const [, body] = mockApi.sliceLibraryFile.mock.calls[0];
+    expect(body).toMatchObject({ plate: 0, one_file_per_plate: true });
+  });
+
+  it('drops "One file per plate" when the all-plates slice is switched off (#3542)', async () => {
+    mockApi.getLibraryFilePlates.mockResolvedValue(makeMultiPlateLibraryResponse());
+    mockApi.sliceLibraryFile.mockResolvedValue({
+      job_id: 42,
+      status: 'pending',
+      status_url: '/api/v1/slice-jobs/42',
+    });
+
+    renderWithTracker({
+      source: { kind: 'libraryFile', id: 100, filename: 'Multi.3mf' },
+      onClose: vi.fn(),
+    });
+
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: /Plate 1.*Cube/ }));
+    await waitForPrinterSelection('Imported X1C 0.4');
+
+    const sliceAll = await screen.findByRole('checkbox', { name: /Slice all 2 plates/i });
+    await user.click(sliceAll);
+    await user.click(await screen.findByRole('checkbox', { name: /One file per plate/i }));
+    await user.click(sliceAll);
+
+    // Off means off: the option is gone and a single plate's slice carries
+    // neither the sentinel nor the per-plate flag.
+    expect(screen.queryByRole('checkbox', { name: /One file per plate/i })).toBeNull();
+    await user.click(screen.getByRole('button', { name: /^Slice$/ }));
+
+    await waitFor(() => {
+      expect(mockApi.sliceLibraryFile).toHaveBeenCalledTimes(1);
+    });
+    const [, body] = mockApi.sliceLibraryFile.mock.calls[0];
+    expect((body as { plate?: number }).plate).toBe(1);
+    expect((body as { one_file_per_plate?: boolean }).one_file_per_plate).toBeUndefined();
+  });
+
   it('"Slice all plates" toggle is hidden for single-plate sources', async () => {
     mockApi.getLibraryFilePlates.mockResolvedValue({
       file_id: 100,

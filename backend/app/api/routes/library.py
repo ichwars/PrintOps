@@ -11,10 +11,12 @@ import re
 import shutil
 import uuid
 import zipfile
+from collections.abc import Awaitable, Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import Path
+from typing import TypeVar
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
 from fastapi.responses import FileResponse as FastAPIFileResponse
@@ -151,6 +153,11 @@ from backend.app.utils.threemf_tools import (
 )
 
 logger = logging.getLogger(__name__)
+
+# The per-plate slice loop (#3542) is generic over the response type of the
+# sink it drives: a library slice returns SliceResponse, an archive re-slice
+# returns SliceArchiveResponse.
+ResponsT = TypeVar("ResponsT")
 
 router = APIRouter(prefix="/library", tags=["library"])
 
@@ -3104,6 +3111,7 @@ async def _run_slicer_with_fallback(
     job_id: int | None = None,
     printer_scope: set[int] | frozenset[int] | None = frozenset(),
     target_printer_id: int | None = None,
+    plate_of: tuple[int, int] | None = None,
 ):
     """Validate presets, dispatch to the right sidecar, run the slicer with
     the auto-fallback for 3MF inputs whose `--load-settings` path crashes the
@@ -3126,6 +3134,10 @@ async def _run_slicer_with_fallback(
     every printer, the empty default means none, so a caller that never had
     ``printers:read`` reads nothing. `target_printer_id` narrows it further
     to the one printer the slice is for, when the caller names one.
+
+    `plate_of`: ``(plate, total)`` when this call is one plate of a
+    ``one_file_per_plate`` slice-all (#3542), so the tracked job's progress
+    names the plate it is on instead of leaving the toast on the project.
     """
     from backend.app.api.routes.settings import get_setting
     from backend.app.api.routes.slicer_presets import require_slicer_api_url, stock_process_changes
@@ -3262,6 +3274,8 @@ async def _run_slicer_with_fallback(
     arrange_flag = cross_class_arrange or request.auto_arrange or request.copies > 1
     orient_flag = request.auto_orient
     progress_request_id, progress_callback = slicer_job_progress(job_id)
+    if plate_of is not None:
+        progress_callback = progress_for_slice_plate(progress_callback, plate_of[0], plate_of[1])
     # SliceModal lets the user pick a filament profile per slot, but each
     # plate uses only a subset of the slots. The unused-slot dropdowns get
     # whatever default the modal serves up — and a heterogeneous default
@@ -3652,6 +3666,7 @@ async def slice_and_persist(
     job_id: int | None = None,
     printer_scope: set[int] | frozenset[int] | None = frozenset(),
     target_printer_id: int | None = None,
+    plate_of: tuple[int, int] | None = None,
 ) -> SliceResponse:
     """Slice a model and save the result as a new ``LibraryFile`` in
     ``folder_id`` (same folder as the source by convention).
@@ -3676,6 +3691,7 @@ async def slice_and_persist(
         job_id=job_id,
         printer_scope=printer_scope,
         target_printer_id=target_printer_id,
+        plate_of=plate_of,
     )
 
     base_name = model_filename.rsplit(".", 1)[0]
@@ -3778,6 +3794,7 @@ async def slice_and_persist_as_archive(
     job_id: int | None = None,
     printer_scope: set[int] | frozenset[int] | None = frozenset(),
     target_printer_id: int | None = None,
+    plate_of: tuple[int, int] | None = None,
 ):
     """Slice a model and save the result as a new ``PrintArchive`` row,
     inheriting printer / project / makerworld metadata from the source
@@ -3805,6 +3822,7 @@ async def slice_and_persist_as_archive(
         current_user_id=current_user_id,
         printer_scope=printer_scope,
         target_printer_id=target_printer_id,
+        plate_of=plate_of,
     )
 
     base_name = model_filename.rsplit(".", 1)[0]
@@ -3926,8 +3944,12 @@ async def slice_and_persist_as_archive(
         content_hash=hashlib.sha256(result.content).hexdigest(),
         thumbnail_path=thumbnail_path,
         # Inherit identity from the source archive so the new entry shows
-        # up alongside its sibling in the archives list.
-        print_name=(source_archive.print_name or base_name) + " (re-sliced)",
+        # up alongside its sibling in the archives list. A per-plate save
+        # (#3542) carries its plate in the name, the source's own display
+        # name alone would make the plates indistinguishable.
+        print_name=(source_archive.print_name or base_name)
+        + (f" - plate {plate_of[0]}" if plate_of and source_archive.print_name else "")
+        + " (re-sliced)",
         print_time_seconds=result.print_time_seconds,
         filament_used_grams=filament_g or None,
         filament_type=new_filament_type,
@@ -3972,6 +3994,57 @@ async def slice_and_persist_as_archive(
         filament_used_mm=filament_mm,
         used_embedded_settings=used_embedded_settings,
     )
+
+
+def plate_filename(model_filename: str, plate: int) -> str:
+    """Name one plate's file after the source and the plate (#3542)."""
+    stem, dot, suffix = model_filename.rpartition(".")
+    if not dot or not stem:
+        return f"{model_filename} - plate {plate}"
+    return f"{stem} - plate {plate}.{suffix}"
+
+
+async def slice_each_plate(
+    persist: Callable[[str, SliceRequest, tuple[int, int]], Awaitable[ResponsT]],
+    model_bytes: bytes,
+    model_filename: str,
+    request: SliceRequest,
+) -> list[tuple[int, ResponsT]]:
+    """Slice every plate of a multi-plate project as its own file (#3542).
+
+    ``persist`` is the calling route's own save helper, called once per plate
+    with that plate's filename, the request narrowed to the plate, and
+    ``(plate, total)`` for the progress label. Returns ``(plate, response)``
+    in plate order.
+
+    Empty plates are skipped — a plate with no object would only save an
+    empty file. A plate that fails raises, naming it: the slicer's reason is
+    what the user needs, and the plates already saved stay saved.
+    """
+    from backend.app.services.slicer_3mf_convert import count_plates_in_3mf, plates_with_objects
+
+    total = count_plates_in_3mf(model_bytes)
+    if total == 0:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "Couldn't read the plate count from the source 3MF, so it can't be saved "
+                "as one file per plate. The source may be malformed or missing "
+                "Metadata/model_settings.config."
+            ),
+        )
+    plates = plates_with_objects(model_bytes) or list(range(1, total + 1))
+    saved: list[tuple[int, ResponsT]] = []
+    for plate in plates:
+        part = request.model_copy(update={"plate": plate, "one_file_per_plate": False})
+        try:
+            saved.append((plate, await persist(plate_filename(model_filename, plate), part, (plate, total))))
+        except HTTPException as exc:
+            raise HTTPException(
+                status_code=exc.status_code,
+                detail=f"Plate {plate} of {total} failed: {exc.detail}",
+            ) from exc
+    return saved
 
 
 @router.post("/files/{file_id}/slice", status_code=202)
@@ -4049,20 +4122,50 @@ async def slice_library_file(
     async def _run(job_id: int):
         async with async_session() as task_db:
             try:
-                response = await slice_and_persist(
-                    task_db,
-                    model_bytes=model_bytes,
-                    model_filename=model_filename,
-                    folder_id=folder_id,
-                    extra_metadata={"sliced_from_library_file_id": source_lib_file_id},
-                    request=request,
-                    current_user_id=user_id,
-                    job_id=job_id,
-                    printer_scope=telemetry_scope,
-                )
+                if request.one_file_per_plate:
+                    saved = await slice_each_plate(
+                        lambda name, part, plate_of: slice_and_persist(
+                            task_db,
+                            model_bytes=model_bytes,
+                            model_filename=name,
+                            folder_id=folder_id,
+                            extra_metadata={"sliced_from_library_file_id": source_lib_file_id},
+                            request=part,
+                            current_user_id=user_id,
+                            job_id=job_id,
+                            printer_scope=telemetry_scope,
+                            plate_of=plate_of,
+                        ),
+                        model_bytes,
+                        model_filename,
+                        request,
+                    )
+                else:
+                    saved = [
+                        (
+                            request.plate or 1,
+                            await slice_and_persist(
+                                task_db,
+                                model_bytes=model_bytes,
+                                model_filename=model_filename,
+                                folder_id=folder_id,
+                                extra_metadata={"sliced_from_library_file_id": source_lib_file_id},
+                                request=request,
+                                current_user_id=user_id,
+                                job_id=job_id,
+                                printer_scope=telemetry_scope,
+                            ),
+                        )
+                    ]
             except HTTPException as exc:
                 raise http_exception_to_job_error(exc) from exc
-        return response.model_dump()
+        payload = saved[0][1].model_dump()
+        if len(saved) > 1:
+            payload["plate_files"] = [
+                {"plate": plate, "name": response.name, "library_file_id": response.library_file_id}
+                for plate, response in saved
+            ]
+        return payload
 
     job = await slice_dispatch.enqueue(
         kind="library_file",

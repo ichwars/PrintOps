@@ -130,6 +130,39 @@ def count_plates_in_3mf(zip_bytes: bytes) -> int:
     return min(len(re.findall(r'<metadata key="plater_id" value="(\d+)"', xml)), MAX_3MF_PLATES)
 
 
+def plates_with_objects(zip_bytes: bytes) -> list[int]:
+    """Return the plate numbers that carry at least one object.
+
+    A ``one_file_per_plate`` slice-all (#3542) saves one file per plate, which
+    is only worth a file where something sits on the bed: a project can define
+    an empty plate, and slicing it would leave an empty file in the library.
+    Answers in ascending order, and an empty list when the file can't be read,
+    so the caller falls back to every plate it counted instead of guessing.
+    """
+    try:
+        with zipfile.ZipFile(BytesIO(zip_bytes), "r") as zf:
+            validate_zip_archive(zf)
+            if _MODEL_SETTINGS_PATH not in zf.namelist():
+                return []
+            root = read_xml_member(zf, _MODEL_SETTINGS_PATH)
+    except (zipfile.BadZipFile, ArchiveBudgetError, OSError, ET.ParseError):
+        return []
+    plates: list[int] = []
+    for plate in root.findall(".//plate"):
+        marker = plate.find("metadata[@key='plater_id']")
+        try:
+            plater_id = int(marker.get("value", "")) if marker is not None else 0
+        except ValueError:
+            continue
+        if not 0 < plater_id <= MAX_3MF_PLATES:
+            continue
+        # A plate with no <model_instance> is empty: nothing to slice there.
+        if not plate.findall("model_instance") or plater_id in plates:
+            continue
+        plates.append(plater_id)
+    return sorted(plates)
+
+
 def extract_source_printer_model(zip_bytes: bytes) -> str | None:
     """Return the canonical short model code (e.g. ``"X1C"``, ``"H2D"``) for
     the 3MF's embedded ``printer_model`` field, or ``None`` if the input

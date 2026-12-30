@@ -3921,7 +3921,11 @@ async def slice_archive(
     user originally sent to slice) → ``file_path`` (the sliced 3MF/gcode that
     actually printed).
     """
-    from backend.app.api.routes.library import guard_nozzle_class_reslice, slice_and_persist_as_archive
+    from backend.app.api.routes.library import (
+        guard_nozzle_class_reslice,
+        slice_and_persist_as_archive,
+        slice_each_plate,
+    )
     from backend.app.core.database import async_session
     from backend.app.services.slice_dispatch import (
         http_exception_to_job_error,
@@ -3989,20 +3993,49 @@ async def slice_archive(
                     HTTPException(status_code=404, detail="Archive disappeared during slice")
                 )
             try:
-                response = await slice_and_persist_as_archive(
-                    task_db,
-                    model_bytes=model_bytes,
-                    model_filename=src_filename,
-                    request=request,
-                    source_archive=src_archive,
-                    current_user_id=user_id,
-                    job_id=job_id,
-                    printer_scope=telemetry_scope,
-                    target_printer_id=target_printer_id,
-                )
+                if request.one_file_per_plate:
+                    saved = await slice_each_plate(
+                        lambda name, part, plate_of: slice_and_persist_as_archive(
+                            task_db,
+                            model_bytes=model_bytes,
+                            model_filename=name,
+                            request=part,
+                            source_archive=src_archive,
+                            current_user_id=user_id,
+                            job_id=job_id,
+                            printer_scope=telemetry_scope,
+                            target_printer_id=target_printer_id,
+                            plate_of=plate_of,
+                        ),
+                        model_bytes,
+                        src_filename,
+                        request,
+                    )
+                else:
+                    saved = [
+                        (
+                            request.plate or 1,
+                            await slice_and_persist_as_archive(
+                                task_db,
+                                model_bytes=model_bytes,
+                                model_filename=src_filename,
+                                request=request,
+                                source_archive=src_archive,
+                                current_user_id=user_id,
+                                job_id=job_id,
+                                printer_scope=telemetry_scope,
+                                target_printer_id=target_printer_id,
+                            ),
+                        )
+                    ]
             except HTTPException as exc:
                 raise http_exception_to_job_error(exc) from exc
-        return response.model_dump()
+        payload = saved[0][1].model_dump()
+        if len(saved) > 1:
+            payload["plate_files"] = [
+                {"plate": plate, "name": response.name, "archive_id": response.archive_id} for plate, response in saved
+            ]
+        return payload
 
     job = await slice_dispatch.enqueue(
         kind="archive",
