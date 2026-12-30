@@ -1,11 +1,12 @@
 import i18n from 'i18next';
-import type { BackendModule, ResourceKey } from 'i18next';
+import type { BackendModule, ResourceKey, ResourceLanguage } from 'i18next';
 import { initReactI18next } from 'react-i18next';
 import LanguageDetector from 'i18next-browser-languagedetector';
 import en from './locales/en';
 
 const localeLoaders = {
   en: () => Promise.resolve({ default: en }),
+  cs: () => import('./locales/cs'),
   de: () => import('./locales/de'),
   es: () => import('./locales/es'),
   fr: () => import('./locales/fr'),
@@ -32,7 +33,38 @@ export function resolveSupportedLanguage(locale: string): SupportedLanguage {
     ?? 'en';
 }
 
-const localeBackend: BackendModule = {
+/** Fills the plural forms a language file does not carry from its `_other`
+ *  value. The catalogs hold English's two forms, `_one` and `_other`, and the
+ *  values are phrased to read right for any count. Czech, Polish, Russian and
+ *  Ukrainian also have `few` (2-4) and `many`, and i18next asks for those: a
+ *  missing form fell back to English, so "3 tisky" showed as "3 reprints". */
+export function withPluralForms(resources: ResourceLanguage, language: string): ResourceLanguage {
+  let categories: string[];
+  try {
+    categories = new Intl.PluralRules(language).resolvedOptions().pluralCategories;
+  } catch {
+    return resources;
+  }
+  const missing = categories.filter((category) => category !== 'one' && category !== 'other');
+  if (missing.length === 0) return resources;
+  const fill = (node: Record<string, unknown>): Record<string, unknown> => {
+    const out: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(node)) {
+      out[key] = value && typeof value === 'object' ? fill(value as Record<string, unknown>) : value;
+    }
+    for (const [key, value] of Object.entries(node)) {
+      if (typeof value !== 'string' || !key.endsWith('_other')) continue;
+      const base = key.slice(0, -'_other'.length);
+      for (const category of missing) {
+        if (!(`${base}_${category}` in out)) out[`${base}_${category}`] = value;
+      }
+    }
+    return out;
+  };
+  return fill(resources as Record<string, unknown>) as ResourceLanguage;
+}
+
+export const localeBackend: BackendModule = {
   type: 'backend',
   init() {},
   read(language, _namespace, callback) {
@@ -43,12 +75,15 @@ const localeBackend: BackendModule = {
     }
 
     loader()
-      .then(({ default: translations }) => callback(null, translations as ResourceKey))
+      .then(({ default: translations }) => callback(
+        null,
+        withPluralForms(translations as ResourceLanguage, language) as ResourceKey,
+      ))
       .catch((error: unknown) => callback(error instanceof Error ? error : String(error), false));
   },
 };
 
-const SUPPORTED_LNGS = ['en', 'de', 'es', 'fr', 'ja', 'it', 'ko', 'nl', 'pt-BR', 'tr', 'zh-CN', 'zh-TW'];
+const SUPPORTED_LNGS = ['en', 'cs', 'de', 'es', 'fr', 'ja', 'it', 'ko', 'nl', 'pt-BR', 'tr', 'zh-CN', 'zh-TW'];
 const APPLIANCE_CONSUMED_KEY = 'printops_appliance_locale_consumed';
 
 i18n.on('languageChanged', (language) => {
@@ -133,6 +168,7 @@ export default i18n;
 // Helper to get available languages
 export const availableLanguages = [
   { code: 'en', name: 'English', nativeName: 'English' },
+  { code: 'cs', name: 'Czech', nativeName: 'Čeština' },
   { code: 'de', name: 'German', nativeName: 'Deutsch' },
   { code: 'es', name: 'Spanish', nativeName: 'Español' },
   { code: 'fr', name: 'French', nativeName: 'Français' },
