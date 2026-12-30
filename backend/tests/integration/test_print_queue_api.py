@@ -721,7 +721,7 @@ class TestQueueStartEndpoint:
 
         item = await queue_item_factory(manual_start=True)
 
-        async def _fake_deficit(_db, _item):
+        async def _fake_deficit(_db, _item, **_kwargs):
             return [
                 fd_module.FilamentDeficit(
                     slot_id=1,
@@ -734,7 +734,7 @@ class TestQueueStartEndpoint:
             ]
 
         monkeypatch.setattr(
-            "backend.app.api.routes.print_queue.compute_deficit_for_queue_item",
+            "backend.app.api.queue_validation.compute_deficit_for_queue_item",
             _fake_deficit,
         )
 
@@ -767,7 +767,7 @@ class TestQueueStartEndpoint:
         item = await queue_item_factory(manual_start=True, filament_short=True)
         called_with = {}
 
-        async def _fake_deficit(_db, _item):
+        async def _fake_deficit(_db, _item, **_kwargs):
             called_with["called"] = True
             return [
                 fd_module.FilamentDeficit(
@@ -781,7 +781,7 @@ class TestQueueStartEndpoint:
             ]
 
         monkeypatch.setattr(
-            "backend.app.api.routes.print_queue.compute_deficit_for_queue_item",
+            "backend.app.api.queue_validation.compute_deficit_for_queue_item",
             _fake_deficit,
         )
 

@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from backend.app.api.queue_validation import (
-    check_missing_start_filament,
+    prepare_start_filament,
     require_active_model,
     require_clear_plate_permission,
     require_model_target_scope,
@@ -66,7 +66,6 @@ from backend.app.schemas.print_queue import (
 )
 from backend.app.services.archive_plate_estimates import queue_source_estimate
 from backend.app.services.batch_sequence import WAITING_PREFIX, next_batch_position
-from backend.app.services.filament_deficit import compute_deficit_for_queue_item
 from backend.app.services.filament_requirements import overrides_for_plate
 from backend.app.services.library_queue_references import trashed_library_file_name
 from backend.app.services.preheat_display import preheat_for_queue_item
@@ -1530,10 +1529,12 @@ async def start_queue_item(
     payload so the caller can show a confirm dialog and retry with
     ``skip_filament_check=true``. The same goes for a filament the printer has
     no tray for at all (#2799): ``409`` with ``code=unmatched_filament`` and
-    the missing filaments. A printer that reports no trays — switched off, or
-    not heard from since a restart — is not asked: the job is released as it
-    is and its mapping is checked at dispatch, once the trays are known
-    (#4022).
+    the missing filaments, which carries the short spools of the same Start as
+    well: "Print Anyway" skips both checks (#3966). Both questions are about
+    the mapping dispatch would print with, and that mapping is stored when the
+    job is released. A printer that reports no trays — switched off, or not
+    heard from since a restart — is not asked: the job is released as it is and
+    its mapping is checked at dispatch, once the trays are known (#4022).
     """
     user, can_modify_all = auth_result
 
@@ -1575,20 +1576,10 @@ async def start_queue_item(
     from backend.app.services.print_scheduler import scheduler as _scheduler
 
     unjudged = _scheduler.start_mapping_unjudged(item)
-
     await require_manual_start_materials(db, item, user.id if user else None, _queue_json_list(item.filament_overrides))
-    if not skip_filament_check and not unjudged:
-        deficit = await compute_deficit_for_queue_item(db, item)
-        if deficit:
-            raise HTTPException(
-                status_code=409,
-                detail={
-                    "code": "insufficient_filament",
-                    "deficit": [d.to_dict() for d in deficit],
-                },
-            )
-
-        await check_missing_start_filament(db, item)
+    # One question names the missing filament and the short spools, about the
+    # mapping dispatch would print with, and that mapping is stored (#3966).
+    await prepare_start_filament(db, item, skip_filament_check=skip_filament_check, unjudged=unjudged)
 
     item.manual_start_approved = True
     item.manual_start = False
