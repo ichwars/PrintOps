@@ -52,12 +52,17 @@ Enable these rules:
   - `Analyze (javascript-typescript)`
   - `Analyze (python)`
 
-Two pairs overlap, and a repository admin could drop one of each from the
-ruleset later: `Backend Security` and `Backend Security Audit` both run
-pip-audit; `Frontend Security` and `Frontend Security Audit` both run npm audit.
-Before removing a job itself, note that `Backend Security` audits with the
-patched pip, and that the `Audit` jobs also upload reports and maintain the
-automated security issues. Both stay for now.
+On pull requests and pushes `ci.yml` owns the audits and the image scan:
+`Backend Security` (pip-audit), `Frontend Security` (npm audit) and
+`Docker Build` (Trivy). `Backend Security Audit`, `Frontend Security Audit` and
+`Container Security Scan (Trivy)` in `security.yml` run weekly and by hand, where
+the audits also maintain the automated security issues. Elsewhere they report as
+skipped, which satisfies a required check, so a repository admin can drop these
+three from the ruleset. Ignored Python advisories are listed once, with their
+reasons, in `tools/audit_python_dependencies.py`.
+
+Actions are pinned to a commit SHA with the major version as a comment;
+Dependabot updates both.
 
 Do not require sharded jobs by name; their names change with the shard count.
 `PrintOps PR Validation` covers them.
@@ -135,9 +140,10 @@ The CI workflow (`.github/workflows/ci.yml`) runs on:
 | `backend-lint` | Ruff, BasedPyright, tool tests, repository checks | Required |
 | `backend-security` | pip-audit | Required |
 | `frontend-security` | npm audit from the lock file | Required |
-| `docker-test` (`Docker Build`) | Production image and runtime checks | Required |
+| `docker-test` (`Docker Build`) | Production image, runtime checks, Trivy scan | Required |
+| `actionlint` (`Workflow Lint`) | Workflow syntax and expressions | Gate |
 | `docker-backend-tests` | Backend suite in the Docker image (Python 3.13) | Gate |
-| `backend-tests` | Backend suite on Python 3.11; not on pull requests | Gate on `main` |
+| `backend-tests` | Backend suite on Python 3.11; not on pull requests or after docs-only and frontend-only pushes | Gate on `main` |
 | `postgres-migrations` | PostgreSQL migration compatibility | Gate |
 | `windows-pdf-security` | Windows PDF runtime | Gate |
 | `frontend-lint` | ESLint and TypeScript | Gate |

@@ -11,7 +11,8 @@ permissions:
 jobs:
   repo-stats:
     name: repo-stats
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
     steps:
       - name: run-ghrs
         # jgehrcke/github-repo-stats v1.4.2
@@ -26,7 +27,7 @@ jobs:
       # the 30-day window GHCR exposes). Runs after jgehrcke regenerates
       # report.html on gh-pages.
       - name: checkout-source
-        uses: actions/checkout@v4
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           path: source
           persist-credentials: false

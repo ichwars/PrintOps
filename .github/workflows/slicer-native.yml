@@ -42,7 +42,9 @@ jobs:
             arch: amd64
             machine: x86_64
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
       - name: Verify native runner and integrity tests
         run: |
           mkdir -p evidence
@@ -50,9 +52,9 @@ jobs:
           uname -a | tee evidence/host.txt
           docker version | tee evidence/docker-version.txt
           python3 -m unittest discover -s slicer-api/tests -v 2>&1 | tee evidence/unit.log
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
       - name: Build pinned engine and wrapper on native host
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: slicer-api
           platforms: linux/${{ matrix.arch }}
@@ -76,7 +78,7 @@ jobs:
       - name: Clean engine check container
         if: always()
         run: docker rm -f orca-engine-check || true
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: always()
         with:
           name: native-orca-${{ matrix.arch }}-${{ github.sha }}

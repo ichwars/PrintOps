@@ -1,0 +1,9 @@
+self-hosted-runner:
+  # Hosted labels actionlint 1.7.12 does not know yet.
+  labels:
+    - ubuntu-26.04
+paths:
+  .github/workflows/{cleanup-ghcr,release-container}.yml:
+    ignore:
+      # Valid on GitHub, not in actionlint's schema yet.
+      - 'unexpected key "queue" for "concurrency" section'

@@ -1,3 +1,4 @@
+import importlib.util
 import subprocess
 import sys
 import unittest
@@ -95,8 +96,6 @@ class PRScopeTests(unittest.TestCase):
     def test_doc_combined_with_code_or_infrastructure_needs_full_checks(self):
         self.write("README.md", "# Edited\n")
         for path in (
-            "backend/route.py",
-            "backend/migrations/new.py",
             "requirements.lock.txt",
             "Dockerfile",
             ".github/workflows/ci.yml",
@@ -109,12 +108,63 @@ class PRScopeTests(unittest.TestCase):
                 self.git("reset", "--hard", self.base)
                 self.write("README.md", "# Edited\n")
 
-    def test_moving_app_content_to_docs_requires_full_checks(self):
+    def test_moving_backend_content_to_docs_still_runs_backend_checks(self):
         self.git("mv", "backend/route.py", "docs/moved.md")
+        self.assertEqual(self.evaluate("profile").stdout.strip(), "backend")
+
+    def test_backend_change_runs_backend_checks(self):
+        for path in ("backend/route.py", "backend/migrations/new.py"):
+            with self.subTest(path=path):
+                self.write(path, "changed\n")
+                self.assertEqual(self.evaluate("profile").stdout.strip(), "backend")
+                self.git("reset", "--hard", self.base)
+
+    def test_editorial_change_rides_along_with_a_backend_change(self):
+        self.write("CHANGELOG.md", "# Changelog\n\n" + RELEASE + "\n- Backend change.\n")
+        self.write("backend/migrations/new.py", "changed\n")
+        self.assertEqual(self.evaluate("profile").stdout.strip(), "backend")
+
+    def test_frontend_change_runs_frontend_checks(self):
+        self.write("frontend/src/App.tsx", "changed\n")
+        self.assertEqual(self.evaluate("profile").stdout.strip(), "frontend")
+
+    def test_the_committed_frontend_build_counts_as_frontend(self):
+        self.write("frontend/src/App.tsx", "changed\n")
+        self.write("static/assets/app.js", "changed\n")
+        self.assertEqual(self.evaluate("profile").stdout.strip(), "frontend")
+
+    def test_backend_and_frontend_together_need_every_suite(self):
+        self.write("backend/route.py", "changed\n")
+        self.write("frontend/src/App.tsx", "changed\n")
         self.assertEqual(self.evaluate("profile").stdout.strip(), "full")
+
+    def test_a_backend_file_read_by_the_frontend_needs_every_suite(self):
+        self.write("backend/app/services/stock_availability.py", "changed\n")
+        self.assertEqual(self.evaluate("profile").stdout.strip(), "full")
+
+    def test_a_frontend_file_read_by_the_backend_needs_every_suite(self):
+        self.write("frontend/src/utils/filamentIdTables.ts", "changed\n")
+        self.assertEqual(self.evaluate("profile").stdout.strip(), "full")
+
+    def test_a_deleted_backend_file_runs_backend_checks(self):
+        (self.repository / "backend/route.py").unlink()
+        self.assertEqual(self.evaluate("profile").stdout.strip(), "backend")
+
+    def test_every_cross_read_path_exists(self):
+        spec = importlib.util.spec_from_file_location("check_pr_scope", CHECK)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        repository = CHECK.parents[1]
+        for source in module.READ_BY_FRONTEND + module.READ_BY_BACKEND_TESTS:
+            with self.subTest(source=source):
+                self.assertTrue((repository / source).exists())
 
     def test_an_added_symlink_cannot_use_the_docs_profile(self):
         (self.repository / "docs/alias.md").symlink_to("../README.md")
+        self.assertEqual(self.evaluate("profile").stdout.strip(), "full")
+
+    def test_deleting_only_a_document_needs_full_checks(self):
+        (self.repository / "docs/warehouse.md").unlink()
         self.assertEqual(self.evaluate("profile").stdout.strip(), "full")
 
     def test_an_empty_diff_needs_full_checks(self):

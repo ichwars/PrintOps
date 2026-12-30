@@ -5,12 +5,22 @@ import unittest
 from importlib.metadata import PathDistribution
 from pathlib import Path
 
-from tools.audit_python_dependencies import PILLOW_UPSTREAM, PILLOW_VERSION, classify, verify_pillow
+from tools.audit_python_dependencies import (
+    IGNORED_ADVISORIES,
+    PILLOW_ADVISORIES,
+    PILLOW_UPSTREAM,
+    PILLOW_VERSION,
+    classify,
+    verify_pillow,
+)
 from tools.check_security_audit import findings
 
 
 class AuditTests(unittest.TestCase):
     lock = {"packages": {"": {}, "node_modules/dompurify": {}, "node_modules/zod": {"dev": True}}}
+
+    def test_ignored_advisories_do_not_overlap_pillow_advisories(self):
+        self.assertTrue(PILLOW_ADVISORIES.isdisjoint(IGNORED_ADVISORIES))
 
     def test_npm_error_or_missing_inventory_never_means_clean(self):
         for report in ({}, {"error": {"code": "ENOAUDIT"}}, {"vulnerabilities": {}}):
