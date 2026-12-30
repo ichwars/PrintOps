@@ -3160,6 +3160,7 @@ export default {
       screenOnly: '只能从此打印机屏幕控制干燥',
       rotateTray: '干燥时旋转料盘',
       rotateUnavailableReason: '不可用：此 AMS 中有一个插槽的耗材仍处于送料管中，导致整个单元无法旋转。请先对该插槽执行"卸载耗材"，然后即可开启旋转。',
+      unassignSpool: '取消分配 {{spool}}',
     },
     amsBackup: {
       titleOn: 'AMS 备用料盘已开启。点击以禁用。',

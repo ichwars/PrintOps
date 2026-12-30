@@ -3200,6 +3200,7 @@ export default {
       rotateTray: 'Rotate spool during drying',
       ams3hDryerSlots: 'The AMS 3H dries slots {{a}} and {{b}} only',
       rotateUnavailableReason: 'Unavailable: a slot in this AMS still has filament fed into the tube, which locks the whole unit and stops it turning. Use "Unload filament" on that slot first, then rotation can be enabled.',
+      unassignSpool: 'Unassign {{spool}}',
     },
     // AMS Filament Backup status badge (printer-wide auto-switch to another spool)
     amsBackup: {

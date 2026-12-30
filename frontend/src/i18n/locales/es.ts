@@ -3166,6 +3166,7 @@ export default {
       screenOnly: 'El secado solo se puede controlar desde la pantalla de esta impresora',
       rotateTray: 'Girar la bobina durante el secado',
       rotateUnavailableReason: 'No disponible: una ranura de este AMS todavía tiene filamento metido en el tubo de alimentación, lo que bloquea toda la unidad. Usa primero "Descargar filamento" en esa ranura para poder activar la rotación.',
+      unassignSpool: 'Desasignar {{spool}}',
     },
     amsBackup: {
       titleOn: 'AMS Filament Backup está ACTIVADO. Haz clic para desactivar.',
