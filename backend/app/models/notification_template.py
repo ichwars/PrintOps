@@ -172,6 +172,12 @@ DEFAULT_TEMPLATES = [
         "body_template": "{printer}: {filename} reached a programmed pause.",
     },
     {
+        "event_type": "print_paused",
+        "name": "Print Paused",
+        "title_template": "Print Paused",
+        "body_template": "{printer}: {filename}\n{reason}",
+    },
+    {
         "event_type": "first_layer_complete",
         "name": "First Layer Complete",
         "title_template": "First Layer Complete",

@@ -32,6 +32,7 @@ PhotoEvent = Literal[
     "print_failed",
     "print_stopped",
     "print_pause_scripted",
+    "print_paused",
     "printer_error",
     "ai_failure_detection",
     "plate_not_empty",
@@ -50,7 +51,7 @@ class NotificationProviderBase(BaseModel):
     attach_photo: bool = True
     webhook_include_submitter_email: bool = False
     homeassistant_action_enabled: StrictBool = False
-    photo_skip_events: list[PhotoEvent] = Field(default_factory=list, max_length=11)
+    photo_skip_events: list[PhotoEvent] = Field(default_factory=list, max_length=12)
 
     on_app_message: bool = False
 
@@ -105,6 +106,7 @@ class NotificationProviderBase(BaseModel):
 
     # Event triggers - First layer complete
     on_print_pause_upcoming: bool = Field(default=False, description="Notify before a scheduled slicer pause")
+    on_print_paused: bool = Field(default=False, description="Notify when a file or user pause pauses the print")
     on_first_layer_complete: bool = Field(default=False, description="Notify when first layer completes")
 
     # Event triggers - Print queue
@@ -153,7 +155,7 @@ class NotificationProviderUpdate(IgnoresNullForRequiredColumns):
     attach_photo: bool | None = None
     webhook_include_submitter_email: bool | None = None
     homeassistant_action_enabled: StrictBool | None = None
-    photo_skip_events: list[PhotoEvent] | None = Field(default=None, max_length=11)
+    photo_skip_events: list[PhotoEvent] | None = Field(default=None, max_length=12)
     config: dict[str, Any] | None = None
 
     # Event triggers - print lifecycle
@@ -196,6 +198,7 @@ class NotificationProviderUpdate(IgnoresNullForRequiredColumns):
 
     # Event triggers - First layer complete
     on_print_pause_upcoming: bool | None = None
+    on_print_paused: bool | None = None
     on_first_layer_complete: bool | None = None
 
     # Event triggers - Print queue

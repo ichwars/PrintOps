@@ -3357,6 +3357,9 @@ async def _migrate_document_payments(conn) -> None:
     await _safe_execute(
         conn, "ALTER TABLE notification_providers ADD COLUMN on_print_pause_upcoming BOOLEAN NOT NULL DEFAULT FALSE"
     )
+    await _safe_execute(
+        conn, "ALTER TABLE notification_providers ADD COLUMN on_print_paused BOOLEAN NOT NULL DEFAULT FALSE"
+    )
 
     # Home Assistant alert provider opt-ins (#1148).
     await _safe_execute(conn, "ALTER TABLE notification_providers ADD COLUMN on_ha_sensor_alert BOOLEAN DEFAULT FALSE")

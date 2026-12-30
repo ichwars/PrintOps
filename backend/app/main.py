@@ -1118,9 +1118,11 @@ def _progress_milestone_to_notify(printer_id: int, state: PrinterState) -> int |
 
 
 def _hms_notify_key(error, scripted_pause: bool = False) -> str:
-    """Different faults and confirmed slicer pauses have separate notification keys."""
-    code = (getattr(error, "full_code", "") or f"{error.attr:08X}:{error.code}").upper()
-    return pause_eta.SCRIPTED_PAUSE_KEY if scripted_pause and code == pause_eta.PAUSE_REPORT_CODE else code
+    """Keep planned pauses separate from faults and deduplicate their code forms."""
+    planned = pause_eta.planned_pause_code(error)
+    if planned:
+        return f"print_paused:{planned}"
+    return (getattr(error, "full_code", "") or f"{error.attr:08X}:{error.code}").upper()
 
 
 def _hms_errors_to_notify(errors: list, new_error_codes: set[str], scripted_pause: bool = False) -> list:
@@ -1130,7 +1132,7 @@ def _hms_errors_to_notify(errors: list, new_error_codes: set[str], scripted_paus
     return [
         error
         for key, error in candidates
-        if key in new_error_codes and (key == pause_eta.SCRIPTED_PAUSE_KEY or fault_counts(error))
+        if key in new_error_codes and (fault_counts(error) or pause_eta.planned_pause_code(error))
     ]
 
 
@@ -1391,12 +1393,9 @@ async def on_printer_status_change(printer_id: int, state: PrinterState):
         _last_progress_milestone[printer_id] = 0
         _first_layer_notified[printer_id] = False
 
-    pause_filename, current_hms_errors = pause_eta.hms_notification_inputs(state)
+    current_hms_errors = getattr(state, "hms_errors", []) or []
     new_errors = await _take_new_hms_faults_and_save(
-        printer_id,
-        current_hms_errors,
-        state.state if state.connected else None,
-        scripted_pause=pause_filename is not None,
+        printer_id, current_hms_errors, state.state if state.connected else None
     )
     if new_errors:
         try:
@@ -1407,14 +1406,25 @@ async def on_printer_status_change(printer_id: int, state: PrinterState):
                 printer_name = printer.name if printer else f"Printer {printer_id}"
                 image = await _capture_snapshot_for_notification(printer_id, printer, logging.getLogger(__name__))
 
-                scripted, faults = pause_eta.partition_scripted_pause(new_errors, pause_filename)
-                if scripted is not None:
-                    await notification_pauses.send_scripted_pause(
-                        notification_service, printer_id, printer_name, scripted, db, image
-                    )
-
+                _, faults = pause_eta.partition_planned_pauses(new_errors)
                 sent_count = 0
-                for error in faults:
+                paused_codes: set[str] = set()
+                for error in new_errors:
+                    pause_code = pause_eta.planned_pause_code(error)
+                    if pause_code:
+                        if pause_code in paused_codes or not error.description:
+                            continue
+                        paused_codes.add(pause_code)
+                        await notification_pauses.send_print_paused(
+                            notification_service,
+                            printer_id,
+                            printer_name,
+                            state.subtask_name or state.gcode_file or "Unknown",
+                            error.description,
+                            db,
+                            image,
+                        )
+                        continue
                     # Cancelled prints can still report a user-action echo.
                     if not error.description or _hms_short_code(error.attr, error.code) == "0500_400E":
                         continue

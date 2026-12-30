@@ -32,26 +32,30 @@ def _identity(state: PrinterState) -> tuple[str | None, str | None, str | None]:
     return (state.subtask_id, state.subtask_name, state.gcode_file)
 
 
-PAUSE_REPORT_CODE = "03008001"
-SCRIPTED_PAUSE_KEY = f"print_pause_scripted:{PAUSE_REPORT_CODE}"
+PLANNED_PAUSE_CODES = frozenset({"0300_8001", "0300_8013"})
 
 
-def hms_notification_inputs(state: PrinterState) -> tuple[str | None, list[HMSError]]:
-    errors = getattr(state, "hms_errors", []) or []
-    # The status, stage and code can arrive in separate MQTT reports. Keep
-    # the ambiguous code pending until the firmware supplies a pause stage.
-    if not state.connected or state.state != "PAUSE" or not 0 < state.stg_cur < 255:
-        return None, [error for error in errors if getattr(error, "full_code", "") != PAUSE_REPORT_CODE]
-    # Studio identifies stage 5 as a scripted M400 pause.
-    filename = (state.subtask_name or state.gcode_file or "Unknown") if state.stg_cur == 5 else None
-    return filename, errors
+def planned_pause_code(error) -> str | None:
+    full_code = (getattr(error, "full_code", "") or "").upper().replace("_", "")
+    if full_code.startswith("0X"):
+        full_code = full_code[2:]
+    if len(full_code) == 8:
+        short_code = f"{full_code[:4]}_{full_code[4:]}"
+    elif len(full_code) == 16:
+        short_code = f"{full_code[:4]}_{full_code[-4:]}"
+    else:
+        from backend.app.services.archive_hms import _hms_short_code
+
+        short_code = _hms_short_code(getattr(error, "attr", 0), getattr(error, "code", ""))
+    return short_code if short_code in PLANNED_PAUSE_CODES else None
 
 
-def partition_scripted_pause(errors: list[HMSError], pause_filename: str | None) -> tuple[str | None, list[HMSError]]:
-    if pause_filename is None:
-        return None, errors
-    faults = [error for error in errors if getattr(error, "full_code", "") != PAUSE_REPORT_CODE]
-    return (pause_filename if len(faults) != len(errors) else None), faults
+def partition_planned_pauses(errors: list[HMSError]) -> tuple[list[HMSError], list[HMSError]]:
+    planned: list[HMSError] = []
+    faults: list[HMSError] = []
+    for error in errors:
+        (planned if planned_pause_code(error) else faults).append(error)
+    return planned, faults
 
 
 def next_pause(state: PrinterState) -> dict | None:

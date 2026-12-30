@@ -114,6 +114,7 @@ class NotificationProvider(Base):
     # Event triggers - Bed cooled after print
     on_bed_cooled = Column(Boolean, default=False)  # Bed cooled below threshold after print
     on_print_pause_upcoming = Column(Boolean, nullable=False, default=False, server_default=false())
+    on_print_paused = Column(Boolean, nullable=False, default=False, server_default=false())
     on_first_layer_complete = Column(Boolean, default=False)  # First layer finished printing
 
     # Event triggers - Inventory stock alerts
