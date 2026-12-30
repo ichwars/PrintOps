@@ -1,3 +1,4 @@
+import asyncio
 import io
 import json
 import logging
@@ -86,6 +87,7 @@ from backend.app.utils.http import build_content_disposition
 from backend.app.utils.local_time import calendar_bounds, parse_calendar_bound
 from backend.app.utils.safe_path import assert_under, safe_join_under
 from backend.app.utils.threemf_tools import (
+    PRINTED_ARCHIVE_WITHOUT_MODEL_DETAIL,
     extract_embedded_presets_from_3mf,
     extract_nozzle_mapping_from_3mf,
     extract_project_filaments_from_3mf,
@@ -94,6 +96,7 @@ from backend.app.utils.threemf_tools import (
     model_plate_names_and_objects,
     names_carry_gcode,
     preview_build_volume,
+    printed_3mf_without_model,
     slice_filament_is_used,
 )
 
@@ -3961,6 +3964,10 @@ async def slice_archive(
     )
 
     model_bytes = src_path.read_bytes()
+    # Without a source project, the printed file is all there is, and a print
+    # file from Studio or the printer has no model to slice (#725).
+    if await asyncio.to_thread(printed_3mf_without_model, model_bytes):
+        raise HTTPException(status_code=400, detail=PRINTED_ARCHIVE_WITHOUT_MODEL_DETAIL)
     archive_id_local = archive.id
     user_id = current_user.id if current_user else None
     # The re-slice keeps the source archive's printer, so a dual-nozzle map is

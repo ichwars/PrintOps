@@ -4,20 +4,24 @@ import re
 from datetime import datetime, timezone
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import false, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.app.core.auth import RequirePermissionIfAuthEnabled
+from backend.app.core.auth import OwnershipAccess, RequirePermissionIfAuthEnabled, require_ownership_permission
 from backend.app.core.database import DB_SESSION
 from backend.app.core.permissions import Permission
+from backend.app.core.row_visibility import RowVisibility, resolve_row_visibility
 from backend.app.models.pending_upload import PendingUpload
 from backend.app.models.project import Project
 from backend.app.models.user import User
 from backend.app.services.archive import ArchiveService, resolve_display_stem
 
 router = APIRouter(prefix="/pending-uploads", tags=["pending-uploads"])
+_READ = Depends(
+    require_ownership_permission(Permission.QUEUE_READ_ALL, Permission.QUEUE_READ_OWN, include_api_key=True)
+)
 
 
 def _remove_pending_file(file_path: Path) -> None:
@@ -99,14 +103,34 @@ async def _augment_with_display_name(
     ]
 
 
+def _visible_to(query, visibility: RowVisibility):
+    """Limit pending uploads to the caller's own rows or a reviewer's full queue."""
+    if visibility.api_key is not None and visibility.user is None:
+        return query.where(false())
+    if visibility.has_permission(Permission.QUEUE_READ_ALL):
+        return query
+    if visibility.has_permission(Permission.QUEUE_CREATE) and visibility.has_permission(Permission.LIBRARY_UPLOAD):
+        return query
+    return query.where(
+        *visibility.criteria(
+            PendingUpload.created_by_id,
+            Permission.QUEUE_READ_ALL,
+            Permission.QUEUE_READ_OWN,
+        )
+    )
+
+
 @router.get("/", response_model=list[PendingUploadResponse])
 async def list_pending_uploads(
     db: AsyncSession = DB_SESSION,
-    _: User | None = RequirePermissionIfAuthEnabled(Permission.QUEUE_READ_ALL),
+    access: OwnershipAccess = _READ,
 ):
-    """List all pending uploads."""
+    """List pending uploads visible to the caller."""
+    visibility = await resolve_row_visibility(db, access.user, access.api_key)
     result = await db.execute(
-        select(PendingUpload).where(PendingUpload.status == "pending").order_by(PendingUpload.uploaded_at.desc())
+        _visible_to(select(PendingUpload).where(PendingUpload.status == "pending"), visibility).order_by(
+            PendingUpload.uploaded_at.desc()
+        )
     )
 
     return await _augment_with_display_name(db, list(result.scalars().all()))
@@ -115,10 +139,11 @@ async def list_pending_uploads(
 @router.get("/count")
 async def get_pending_count(
     db: AsyncSession = DB_SESSION,
-    _: User | None = RequirePermissionIfAuthEnabled(Permission.QUEUE_READ_ALL),
+    access: OwnershipAccess = _READ,
 ):
-    """Get count of pending uploads."""
-    result = await db.execute(select(PendingUpload).where(PendingUpload.status == "pending"))
+    """Get count of pending uploads visible to the caller."""
+    visibility = await resolve_row_visibility(db, access.user, access.api_key)
+    result = await db.execute(_visible_to(select(PendingUpload).where(PendingUpload.status == "pending"), visibility))
     count = len(result.scalars().all())
 
     return {"count": count}
@@ -194,9 +219,11 @@ async def archive_all_pending(
 async def discard_all_pending(
     db: AsyncSession = DB_SESSION,
     _: User | None = RequirePermissionIfAuthEnabled(Permission.QUEUE_DELETE_ALL),
+    access: OwnershipAccess = _READ,
 ):
-    """Discard all pending uploads."""
-    result = await db.execute(select(PendingUpload).where(PendingUpload.status == "pending"))
+    """Discard all pending uploads visible to the caller."""
+    visibility = await resolve_row_visibility(db, access.user, access.api_key)
+    result = await db.execute(_visible_to(select(PendingUpload).where(PendingUpload.status == "pending"), visibility))
     pending_uploads = result.scalars().all()
 
     discarded = 0
@@ -221,10 +248,11 @@ async def discard_all_pending(
 async def get_pending_upload(
     upload_id: int,
     db: AsyncSession = DB_SESSION,
-    _: User | None = RequirePermissionIfAuthEnabled(Permission.QUEUE_READ_ALL),
+    access: OwnershipAccess = _READ,
 ):
-    """Get a specific pending upload."""
-    result = await db.execute(select(PendingUpload).where(PendingUpload.id == upload_id))
+    """Get a specific pending upload visible to the caller."""
+    visibility = await resolve_row_visibility(db, access.user, access.api_key)
+    result = await db.execute(_visible_to(select(PendingUpload).where(PendingUpload.id == upload_id), visibility))
     pending = result.scalar_one_or_none()
 
     if not pending:
@@ -316,9 +344,11 @@ async def discard_pending_upload(
     upload_id: int,
     db: AsyncSession = DB_SESSION,
     _: User | None = RequirePermissionIfAuthEnabled(Permission.QUEUE_DELETE_ALL),
+    access: OwnershipAccess = _READ,
 ):
-    """Discard a pending upload without archiving."""
-    result = await db.execute(select(PendingUpload).where(PendingUpload.id == upload_id))
+    """Discard a visible pending upload without archiving."""
+    visibility = await resolve_row_visibility(db, access.user, access.api_key)
+    result = await db.execute(_visible_to(select(PendingUpload).where(PendingUpload.id == upload_id), visibility))
     pending = result.scalar_one_or_none()
 
     if not pending:

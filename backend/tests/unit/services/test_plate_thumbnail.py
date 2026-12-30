@@ -333,7 +333,7 @@ class TestBoundedProductionGeometry:
         maximum = 0
         lock = threading.Lock()
 
-        def render(_blob):
+        def render(_blob, **_kw):
             nonlocal active, maximum
             with lock:
                 active += 1
