@@ -3232,7 +3232,10 @@ async def _run_slicer_with_fallback(
         except ObjectRotationError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
     if is_3mf:
-        primary_bytes, process_profile = prepare_3mf_slice(model_bytes, presets.get("process"))
+        # The edited archive, not the source: prepare_3mf_slice rewrites the
+        # settings around the geometry it is handed, and passing the original
+        # would drop every manual rotation and translation (#3978).
+        primary_bytes, process_profile = prepare_3mf_slice(primary_bytes, presets.get("process"))
         if process_profile is not None:
             presets["process"] = process_profile
 
