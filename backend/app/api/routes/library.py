@@ -3308,6 +3308,11 @@ async def _run_slicer_with_fallback(
     # A Bambu Studio plate the user mapped by hand keeps that map: a planned
     # one would overwrite it. A slice of all plates has no plate of its own,
     # so any Manual plate map in the file blocks one map for all of them.
+    def _allows(printer_id: int) -> bool:
+        if target_printer_id is not None and printer_id != target_printer_id:
+            return False
+        return printer_scope is None or printer_id in printer_scope
+
     filament_map: list[int] | None = None
     if not embedded_mode and filament_jsons:
         from backend.app.services.filament_map import plan_filament_map
@@ -3336,12 +3341,6 @@ async def _run_slicer_with_fallback(
         # An empty scope means the caller may not read printer telemetry at
         # all, so not even a printer lookup is started for the map.
         if not manual_plate_map and (printer_scope is None or printer_scope):
-
-            def _allows(printer_id: int) -> bool:
-                if target_printer_id is not None and printer_id != target_printer_id:
-                    return False
-                return printer_scope is None or printer_id in printer_scope
-
             filament_map = await plan_filament_map(
                 db,
                 target_model=_printer_model_from_preset(presets["printer"]),
@@ -3350,6 +3349,17 @@ async def _run_slicer_with_fallback(
                 allows=_allows,
                 used_slots=used_slots,
             )
+
+    hotend_rack = None
+    if not embedded_mode and preferred == "bambu_studio" and (printer_scope is None or printer_scope):
+        from backend.app.services.hotend_rack import auto_hotend_rack
+
+        hotend_rack = await auto_hotend_rack(
+            db,
+            target_model=_printer_model_from_preset(presets["printer"]),
+            printer_json=presets["printer"],
+            allows=_allows,
+        )
 
     async def run_slice(slice_call, **kwargs):
         return await slice_preserving_layout(
@@ -3422,6 +3432,7 @@ async def _run_slicer_with_fallback(
                             request_id=progress_request_id,
                             on_progress=plate_cb,
                             filament_map=filament_map,
+                            hotend_rack=hotend_rack,
                         )
                     per_plate_results.append((plate_num, per_plate))
 
@@ -3481,6 +3492,7 @@ async def _run_slicer_with_fallback(
                     request_id=progress_request_id,
                     on_progress=progress_callback,
                     filament_map=filament_map,
+                    hotend_rack=hotend_rack,
                 )
         except SlicerApiServerError as exc:
             rejection = _slicer_rejection_message(str(exc))
@@ -3502,6 +3514,12 @@ async def _run_slicer_with_fallback(
                 # loads no printer profiles at all, so it would silently drop
                 # the map and let the slicer choose the sides (and the nozzle)
                 # again. Surface the CLI failure instead of slicing wrong.
+                raise
+            if hotend_rack is not None:
+                # #709: the rack is why the slice was sent the way it was.
+                # The embedded-settings retry loads no printer profiles and
+                # no rack, so it would silently slice for one Standard
+                # hotend again and put TPU 2.85 mm on the wrong hotend.
                 raise
             if use_arrange_slice_all or source_model != target_model or source_model not in PRINTER_MODEL_MAP.values():
                 raise
