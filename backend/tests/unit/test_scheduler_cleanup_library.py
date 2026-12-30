@@ -481,15 +481,18 @@ async def test_archive_creation_failure_skips_cleanup_and_dispatch(queue_factory
 
 
 @pytest.mark.asyncio
-async def test_dispatch_explains_when_library_file_is_in_trash(queue_factory):
+async def test_dispatch_holds_when_library_file_is_in_trash(queue_factory):
     ctx = await queue_factory(cleanup=False, trashed=True)
 
     await _dispatch_library_item(ctx)
 
     item, library_file, archive = await _queue_snapshot(ctx)
-    assert item.status == "failed"
-    assert "library trash" in item.error_message
-    assert "restore" in item.error_message
+    assert item.status == "pending"
+    assert item.completed_at is None
+    assert item.error_message is None
+    assert item.waiting_reason is not None
+    assert "library trash" in item.waiting_reason
+    assert "restore" in item.waiting_reason
     assert library_file is not None
     assert archive is None
     ctx.upload.assert_not_awaited()

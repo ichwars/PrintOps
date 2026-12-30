@@ -3850,6 +3850,8 @@ export default {
       empty: "Keine Aufträge in der Warteschlange erfordern Aufmerksamkeit.",
       clearBed: "Druckbett räumen und bestätigen",
       inactivePrinter: "Drucker ist deaktiviert",
+      fileInTrash: 'Die Datei "{{filename}}" liegt im Papierkorb.',
+      openTrash: 'Papierkorb öffnen',
     },
     editSuccess: "Warteschlangeneintrag aktualisiert.",
     filamentMissing: {

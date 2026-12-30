@@ -3812,6 +3812,8 @@ export default {
       empty: "対応が必要なキュージョブはありません。",
       clearBed: "造形プレートを片付けて確認してください",
       inactivePrinter: "プリンターは無効です",
+      fileInTrash: 'ファイル「{{filename}}」はゴミ箱にあります。',
+      openTrash: 'ゴミ箱を開く',
     },
     editSuccess: "キュー項目を更新しました。",
     filamentMissing: {

@@ -3819,6 +3819,8 @@ export default {
       empty: "Ningún trabajo en cola requiere atención.",
       clearBed: "Despeja la cama de impresión y confirma",
       inactivePrinter: "La impresora está desactivada",
+      fileInTrash: 'El archivo "{{filename}}" está en la papelera.',
+      openTrash: 'Abrir papelera',
     },
     editSuccess: "Elemento de la cola actualizado.",
     filamentMissing: {

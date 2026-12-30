@@ -3813,6 +3813,8 @@ export default {
       empty: "Nessun lavoro in coda richiede attenzione.",
       clearBed: "Libera il piano di stampa e conferma",
       inactivePrinter: "La stampante è disattivata",
+      fileInTrash: 'Il file "{{filename}}" è nel cestino.',
+      openTrash: 'Apri cestino',
     },
     editSuccess: "Elemento in coda aggiornato.",
     filamentMissing: {

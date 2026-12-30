@@ -93,6 +93,61 @@ async def fail_dispatch(db: AsyncSession, item: PrintQueueItem, message: str) ->
     return True
 
 
+_UNSET = object()
+
+
+async def hold_pending_item(
+    db: AsyncSession,
+    item: PrintQueueItem,
+    *,
+    waiting_reason: str | None | object = _UNSET,
+    filament_short: bool | object = _UNSET,
+) -> bool:
+    """Write a hold onto ``item`` only while it is still the pending row this pass read.
+
+    The hold fields are written with one conditional UPDATE whose WHERE clause
+    is the item's status and every dispatch input ``edited_since_loaded``
+    compares, plus its current waiting reason. A concurrent cancel, start,
+    edit or replacement hold therefore matches nothing: the user's action and
+    the newer reason stand, and the next scheduler pass reads the job again.
+    That is the same guard the old failure path had through ``fail_dispatch``;
+    writing through the ORM first and checking the version afterwards would
+    have committed over the concurrent action.
+
+    Returns whether the hold was written.
+    """
+    values: dict = {}
+    if waiting_reason is not _UNSET:
+        values["waiting_reason"] = waiting_reason
+    if filament_short is not _UNSET:
+        values["filament_short"] = filament_short
+    if not values:
+        return True
+    unchanged = [
+        getattr(PrintQueueItem, field) == getattr(item, field) for field in DISPATCH_INPUTS if field != "status"
+    ]
+    result = await db.execute(
+        update(PrintQueueItem)
+        .where(PrintQueueItem.id == item.id)
+        .where(PrintQueueItem.status == "pending")
+        .where(PrintQueueItem.waiting_reason == item.waiting_reason)
+        .where(*unchanged)
+        .values(**values)
+        .execution_options(synchronize_session=False)
+    )
+    await db.commit()
+    if not cast(CursorResult, result).rowcount:
+        logger.info(
+            "Queue item %s changed or left the queue during this pass; hold %s not written",
+            item.id,
+            values,
+        )
+        return False
+    for field, value in values.items():
+        setattr(item, field, value)
+    return True
+
+
 async def defer_dispatch(db: AsyncSession, item: PrintQueueItem, *, filament_hold: str | None = None) -> None:
     """Return an unstarted printing item to pending, preserving cancellations."""
     hold = {"manual_start": True, "waiting_reason": filament_hold} if filament_hold is not None else {}

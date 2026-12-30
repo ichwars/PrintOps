@@ -332,6 +332,28 @@ describe('QueuePage', () => {
     }
   });
 
+  it('asks for the trash on a task whose file name is empty', async () => {
+    server.use(
+      http.get('/api/v1/queue/', () => HttpResponse.json([
+        {
+          ...mockQueueItems[0],
+          manual_start: true,
+          trashed_file: '',
+          waiting_reason: 'Insufficient filament',
+          wait_requires_attention: true,
+          filament_short: true,
+        },
+      ])),
+    );
+    render(<QueuePage />);
+    await userEvent.click(screen.getByRole('button', { name: 'Tasks' }));
+
+    const group = await screen.findByRole('region', { name: 'Test Printer' });
+    expect(within(group).getByRole('link', { name: 'Open trash' })).toHaveAttribute('href', '/files/trash');
+    expect(within(group).queryByText('Insufficient filament')).not.toBeInTheDocument();
+    expect(within(group).queryByRole('button', { name: 'Start Print' })).not.toBeInTheDocument();
+  });
+
   it('uses the existing start flow for an editable task', async () => {
     const started: number[] = [];
     let staged = true;
