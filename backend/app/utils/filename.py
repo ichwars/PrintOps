@@ -9,7 +9,25 @@ and dispatch boundaries so the failure surfaces with a clear message
 instead of an obscure FTP error after the user has already hit Print.
 """
 
+import html
+
 INVALID_FILENAME_CHARS = '<>:"/\\|?*'
+
+
+def unescape_markup(name: str) -> str:
+    """``name`` with its XML/HTML entities decoded, however often encoded.
+
+    A project title passes through the 3MF's XML, sometimes more than once, and
+    reaches the printer's report as "HP &amp;amp; MP" (#735). The file on the
+    card carries the plain character, so the lookup and the archive name need it
+    decoded.
+    """
+    previous = None
+    while previous != name:
+        previous = name
+        name = html.unescape(name)
+    return name
+
 
 # FAT/exFAT cap on a single path component; UTF-8 byte length, not codepoints,
 # because that is what the on-disk encoding limit actually is.

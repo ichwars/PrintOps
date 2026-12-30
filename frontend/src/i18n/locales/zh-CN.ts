@@ -3448,6 +3448,8 @@ export default {
     },
     toast: {
       source3mfAttached: '源 3MF 已附加：{{filename}}',
+      printFileAttached: '打印文件已附加',
+      failedAttachPrintFile: '无法附加打印文件',
       failedUploadSource3mf: '上传源 3MF 失败',
       source3mfRemoved: '源 3MF 已移除',
       failedRemoveSource3mf: '移除源 3MF 失败',
@@ -3492,6 +3494,8 @@ export default {
       removeTimelapse: '移除延时摄影',
       downloadSource3mf: '下载源 3MF',
       uploadSource3mf: '上传源 3MF',
+      attachPrintFile: '附加打印文件',
+      attachPrintFileHint: '用实际打印的切片 3MF 补全此存档',
       replaceSource3mf: '替换源 3MF',
       removeSource3mf: '移除源 3MF',
       uploadF3d: '上传 F3D',

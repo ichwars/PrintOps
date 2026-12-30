@@ -4,6 +4,7 @@ import { ColumnConfigModal, type ColumnConfig } from '../components/ColumnConfig
 import { ArchiveMergeButton } from '../components/ArchiveMergeButton';
 import { ArchiveCostRow } from '../components/ArchiveCostRow';
 import { useArchiveHighlight } from './archives/useArchiveHighlight';
+import { useAttachPrintFile } from './archives/useAttachPrintFile';
 import { ArchiveStatusBadge } from './archives/ArchiveStatusBadge';
 import { unfinishedArchiveStatus } from './archives/unfinishedArchiveStatus';
 import { ArchiveVideosButton } from './archives/ArchiveVideosButton';
@@ -308,6 +309,8 @@ function ArchiveCard({
     },
   });
 
+  const attachPrintFile = useAttachPrintFile(archive);
+
   const source3mfDeleteMutation = useMutation({
     mutationFn: () => api.deleteSource3mf(archive.id),
     onSuccess: () => {
@@ -519,6 +522,7 @@ function ArchiveCard({
       title: !canModify('archives', 'update', archive.created_by_id) ? t('archives.permission.noUpdateArchives') : undefined,
     }] : []),
     { label: '', divider: true, onClick: () => {} },
+    ...(!archive.file_path ? [attachPrintFile.menuItem(canModify('archives', 'update', archive.created_by_id))] : []),
     {
       label: archive.source_3mf_path ? t('archives.menu.downloadSource3mf') : t('archives.menu.uploadSource3mf'),
       icon: <FileCode className="w-4 h-4" />,
@@ -1507,6 +1511,7 @@ function ArchiveCard({
           e.target.value = '';
         }}
       />
+      {attachPrintFile.input}
       {/* Hidden file input for F3D upload */}
       <FileInput
         ref={f3dInputRef}
@@ -1657,6 +1662,8 @@ function ArchiveListRow({
       showToast(error.message || t('archives.toast.failedUploadSource3mf'), 'error');
     },
   });
+
+  const attachPrintFile = useAttachPrintFile(archive);
 
   const source3mfDeleteMutation = useMutation({
     mutationFn: () => api.deleteSource3mf(archive.id),
@@ -1868,6 +1875,7 @@ function ArchiveListRow({
       title: !canModify('archives', 'update', archive.created_by_id) ? t('archives.permission.noUpdateArchives') : undefined,
     }] : []),
     { label: '', divider: true, onClick: () => {} },
+    ...(!archive.file_path ? [attachPrintFile.menuItem(canModify('archives', 'update', archive.created_by_id))] : []),
     {
       label: archive.source_3mf_path ? t('archives.menu.downloadSource3mf') : t('archives.menu.uploadSource3mf'),
       icon: <FileCode className="w-4 h-4" />,
@@ -2512,6 +2520,7 @@ function ArchiveListRow({
           e.target.value = '';
         }}
       />
+      {attachPrintFile.input}
       {/* Hidden file input for F3D upload */}
       <FileInput
         ref={f3dInputRef}

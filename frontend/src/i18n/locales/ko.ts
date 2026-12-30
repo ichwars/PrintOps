@@ -3404,6 +3404,8 @@ export default {
     },
     toast: {
       source3mfAttached: '소스 3MF 첨부됨: {{filename}}',
+      printFileAttached: '인쇄 파일을 첨부했습니다',
+      failedAttachPrintFile: '인쇄 파일을 첨부할 수 없습니다',
       failedUploadSource3mf: '소스 3MF 업로드 실패',
       source3mfRemoved: '소스 3MF 제거됨',
       failedRemoveSource3mf: '소스 3MF 제거 실패',
@@ -3448,6 +3450,8 @@ export default {
       removeTimelapse: '타임랩스 제거',
       downloadSource3mf: '소스 3MF 다운로드',
       uploadSource3mf: '소스 3MF 업로드',
+      attachPrintFile: '인쇄 파일 첨부',
+      attachPrintFileHint: '인쇄한 슬라이스된 3MF로 이 아카이브를 완성합니다',
       replaceSource3mf: '소스 3MF 교체',
       removeSource3mf: '소스 3MF 제거',
       uploadF3d: 'F3D 업로드',

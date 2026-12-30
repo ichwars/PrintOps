@@ -3485,6 +3485,8 @@ export default {
     },
     toast: {
       source3mfAttached: 'Quell-3MF angehängt: {{filename}}',
+      printFileAttached: 'Druckdatei angehängt',
+      failedAttachPrintFile: 'Druckdatei konnte nicht angehängt werden',
       failedUploadSource3mf: 'Fehler beim Hochladen der Quell-3MF',
       source3mfRemoved: 'Quell-3MF entfernt',
       failedRemoveSource3mf: 'Fehler beim Entfernen der Quell-3MF',
@@ -3529,6 +3531,8 @@ export default {
       removeTimelapse: 'Zeitraffer entfernen',
       downloadSource3mf: 'Quell-3MF herunterladen',
       uploadSource3mf: 'Quell-3MF hochladen',
+      attachPrintFile: 'Druckdatei anhängen',
+      attachPrintFileHint: 'Dieses Archiv mit der gedruckten 3MF vervollständigen',
       replaceSource3mf: 'Quell-3MF ersetzen',
       removeSource3mf: 'Quell-3MF entfernen',
       uploadF3d: 'F3D hochladen',

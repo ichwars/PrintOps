@@ -4,6 +4,7 @@ import json
 import logging
 import math
 import re as _re
+import uuid
 import zipfile
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
@@ -4244,6 +4245,135 @@ async def upload_source_3mf(
         "source_3mf_path": archive.source_3mf_path,
         "filename": source_filename,
     }
+
+
+@router.post("/{archive_id}/print-file")
+async def attach_print_file(
+    archive_id: int,
+    file: UploadFile = File(...),
+    db: AsyncSession = DB_SESSION,
+    auth_result: OwnershipAccess = Depends(
+        require_ownership_permission(
+            Permission.ARCHIVES_UPDATE_ALL, Permission.ARCHIVES_UPDATE_OWN, include_api_key=True
+        )
+    ),
+):
+    """Complete an archive without its print file from the sliced 3MF it printed (#735).
+
+    For a print whose file could not be found on the printer, e.g. one saved
+    under a name other than its project's. The archive is filled in as if the
+    file had been found: the file itself, its thumbnail, filament and slicer
+    settings. Print history, user and business fields stay as they are.
+    """
+    from backend.app.services.archive import ArchiveService
+
+    result = await db.execute(select(PrintArchive).where(PrintArchive.id == archive_id))
+    archive = _ensure_archive_visible(result.scalar_one_or_none(), auth_result)
+    await ensure_whole_archive_visible(db, archive, auth_result)
+    if (archive.file_path or "").strip():
+        raise HTTPException(409, "This archive already has its print file")
+    printer_id = archive.printer_id
+    if printer_id is None:
+        raise HTTPException(409, "The printer of this archive was removed")
+    if not file.filename or not file.filename.lower().endswith(".3mf"):
+        raise HTTPException(400, "File must be a sliced .3mf file")
+
+    temp_dir = settings.archive_dir / "temp"
+    temp_dir.mkdir(parents=True, exist_ok=True)
+    temp_path = temp_dir / f"attach_{archive_id}_{uuid.uuid4().hex}.3mf"
+    try:
+        try:
+            content = await read_upload_limited(file)
+        except ArchiveBudgetError as exc:
+            raise HTTPException(413, str(exc)) from exc
+        temp_path.write_bytes(content)
+        plates = await asyncio.to_thread(_sliced_plates, temp_path)
+        if plates is None:
+            raise HTTPException(400, "File is not a readable 3MF")
+        if not plates:
+            raise HTTPException(400, "File is not sliced: it has no G-code")
+        plate = _archive_plate(archive)
+        if plate is not None and plate not in plates:
+            raise HTTPException(400, f"File has no sliced plate {plate}, the plate this print used")
+
+        # Release the session's read before the archive service opens its own.
+        await db.commit()
+        recovered = await ArchiveService(db).archive_print(
+            printer_id=printer_id,
+            source_file=temp_path,
+            print_data=(archive.extra_data or {}).get("_print_data") or {},
+            original_filename=file.filename,
+            plate_id=plate,
+            update_archive_id=archive_id,
+        )
+        if recovered is None:
+            raise HTTPException(409, "The print file could not be attached")
+        # Attached while its print still runs: the 3MF's filament data belongs in
+        # Spoolman's tracking now, as the automatic recovery does it. Afterwards
+        # that recovery cannot repair it, as it only looks at file-less rows.
+        if recovered.status == "printing":
+            try:
+                from backend.app.services.printer_manager import printer_manager
+                from backend.app.services.spoolman_tracking import attach_recovered_3mf
+
+                await attach_recovered_3mf(
+                    printer_id,
+                    recovered.id,
+                    recovered.file_path or "",
+                    db,
+                    printer_manager,
+                    plate_id=plate if plate is not None else recovered.plate_id,
+                    may_start=True,
+                )
+            except Exception:
+                logger.warning("Could not attach the recovered 3MF to Spoolman tracking", exc_info=True)
+    finally:
+        temp_path.unlink(missing_ok=True)
+
+    db.expire_all()
+    archive = (await db.execute(select(PrintArchive).where(PrintArchive.id == archive_id))).scalar_one()
+    return {"status": "attached", "print_name": archive.print_name, "plate_id": archive.plate_id}
+
+
+def _sliced_plates(path: Path) -> set[int] | None:
+    """The plates a 3MF carries G-code for, or None when it is no readable 3MF.
+
+    The archive's shared ZIP budgets are enforced here (members, unpacked size),
+    so a small compressed upload cannot expand into gigabytes in the parser that
+    runs afterwards.
+    """
+    from backend.app.utils.archive_budget import ArchiveBudgetError, validate_zip_archive
+
+    try:
+        with zipfile.ZipFile(path) as zf:
+            validate_zip_archive(zf)
+            names = zf.namelist()
+    except (OSError, zipfile.BadZipFile):
+        return None
+    except ArchiveBudgetError as exc:
+        raise HTTPException(413, f"File is not usable: {exc}") from exc
+    plates: set[int] = set()
+    for name in names:
+        match = _re.fullmatch(r"Metadata/plate_(\d+)\.gcode", name)
+        if match:
+            plates.add(int(match.group(1)))
+    return plates
+
+
+def _archive_plate(archive: PrintArchive) -> int | None:
+    """The plate an archive without its file printed, from what was reported.
+
+    The stored plate comes first: for a firmware that reports only a ``.3mf``
+    name, dispatch evidence is what resolved it (#735).
+    """
+    if archive.plate_id:
+        return archive.plate_id
+    print_data = (archive.extra_data or {}).get("_print_data") or {}
+    for name in (print_data.get("filename"), archive.filename):
+        match = _re.search(r"plate_(\d+)\.gcode$", name or "")
+        if match:
+            return int(match.group(1))
+    return None
 
 
 @router.get("/{archive_id}/source")

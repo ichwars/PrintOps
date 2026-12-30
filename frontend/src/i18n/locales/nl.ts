@@ -3491,6 +3491,8 @@ export default {
     },
     toast: {
       source3mfAttached: "Bron-3MF gekoppeld: {{filename}}",
+      printFileAttached: 'Printbestand toegevoegd',
+      failedAttachPrintFile: 'Printbestand kon niet worden toegevoegd',
       failedUploadSource3mf: "Uploaden van bron-3MF mislukt",
       source3mfRemoved: "Bron-3MF verwijderd",
       failedRemoveSource3mf: "Verwijderen van bron-3MF mislukt",
@@ -3535,6 +3537,8 @@ export default {
       removeTimelapse: "Timelapse verwijderen",
       downloadSource3mf: "Bron-3MF downloaden",
       uploadSource3mf: "Bron-3MF uploaden",
+      attachPrintFile: 'Printbestand toevoegen',
+      attachPrintFileHint: 'Vul dit archief aan met de geslicede 3MF die is geprint',
       replaceSource3mf: "Bron-3MF vervangen",
       removeSource3mf: "Bron-3MF verwijderen",
       uploadF3d: "F3D uploaden",

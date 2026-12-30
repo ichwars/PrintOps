@@ -3448,6 +3448,8 @@ export default {
     },
     toast: {
       source3mfAttached: 'Source 3MF attachée : {{filename}}',
+      printFileAttached: '3MF imprimé joint',
+      failedAttachPrintFile: 'Impossible de joindre le 3MF imprimé',
       failedUploadSource3mf: 'Échec téléversement 3MF',
       source3mfRemoved: 'Source 3MF retirée',
       failedRemoveSource3mf: 'Échec retrait 3MF',
@@ -3492,6 +3494,8 @@ export default {
       removeTimelapse: 'Supprimer le timelapse',
       downloadSource3mf: 'Télécharger Source 3MF',
       uploadSource3mf: 'Téléverser Source 3MF',
+      attachPrintFile: 'Joindre le 3MF imprimé',
+      attachPrintFileHint: 'Compléter cette archive avec le 3MF tranché imprimé',
       replaceSource3mf: 'Remplacer Source 3MF',
       removeSource3mf: 'Retirer Source 3MF',
       uploadF3d: 'Téléverser F3D',

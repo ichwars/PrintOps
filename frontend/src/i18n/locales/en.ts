@@ -3489,6 +3489,8 @@ export default {
     },
     toast: {
       source3mfAttached: 'Source 3MF attached: {{filename}}',
+      printFileAttached: 'Print file attached',
+      failedAttachPrintFile: 'Could not attach the print file',
       failedUploadSource3mf: 'Failed to upload source 3MF',
       source3mfRemoved: 'Source 3MF removed',
       failedRemoveSource3mf: 'Failed to remove source 3MF',
@@ -3533,6 +3535,8 @@ export default {
       removeTimelapse: 'Remove Timelapse',
       downloadSource3mf: 'Download Source 3MF',
       uploadSource3mf: 'Upload Source 3MF',
+      attachPrintFile: 'Attach print file',
+      attachPrintFileHint: 'Complete this archive with the sliced 3MF it printed',
       replaceSource3mf: 'Replace Source 3MF',
       removeSource3mf: 'Remove Source 3MF',
       uploadF3d: 'Upload F3D',
