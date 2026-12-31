@@ -85,7 +85,7 @@ from backend.app.models.filament_profile_default import FilamentProfileDefault
 from backend.app.models.filament_sku_settings import FilamentSkuSettings
 from backend.app.models.github_backup import GitHubBackupConfig, GitHubBackupLog
 from backend.app.models.group import Group, user_groups
-from backend.app.models.incoming_document import IncomingDocument
+from backend.app.models.incoming_document import IncomingDocument, IncomingDocumentAssignment
 from backend.app.models.kprofile_note import KProfileNote
 from backend.app.models.label_template import LabelTemplate
 from backend.app.models.lexware import LexwareConnection, LexwareResource
@@ -220,6 +220,7 @@ __all__ = [
     "OfferAcceptance",
     "CommercialDocument",
     "IncomingDocument",
+    "IncomingDocumentAssignment",
     "CommercialDocumentLine",
     "DocumentDunningNotice",
     "DocumentPayment",
