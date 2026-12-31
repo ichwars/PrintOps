@@ -11,7 +11,13 @@ from typing import Literal
 import httpx
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.app.services.color_catalog_lookup import CatalogColor, best_product_line_match, resolve_bambu_color
+from backend.app.services.color_catalog_lookup import (
+    CatalogColor,
+    best_product_line_match,
+    product_line,
+    product_line_rank,
+    resolve_bambu_color,
+)
 from backend.app.services.spoolman_weights import spoolman_net_weight
 
 logger = logging.getLogger(__name__)
@@ -827,11 +833,26 @@ class SpoolmanClient:
         except (SpoolmanNotFoundError, SpoolmanUnavailableError, SpoolmanClientError) as e:
             logger.warning("Could not store the tray's preset on Spoolman spool %s: %s", spool["id"], e)
 
-    async def merge_spool_extra(self, spool_id: int, new_fields: dict, *, only_if_missing: str | None = None) -> dict:
-        """Fetch the spool's extra dict, merge new_fields into it, then PATCH back — serialised per spool."""
+    async def merge_spool_extra(
+        self,
+        spool_id: int,
+        new_fields: dict,
+        *,
+        only_if_missing: str | None = None,
+        unless_any_present: tuple[str, ...] | None = None,
+    ) -> dict | None:
+        """Fetch the spool's extra dict, merge new_fields into it, then PATCH back — serialised per spool.
+
+        ``unless_any_present`` makes the read part of the claim: when any of those
+        keys already holds a value the write is skipped and None comes back. Both
+        the read and the write happen under the spool's lock, so two syncs that
+        matched the same spool cannot both take it (#847).
+        """
         async with self.extra_lock(spool_id):
             current = await self.get_spool(spool_id)  # raises on error
             current_extra: dict = current.get("extra") or {}
+            if unless_any_present and any(_extra_string_value(current_extra, key) for key in unless_any_present):
+                return None
             if only_if_missing:
                 raw = current_extra.get(only_if_missing)
                 try:
@@ -972,8 +993,13 @@ class SpoolmanClient:
                         return spool
         return None
 
-    async def find_untagged_spool_for_tray(self, tray: AMSTray, cached_spools: list[dict] | None = None) -> dict | None:
-        """Return the one spool that is this tray's material and colour but carries no tag.
+    async def find_untagged_spool_for_tray(
+        self,
+        tray: AMSTray,
+        cached_spools: list[dict] | None = None,
+        catalog_color: CatalogColor | None = None,
+    ) -> dict | None:
+        """Return the one spool that is this tray's filament but carries no tag.
 
         A Bambu Lab spool can sit in Spoolman before it is ever read by an AMS —
         entered by hand, still in storage (#847). Creating a second spool for the
@@ -981,9 +1007,10 @@ class SpoolmanClient:
         extra-field edit to undo it.
 
         Only a Bambu Lab spool with an unambiguous match is adopted: one candidate
-        whose filament is the tray's material and colour from the Bambu Lab
-        vendor. Two identical untagged spools stay untouched and the caller falls
-        through to the dialog, where the user picks which one the tag belongs to.
+        whose filament is the tray's material, colour and product line from the
+        Bambu Lab vendor. Two identical untagged spools stay untouched and the
+        caller falls through to the dialog, where the user picks which one the
+        tag belongs to.
         """
         if not self.is_bambu_lab_spool(tray.tray_uuid, tray.tag_uid, tray.tray_info_idx):
             return None
@@ -991,6 +1018,7 @@ class SpoolmanClient:
         colour = (tray.tray_color or "")[:6].strip().upper()
         if not material or not colour:
             return None
+        color_name = catalog_color.name if catalog_color else None
 
         spools = cached_spools
         if spools is None:
@@ -1006,7 +1034,14 @@ class SpoolmanClient:
             for spool in spools
             if not spool.get("archived")
             and not any(_extra_string_value(spool.get("extra") or {}, key) for key in BAMBU_TAG_EXTRA_FIELDS)
-            and self._filament_matches_tray(spool.get("filament") or {}, material, colour)
+            and self._filament_matches_tray(
+                spool.get("filament") or {},
+                material,
+                colour,
+                sub_brand=tray.tray_sub_brands,
+                tray_type=tray.tray_type,
+                color_name=color_name,
+            )
         ]
         if len(candidates) != 1:
             if len(candidates) > 1:
@@ -1021,27 +1056,62 @@ class SpoolmanClient:
         return candidates[0]
 
     @staticmethod
-    def _filament_matches_tray(filament: dict, material: str, colour: str) -> bool:
-        """True when a Spoolman filament is that material and colour from Bambu Lab."""
+    def _filament_matches_tray(
+        filament: dict,
+        material: str,
+        colour: str,
+        *,
+        sub_brand: str | None = None,
+        tray_type: str | None = None,
+        color_name: str | None = None,
+    ) -> bool:
+        """True when a Spoolman filament is that roll: vendor, material, colour and line.
+
+        Material and colour alone are not an identity — PLA Basic Black and PLA
+        Matte Charcoal are both PLA at ``#000000``, and binding a Matte roll's tag
+        to the Basic spool is as wrong as creating a duplicate (#2907). The line
+        lives in the filament's name, so a roll that reports one is only matched
+        against a filament whose name carries it; a bare colour name cannot tell
+        the lines apart and leaves the choice to the user.
+        """
         vendor = (filament.get("vendor") or {}).get("name") or ""
         if "bambu" not in vendor.strip().lower():
             return False
         if (filament.get("material") or "").strip().upper() != material:
             return False
-        return (filament.get("color_hex") or "").strip().upper() == colour
+        if (filament.get("color_hex") or "").strip().upper() != colour:
+            return False
+        if not product_line(sub_brand, tray_type):
+            # Nothing beyond the material to tell apart: colour decides.
+            return True
+        rank = product_line_rank(filament.get("name"), color_name, sub_brand, tray_type)
+        return rank is not None and rank < 2
 
-    async def adopt_untagged_spool(self, spool: dict, tray: AMSTray) -> dict:
+    async def adopt_untagged_spool(self, spool: dict, tray: AMSTray) -> dict | None:
         """Write the tray's tag onto an existing tagless spool and return it.
 
         The merge is what stops the next AMS push from creating a second spool:
         ``find_spool_by_tag`` reads the same three extra fields afterwards. The
         caller keeps the returned dict, so its ``cached_spools`` entry carries the
         tag for the remaining trays of the same push.
+
+        Returns None when the spool picked up a tag between the match and this
+        write — two printers syncing at once, or the user linking it by hand. The
+        tagless check and the write happen under the spool's own lock, so the tag
+        already there is never overwritten and the caller can fall back to the
+        create path for the tag it holds.
         """
         if not await self.ensure_tag_extra_field():
             raise SpoolmanUnavailableError("Spoolman tag extra fields are unavailable")
         fields = bambu_tag_extra_values(tray_uuid=tray.tray_uuid, tag_uid=tray.tag_uid)
-        updated = await self.merge_spool_extra(spool["id"], fields)
+        updated = await self.merge_spool_extra(spool["id"], fields, unless_any_present=BAMBU_TAG_EXTRA_FIELDS)
+        if updated is None:
+            logger.info(
+                "Spoolman spool %s was given a tag while this sync was matching it; leaving tag %s... to its own spool",
+                spool["id"],
+                (tray.tray_uuid or tray.tag_uid)[:16],
+            )
+            return None
         spool.update(updated)
         filament = spool.get("filament") or {}
         logger.info(
@@ -1340,9 +1410,26 @@ class SpoolmanClient:
             # — logged by hand while it was in storage (#847). Adopting it beats
             # both a duplicate and a manual extra-field edit. The built-in
             # inventory has done the same since #538.
-            adoptable = await self.find_untagged_spool_for_tray(tray, cached_spools=cached_spools)
+            #
+            # The catalogue colour is resolved up front because the match needs
+            # the roll's colour name to tell its product line apart, and the
+            # create path below needs the very same value.
+            catalog_color = None
+            if self.is_bambu_lab_spool(tray.tray_uuid, tray.tag_uid, tray.tray_info_idx) and db is not None:
+                catalog_color = await resolve_bambu_color(db, tray.tray_color, tray.tray_sub_brands)
+
+            adoptable = await self.find_untagged_spool_for_tray(
+                tray, cached_spools=cached_spools, catalog_color=catalog_color
+            )
             if adoptable is not None:
-                return await self.adopt_untagged_spool(adoptable, tray)
+                adopted = await self.adopt_untagged_spool(adoptable, tray)
+                if adopted is not None:
+                    return adopted
+                # Another sync took that spool for a different tag while this one
+                # was matching. Our tag is still unclaimed, so carry on below.
+                existing = await self.find_spool_by_tag(spool_tag, cached_spools=cached_spools)
+                if existing:
+                    return await self.update_spool(spool_id=existing["id"], remaining_weight=remaining)
 
             # Spool not found by tag - auto-create it, unless the user has
             # opted out of auto-adding unknown RFIDs (settings.auto_add_unknown_rfid).
@@ -1357,10 +1444,7 @@ class SpoolmanClient:
                 return None
 
             logger.info("Creating new spool in Spoolman for %s (tag: %s...)", tray.tray_sub_brands, spool_tag[:16])
-            catalog_color = None
             if self.is_bambu_lab_spool(tray.tray_uuid, tray.tag_uid, tray.tray_info_idx):
-                if db is not None:
-                    catalog_color = await resolve_bambu_color(db, tray.tray_color, tray.tray_sub_brands)
                 filament = await self._find_or_create_filament(tray, catalog_color)
                 filament_id = filament["id"] if filament else None
             else:
