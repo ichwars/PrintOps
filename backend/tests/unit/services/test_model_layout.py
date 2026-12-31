@@ -16,6 +16,7 @@ from backend.app.services.model_layout import (
     _InstanceBounds,
     _three_mf_instances,
     _validate_plate,
+    list_object_instances,
     stl_bed_import_offset,
     validate_model_layout,
 )
@@ -760,3 +761,51 @@ def test_a_file_bambuddy_sliced_before_3898_can_be_edited_and_checked():
     )
     edited = apply_object_rotations(source, "objects.3mf", [ObjectRotation(instance_index=0, translate_x_mm=5)])
     validate_model_layout(edited, source, "objects.3mf", bed_bounds=_BED, plate=1)
+
+
+def test_object_instances_report_placed_bounds_per_build_item():
+    model = _one_object(transform=_translation(10, 20))
+    (instance,) = list_object_instances(model, None)
+    assert instance["instance_index"] == 0
+    assert instance["plate_id"] == 1
+    np.testing.assert_allclose(
+        [instance[axis] for axis in ("min_x", "min_y", "min_z", "max_x", "max_y", "max_z")],
+        [10, 20, 0, 12, 24, 2],
+        atol=1e-9,
+    )
+
+
+def test_object_instances_are_selected_per_plate_and_ordered_by_build_index():
+    stride = 1.2 * _BED[2]
+    model = _three_mf(
+        f'<resources>{_object_mesh("1")}</resources><build><item objectid="1"/>'
+        f'<item objectid="1" transform="{_translation(stride, 10)}"/></build>',
+        entries={
+            "Metadata/model_settings.config": _plate_settings([(1, [("1", 0)]), (2, [("1", 1)])]),
+        },
+    )
+    first, second = list_object_instances(model, 1), list_object_instances(model, 2)
+    assert [instance["instance_index"] for instance in first] == [0]
+    assert [instance["instance_index"] for instance in second] == [1]
+    assert [instance["plate_id"] for instance in first + second] == [1, 2]
+    # Plate 2's item keeps the world offset its build transform carries; the
+    # editor only ever derives deltas from these numbers (#760).
+    np.testing.assert_allclose(
+        [first[0]["min_x"], first[0]["min_y"], second[0]["min_y"]],
+        [0, 0, 10],
+        atol=1e-9,
+    )
+    assert second[0]["min_x"] == pytest.approx(stride, abs=1e-9)
+
+
+def test_object_instances_reject_a_plate_without_instances():
+    model = _one_object()
+    with pytest.raises(ModelLayoutError, match="plate assignments|does not exist"):
+        list_object_instances(model, 9)
+
+
+def test_object_instances_reject_an_stl_because_it_has_no_build_items():
+    stl = trimesh.creation.box(extents=[20, 20, 20]).export(file_type="stl")
+    assert isinstance(stl, bytes)
+    with pytest.raises(ModelLayoutError, match="3MF"):
+        list_object_instances(stl, None)
