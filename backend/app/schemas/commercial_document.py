@@ -23,6 +23,19 @@ class PrintServiceLine(BaseModel):
     print_run_id: int | None = Field(default=None, gt=0)
 
 
+LineKind = Literal["text", "warehouse_article", "print_service"]
+
+
+def normalize_line_kind(value: str | None) -> LineKind:
+    """Map a stored line kind onto the closed set the schema accepts."""
+
+    if value == "warehouse_article":
+        return "warehouse_article"
+    if value == "print_service":
+        return "print_service"
+    return "text"
+
+
 class CommercialDocumentLineDraft(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=True)
 
@@ -35,7 +48,7 @@ class CommercialDocumentLineDraft(BaseModel):
     tax_category_code: str = Field(min_length=1, max_length=8)
     tax_rate: Decimal = Field(ge=0, le=100)
     product_identifier: str | None = Field(default=None, max_length=255)
-    line_kind: Literal["text", "warehouse_article", "print_service"] = "text"
+    line_kind: LineKind = "text"
     warehouse_article_id: int | None = Field(default=None, gt=0)
     source_data: dict[str, Any] = Field(default_factory=dict)
     internal_calculation: dict[str, Any] = Field(default_factory=dict)
