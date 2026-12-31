@@ -654,3 +654,28 @@ def validate_model_layout(
         )
         return
     raise ModelLayoutError("Layout validation supports STL and 3MF models")
+
+
+def list_object_instances(model_bytes: bytes, plate: int | None) -> list[dict]:
+    """Every build item on a plate, with its placed bounds in millimetres.
+
+    The Slice dialog's object editor picks an instance by its position in the
+    3MF's ``<build>`` list and needs to know what sits where (#760). ``plate``
+    is one-based, or ``None`` for the file's first plate. Raises
+    ``ModelLayoutError`` for a non-3MF file, an unreadable archive or a plate
+    without object instances.
+    """
+    instances = _three_mf_instances(model_bytes, plate)
+    return [
+        {
+            "instance_index": instance.instance_index,
+            "plate_id": instance.plate_id,
+            "min_x": float(instance.low[0]),
+            "min_y": float(instance.low[1]),
+            "min_z": float(instance.low[2]),
+            "max_x": float(instance.high[0]),
+            "max_y": float(instance.high[1]),
+            "max_z": float(instance.high[2]),
+        }
+        for instance in sorted(instances, key=lambda instance: instance.instance_index)
+    ]
