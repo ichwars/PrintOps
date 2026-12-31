@@ -5292,6 +5292,7 @@ export default {
         advance_invoice: 'Faktura na zálohu',
         progress_invoice: 'Faktura za dílčí plnění',
         final_invoice: 'Konečná faktura',
+        eu_invoice: 'Faktura do EU',
         invoice: 'Faktura',
         cancellation_invoice: 'Storno faktura',
         invoice_correction: 'Oprava faktury',

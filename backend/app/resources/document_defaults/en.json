@@ -38,6 +38,11 @@
       "intro": "We issue the final invoice for the completed services, including all advance and progress payments.",
       "closing": "Please transfer the remaining amount due by {DUE_DATE}, quoting the invoice number."
     },
+    "eu_invoice": {
+      "subject": "EU invoice {DOCUMENT_NUMBER}",
+      "intro": "We invoice the following items free of VAT for a cross-border supply within the European Union.",
+      "closing": "Please transfer the amount due by {DUE_DATE}, quoting the invoice number. The exemption rests on the VAT identification number the recipient provided."
+    },
     "invoice": {
       "subject": "Invoice {DOCUMENT_NUMBER}",
       "intro": "We charge the following items for the goods and services supplied.",
