@@ -2725,6 +2725,43 @@ async def get_library_file_plates(
     }
 
 
+@router.get("/files/{file_id}/object-instances")
+async def get_library_file_object_instances(
+    file_id: int,
+    plate: int | None = Query(
+        default=None, ge=1, description="One-based plate number, as the slicer takes it; omitted means plate 1."
+    ),
+    db: AsyncSession = DB_SESSION,
+    access: OwnershipAccess = Depends(
+        require_ownership_permission(Permission.LIBRARY_READ_ALL, Permission.LIBRARY_READ_OWN, include_api_key=True)
+    ),
+):
+    """Every build item of one plate, with its placed bounds in millimetres.
+
+    The Slice dialog's object editor picks an object by its position in the
+    3MF's ``<build>`` list — the ``instance_index`` it then sends back in
+    ``object_rotations`` (#760). Bounds are what the slicer will place, so the
+    editor can show where an object sits before an edit rather than guessing.
+    Only 3MF projects carry build items, so an STL answers with 400.
+    """
+    from backend.app.services.model_layout import ModelLayoutError, list_object_instances
+
+    visibility = await resolve_row_visibility(db, access.user, access.api_key)
+    lib_file = await db.scalar(
+        LibraryFile.active().where(LibraryFile.id == file_id, *library_read_criteria(visibility))
+    )
+    if lib_file is None:
+        raise HTTPException(404, "Library file not found")
+    src_path = Path(app_settings.base_dir) / lib_file.file_path
+    if not src_path.exists():
+        raise HTTPException(status_code=404, detail="Source file missing on disk")
+    model_bytes = await asyncio.to_thread(src_path.read_bytes)
+    try:
+        return await asyncio.to_thread(list_object_instances, model_bytes, plate)
+    except ModelLayoutError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @router.get("/files/{file_id}/plate-thumbnail/{plate_index}")
 async def get_library_file_plate_thumbnail(
     file_id: int,
