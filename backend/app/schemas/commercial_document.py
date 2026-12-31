@@ -240,6 +240,9 @@ class RecordPaymentCommand(BaseModel):
 
     amount: Decimal = Field(gt=0)
     paid_at: date
+    # An early-payment discount settles part of the open amount without money
+    # arriving, so it is declared next to the payment instead of reducing it.
+    discount_amount: Decimal = Field(default=Decimal("0.00"), ge=0)
     method: Literal["bank_transfer", "cash", "card", "paypal", "other"] = "bank_transfer"
     reference: str | None = Field(default=None, max_length=255)
     note: str | None = Field(default=None, max_length=2000)
@@ -308,6 +311,7 @@ class DocumentPaymentRead(BaseModel):
     id: int
     document_id: int
     amount: Decimal
+    discount_amount: Decimal = Decimal("0.00")
     currency: str
     paid_at: date
     method: Literal["bank_transfer", "cash", "card", "paypal", "other"]
@@ -368,3 +372,75 @@ class DocumentAuditEventRead(BaseModel):
     after: dict[str, Any] | None
     correlation_id: str
     created_at: datetime
+
+
+class OpenItemDiscountRead(BaseModel):
+    """The early-payment discount that may still be granted on an open item."""
+
+    model_config = ConfigDict(frozen=True)
+
+    percent: Decimal
+    days: int
+    deadline: date
+    amount: Decimal
+    expired: bool
+
+
+class OpenItemRead(BaseModel):
+    """One unpaid or partially paid document, seen as an open item."""
+
+    model_config = ConfigDict(frozen=True)
+
+    document_id: int
+    document_number: str | None
+    document_type: str
+    business_profile_id: int
+    customer_id: int | None
+    customer_name: str | None
+    issue_date: date | None
+    due_date: date | None
+    currency: str
+    total_amount: Decimal
+    paid_amount: Decimal
+    discount_total: Decimal
+    open_amount: Decimal
+    payment_status: str
+    overdue_days: int
+    discount: OpenItemDiscountRead | None = None
+
+
+class CustomerOpenItemsRead(BaseModel):
+    """The open items of one customer, summarised per currency."""
+
+    model_config = ConfigDict(frozen=True)
+
+    customer_id: int | None
+    customer_name: str | None
+    currency: str
+    item_count: int
+    overdue_count: int
+    open_amount: Decimal
+    overdue_amount: Decimal
+
+
+class OpenItemsTotals(BaseModel):
+    """Open-item totals of one currency; mixed currencies stay separate."""
+
+    model_config = ConfigDict(frozen=True)
+
+    currency: str
+    item_count: int
+    overdue_count: int
+    open_amount: Decimal
+    overdue_amount: Decimal
+
+
+class OpenItemsResponse(BaseModel):
+    """Open items together with the totals a customer file or clerk needs."""
+
+    model_config = ConfigDict(frozen=True)
+
+    as_of: date
+    item_count: int
+    totals: list[OpenItemsTotals] = Field(default_factory=list)
+    items: list[OpenItemRead] = Field(default_factory=list)

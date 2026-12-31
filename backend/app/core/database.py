@@ -3286,6 +3286,7 @@ async def _migrate_document_payments(conn) -> None:
                 id INTEGER PRIMARY KEY,
                 document_id INTEGER NOT NULL REFERENCES commercial_documents(id) ON DELETE CASCADE,
                 amount NUMERIC(18, 2) NOT NULL,
+                discount_amount NUMERIC(18, 2) NOT NULL DEFAULT '0',
                 currency VARCHAR(3) NOT NULL,
                 paid_at DATE NOT NULL,
                 method VARCHAR(24) NOT NULL DEFAULT 'bank_transfer',
@@ -3306,6 +3307,7 @@ async def _migrate_document_payments(conn) -> None:
                 id SERIAL PRIMARY KEY,
                 document_id INTEGER NOT NULL REFERENCES commercial_documents(id) ON DELETE CASCADE,
                 amount NUMERIC(18, 2) NOT NULL,
+                discount_amount NUMERIC(18, 2) NOT NULL DEFAULT '0',
                 currency VARCHAR(3) NOT NULL,
                 paid_at DATE NOT NULL,
                 method VARCHAR(24) NOT NULL DEFAULT 'bank_transfer',
@@ -3320,6 +3322,17 @@ async def _migrate_document_payments(conn) -> None:
         )
     await _safe_execute(
         conn, "CREATE INDEX IF NOT EXISTS ix_document_payments_document_id ON document_payments(document_id)"
+    )
+    # Migration: granted early-payment discount on a recorded payment (#640).
+    # The reduction settles part of the open amount without a bank movement, so
+    # an installation that already carries a payment ledger needs the column
+    # spelled out. The default stays a quoted literal on purpose: that is how a
+    # fresh create_all writes it on Postgres, and the upgrade comparison treats
+    # ``0`` and ``'0'::numeric`` as different columns. NOT NULL is safe because
+    # the default covers every existing row.
+    await _safe_execute(
+        conn,
+        "ALTER TABLE document_payments ADD COLUMN discount_amount NUMERIC(18, 2) NOT NULL DEFAULT '0'",
     )
 
     # Migration: bill warehouse articles on commercial documents (#638). A line

@@ -208,6 +208,9 @@ class DocumentPayment(Base):
         index=True,
     )
     amount: Mapped[Decimal] = mapped_column(Numeric(18, 2))
+    # A granted early-payment discount settles part of the open amount without
+    # a bank movement, so it is kept beside the amount instead of folded into it.
+    discount_amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), default=Decimal("0.00"), server_default="0")
     currency: Mapped[str] = mapped_column(String(3))
     paid_at: Mapped[date] = mapped_column(Date)
     method: Mapped[str] = mapped_column(String(24), default="bank_transfer")
