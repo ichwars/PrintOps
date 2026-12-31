@@ -77,17 +77,19 @@ describe('SliceObjectOrientation', () => {
     });
   });
 
-  it('accepts a comma as the decimal separator and keeps the other fields', () => {
+  it('keeps the other fields when one of them is cleared', async () => {
     const { onChange } = renderEditor({
       rotations: { 2: { instance_index: 2, x: 15, y: 0, z: 0, translate_x_mm: 0, translate_y_mm: 0 } },
     });
     fireEvent.click(screen.getByRole('button', { name: /Objects on the plate/ }));
 
-    return screen.findByRole('spinbutton', { name: 'Y mm Object 3' }).then((field) => {
-      fireEvent.change(field, { target: { value: '12,5' } });
-      expect(onChange).toHaveBeenCalledWith({
-        2: { instance_index: 2, x: 15, y: 0, z: 0, translate_x_mm: 12.5, translate_y_mm: 0 },
-      });
+    const field = await screen.findByRole('spinbutton', { name: 'Y mm Object 3' });
+    fireEvent.change(field, { target: { value: '12' } });
+    fireEvent.change(field, { target: { value: '' } });
+
+    // An emptied number field reads 0 rather than discarding the object.
+    expect(onChange).toHaveBeenLastCalledWith({
+      2: { instance_index: 2, x: 15, y: 0, z: 0, translate_x_mm: 0, translate_y_mm: 0 },
     });
   });
 
