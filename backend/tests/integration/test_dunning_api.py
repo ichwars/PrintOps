@@ -163,7 +163,7 @@ async def test_a_stage_is_raised_once_and_repeats_without_a_second_reminder(asyn
     assert body["total_amount"] == "119.00"
     assert len(body["lines"]) == 1
     assert body["lines"][0]["tax_category_code"] == "O"
-    assert body["lines"][0]["tax_rate"] == "0.00"
+    assert body["lines"][0]["tax_rate"] == "0.0000"
 
     # The reminder has to travel the ordinary issuance path without repair.
     ready = await async_client.post(
