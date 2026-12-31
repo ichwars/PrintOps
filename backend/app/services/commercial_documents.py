@@ -540,7 +540,9 @@ async def mark_ready(
 
 
 _DEDUCTION_DOCUMENT_TYPES = (DocumentType.ADVANCE_INVOICE, DocumentType.PROGRESS_INVOICE)
-_MAX_CHAIN_DEPTH = 8
+# A document that was cancelled or corrected no longer bills what it billed, so
+# the invoice that follows it must not deduct that amount again.
+_REVERSED_DOCUMENT_STATUSES = frozenset({"cancelled", "corrected"})
 
 
 def _gross_by_tax_group(document: CommercialDocument) -> dict[tuple[str, Decimal], Decimal]:
@@ -559,10 +561,12 @@ def _gross_by_tax_group(document: CommercialDocument) -> dict[tuple[str, Decimal
 async def _deductions_to_carry(session: AsyncSession, source: CommercialDocument) -> list[dict]:
     """The advance and progress invoices a Teil- or Schlussrechnung has to deduct.
 
-    Walks the chain backwards from ``source`` through the ``successor`` links
-    it was created with, so a final invoice that follows a progress invoice
-    still deducts the advance payments behind it. Every step is bounded: the
-    depth stops at ``_MAX_CHAIN_DEPTH`` and a cycle cannot repeat a document.
+    Walks the whole chain backwards from ``source`` through the ``successor``
+    links it was created with, so a final invoice that follows a progress
+    invoice still deducts the advance payments behind it. Every document is
+    visited once, so a cycle cannot loop and a long chain cannot drop its oldest
+    invoice. A predecessor that was cancelled or corrected afterwards drops out:
+    its amount is no longer billed.
     """
 
     documents: list[CommercialDocument] = (
@@ -570,7 +574,7 @@ async def _deductions_to_carry(session: AsyncSession, source: CommercialDocument
     )
     seen = {source.id}
     frontier = {relation.source_document_id for relation in source.incoming_relations}
-    for _step in range(_MAX_CHAIN_DEPTH):
+    while frontier:
         pending = frontier - seen
         if not pending:
             break
@@ -583,7 +587,10 @@ async def _deductions_to_carry(session: AsyncSession, source: CommercialDocument
         seen.update(document.id for document in earlier)
         frontier = {relation.source_document_id for document in earlier for relation in document.incoming_relations}
         documents.extend(
-            document for document in earlier if DocumentType(document.document_type) in _DEDUCTION_DOCUMENT_TYPES
+            document
+            for document in earlier
+            if DocumentType(document.document_type) in _DEDUCTION_DOCUMENT_TYPES
+            and document.technical_status not in _REVERSED_DOCUMENT_STATUSES
         )
 
     documents.sort(key=lambda document: document.id)

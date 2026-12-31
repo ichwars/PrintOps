@@ -298,3 +298,51 @@ async def test_a_plain_invoice_carries_no_deductions(db_session):
     confirmation = await create_successor(db_session, quotation.id, "order_confirmation", actor_id=None)
 
     assert confirmation.content_options == {"original_document_id": quotation.id}
+
+
+@pytest.mark.asyncio
+async def test_a_cancelled_advance_is_not_deducted_by_the_final_invoice(db_session):
+    profile = await _profile(db_session)
+    advance = await _issued_invoice(db_session, profile.id, "advance_invoice", number="AB-2026-0003")
+    progress = await create_successor(db_session, advance.id, "progress_invoice", actor_id=None)
+    progress.number = "TR-2026-0003"
+    progress.technical_status = "issued"
+    await db_session.flush()
+
+    await cancel_document(db_session, advance.id, reason="Advance refunded", actor_id=None)
+    await db_session.flush()
+
+    final = await create_successor(db_session, progress.id, "final_invoice", actor_id=None)
+
+    # The advance was reversed, so only the still-issued progress invoice is
+    # deducted — carrying the cancelled 119.00 would deduct money twice.
+    assert final.content_options["prior_invoices"] == [
+        {
+            "document_id": progress.id,
+            "document_number": "TR-2026-0003",
+            "tax_category_code": "S",
+            "tax_rate": "19.00",
+            "gross": "119.00",
+        }
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_long_chain_keeps_its_oldest_advance(db_session):
+    profile = await _profile(db_session)
+    advance = await _issued_invoice(db_session, profile.id, "advance_invoice", number="AB-2026-0004")
+    previous = advance
+    # Twelve progress invoices on top of the advance: deeper than any fixed
+    # recursion bound, and the advance at the bottom has to stay deducted.
+    for step in range(12):
+        progress = await create_successor(db_session, previous.id, "progress_invoice", actor_id=None)
+        progress.number = f"TR-2026-01{step:02d}"
+        progress.technical_status = "issued"
+        previous = progress
+    await db_session.flush()
+
+    final = await create_successor(db_session, previous.id, "final_invoice", actor_id=None)
+
+    deducted = {entry["document_id"] for entry in final.content_options["prior_invoices"]}
+    assert advance.id in deducted
+    assert len(deducted) == 13
