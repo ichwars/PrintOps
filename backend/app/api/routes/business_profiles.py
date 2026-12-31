@@ -28,11 +28,12 @@ from backend.app.schemas.business_profile import (
     BusinessProfileUpdate,
 )
 from backend.app.schemas.number_sequence import (
+    NumberSequenceClaimCommand,
     NumberSequenceCreate,
     NumberSequenceResponse,
     NumberSequenceUpdate,
 )
-from backend.app.services import business_profile as business_profile_service
+from backend.app.services import business_profile as business_profile_service, number_sequence_claim
 from backend.app.services.business_profile_logo import (
     MAX_LOGO_BYTES,
     InvalidBusinessProfileLogo,
@@ -41,6 +42,7 @@ from backend.app.services.business_profile_logo import (
     validate_logo,
     write_logo_atomic,
 )
+from backend.app.services.number_sequence_claim import NumberClaimInvalid
 from backend.app.services.order_errors import (
     DuplicateBusinessKeyError,
     OrderDomainError,
@@ -312,6 +314,43 @@ async def update_number_sequence(
             db,
             business_profile_service.update_number_sequence(db, profile_id, sequence_id, data),
         )
+    except OrderDomainError as exc:
+        _raise_http_error(exc)
+
+
+@router.post(
+    "/{profile_id}/number-sequences/{sequence_id}/claim",
+    response_model=NumberSequenceResponse,
+)
+async def claim_number_sequence(
+    profile_id: int,
+    sequence_id: int,
+    data: NumberSequenceClaimCommand,
+    db: AsyncSession = DB_SESSION,
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.ORDER_SETTINGS_MANAGE),
+):
+    """Take over a number that was already issued elsewhere.
+
+    The sequence is moved past it, so the next number PrintOps issues cannot
+    collide with one that already exists on paper. No document is created or
+    reissued by this, and a number from a closed period is refused.
+    """
+    try:
+        return await _commit_write(
+            db,
+            number_sequence_claim.claim_number(
+                db,
+                business_profile_id=profile_id,
+                sequence_id=sequence_id,
+                number=data.number,
+            ),
+        )
+    except NumberClaimInvalid as error:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"code": "number_claim_invalid", "message": str(error)},
+        ) from error
     except OrderDomainError as exc:
         _raise_http_error(exc)
 

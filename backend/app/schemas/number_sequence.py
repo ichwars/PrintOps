@@ -50,3 +50,22 @@ class NumberSequenceResponse(NumberSequenceValues):
     version: int
     created_at: datetime
     updated_at: datetime
+
+
+class NumberSequenceClaimCommand(BaseModel):
+    """A number that was already issued elsewhere and must not be issued again."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    number: str = Field(min_length=1, max_length=100)
+
+
+__all__ = [
+    "NumberSequenceClaimCommand",
+    "NumberSequenceCreate",
+    "NumberSequenceKey",
+    "NumberSequenceResetPolicy",
+    "NumberSequenceResponse",
+    "NumberSequenceUpdate",
+    "NumberSequenceValues",
+]
