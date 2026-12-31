@@ -351,6 +351,8 @@ async def accept_offer(
             tax_category_code=line.tax_category_code,
             tax_rate=line.tax_rate,
             product_identifier=line.product_identifier,
+            line_kind=line.line_kind or "text",
+            warehouse_article_id=line.warehouse_article_id,
             source_data=dict(line.source_data or {}),
             internal_calculation=dict(line.internal_calculation or {}),
         )
