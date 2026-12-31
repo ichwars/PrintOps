@@ -184,7 +184,7 @@ async def confirm_bank_transaction(
         )
         await db.commit()
         return BankTransactionRead.model_validate(transaction)
-    except CamtError as error:
+    except (CamtError, ResourceNotFoundError, InvalidDocumentTransition) as error:
         await db.rollback()
         raise _raise_domain_error(error) from error
     except Exception:

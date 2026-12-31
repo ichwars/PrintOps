@@ -261,7 +261,7 @@ def test_a_named_invoice_wins_even_when_the_receipt_is_a_partial_payment():
 def test_a_missing_reference_does_not_fall_back_across_currencies_or_amounts():
     documents = [_document(1, "RE-2026-0001", "80.00")]
 
-    document_id, reason = _propose(_entry(amount=Decimal("50.00")), documents)
+    document_id, reason = _propose(_entry(amount=Decimal("50.00"), remittance="Zahlung"), documents)
 
     assert document_id is None
     assert reason is None
