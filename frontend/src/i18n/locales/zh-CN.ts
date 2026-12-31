@@ -7458,7 +7458,7 @@ export default {
       empty: '该平台没有对象。',
       object: '对象 {{index}}',
       bounds: '尺寸 {{x}} × {{y}} × {{z}} mm',
-      edited: '已修改 {{count}} 个',
+      edited: '已修改 {{total}} 个',
       reset: '重置',
       resetObject: '重置对象 {{index}}',
       resetAll: '重置所有对象',

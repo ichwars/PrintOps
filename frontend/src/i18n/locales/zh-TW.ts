@@ -7458,7 +7458,7 @@ export default {
       empty: '此平台沒有物件。',
       object: '物件 {{index}}',
       bounds: '尺寸 {{x}} × {{y}} × {{z}} mm',
-      edited: '已修改 {{count}} 個',
+      edited: '已修改 {{total}} 個',
       reset: '重設',
       resetObject: '重設物件 {{index}}',
       resetAll: '重設所有物件',
