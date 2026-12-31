@@ -373,6 +373,8 @@ export default {
       successorType: 'Follow-up document',
       createSuccessor: 'Create follow-up',
       working: 'Working…',
+      einvoiceFormat: 'E-invoice format',
+      produceEInvoice: 'Produce E-invoice',
     },
     rowActions: {
       openOrder: "Open order",

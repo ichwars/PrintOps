@@ -5,6 +5,7 @@ from decimal import Decimal
 
 import pytest
 
+from backend.app.schemas.commercial_document import IssuedDocumentSnapshot
 from backend.app.schemas.einvoice import (
     CanonicalAddress,
     CanonicalContact,
@@ -15,6 +16,7 @@ from backend.app.schemas.einvoice import (
     CanonicalReference,
     CanonicalTaxSubtotal,
 )
+from backend.tests.unit.services.einvoice.snapshots import build_snapshot
 
 
 @pytest.fixture
@@ -98,3 +100,8 @@ def canonical_invoice() -> CanonicalInvoice:
         ),
         references=(CanonicalReference(kind="order", identifier="PO-4711"),),
     )
+
+
+@pytest.fixture
+def issued_snapshot(canonical_invoice: CanonicalInvoice) -> IssuedDocumentSnapshot:
+    return build_snapshot(canonical_invoice)

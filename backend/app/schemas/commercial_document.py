@@ -225,6 +225,16 @@ class TaxOverrideDocumentCommand(ReasonedDocumentCommand):
     tax_decision: dict[str, Any]
 
 
+class EInvoiceArtifactCommand(BaseModel):
+    """Which E-invoice format to produce from the issued snapshot."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=True)
+
+    standard: Literal["xrechnung", "zugferd"] = "xrechnung"
+    syntax: Literal["ubl_2_1", "cii"] = "ubl_2_1"
+    profile: Literal["xrechnung", "en16931"] = "xrechnung"
+
+
 class RecordPaymentCommand(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=True)
 

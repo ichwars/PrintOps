@@ -1,18 +1,34 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeftRight, Download, Loader2 } from 'lucide-react';
+import { ArrowLeftRight, Download, FileCheck2, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import {
   documentManagementApi,
   type CommercialDocument,
   type DocumentRelation,
   type DocumentType,
+  type EInvoiceArtifactInput,
 } from '../../api/documentManagement';
 import { useAuth } from '../../contexts/AuthContext';
 import { formatMoney } from '../../utils/calculationFormatting';
 import { downloadBlob } from '../../utils/clipboard';
 import { Button, Modal, Select } from '../ui';
 import { DocumentAmounts } from './DocumentAmounts';
+
+type EInvoiceFormat = 'xrechnung-ubl' | 'xrechnung-cii' | 'zugferd-en16931';
+
+const EINVOICE_FORMATS: { format: EInvoiceFormat; command: EInvoiceArtifactInput }[] = [
+  { format: 'xrechnung-ubl', command: { standard: 'xrechnung', syntax: 'ubl_2_1', profile: 'xrechnung' } },
+  { format: 'xrechnung-cii', command: { standard: 'xrechnung', syntax: 'cii', profile: 'xrechnung' } },
+  { format: 'zugferd-en16931', command: { standard: 'zugferd', syntax: 'cii', profile: 'en16931' } },
+];
+
+// The format names are product tokens, so they stay the same in every language.
+const FORMAT_LABELS: Record<EInvoiceFormat, string> = {
+  'xrechnung-ubl': 'XRechnung · UBL 2.1',
+  'xrechnung-cii': 'XRechnung · CII',
+  'zugferd-en16931': 'ZUGFeRD · EN 16931',
+};
 
 export function CommercialDocumentDialog({ id, onClose }: { id: number; onClose: () => void }) {
   const { t, i18n } = useTranslation();
@@ -28,6 +44,7 @@ export function CommercialDocumentDialog({ id, onClose }: { id: number; onClose:
   // names keeps the same window instead of stacking one modal per document.
   const [currentId, setCurrentId] = useState(id);
   const [successorType, setSuccessorType] = useState<DocumentType | ''>('');
+  const [format, setFormat] = useState<EInvoiceFormat>('xrechnung-ubl');
   const [downloading, setDownloading] = useState<number | null>(null);
   const [downloadFailed, setDownloadFailed] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -80,6 +97,20 @@ export function CommercialDocumentDialog({ id, onClose }: { id: number; onClose:
     },
     onError: fail,
   });
+  const produceMutation = useMutation({
+    mutationFn: () =>
+      documentManagementApi.produceDocumentArtifact(
+        currentId,
+        EINVOICE_FORMATS.find(item => item.format === format)!.command,
+      ),
+    onSuccess: () => {
+      setActionError(null);
+      void queryClient.invalidateQueries({
+        queryKey: ['commercial-documents', 'detail', currentId, canReadPayments],
+      });
+    },
+    onError: fail,
+  });
   if (!canRead) return null;
   const artifactStatus = (value: string) => value === 'valid';
   const artifacts = document?.artifacts.filter(item => artifactStatus(item.validation_status)) ?? [];
@@ -93,8 +124,8 @@ export function CommercialDocumentDialog({ id, onClose }: { id: number; onClose:
     : isInvoice ? 'orders.documentDetails.invoicePositions' : 'orders.documentDetails.positions');
   const money = (value: string, currency = document?.currency ?? 'EUR') => formatMoney(value, i18n.language, currency);
   const labels = (key: string) => t(`orders.runtimeDomain.lexwareDocuments.${key}`);
-  const allowedSuccessors = catalog.data?.document_types.find(item => item.key === document?.document_type)
-    ?.allowed_successors ?? [];
+  const catalogItem = catalog.data?.document_types.find(item => item.key === document?.document_type);
+  const allowedSuccessors = catalogItem?.allowed_successors ?? [];
   const relations: DocumentRelation[] = document?.relations ?? [];
   const predecessors = relations.filter(link => link.direction === 'predecessor');
   const successors = relations.filter(link => link.direction === 'successor');
@@ -102,7 +133,10 @@ export function CommercialDocumentDialog({ id, onClose }: { id: number; onClose:
   const canIssueNow = canIssue && document?.technical_status === 'ready';
   const canCreateSuccessor =
     canDraft && document?.technical_status === 'issued' && allowedSuccessors.length > 0;
-  const pending = readyMutation.isPending || issueMutation.isPending || successorMutation.isPending;
+  const canProduceArtifact =
+    canExport && document?.technical_status === 'issued' && catalogItem?.einvoice === true;
+  const pending =
+    readyMutation.isPending || issueMutation.isPending || successorMutation.isPending || produceMutation.isPending;
   const chainLabel = (link: DocumentRelation) =>
     `${link.document_type ? documentType(link.document_type) : labels('unknown')} ${link.number ?? t('orders.runtimeDomain.nativeInvoices.documentNumber', { id: link.document_id })}`;
 
@@ -205,6 +239,28 @@ export function CommercialDocumentDialog({ id, onClose }: { id: number; onClose:
           </section>}
           {canExport && <section className="space-y-2">
             <h3 className="font-semibold text-white">{t('common.download')}</h3>
+            {canProduceArtifact && (
+              <div className="flex flex-wrap items-end gap-2">
+                <Select<EInvoiceFormat>
+                  ariaLabel={t('orders.documentDetails.einvoiceFormat')}
+                  placeholder={t('orders.documentDetails.einvoiceFormat')}
+                  value={format}
+                  disabled={pending}
+                  options={EINVOICE_FORMATS.map(item => ({
+                    value: item.format,
+                    label: FORMAT_LABELS[item.format],
+                  }))}
+                  onValueChange={setFormat}
+                  className="w-64"
+                />
+                <Button variant="secondary" size="sm" className="max-[768px]:min-h-[44px]!"
+                  disabled={produceMutation.isPending} loading={produceMutation.isPending}
+                  onClick={() => produceMutation.mutate()}>
+                  <FileCheck2 aria-hidden="true" className="h-4 w-4" />
+                  {t('orders.documentDetails.produceEInvoice')}
+                </Button>
+              </div>
+            )}
             {artifacts.length === 0 ? <p>{labels('noFiles')}</p> : (
               <div className="flex flex-wrap gap-2">
                 {artifacts.map(artifact => (

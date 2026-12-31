@@ -373,6 +373,8 @@ export default {
       successorType: '後続書類',
       createSuccessor: '後続書類を作成',
       working: '処理中…',
+      einvoiceFormat: '電子インボイス形式',
+      produceEInvoice: '電子インボイスを作成',
     },
     rowActions: {
       openOrder: "受注を開く",

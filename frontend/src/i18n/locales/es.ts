@@ -379,6 +379,8 @@ export default {
       successorType: 'Documento posterior',
       createSuccessor: 'Crear documento posterior',
       working: 'Procesando…',
+      einvoiceFormat: 'Formato de factura electrónica',
+      produceEInvoice: 'Generar factura electrónica',
     },
     rowActions: {
       openOrder: "Abrir pedido",

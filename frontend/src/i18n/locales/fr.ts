@@ -373,6 +373,8 @@ export default {
       successorType: 'Document suivant',
       createSuccessor: 'Créer le document suivant',
       working: 'En cours…',
+      einvoiceFormat: 'Format de facture électronique',
+      produceEInvoice: 'Générer une facture électronique',
     },
     rowActions: {
       openOrder: "Ouvrir la commande",

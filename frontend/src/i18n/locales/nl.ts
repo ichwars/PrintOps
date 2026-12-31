@@ -375,6 +375,8 @@ export default {
       successorType: 'Vervolgdocument',
       createSuccessor: 'Vervolgdocument aanmaken',
       working: 'Bezig…',
+      einvoiceFormat: 'E-factuurformaat',
+      produceEInvoice: 'E-factuur aanmaken',
     },
     rowActions: {
       openOrder: "Order openen",

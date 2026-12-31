@@ -243,3 +243,66 @@ describe('CommercialDocumentDialog cache', () => {
     expect(screen.getByText('Musterkunde GmbH')).toBeInTheDocument();
   });
 });
+
+describe('CommercialDocumentDialog e-invoice output', () => {
+  const invoiceCatalog = {
+    document_types: [
+      {
+        key: 'invoice' as const,
+        einvoice: true,
+        issuer_role: 'seller' as const,
+        has_payment_terms: true,
+        has_tax: true,
+        allowed_successors: [],
+      },
+    ],
+    tax_rule_version: '2026.1',
+    einvoice_rule_versions: { xrechnung: '3.0.2-2026-01-31' },
+  };
+
+  it('produces the chosen XRechnung format for an issued invoice', async () => {
+    permissions.export = true;
+    vi.mocked(documentManagementApi.getCatalog).mockResolvedValue(invoiceCatalog);
+    vi.mocked(documentManagementApi.getDocument).mockResolvedValue(
+      document({ document_type: 'invoice', technical_status: 'issued', number: 'RE-42' }),
+    );
+    vi.spyOn(documentManagementApi, 'produceDocumentArtifact').mockResolvedValue({
+      id: 99,
+      kind: 'xrechnung_xml',
+      content_type: 'application/xml',
+      sha256: 'a'.repeat(64),
+      validation_status: 'valid',
+      rule_versions: {},
+      original_role: 'original',
+      layout_configuration_id: null,
+      layout_version: null,
+      layout_effective_sha256: null,
+      renderer_version: null,
+      validator_version: null,
+      export_manifest: {},
+      created_at: '2026-08-01',
+    });
+    mount(42);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Produce E-invoice' }));
+
+    await waitFor(() =>
+      expect(documentManagementApi.produceDocumentArtifact).toHaveBeenCalledWith(42, {
+        standard: 'xrechnung',
+        syntax: 'ubl_2_1',
+        profile: 'xrechnung',
+      }),
+    );
+  });
+
+  it('offers no format choice without export permission', async () => {
+    vi.mocked(documentManagementApi.getCatalog).mockResolvedValue(invoiceCatalog);
+    vi.mocked(documentManagementApi.getDocument).mockResolvedValue(
+      document({ document_type: 'invoice', technical_status: 'issued', number: 'RE-42' }),
+    );
+    mount(42);
+
+    await screen.findByRole('heading', { name: 'Invoice RE-42' });
+    expect(screen.queryByRole('button', { name: 'Produce E-invoice' })).not.toBeInTheDocument();
+  });
+});

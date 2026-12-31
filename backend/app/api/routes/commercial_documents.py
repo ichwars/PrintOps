@@ -31,6 +31,7 @@ from backend.app.schemas.commercial_document import (
     DocumentAuditEventRead,
     DocumentPaymentRead,
     DocumentRelationRead,
+    EInvoiceArtifactCommand,
     IssueDocumentCommand,
     ReasonedDocumentCommand,
     RecordPaymentCommand,
@@ -59,6 +60,8 @@ from backend.app.services.document_audit import append_audit
 from backend.app.services.document_catalog import DOCUMENT_CAPABILITIES
 from backend.app.services.document_recipients import document_recipient, resolve_recipient_names
 from backend.app.services.document_snapshot import IssuedPdfError
+from backend.app.services.einvoice.artifacts import EInvoiceArtifactError
+from backend.app.services.einvoice.production import produce_artifact
 from backend.app.services.einvoice.validator import pinned_rule_versions
 from backend.app.services.order_errors import (
     OrderDomainError,
@@ -274,6 +277,14 @@ async def _raise_domain_error(
             code="einvoice_invalid",
             message=str(error),
             correction="Correct the E-invoice master data and validate again",
+        )
+    if isinstance(error, EInvoiceArtifactError):
+        _error(
+            request,
+            status_code=status.HTTP_409_CONFLICT,
+            code=error.code,
+            message="The E-invoice artifact cannot be produced for this document",
+            correction="Issue the document first and check its buyer and type",
         )
     if isinstance(error, IssuedPdfError):
         status_code = status.HTTP_424_FAILED_DEPENDENCY
@@ -493,6 +504,36 @@ async def list_document_artifacts(
         document = await _load(db, document_id)
         return [_artifact_read(item) for item in document.artifacts]
     except Exception as error:
+        await _raise_domain_error(request, error)
+
+
+@router.post(
+    "/{document_id}/artifacts",
+    response_model=CommercialDocumentArtifactRead,
+    status_code=status.HTTP_201_CREATED,
+)
+async def produce_document_artifact(
+    document_id: int,
+    command: EInvoiceArtifactCommand,
+    request: Request,
+    db: AsyncSession = DB_SESSION,
+    actor: User | None = RequirePermissionIfAuthEnabled(Permission.COMMERCIAL_DOCUMENTS_EXPORT),
+) -> CommercialDocumentArtifactRead:
+    """Produce a further E-invoice format for an already issued document."""
+    try:
+        artifact = await produce_artifact(
+            db,
+            document_id=document_id,
+            standard=command.standard,
+            syntax=command.syntax,
+            profile=command.profile,
+            actor_id=_actor_id(actor),
+            correlation_id=_correlation_id(request),
+        )
+        await db.commit()
+        return _artifact_read(artifact)
+    except Exception as error:
+        await db.rollback()
         await _raise_domain_error(request, error)
 
 

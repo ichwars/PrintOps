@@ -236,6 +236,16 @@ export interface CommercialDocumentArtifact {
   created_at: string;
 }
 
+export type EInvoiceStandard = 'xrechnung' | 'zugferd';
+export type EInvoiceSyntax = 'ubl_2_1' | 'cii';
+export type EInvoiceProfile = 'xrechnung' | 'en16931';
+
+export interface EInvoiceArtifactInput {
+  standard: EInvoiceStandard;
+  syntax: EInvoiceSyntax;
+  profile: EInvoiceProfile;
+}
+
 export type PaymentStatus = 'not_applicable' | 'unpaid' | 'partially_paid' | 'paid' | 'overpaid' | 'written_off';
 export type PaymentMethod = 'bank_transfer' | 'cash' | 'card' | 'paypal' | 'other';
 
@@ -520,6 +530,11 @@ export const documentManagementApi = {
     ),
   listDocumentArtifacts: (documentId: number) =>
     request<CommercialDocumentArtifact[]>(`/commercial-documents/${documentId}/artifacts`),
+  produceDocumentArtifact: (documentId: number, input: EInvoiceArtifactInput) =>
+    request<CommercialDocumentArtifact>(`/commercial-documents/${documentId}/artifacts`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
   getDocumentArtifactManifest: (documentId: number, artifactId: number) =>
     request<{ artifact: CommercialDocumentArtifact; export_manifest: Record<string, unknown> }>(
       `/commercial-documents/${documentId}/artifacts/${artifactId}/manifest`,

@@ -372,6 +372,8 @@ export default {
       successorType: 'Takip belgesi',
       createSuccessor: 'Takip belgesi oluştur',
       working: 'İşleniyor…',
+      einvoiceFormat: 'E-fatura biçimi',
+      produceEInvoice: 'E-fatura oluştur',
     },
     rowActions: {
       openOrder: "Siparişi aç",

@@ -373,6 +373,8 @@ export default {
       successorType: 'Folgebeleg',
       createSuccessor: 'Folgebeleg anlegen',
       working: 'Wird ausgeführt…',
+      einvoiceFormat: 'E-Rechnungsformat',
+      produceEInvoice: 'E-Rechnung erzeugen',
     },
     rowActions: {
       openOrder: "Auftrag öffnen",

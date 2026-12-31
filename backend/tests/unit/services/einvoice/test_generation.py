@@ -1,64 +1,20 @@
 from __future__ import annotations
 
-from dataclasses import asdict
 from decimal import Decimal
 
 import pytest
 
 from backend.app.models.commercial_document import CommercialDocument
-from backend.app.schemas.commercial_document import IssuedDocumentSnapshot, SnapshotLine
 from backend.app.services.commercial_documents import (
     EInvoiceValidationFailed,
     generate_required_artifact,
 )
+from backend.app.services.einvoice.rendering import render_e_invoice
+from backend.tests.unit.services.einvoice.snapshots import build_snapshot
 
 
-def _snapshot(canonical_invoice, *, required: bool = True) -> IssuedDocumentSnapshot:
-    invoice = canonical_invoice
-    return IssuedDocumentSnapshot(
-        document_type="invoice",
-        number=invoice.invoice_number,
-        issue_date=invoice.issue_date,
-        service_date=invoice.service_date,
-        due_date=invoice.due_date,
-        language=invoice.language,
-        currency=invoice.currency,
-        seller=asdict(invoice.seller),
-        buyer={**asdict(invoice.buyer), "buyer_reference": invoice.buyer_reference},
-        lines=tuple(
-            SnapshotLine(
-                position=line.position,
-                description=line.description,
-                quantity=line.quantity,
-                unit_code=line.unit_code,
-                unit_price=line.unit_price,
-                net_amount=line.net_amount,
-                tax_category_code=line.tax_category_code,
-                tax_rate=line.tax_rate,
-                product_identifier=line.product_identifier,
-            )
-            for line in invoice.lines
-        ),
-        totals={
-            "line_net": invoice.line_net_total,
-            "allowance": invoice.allowance_total,
-            "charge": invoice.charge_total,
-            "tax": invoice.tax_total,
-            "invoice_total": invoice.invoice_total,
-            "paid": invoice.paid_amount,
-            "payable": invoice.payable_amount,
-        },
-        payment=asdict(invoice.payment),
-        references=tuple(asdict(item) for item in invoice.references),
-        metadata={
-            "einvoice": {
-                "required": required,
-                "standard": "xrechnung",
-                "syntax": "ubl_2_1",
-                "profile": "xrechnung",
-            }
-        },
-    )
+def _snapshot(canonical_invoice, *, required: bool = True):
+    return build_snapshot(canonical_invoice, required=required)
 
 
 @pytest.mark.asyncio
@@ -95,3 +51,39 @@ async def test_math_mismatch_stops_artifact_generation(canonical_invoice):
 
     with pytest.raises(EInvoiceValidationFailed, match="tax_total_mismatch"):
         await generate_required_artifact(None, CommercialDocument(customer_id=1), snapshot)
+
+
+def test_explicit_zugferd_choice_renders_a_cii_artifact(canonical_invoice):
+    artifact = render_e_invoice(
+        _snapshot(canonical_invoice, required=False),
+        standard="zugferd",
+        syntax="cii",
+        profile="en16931",
+    )
+
+    assert artifact.kind == "zugferd_xml"
+    assert artifact.validation_status == "valid"
+    assert artifact.validation_report["syntax"] == "cii-d22b"
+    assert artifact.validation_report["profile"] == "en16931"
+
+
+def test_explicit_xrechnung_cii_choice_normalizes_the_syntax(canonical_invoice):
+    artifact = render_e_invoice(
+        _snapshot(canonical_invoice, required=False),
+        standard="xrechnung",
+        syntax="cii",
+        profile="xrechnung",
+    )
+
+    assert artifact.kind == "xrechnung_xml"
+    assert artifact.validation_report["syntax"] == "cii-d16b"
+
+
+def test_unknown_standard_is_rejected(canonical_invoice):
+    with pytest.raises(EInvoiceValidationFailed, match="Unsupported E-invoice standard"):
+        render_e_invoice(
+            _snapshot(canonical_invoice, required=False),
+            standard="facturx",
+            syntax="cii",
+            profile="en16931",
+        )
