@@ -19,7 +19,7 @@ from backend.app.services.archive_folder_references import archive_folder_in_use
 async def forget_deleted_printer(printer_id: int) -> None:
     from backend.app import main
     from backend.app.api.routes import camera, printers
-    from backend.app.services import bambu_ftp, kprofile_drift, layer_timelapse, usage_tracker
+    from backend.app.services import bambu_ftp, kprofile_drift, layer_timelapse, unknown_tag_prompt, usage_tracker
     from backend.app.services.automatic_drying_state import clear_pending
     from backend.app.services.obico_detection import obico_detection_service
     from backend.app.services.plate_detection import remove_printer_references
@@ -54,11 +54,11 @@ async def forget_deleted_printer(printer_id: int) -> None:
         main._timelapse_baselines,
         main._bed_cool_waiters,
         main._printer_last_connected,
-        main._unknown_tag_last_broadcast,
         main._last_status_broadcast,
         main._persisted_firmware_versions,
     ):
         state.pop(printer_id, None)
+    unknown_tag_prompt.last_broadcast.pop(printer_id, None)
     main._user_stopped_printers.discard(printer_id)
     main._printer_offline_published.discard(printer_id)
     main._nozzle_count_updated.discard(printer_id)

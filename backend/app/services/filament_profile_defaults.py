@@ -99,6 +99,9 @@ async def copy_profiles(db, spool, rows, printer_scope=None, *, client=None) -> 
                 await client.ensure_extra_field(key)
                 extra[key] = json.dumps(value)
         updated = await client.merge_spool_extra(id_value, extra)
+        if updated is None:
+            # Refused because a concurrent write claimed the spool; keep ours.
+            return False
         from backend.app.api.routes._spoolman_helpers import _map_spoolman_spool
 
         spool.update(_map_spoolman_spool(updated))

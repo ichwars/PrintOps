@@ -20,12 +20,21 @@ export interface UnknownTagDetail {
   tray_color?: string | null;
   tray_sub_brands?: string | null;
   tray_count?: number | null;
+  // Where the inventory lives decides whether the dialog may offer to link the
+  // tag to a spool that already exists (#847). Backend-provided for the same
+  // reason as the tray fields above: the cached settings copy lags the event.
+  spoolman_enabled?: boolean;
 }
 
 export interface UnknownSpoolPrompt {
   printer_id: number;
   ams_id: number;
   tray_id: number;
+  // The tag the slot reported, so the dialog hands it to the spool picker
+  // instead of the user typing it in by hand (#847).
+  tag_uid?: string;
+  tray_uuid?: string;
+  spoolman_enabled: boolean;
   printer_name: string;
   ams_label: string;
   slot_label: string;
@@ -59,6 +68,9 @@ export function useUnknownTagPrompt() {
         printer_id: detail.printer_id,
         ams_id: detail.ams_id,
         tray_id: detail.tray_id,
+        tag_uid: detail.tag_uid || undefined,
+        tray_uuid: detail.tray_uuid || undefined,
+        spoolman_enabled: detail.spoolman_enabled === true,
         printer_name: printer?.name ?? `Printer ${detail.printer_id}`,
         ams_label: getAmsLabel(detail.ams_id),
         slot_label: `${t('inventory.unknownSpoolSlot', 'Slot')} ${detail.tray_id + 1}`,

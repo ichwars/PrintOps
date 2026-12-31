@@ -4734,7 +4734,7 @@ export default {
     syncInfoAutoCreate: 'Le nuove bobine vengono create automaticamente in Spoolman alla prima sincronizzazione',
     syncInfoThirdPartySkipped: 'Le bobine non Bambu Lab (terze parti, ricaricate) vengono saltate',
     linkingExistingSpools: 'Collegamento bobine esistenti',
-    linkingExistingSpoolsDesc: 'Per collegare le bobine Spoolman esistenti all\'AMS, passa il mouse su uno slot AMS e clicca "Collega a Spoolman".',
+    linkingExistingSpoolsDesc: 'Se Spoolman contiene una bobina senza tag RFID, PrintOps assegna il tag letto a quella bobina invece di creare una seconda voce. All’inserimento la finestra «Nuovo filamento rilevato» offre «Collega bobina esistente».',
     syncMode: 'Modalità sincronizzazione',
     syncModeAuto: 'Automatica',
     syncModeManual: 'Solo manuale',
@@ -7676,6 +7676,7 @@ useEmbeddedHint: 'Esegue lo slicing come impostato dal designer (pareti, riempim
     unknownSpoolTitle: 'Nuovo filamento rilevato',
     unknownSpoolMessage: 'È stata rilevata una bobina con tag RFID sconosciuto in {{location}}. Aggiungerla all\'inventario ora?',
     unknownSpoolSlot: 'Slot',
+    linkExistingSpool: 'Collega bobina esistente',
     bulk: {
       selectAllVisible: 'Seleziona tutto il visibile',
       selectRow: 'Seleziona riga',
