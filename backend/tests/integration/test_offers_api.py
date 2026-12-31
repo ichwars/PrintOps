@@ -15,6 +15,7 @@ from backend.app.models.number_sequence import NumberSequence
 from backend.app.models.small_part import SmallPart, SmallPartLedgerEntry, SmallPartUnit
 from backend.app.models.spool import Spool
 from backend.app.models.stock_reservation import StockReservation
+from backend.app.models.warehouse_article import WarehouseArticle
 from backend.app.schemas.commercial_document import IssuedDocumentSnapshot
 from backend.app.services.document_snapshot import attach_issued_snapshot
 
@@ -380,3 +381,86 @@ async def test_accepting_sent_offer_creates_order_project_and_reservations_once(
         )
         == 1
     )
+
+
+async def test_accepting_an_offer_keeps_an_article_line_on_its_confirmation(async_client, db_session):
+    unit = SmallPartUnit(code="C62", label="Stück", decimal_places=0)
+    article = WarehouseArticle(
+        sku="ART-OFFER-1",
+        name="Filamentrolle",
+        kind="trade",
+        stock_source="own",
+        unit_code="C62",
+        sale_price=Decimal("24.90"),
+        tax_rate=Decimal("19.00"),
+    )
+    db_session.add_all([unit, article])
+    await db_session.commit()
+    customer = Customer(kind="company", display_name="Order customer")
+    db_session.add(customer)
+    await db_session.flush()
+    revision = await _approved_revision(db_session, customer_id=customer.id)
+    created = await async_client.post("/api/v1/offers", json={"calculation_revision_id": revision.id})
+    sent = await async_client.post(f"/api/v1/offers/{created.json()['id']}/send", json={"expected_version": 1})
+
+    quotation_id = created.json()["quotation_document_id"]
+    quotation = (await async_client.get(f"/api/v1/commercial-documents/{quotation_id}")).json()
+    lines = [
+        {
+            "position": line["position"],
+            "description": line["description"],
+            "quantity": line["quantity"],
+            "unit_code": line["unit_code"],
+            "unit_price": line["unit_price"],
+            "net_amount": line["net_amount"],
+            "tax_category_code": line["tax_category_code"],
+            "tax_rate": line["tax_rate"],
+        }
+        for line in quotation["lines"]
+    ]
+    lines.append(
+        {
+            "position": 2,
+            "description": "Filamentrolle",
+            "quantity": "1.000",
+            "unit_code": "C62",
+            "unit_price": "24.90",
+            "net_amount": "24.90",
+            "tax_category_code": "S",
+            "tax_rate": "19.00",
+            "line_kind": "warehouse_article",
+            "warehouse_article_id": article.id,
+        }
+    )
+    patched = await async_client.patch(
+        f"/api/v1/commercial-documents/{quotation_id}",
+        json={
+            "expected_version": quotation["lock_version"],
+            "document": {
+                "document_type": quotation["document_type"],
+                "business_profile_id": quotation["business_profile_id"],
+                "customer_id": quotation["customer_id"],
+                "language": quotation["language"],
+                "currency": quotation["currency"],
+                "lines": lines,
+                "content_options": quotation["content_options"],
+            },
+        },
+    )
+    assert patched.status_code == 200, patched.text
+
+    accepted = await async_client.post(
+        f"/api/v1/offers/{created.json()['id']}/accept",
+        json={"expected_version": sent.json()["version"], "idempotency_key": "accept-article-line-1"},
+    )
+
+    assert accepted.status_code == 200, accepted.text
+    confirmation = await db_session.scalar(
+        select(CommercialDocument).where(
+            CommercialDocument.source_order_id == accepted.json()["order"]["id"],
+            CommercialDocument.document_type == "order_confirmation",
+        )
+    )
+    assert confirmation is not None
+    article_lines = [line for line in confirmation.lines if line.line_kind == "warehouse_article"]
+    assert [line.warehouse_article_id for line in article_lines] == [article.id]
