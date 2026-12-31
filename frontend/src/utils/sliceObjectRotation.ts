@@ -35,3 +35,17 @@ export function activeObjectRotations(rotations: ObjectRotationMap): ObjectRotat
     .filter((rotation) => !isZeroRotation(rotation))
     .sort((a, b) => a.instance_index - b.instance_index);
 }
+
+/**
+ * A typed field value as the number the request carries.
+ *
+ * An emptied number field reads 0, and the value is kept to a thousandth of a
+ * unit so the request says what the field showed. A browser in a
+ * comma-decimal locale can hand back `12,5`, which `Number()` rejects, so the
+ * separator is folded into a point first.
+ */
+export function parseFieldValue(raw: string): number {
+  const parsed = Number(raw.replace(',', '.'));
+  if (!Number.isFinite(parsed)) return 0;
+  return Math.round(parsed * 1000) / 1000;
+}

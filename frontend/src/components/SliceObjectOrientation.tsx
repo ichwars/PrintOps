@@ -7,6 +7,7 @@ import type { LibraryObjectInstance } from '../types/plates';
 import {
   activeObjectRotations,
   isZeroRotation,
+  parseFieldValue,
   ZERO_ROTATION,
   type ObjectRotationMap,
 } from '../utils/sliceObjectRotation';
@@ -33,14 +34,6 @@ const FIELD_LABELS: Record<Field, string> = {
   translate_x_mm: 'X mm',
   translate_y_mm: 'Y mm',
 };
-
-// An emptied number field reads 0, and a value is kept to a thousandth of a
-// unit so the request carries what the field showed.
-function toNumber(raw: string): number {
-  const parsed = Number(raw);
-  if (!Number.isFinite(parsed)) return 0;
-  return Math.round(parsed * 1000) / 1000;
-}
 
 export function SliceObjectOrientation({
   fileId,
@@ -173,7 +166,7 @@ export function SliceObjectOrientation({
                               stepperTabIndex={-1}
                               value={rotation[field]}
                               disabled={disabled}
-                              onValueChange={(raw) => setField(instance.instance_index, field, toNumber(raw))}
+                              onValueChange={(raw) => setField(instance.instance_index, field, parseFieldValue(raw))}
                               className="w-full px-1 py-0.5 text-xs"
                               aria-label={`${FIELD_LABELS[field]} ${t('slice.objects.object', {
                                 index: instance.instance_index + 1,
