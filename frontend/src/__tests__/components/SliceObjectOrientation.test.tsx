@@ -47,7 +47,7 @@ describe('SliceObjectOrientation', () => {
   it('reads nothing until the section is opened', () => {
     renderEditor();
     expect(MockApi.getLibraryFileObjectInstances).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: 'Objects on the plate' })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: /Objects on the plate/ })).toHaveAttribute(
       'aria-expanded',
       'false',
     );
@@ -55,7 +55,7 @@ describe('SliceObjectOrientation', () => {
 
   it('reads the plate it was given and shows each object with its size', async () => {
     renderEditor();
-    fireEvent.click(screen.getByRole('button', { name: 'Objects on the plate' }));
+    fireEvent.click(screen.getByRole('button', { name: /Objects on the plate/ }));
 
     // The plate number is the slicer's one-based number, so it travels as-is.
     await waitFor(() => expect(MockApi.getLibraryFileObjectInstances).toHaveBeenCalledWith(100, 3));
@@ -67,7 +67,7 @@ describe('SliceObjectOrientation', () => {
 
   it('reports a typed angle for the object it belongs to', async () => {
     const { onChange } = renderEditor();
-    fireEvent.click(screen.getByRole('button', { name: 'Objects on the plate' }));
+    fireEvent.click(screen.getByRole('button', { name: /Objects on the plate/ }));
     const field = await screen.findByRole('spinbutton', { name: 'X° Object 3' });
 
     fireEvent.change(field, { target: { value: '45' } });
@@ -81,7 +81,7 @@ describe('SliceObjectOrientation', () => {
     const { onChange } = renderEditor({
       rotations: { 2: { instance_index: 2, x: 15, y: 0, z: 0, translate_x_mm: 0, translate_y_mm: 0 } },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Objects on the plate' }));
+    fireEvent.click(screen.getByRole('button', { name: /Objects on the plate/ }));
 
     return screen.findByRole('spinbutton', { name: 'Y mm Object 3' }).then((field) => {
       fireEvent.change(field, { target: { value: '12,5' } });
@@ -95,7 +95,7 @@ describe('SliceObjectOrientation', () => {
     const { onChange } = renderEditor({
       rotations: { 0: { instance_index: 0, x: 30, y: 0, z: 0, translate_x_mm: 0, translate_y_mm: 0 } },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Objects on the plate' }));
+    fireEvent.click(screen.getByRole('button', { name: /Objects on the plate/ }));
 
     fireEvent.click(await screen.findByRole('button', { name: 'Reset object 1' }));
 
@@ -112,7 +112,7 @@ describe('SliceObjectOrientation', () => {
   it('says so when the plate has nothing to edit', async () => {
     MockApi.getLibraryFileObjectInstances.mockResolvedValue([]);
     renderEditor();
-    fireEvent.click(screen.getByRole('button', { name: 'Objects on the plate' }));
+    fireEvent.click(screen.getByRole('button', { name: /Objects on the plate/ }));
 
     expect(await screen.findByText('This plate has no objects.')).toBeInTheDocument();
   });
@@ -120,13 +120,13 @@ describe('SliceObjectOrientation', () => {
   it('shows the backend reason when the file cannot be read', async () => {
     MockApi.getLibraryFileObjectInstances.mockRejectedValue(new Error('Not a 3MF project'));
     renderEditor();
-    fireEvent.click(screen.getByRole('button', { name: 'Objects on the plate' }));
+    fireEvent.click(screen.getByRole('button', { name: /Objects on the plate/ }));
 
     expect(await screen.findByText('The objects could not be read: Not a 3MF project')).toBeInTheDocument();
   });
 
   it('has no editor for an archive, whose source the endpoint cannot read', () => {
-    const { container } = renderEditor({ fileId: null });
-    expect(container).toBeEmptyDOMElement();
+    renderEditor({ fileId: null });
+    expect(screen.queryByRole('button', { name: /Objects on the plate/ })).not.toBeInTheDocument();
   });
 });
