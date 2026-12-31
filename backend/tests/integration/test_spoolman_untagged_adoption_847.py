@@ -22,6 +22,17 @@ from backend.app.services.spoolman import SpoolmanClient
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.integration]
 
+
+@pytest.fixture(autouse=True)
+def _fresh_prompt_dedup():
+    """The unknown_tag dedup is module state; a stale entry would silence a prompt."""
+    from backend.app.services import unknown_tag_prompt
+
+    unknown_tag_prompt.last_broadcast.clear()
+    yield
+    unknown_tag_prompt.last_broadcast.clear()
+
+
 TRAY = {
     "id": 0,
     "tray_type": "PLA",
@@ -76,6 +87,8 @@ async def _run_ams_change(printer_id: int, client: SpoolmanClient):
         patch("backend.app.services.printer_manager.printer_manager") as pm_inv,
         patch("backend.app.main.mqtt_relay") as relay,
         patch("backend.app.main.ws_manager", ws),
+        # The prompt broadcasts through its own module reference (#847).
+        patch("backend.app.services.unknown_tag_prompt.ws_manager", ws),
         patch("backend.app.services.spoolman_slot_sync.ws_manager", ws),
         patch("backend.app.main.get_spoolman_client", AsyncMock(return_value=client)),
         patch("backend.app.main.refresh_synced_presets", AsyncMock()),

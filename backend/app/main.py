@@ -181,6 +181,10 @@ from backend.app.services.spoolman_tracking import (
     store_print_data as _store_spoolman_print_data,
 )
 from backend.app.services.tasmota import tasmota_service
+from backend.app.services.unknown_tag_prompt import (
+    broadcast_unknown_tag as _broadcast_unknown_tag,
+    clear_unknown_tag_dedup as _clear_unknown_tag_dedup,
+)
 from backend.app.services.wled import wled_manager
 from backend.app.utils.filament_types import printer_filament_type
 from backend.app.utils.local_time import to_naive_utc, utcnow_naive
@@ -499,81 +503,6 @@ _PRINTER_OFFLINE_NOTIFY_DEBOUNCE_SECONDS = 60.0
 # the archive itself doesn't have created_by_id set (e.g. library-file-based prints).
 # {(printer_id, filename): created_by_id}
 _expected_print_creators: dict[tuple[int, str], int] = {}
-
-# Per-printer dedup for unknown_tag WS broadcasts. Keyed by
-# (ams_id, tray_id) -> (tag_uid, tray_uuid); we only re-broadcast when the
-# tag tuple changes for the slot. Cleared when the slot is reported empty
-# so remove + reinsert reliably re-prompts the UI.
-_unknown_tag_last_broadcast: dict[int, dict[tuple[int, int], tuple[str, str]]] = {}
-
-
-async def _broadcast_unknown_tag(
-    *,
-    printer_id: int,
-    ams_id: int,
-    tray_id: int,
-    tag_uid: str,
-    tray_uuid: str,
-    tray_type: str | None = None,
-    tray_color: str | None = None,
-    tray_sub_brands: str | None = None,
-    tray_count: int | None = None,
-    spoolman_enabled: bool = False,
-) -> None:
-    """Broadcast unknown_tag, deduped so repeated MQTT pushes for the same slot+tag don't spam the UI."""
-    _logger = logging.getLogger(__name__)
-    slot_key = (ams_id, tray_id)
-    tag_key = (tag_uid or "", tray_uuid or "")
-    per_printer = _unknown_tag_last_broadcast.setdefault(printer_id, {})
-    if per_printer.get(slot_key) == tag_key:
-        _logger.debug(
-            "unknown_tag deduped for printer=%d AMS=%d slot=%d tag=%s",
-            printer_id,
-            ams_id,
-            tray_id,
-            tag_key[0][:8] or tag_key[1][:8] or "(none)",
-        )
-        return
-    _logger.info(
-        "unknown_tag broadcast: printer=%d AMS=%d slot=%d type=%r color=%r tag=%s",
-        printer_id,
-        ams_id,
-        tray_id,
-        tray_type,
-        tray_color,
-        tag_key[0][:8] or tag_key[1][:8] or "(none)",
-    )
-    # Broadcast first; only commit the dedup if the WS write succeeds.
-    # If broadcast raises, the next MQTT push retries instead of being
-    # permanently silenced by a poisoned dedup entry.
-    await ws_manager.broadcast(
-        {
-            "type": "unknown_tag",
-            "printer_id": printer_id,
-            "ams_id": ams_id,
-            "tray_id": tray_id,
-            "tag_uid": tag_uid,
-            "tray_uuid": tray_uuid,
-            "tray_type": tray_type,
-            "tray_color": tray_color,
-            "tray_sub_brands": tray_sub_brands,
-            "tray_count": tray_count,
-            # The dialog offers to link the tag to a spool that already exists
-            # only where Spoolman holds the inventory (#847). Sent along so the
-            # modal never has to read a cached settings copy to decide.
-            "spoolman_enabled": spoolman_enabled,
-        }
-    )
-    per_printer[slot_key] = tag_key
-
-
-def _clear_unknown_tag_dedup(printer_id: int, ams_id: int, tray_id: int) -> None:
-    """Drop the cached last-broadcast tag for a slot (called when slot reports empty or gets matched)."""
-    per_printer = _unknown_tag_last_broadcast.get(printer_id)
-    if per_printer is None:
-        return
-    per_printer.pop((ams_id, tray_id), None)
-
 
 # TTL for expected-print entries: evict registrations older than this to prevent
 # unbounded growth when a print is registered but never starts (e.g. printer
@@ -2099,7 +2028,6 @@ async def on_ams_change(printer_id: int, ams_data: list):
                                 tray_color=tray.tray_color,
                                 tray_sub_brands=tray.tray_sub_brands,
                                 tray_count=len(trays),
-                                spoolman_enabled=True,
                             )
                         elif result:
                             _clear_unknown_tag_dedup(printer_id, ams_id, tray.tray_id)
