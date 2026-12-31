@@ -70,7 +70,7 @@ function installFlowApi() {
 
   server.use(
     http.get('/api/v1/business-profiles/options', () => HttpResponse.json([profile])),
-    http.get('/api/v1/document-configurations/catalog', () => HttpResponse.json({
+    http.get('/api/v1/commercial-documents/catalog', () => HttpResponse.json({
       tax_rule_version: '2026.1',
       einvoice_rule_versions: { en16931: '1.3.16', xrechnung: '3.0.2-2026-01-31', zugferd: '2.5' },
       document_types: [{ key: 'invoice', einvoice: true, issuer_role: 'seller', has_payment_terms: true, has_tax: true, allowed_successors: [] }],

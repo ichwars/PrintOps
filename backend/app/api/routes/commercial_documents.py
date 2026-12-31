@@ -39,6 +39,7 @@ from backend.app.schemas.commercial_document import (
     UpdateCommercialDocumentCommand,
     VersionedDocumentCommand,
 )
+from backend.app.schemas.document_configuration import DocumentCatalogItem, DocumentCatalogResponse
 from backend.app.services.commercial_documents import (
     DocumentValidationFailed,
     EInvoiceValidationFailed,
@@ -55,13 +56,16 @@ from backend.app.services.commercial_documents import (
     validate_draft,
 )
 from backend.app.services.document_audit import append_audit
+from backend.app.services.document_catalog import DOCUMENT_CAPABILITIES
 from backend.app.services.document_recipients import document_recipient, resolve_recipient_names
 from backend.app.services.document_snapshot import IssuedPdfError
+from backend.app.services.einvoice.validator import pinned_rule_versions
 from backend.app.services.order_errors import (
     OrderDomainError,
     ResourceNotFoundError,
     VersionConflictError,
 )
+from backend.app.services.tax_decision import TAX_RULES_2026_1
 
 router = APIRouter(prefix="/commercial-documents", tags=["commercial-documents"])
 
@@ -365,6 +369,34 @@ async def create_document(
     except Exception as error:
         await db.rollback()
         await _raise_domain_error(request, error)
+
+
+@router.get("/catalog", response_model=DocumentCatalogResponse)
+async def get_document_catalog(
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.COMMERCIAL_DOCUMENTS_READ),
+) -> DocumentCatalogResponse:
+    """The document types and their allowed successors, for document operators.
+
+    The template catalog carries the same list, but it asks for
+    ``document_templates:read``: a user who may read and chain documents would
+    otherwise be handed an empty successor picker.
+    """
+
+    return DocumentCatalogResponse(
+        tax_rule_version=TAX_RULES_2026_1.version,
+        einvoice_rule_versions=pinned_rule_versions(),
+        document_types=[
+            DocumentCatalogItem(
+                key=document_type.value,
+                einvoice=capability.einvoice,
+                issuer_role=capability.issuer_role,
+                has_payment_terms=capability.has_payment_terms,
+                has_tax=capability.has_tax,
+                allowed_successors=sorted(item.value for item in capability.allowed_successors),
+            )
+            for document_type, capability in DOCUMENT_CAPABILITIES.items()
+        ],
+    )
 
 
 @router.get("/{document_id}", response_model=CommercialDocumentRead)
@@ -714,7 +746,7 @@ async def create_document_successor(
     command: SuccessorDocumentCommand,
     request: Request,
     db: AsyncSession = DB_SESSION,
-    actor: User | None = RequirePermissionIfAuthEnabled(Permission.COMMERCIAL_DOCUMENTS_CORRECT),
+    actor: User | None = RequirePermissionIfAuthEnabled(Permission.COMMERCIAL_DOCUMENTS_DRAFT),
 ) -> CommercialDocumentRead:
     try:
         await _require_version(db, document_id, command.expected_version)

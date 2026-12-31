@@ -1,47 +1,116 @@
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { Download } from 'lucide-react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowLeftRight, Download, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { documentManagementApi } from '../../api/documentManagement';
+import {
+  documentManagementApi,
+  type CommercialDocument,
+  type DocumentRelation,
+  type DocumentType,
+} from '../../api/documentManagement';
 import { useAuth } from '../../contexts/AuthContext';
 import { formatMoney } from '../../utils/calculationFormatting';
 import { downloadBlob } from '../../utils/clipboard';
-import { Button, Modal } from '../ui';
+import { Button, Modal, Select } from '../ui';
 import { DocumentAmounts } from './DocumentAmounts';
 
 export function CommercialDocumentDialog({ id, onClose }: { id: number; onClose: () => void }) {
   const { t, i18n } = useTranslation();
   const { hasPermission } = useAuth();
+  const queryClient = useQueryClient();
   const canRead = hasPermission('commercial_documents:read');
   const canReadPayments = hasPermission('payments:read');
   const canExport = hasPermission('commercial_documents:export');
+  const canDraft = hasPermission('commercial_documents:draft');
+  const canApprove = hasPermission('commercial_documents:approve');
+  const canIssue = hasPermission('commercial_documents:issue');
+  // The dialog follows the chain, so opening a predecessor or a successor it
+  // names keeps the same window instead of stacking one modal per document.
+  const [currentId, setCurrentId] = useState(id);
+  const [successorType, setSuccessorType] = useState<DocumentType | ''>('');
   const [downloading, setDownloading] = useState<number | null>(null);
   const [downloadFailed, setDownloadFailed] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
   const query = useQuery({
-    queryKey: ['commercial-documents', 'detail', id, canReadPayments],
-    queryFn: () => documentManagementApi.getDocument(id),
+    queryKey: ['commercial-documents', 'detail', currentId, canReadPayments],
+    queryFn: () => documentManagementApi.getDocument(currentId),
     enabled: canRead,
   });
-  if (!canRead) return null;
+  const catalog = useQuery({
+    queryKey: ['document-catalog'],
+    queryFn: () => documentManagementApi.getCatalog(),
+    enabled: canRead,
+    staleTime: 300_000,
+  });
   const document = query.data;
-  const artifacts = document?.artifacts.filter(item => item.validation_status === 'valid') ?? [];
-  const type = document
-    ? t(`settings.documents.documentTypes.${document.document_type}`)
-    : t('orders.runtimeCalculation.document');
+  const afterAction = (updated: CommercialDocument) => {
+    // The ready and issue responses leave the resolved customer name empty, so
+    // the one already on screen is kept instead of replaced with "No customer".
+    queryClient.setQueryData<CommercialDocument>(
+      ['commercial-documents', 'detail', updated.id, canReadPayments],
+      previous => (previous ? { ...updated, customer_display_name: previous.customer_display_name } : updated),
+    );
+    setActionError(null);
+    void queryClient.invalidateQueries({ queryKey: ['lexware-documents'] });
+  };
+  const fail = (error: unknown) => {
+    setActionError(error instanceof Error ? error.message : String(error));
+  };
+  const readyMutation = useMutation({
+    mutationFn: () => documentManagementApi.markDocumentReady(currentId, document?.lock_version ?? 0),
+    onSuccess: afterAction,
+    onError: fail,
+  });
+  const issueMutation = useMutation({
+    mutationFn: () =>
+      documentManagementApi.issueDocument(
+        currentId,
+        document?.lock_version ?? 0,
+        `issue-${currentId}-${Date.now()}`,
+      ),
+    onSuccess: afterAction,
+    onError: fail,
+  });
+  const successorMutation = useMutation({
+    mutationFn: (type: DocumentType) =>
+      documentManagementApi.createDocumentSuccessor(currentId, document?.lock_version ?? 0, type),
+    onSuccess: (created) => {
+      setSuccessorType('');
+      setCurrentId(created.id);
+    },
+    onError: fail,
+  });
+  if (!canRead) return null;
+  const artifactStatus = (value: string) => value === 'valid';
+  const artifacts = document?.artifacts.filter(item => artifactStatus(item.validation_status)) ?? [];
+  const documentType = (type: DocumentType) => t(`settings.documents.documentTypes.${type}`);
+  const type = document ? documentType(document.document_type) : t('orders.runtimeCalculation.document');
   const title = document?.number
     ? `${type} ${document.number}`
-    : t('orders.runtimeDomain.nativeInvoices.documentNumber', { id });
+    : t('orders.runtimeDomain.nativeInvoices.documentNumber', { id: currentId });
   const isInvoice = document?.document_type.includes('invoice') || document?.document_type === 'self_billing';
   const positionsLabel = t(document?.document_type === 'quotation' ? 'orders.documentDetails.offerPositions'
     : isInvoice ? 'orders.documentDetails.invoicePositions' : 'orders.documentDetails.positions');
   const money = (value: string, currency = document?.currency ?? 'EUR') => formatMoney(value, i18n.language, currency);
   const labels = (key: string) => t(`orders.runtimeDomain.lexwareDocuments.${key}`);
+  const allowedSuccessors = catalog.data?.document_types.find(item => item.key === document?.document_type)
+    ?.allowed_successors ?? [];
+  const relations: DocumentRelation[] = document?.relations ?? [];
+  const predecessors = relations.filter(link => link.direction === 'predecessor');
+  const successors = relations.filter(link => link.direction === 'successor');
+  const canMarkReady = canApprove && document?.technical_status === 'draft';
+  const canIssueNow = canIssue && document?.technical_status === 'ready';
+  const canCreateSuccessor =
+    canDraft && document?.technical_status === 'issued' && allowedSuccessors.length > 0;
+  const pending = readyMutation.isPending || issueMutation.isPending || successorMutation.isPending;
+  const chainLabel = (link: DocumentRelation) =>
+    `${link.document_type ? documentType(link.document_type) : labels('unknown')} ${link.number ?? t('orders.runtimeDomain.nativeInvoices.documentNumber', { id: link.document_id })}`;
 
   async function download(artifactId: number) {
     setDownloading(artifactId);
     setDownloadFailed(false);
     try {
-      const file = await documentManagementApi.downloadDocumentArtifact(id, artifactId);
+      const file = await documentManagementApi.downloadDocumentArtifact(currentId, artifactId);
       downloadBlob(file.blob, file.filename);
     } catch {
       setDownloadFailed(true);
@@ -68,6 +137,55 @@ export function CommercialDocumentDialog({ id, onClose }: { id: number; onClose:
             <div><dt>{labels('date')}</dt><dd className="text-white">{document.issue_date ?? '—'}</dd></div>
             <div><dt>{labels('due')}</dt><dd className="text-white">{document.due_date ?? '—'}</dd></div>
           </dl>
+          {relations.length > 0 && <section className="space-y-2">
+            <h3 className="flex items-center gap-2 font-semibold text-white">
+              <ArrowLeftRight aria-hidden="true" className="h-4 w-4" />
+              {t('orders.documentDetails.chain')}
+            </h3>
+            <ul className="divide-y divide-bambu-dark-tertiary">
+              {[...predecessors, ...successors].map(link => (
+                <li key={`${link.direction}-${link.id}`} className="flex items-center justify-between gap-4 py-2">
+                  <span className="text-xs uppercase tracking-wide text-bambu-gray">
+                    {t(`orders.documentDetails.${link.direction}`)}
+                  </span>
+                  <Button variant="ghost" size="sm" className="max-[768px]:min-h-[44px]!"
+                    onClick={() => setCurrentId(link.document_id)}>
+                    {chainLabel(link)}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </section>}
+          {(canMarkReady || canIssueNow || canCreateSuccessor) && <section className="space-y-2">
+            <h3 className="font-semibold text-white">{t('orders.documentDetails.actions')}</h3>
+            <div className="flex flex-wrap items-end gap-2">
+              {canMarkReady && <Button variant="secondary" size="sm" disabled={pending}
+                loading={readyMutation.isPending} onClick={() => readyMutation.mutate()}>
+                {t('orders.documentDetails.markReady')}
+              </Button>}
+              {canIssueNow && <Button variant="primary" size="sm" disabled={pending}
+                loading={issueMutation.isPending} onClick={() => issueMutation.mutate()}>
+                {t('orders.documentDetails.issue')}
+              </Button>}
+              {canCreateSuccessor && <>
+                <Select<DocumentType | ''>
+                  ariaLabel={t('orders.documentDetails.successorType')}
+                  placeholder={t('orders.documentDetails.successorType')}
+                  value={successorType}
+                  disabled={pending}
+                  options={allowedSuccessors.map(type => ({ value: type as DocumentType | '', label: documentType(type) }))}
+                  onValueChange={setSuccessorType}
+                  className="w-56"
+                />
+                <Button variant="secondary" size="sm" disabled={pending || successorType === ''}
+                  loading={successorMutation.isPending}
+                  onClick={() => successorType !== '' && successorMutation.mutate(successorType)}>
+                  {t('orders.documentDetails.createSuccessor')}
+                </Button>
+              </>}
+            </div>
+            {actionError && <p role="alert" className="text-red-700 dark:text-red-300">{actionError}</p>}
+          </section>}
           <DocumentAmounts lines={document.lines} currency={document.currency} locale={i18n.language}
             positionsLabel={positionsLabel}
             amounts={{ subtotal: document.subtotal_amount, tax: document.tax_amount, total: document.total_amount }} />
@@ -101,6 +219,9 @@ export function CommercialDocumentDialog({ id, onClose }: { id: number; onClose:
             {downloadFailed && <p role="alert" className="text-red-700 dark:text-red-300">{labels('actionError')}</p>}
           </section>}
         </>}
+        {pending && <p role="status" className="flex items-center gap-2 text-xs text-bambu-gray">
+          <Loader2 aria-hidden="true" className="h-3 w-3 animate-spin" />{t('orders.documentDetails.working')}
+        </p>}
       </div>
     </Modal>
   );

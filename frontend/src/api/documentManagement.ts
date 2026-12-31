@@ -267,6 +267,16 @@ export interface CommercialDocumentLine {
   warehouse_article_id: number | null;
 }
 
+export interface DocumentRelation {
+  id: number;
+  direction: 'predecessor' | 'successor';
+  relation_type: string;
+  document_id: number;
+  document_type: DocumentType | null;
+  number: string | null;
+  relation_data: Record<string, unknown>;
+}
+
 export interface CommercialDocument {
   id: number;
   document_type: DocumentType;
@@ -297,6 +307,10 @@ export interface CommercialDocument {
   lines: CommercialDocumentLine[];
   artifacts: CommercialDocumentArtifact[];
   payments: DocumentPayment[];
+  // Where this document sits in the chain: the one it came from and the ones
+  // made from it (#638). Absent on a server that predates the relation read
+  // model, and empty on a document that stands alone.
+  relations?: DocumentRelation[];
   snapshot_sha256: string | null;
 }
 
@@ -313,6 +327,37 @@ export interface RecordPaymentInput {
   method: PaymentMethod;
   reference?: string | null;
   note?: string | null;
+}
+
+/** One position of a draft, as the create and update commands take it. */
+export interface CommercialDocumentLineInput {
+  position: number;
+  description: string;
+  quantity: string;
+  unit_code: string;
+  unit_price: string;
+  net_amount: string;
+  tax_category_code: string;
+  tax_rate: string;
+  product_identifier?: string | null;
+  source_data?: Record<string, unknown>;
+  internal_calculation?: Record<string, unknown>;
+}
+
+/** Body of `POST /commercial-documents` and, nested, of the update command. */
+export interface CommercialDocumentDraftInput {
+  document_type: DocumentType;
+  business_profile_id: number;
+  customer_id?: number | null;
+  external_issuer_number?: string | null;
+  issue_date?: string | null;
+  service_date?: string | null;
+  due_date?: string | null;
+  language: string;
+  currency: string;
+  content_options?: Record<string, unknown>;
+  tax_decision?: Record<string, unknown>;
+  lines: CommercialDocumentLineInput[];
 }
 
 export interface EInvoiceValidationReport {
@@ -365,7 +410,9 @@ async function parseDownloadError(response: Response): Promise<ApiError> {
 }
 
 export const documentManagementApi = {
-  getCatalog: () => request<DocumentCatalogResponse>('/document-configurations/catalog'),
+  // The document catalog is the one document operators may read: the template
+  // catalog asks for document_templates:read and would empty their picker.
+  getCatalog: () => request<DocumentCatalogResponse>('/commercial-documents/catalog'),
   getPlaceholders: () => request<PlaceholderCatalogResponse>('/document-configurations/placeholders'),
   listConfigurations: (filters: ConfigurationFilters = {}) =>
     request<DocumentConfigurationSummary[]>(`/document-configurations/${queryString(filters)}`),
@@ -419,6 +466,42 @@ export const documentManagementApi = {
   listDocuments: (filters: DocumentFilters = {}) =>
     request<CommercialDocument[]>(`/commercial-documents${documentQueryString(filters)}`),
   getDocument: (documentId: number) => request<CommercialDocument>(`/commercial-documents/${documentId}`),
+  // The chain actions (#638). Every command carries the version the caller
+  // read, so two people editing the same document cannot overwrite each other.
+  createDocument: (document: CommercialDocumentDraftInput) =>
+    request<CommercialDocument>('/commercial-documents', {
+      method: 'POST',
+      body: JSON.stringify(document),
+    }),
+  updateDocument: (documentId: number, expectedVersion: number, document: CommercialDocumentDraftInput) =>
+    request<CommercialDocument>(`/commercial-documents/${documentId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ expected_version: expectedVersion, document }),
+    }),
+  markDocumentReady: (documentId: number, expectedVersion: number) =>
+    request<CommercialDocument>(`/commercial-documents/${documentId}/ready`, {
+      method: 'POST',
+      body: JSON.stringify({ expected_version: expectedVersion }),
+    }),
+  issueDocument: (documentId: number, expectedVersion: number, idempotencyKey: string) =>
+    request<CommercialDocument>(`/commercial-documents/${documentId}/issue`, {
+      method: 'POST',
+      body: JSON.stringify({ expected_version: expectedVersion, idempotency_key: idempotencyKey }),
+    }),
+  createDocumentSuccessor: (
+    documentId: number,
+    expectedVersion: number,
+    successorType: DocumentType,
+    relationType = 'successor',
+  ) =>
+    request<CommercialDocument>(`/commercial-documents/${documentId}/successor`, {
+      method: 'POST',
+      body: JSON.stringify({
+        expected_version: expectedVersion,
+        successor_type: successorType,
+        relation_type: relationType,
+      }),
+    }),
   listPayments: (documentId: number) =>
     request<DocumentPayment[]>(`/commercial-documents/${documentId}/payments`),
   recordPayment: (documentId: number, input: RecordPaymentInput) =>
