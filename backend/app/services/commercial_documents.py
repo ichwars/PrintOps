@@ -267,6 +267,56 @@ def _print_service_findings(draft: CommercialDocumentDraft) -> list[DocumentFind
     return findings
 
 
+def _eu_invoice_findings(draft: CommercialDocumentDraft) -> list[DocumentFinding]:
+    """An EU invoice bills across a border, so it carries its own evidence.
+
+    The tax decision names the treatment (intra-community supply of goods or a
+    reverse-charged service), and every line has to bill the matching zero-rated
+    category — a 19 % line on an EU invoice would tax a supply that leaves the
+    country untaxed on purpose.
+    """
+
+    expected_categories = {"intra_community_supply": "K", "eu_reverse_charge": "AE"}
+    decision = draft.tax_decision or {}
+    treatment = decision.get("treatment")
+    if treatment not in expected_categories:
+        return [
+            _finding(
+                "eu_invoice_treatment_missing",
+                "tax_decision.treatment",
+                "An EU invoice needs the intra-community supply or reverse-charge treatment",
+            )
+        ]
+    category = expected_categories[str(treatment)]
+    findings: list[DocumentFinding] = []
+    if not decision.get("buyer_vat_id"):
+        findings.append(
+            _finding(
+                "eu_invoice_buyer_vat_missing",
+                "tax_decision.buyer_vat_id",
+                "An EU invoice needs the buyer's VAT identifier",
+            )
+        )
+    if not decision.get("legal_reason_text"):
+        findings.append(
+            _finding(
+                "eu_invoice_reason_missing",
+                "tax_decision.legal_reason_text",
+                "An EU invoice needs the legal reason printed on it",
+            )
+        )
+    for line in draft.lines:
+        if line.tax_rate != 0 or line.tax_category_code != category:
+            findings.append(
+                _finding(
+                    "eu_invoice_tax_category_invalid",
+                    f"lines[{line.position}].tax_category_code",
+                    f"An EU invoice bills tax category {category} at 0 %",
+                )
+            )
+    return findings
+
+
 def validate_document(draft: CommercialDocumentDraft) -> tuple[DocumentFinding, ...]:
     findings: list[DocumentFinding] = []
     try:
@@ -299,6 +349,8 @@ def validate_document(draft: CommercialDocumentDraft) -> tuple[DocumentFinding, 
         )
     if document_type == DocumentType.FINAL_INVOICE:
         findings.extend(_deduction_findings(draft))
+    if document_type == DocumentType.EU_INVOICE:
+        findings.extend(_eu_invoice_findings(draft))
 
     findings.extend(_print_service_findings(draft))
 

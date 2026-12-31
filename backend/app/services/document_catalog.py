@@ -15,6 +15,7 @@ class DocumentType(StrEnum):
     ADVANCE_INVOICE = "advance_invoice"
     PROGRESS_INVOICE = "progress_invoice"
     FINAL_INVOICE = "final_invoice"
+    EU_INVOICE = "eu_invoice"
     INVOICE = "invoice"
     CANCELLATION_INVOICE = "cancellation_invoice"
     INVOICE_CORRECTION = "invoice_correction"
@@ -64,6 +65,7 @@ DOCUMENT_CAPABILITIES: dict[DocumentType, DocumentCapability] = {
             DocumentType.ADVANCE_INVOICE,
             DocumentType.PROGRESS_INVOICE,
             DocumentType.FINAL_INVOICE,
+            DocumentType.EU_INVOICE,
             DocumentType.INVOICE,
         ),
     ),
@@ -72,7 +74,7 @@ DOCUMENT_CAPABILITIES: dict[DocumentType, DocumentCapability] = {
         "seller",
         False,
         False,
-        _successors(DocumentType.FINAL_INVOICE, DocumentType.INVOICE),
+        _successors(DocumentType.FINAL_INVOICE, DocumentType.EU_INVOICE, DocumentType.INVOICE),
     ),
     DocumentType.ADVANCE_INVOICE: DocumentCapability(
         True,
@@ -99,6 +101,19 @@ DOCUMENT_CAPABILITIES: dict[DocumentType, DocumentCapability] = {
         ),
     ),
     DocumentType.FINAL_INVOICE: DocumentCapability(
+        True,
+        "seller",
+        True,
+        True,
+        _successors(
+            DocumentType.CANCELLATION_INVOICE,
+            DocumentType.INVOICE_CORRECTION,
+            DocumentType.COMMERCIAL_CREDIT_NOTE,
+            DocumentType.PAYMENT_REMINDER,
+            DocumentType.DUNNING_NOTICE,
+        ),
+    ),
+    DocumentType.EU_INVOICE: DocumentCapability(
         True,
         "seller",
         True,

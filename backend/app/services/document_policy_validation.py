@@ -24,13 +24,16 @@ _PLACEHOLDER_DOCUMENT_TYPES: dict[str, frozenset[DocumentType]] = {
             DocumentType.ADVANCE_INVOICE,
             DocumentType.PROGRESS_INVOICE,
             DocumentType.FINAL_INVOICE,
+            DocumentType.EU_INVOICE,
             DocumentType.INVOICE,
         }
     ),
     "DUE_DATE": frozenset(
         document_type for document_type, capability in DOCUMENT_CAPABILITIES.items() if capability.has_payment_terms
     ),
-    "SERVICE_DATE": frozenset({DocumentType.PROGRESS_INVOICE, DocumentType.FINAL_INVOICE, DocumentType.INVOICE}),
+    "SERVICE_DATE": frozenset(
+        {DocumentType.PROGRESS_INVOICE, DocumentType.FINAL_INVOICE, DocumentType.EU_INVOICE, DocumentType.INVOICE}
+    ),
     "ORIGINAL_DOCUMENT_NUMBER": frozenset(
         {
             DocumentType.CANCELLATION_INVOICE,

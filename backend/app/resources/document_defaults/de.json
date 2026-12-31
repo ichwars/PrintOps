@@ -38,6 +38,11 @@
       "intro": "für die vollständig erbrachten Leistungen stellen wir die Schlussrechnung unter Berücksichtigung aller Anzahlungen und Abschläge.",
       "closing": "Der verbleibende Zahlbetrag ist unter Angabe der Rechnungsnummer bis zum {DUE_DATE} zu überweisen."
     },
+    "eu_invoice": {
+      "subject": "EU-Rechnung {DOCUMENT_NUMBER}",
+      "intro": "für die grenzüberschreitende Leistung innerhalb der Europäischen Union berechnen wir die nachfolgend aufgeführten Positionen steuerfrei.",
+      "closing": "Der Zahlbetrag ist unter Angabe der Rechnungsnummer bis zum {DUE_DATE} zu überweisen. Die Steuerfreiheit beruht auf der vom Leistungsempfänger angegebenen Umsatzsteuer-Identifikationsnummer."
+    },
     "invoice": {
       "subject": "Rechnung {DOCUMENT_NUMBER}",
       "intro": "für die erbrachten Leistungen berechnen wir die nachfolgend aufgeführten Positionen.",

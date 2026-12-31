@@ -12,6 +12,8 @@ def test_all_approved_document_types_have_capabilities():
     assert set(DOCUMENT_CAPABILITIES) == set(DocumentType)
     assert DOCUMENT_CAPABILITIES[DocumentType.DELIVERY_NOTE].einvoice is False
     assert DOCUMENT_CAPABILITIES[DocumentType.INVOICE].einvoice is True
+    assert DOCUMENT_CAPABILITIES[DocumentType.EU_INVOICE].einvoice is True
+    assert DocumentType.EU_INVOICE in DOCUMENT_CAPABILITIES[DocumentType.DELIVERY_NOTE].allowed_successors
     assert DOCUMENT_CAPABILITIES[DocumentType.SELF_BILLING].issuer_role == "buyer"
 
 
@@ -23,6 +25,7 @@ def test_catalog_contains_the_complete_approved_document_type_set():
         "advance_invoice",
         "progress_invoice",
         "final_invoice",
+        "eu_invoice",
         "invoice",
         "cancellation_invoice",
         "invoice_correction",

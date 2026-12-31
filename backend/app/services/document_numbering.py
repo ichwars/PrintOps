@@ -21,6 +21,7 @@ DOCUMENT_SEQUENCE_KEYS: dict[DocumentType, str] = {
     DocumentType.ADVANCE_INVOICE: "invoice",
     DocumentType.PROGRESS_INVOICE: "invoice",
     DocumentType.FINAL_INVOICE: "invoice",
+    DocumentType.EU_INVOICE: "invoice",
     DocumentType.INVOICE: "invoice",
     DocumentType.CANCELLATION_INVOICE: "invoice",
     DocumentType.INVOICE_CORRECTION: "invoice",

@@ -21,6 +21,7 @@ _NUMBER_PREFIXES = {
     DocumentType.ADVANCE_INVOICE: "AR",
     DocumentType.PROGRESS_INVOICE: "TR",
     DocumentType.FINAL_INVOICE: "SR",
+    DocumentType.EU_INVOICE: "ER",
     DocumentType.INVOICE: "RE",
     DocumentType.CANCELLATION_INVOICE: "ST",
     DocumentType.INVOICE_CORRECTION: "RK",
