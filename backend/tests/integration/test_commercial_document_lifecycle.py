@@ -12,6 +12,7 @@ from backend.app.schemas.commercial_document import (
 )
 from backend.app.services.commercial_documents import (
     InvalidDocumentTransition,
+    _to_draft,
     cancel_document,
     correct_document,
     create_draft,
@@ -19,6 +20,7 @@ from backend.app.services.commercial_documents import (
     mark_ready,
     transition_document,
     update_draft,
+    validate_document,
 )
 
 
@@ -219,7 +221,9 @@ async def test_print_service_line_bills_hours_and_material(db_session):
     line = document.lines[0]
     # Two machine hours at 45.00 plus 30.00 material share, derived rather than
     # typed: the sent 0.00 is what a caller gets for not sending an amount.
-    assert line.unit_price == Decimal("45.00")
+    # The material share is spread over the units, so the line reconciles as
+    # two units at 60.00 — 2 × 45.00 machine plus 30.00 material.
+    assert line.unit_price == Decimal("60.000000")
     assert line.net_amount == Decimal("120.00")
     assert document.subtotal_amount == Decimal("120.00")
     assert document.tax_amount == Decimal("22.80")
@@ -231,3 +235,42 @@ async def test_print_service_line_bills_hours_and_material(db_session):
         "printer_id": None,
         "print_run_id": None,
     }
+
+
+@pytest.mark.asyncio
+async def test_cancelling_a_print_service_invoice_reverses_its_material_share(db_session):
+    profile = await _profile(db_session)
+    draft = CommercialDocumentDraft(
+        document_type="invoice",
+        business_profile_id=profile.id,
+        language="de-DE",
+        currency="EUR",
+        lines=(
+            CommercialDocumentLineDraft(
+                position=1,
+                description="Druckleistung",
+                quantity=Decimal("2.000"),
+                unit_code="HUR",
+                unit_price=Decimal("0.00"),
+                net_amount=Decimal("0.00"),
+                tax_category_code="S",
+                tax_rate=Decimal("19.00"),
+                line_kind="print_service",
+                internal_calculation={"print_service": {"hourly_rate": "45.00", "material_share": "30.00"}},
+            ),
+        ),
+    )
+    document = await create_draft(db_session, draft, actor_id=None)
+    document.technical_status = "issued"
+    await db_session.flush()
+
+    cancellation = await cancel_document(db_session, document.id, reason="Order cancelled", actor_id=None)
+    await db_session.flush()
+
+    line = cancellation.lines[0]
+    # −2 hours at 45.00 plus the material share given back: the reversal has to
+    # match the invoice it reverses, or the cancellation cannot be validated.
+    assert line.quantity == Decimal("-2.000")
+    assert line.net_amount == Decimal("-120.00")
+    assert line.source_data["print_service"]["material_share"] == "-30.00"
+    assert validate_document(_to_draft(cancellation)) == ()

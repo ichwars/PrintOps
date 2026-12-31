@@ -87,12 +87,34 @@ def print_service_net(line: CommercialDocumentLineDraft) -> Decimal | None:
 
     Rounded half up to cents, the same way every other money amount on a
     document is rounded, so the line total and the tax grouped over it agree.
+    A cancellation arrives with a negative quantity, and a reversal has to take
+    the material share with it — otherwise the reversed line would still carry
+    the material it is meant to give back.
     """
 
     cost = print_service_cost(line)
     if cost is None:
         return None
-    return (line.quantity * cost.hourly_rate + cost.material_share).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    material = cost.material_share if line.quantity >= 0 else -cost.material_share
+    return (line.quantity * cost.hourly_rate + material).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+def print_service_unit_price(line: CommercialDocumentLineDraft) -> Decimal | None:
+    """The price one unit has to carry so quantity × price equals the line total.
+
+    An E-invoice line states one price, so the material share is spread over the
+    units instead of sitting outside the arithmetic: two machine hours at 45.00
+    plus 30.00 material bill as 2 × 60.00. Rates that do not divide evenly are
+    carried to six decimals, the precision the line price column stores.
+    """
+
+    net = print_service_net(line)
+    cost = print_service_cost(line)
+    if net is None or cost is None:
+        return None
+    if line.quantity == 0:
+        return cost.hourly_rate
+    return (net / line.quantity).quantize(Decimal("0.000001"), rounding=ROUND_HALF_UP)
 
 
 class CommercialDocumentDraft(BaseModel):
@@ -223,6 +245,7 @@ class CommercialDocumentLineRead(BaseModel):
     product_identifier: str | None
     line_kind: str = "text"
     warehouse_article_id: int | None = None
+    print_service: PrintServiceLine | None = None
 
 
 class CommercialDocumentArtifactRead(BaseModel):

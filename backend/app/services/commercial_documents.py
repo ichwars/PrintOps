@@ -33,6 +33,7 @@ from backend.app.schemas.commercial_document import (
     normalize_line_kind,
     print_service_cost,
     print_service_net,
+    print_service_unit_price,
 )
 from backend.app.services.document_audit import append_audit
 from backend.app.services.document_catalog import DOCUMENT_CAPABILITIES, DocumentType
@@ -247,13 +248,14 @@ def _print_service_findings(draft: CommercialDocumentDraft) -> list[DocumentFind
             )
             continue
         cost = print_service_cost(line)
-        assert cost is not None
-        if line.unit_price != cost.hourly_rate:
+        price = print_service_unit_price(line)
+        assert cost is not None and price is not None
+        if line.unit_price != price:
             findings.append(
                 _finding(
                     "print_service_rate_mismatch",
                     f"{path}.unit_price",
-                    "The unit price of a print-service line is its machine hourly rate",
+                    f"A print-service line carries {price} per unit for its hours and material share",
                 )
             )
         if line.net_amount != expected:
@@ -416,22 +418,26 @@ def _apply_print_service_amounts(
     """Derive a print-service line's money from its hours and material share.
 
     This is the one line kind whose amount is computed instead of typed, so the
-    caller cannot bill a number that disagrees with the run behind it. The rate
-    and the material share are frozen into ``source_data`` next to the amount
-    they produced.
+    caller cannot bill a number that disagrees with the run behind it. The line
+    price is the effective price per unit — the material share is spread over
+    the units so an E-invoice line reconciles quantity × price against its total
+    — and the rate, the share and the run behind it are frozen into
+    ``source_data`` next to the amount they produced.
     """
 
     resolved: list[CommercialDocumentLineDraft] = []
     for line in lines:
         cost = print_service_cost(line)
         expected = print_service_net(line)
-        if cost is None or expected is None:
+        price = print_service_unit_price(line)
+        if cost is None or expected is None or price is None:
             resolved.append(line)
             continue
+        material = cost.material_share if line.quantity >= 0 else -cost.material_share
         snapshot = dict(line.source_data or {})
         snapshot["print_service"] = {
             "hourly_rate": str(cost.hourly_rate),
-            "material_share": str(cost.material_share),
+            "material_share": str(material),
             "quantity": str(line.quantity),
             "printer_id": cost.printer_id,
             "print_run_id": cost.print_run_id,
@@ -439,7 +445,7 @@ def _apply_print_service_amounts(
         resolved.append(
             line.model_copy(
                 update={
-                    "unit_price": cost.hourly_rate,
+                    "unit_price": price,
                     "net_amount": expected,
                     "source_data": snapshot,
                 }

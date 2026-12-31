@@ -241,7 +241,7 @@ def test_print_service_line_must_carry_rate_and_material_share():
 
 
 def test_print_service_amount_mismatch_is_a_finding():
-    draft = _draft("invoice", lines=(_print_service_line(net="120.00", unit_price="45.00"),))
+    draft = _draft("invoice", lines=(_print_service_line(net="120.00", unit_price="60.00"),))
     assert validate_document(draft) == ()
 
 
@@ -251,7 +251,7 @@ def test_print_service_derives_hours_times_rate_plus_material():
 
 
 def test_print_service_wrong_amount_is_blocking():
-    draft = _draft("invoice", lines=(_print_service_line(net="90.00", unit_price="45.00"),))
+    draft = _draft("invoice", lines=(_print_service_line(net="90.00", unit_price="60.00"),))
 
     findings = validate_document(draft)
 
