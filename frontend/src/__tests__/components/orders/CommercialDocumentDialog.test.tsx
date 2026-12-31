@@ -8,7 +8,7 @@ import i18n from '../../../i18n';
 import { CommercialDocumentDialog } from '../../../components/orders/CommercialDocumentDialog';
 
 const permissions = vi.hoisted(() => ({ draft: true, approve: true, issue: true, export: false }));
-vi.mock('../../contexts/AuthContext', () => ({
+vi.mock('../../../contexts/AuthContext', () => ({
   useAuth: () => ({
     hasPermission: (permission: string) =>
       permission === 'commercial_documents:read' ||
