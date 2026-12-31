@@ -518,6 +518,7 @@ async def _broadcast_unknown_tag(
     tray_color: str | None = None,
     tray_sub_brands: str | None = None,
     tray_count: int | None = None,
+    spoolman_enabled: bool = False,
 ) -> None:
     """Broadcast unknown_tag, deduped so repeated MQTT pushes for the same slot+tag don't spam the UI."""
     _logger = logging.getLogger(__name__)
@@ -557,6 +558,10 @@ async def _broadcast_unknown_tag(
             "tray_color": tray_color,
             "tray_sub_brands": tray_sub_brands,
             "tray_count": tray_count,
+            # The dialog offers to link the tag to a spool that already exists
+            # only where Spoolman holds the inventory (#847). Sent along so the
+            # modal never has to read a cached settings copy to decide.
+            "spoolman_enabled": spoolman_enabled,
         }
     )
     per_printer[slot_key] = tag_key
@@ -2094,6 +2099,7 @@ async def on_ams_change(printer_id: int, ams_data: list):
                                 tray_color=tray.tray_color,
                                 tray_sub_brands=tray.tray_sub_brands,
                                 tray_count=len(trays),
+                                spoolman_enabled=True,
                             )
                         elif result:
                             _clear_unknown_tag_dedup(printer_id, ams_id, tray.tray_id)

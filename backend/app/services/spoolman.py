@@ -142,7 +142,17 @@ def _extra_string_value(extra: dict, key: str) -> str:
 
 
 def bambu_tag_extra_values(*, tray_uuid: str | None = None, tag_uid: str | None = None) -> dict[str, str]:
-    """Build Spoolman extra values while preserving both Bambu tag identifiers."""
+    """Build Spoolman extra values while preserving both Bambu tag identifiers.
+
+    ``tag`` is the shared field: other tools (OpenSpoolman, SpoolBuddy) write
+    their own NFC value into it, ``/spools/linked`` is keyed by it, and the
+    relocation code clears it. The two ``bambu_*`` fields are PrintOps' own
+    record of Bambu Lab's hardware identifiers, so a spool carrying a Bambu RFID
+    tag stays distinguishable from one whose shared ``tag`` was written by an
+    NFC tool. For a Bambu spool whose AMS reported only its UID, ``tag`` and
+    ``bambu_tag_uid`` therefore hold the same value on purpose — the duplicate
+    row is the price of that provenance (#847).
+    """
     clean_tray_uuid = (tray_uuid or "").strip().upper()
     clean_tag_uid = (tag_uid or "").strip().upper()
     preferred = clean_tray_uuid or clean_tag_uid
@@ -962,6 +972,89 @@ class SpoolmanClient:
                         return spool
         return None
 
+    async def find_untagged_spool_for_tray(self, tray: AMSTray, cached_spools: list[dict] | None = None) -> dict | None:
+        """Return the one spool that is this tray's material and colour but carries no tag.
+
+        A Bambu Lab spool can sit in Spoolman before it is ever read by an AMS —
+        entered by hand, still in storage (#847). Creating a second spool for the
+        tag the AMS now reports leaves the user with a duplicate and a manual
+        extra-field edit to undo it.
+
+        Only a Bambu Lab spool with an unambiguous match is adopted: one candidate
+        whose filament is the tray's material and colour from the Bambu Lab
+        vendor. Two identical untagged spools stay untouched and the caller falls
+        through to the dialog, where the user picks which one the tag belongs to.
+        """
+        if not self.is_bambu_lab_spool(tray.tray_uuid, tray.tag_uid, tray.tray_info_idx):
+            return None
+        material = (tray.tray_type or "").strip().upper()
+        colour = (tray.tray_color or "")[:6].strip().upper()
+        if not material or not colour:
+            return None
+
+        spools = cached_spools
+        if spools is None:
+            try:
+                spools = await self.get_spools()
+            except (SpoolmanNotFoundError, SpoolmanUnavailableError, SpoolmanClientError) as exc:
+                # Looking for an adoptable spool must never cost the sync its
+                # tray: an unreachable Spoolman fails the create below anyway.
+                logger.warning("Could not read Spoolman spools for an untagged match: %s", exc)
+                return None
+        candidates = [
+            spool
+            for spool in spools
+            if not spool.get("archived")
+            and not any(_extra_string_value(spool.get("extra") or {}, key) for key in BAMBU_TAG_EXTRA_FIELDS)
+            and self._filament_matches_tray(spool.get("filament") or {}, material, colour)
+        ]
+        if len(candidates) != 1:
+            if len(candidates) > 1:
+                logger.info(
+                    "%d untagged Spoolman spools match %s %s; leaving the choice to the user (tag %s...)",
+                    len(candidates),
+                    material,
+                    colour,
+                    (tray.tray_uuid or tray.tag_uid)[:16],
+                )
+            return None
+        return candidates[0]
+
+    @staticmethod
+    def _filament_matches_tray(filament: dict, material: str, colour: str) -> bool:
+        """True when a Spoolman filament is that material and colour from Bambu Lab."""
+        vendor = (filament.get("vendor") or {}).get("name") or ""
+        if "bambu" not in vendor.strip().lower():
+            return False
+        if (filament.get("material") or "").strip().upper() != material:
+            return False
+        return (filament.get("color_hex") or "").strip().upper() == colour
+
+    async def adopt_untagged_spool(self, spool: dict, tray: AMSTray) -> dict:
+        """Write the tray's tag onto an existing tagless spool and return it.
+
+        The merge is what stops the next AMS push from creating a second spool:
+        ``find_spool_by_tag`` reads the same three extra fields afterwards. The
+        caller keeps the returned dict, so its ``cached_spools`` entry carries the
+        tag for the remaining trays of the same push.
+        """
+        if not await self.ensure_tag_extra_field():
+            raise SpoolmanUnavailableError("Spoolman tag extra fields are unavailable")
+        fields = bambu_tag_extra_values(tray_uuid=tray.tray_uuid, tag_uid=tray.tag_uid)
+        updated = await self.merge_spool_extra(spool["id"], fields)
+        spool.update(updated)
+        filament = spool.get("filament") or {}
+        logger.info(
+            "Linked tag %s... to the untagged spool %s (%s %s %s) instead of creating a new one",
+            (tray.tray_uuid or tray.tag_uid)[:16],
+            spool["id"],
+            (filament.get("vendor") or {}).get("name", ""),
+            filament.get("material", ""),
+            filament.get("color_hex", ""),
+        )
+        await self._fill_missing_tray_preset(spool, tray)
+        return spool
+
     def _find_spool_by_location(self, location: str, cached_spools: list[dict] | None) -> dict | None:
         """Return the spool at the exact location string, or None; fallback when RFID is unavailable."""
         if not cached_spools:
@@ -1242,6 +1335,14 @@ class SpoolmanClient:
                     spool_id=existing["id"],
                     remaining_weight=None if disable_weight_sync else remaining,
                 )
+
+            # The tag is unknown, but the spool itself may already be in Spoolman
+            # — logged by hand while it was in storage (#847). Adopting it beats
+            # both a duplicate and a manual extra-field edit. The built-in
+            # inventory has done the same since #538.
+            adoptable = await self.find_untagged_spool_for_tray(tray, cached_spools=cached_spools)
+            if adoptable is not None:
+                return await self.adopt_untagged_spool(adoptable, tray)
 
             # Spool not found by tag - auto-create it, unless the user has
             # opted out of auto-adding unknown RFIDs (settings.auto_add_unknown_rfid).

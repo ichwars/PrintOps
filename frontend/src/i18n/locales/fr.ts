@@ -4734,7 +4734,7 @@ export default {
     syncInfoAutoCreate: 'Les bobines sont créées dans Spoolman à la 1ère sync',
     syncInfoThirdPartySkipped: 'Les bobines tierces ou rechargées sont ignorées',
     linkingExistingSpools: 'Lier des bobines existantes',
-    linkingExistingSpoolsDesc: 'Pour lier une bobine Spoolman, survolez un slot AMS et cliquez sur "Lier à Spoolman".',
+    linkingExistingSpoolsDesc: 'Lorsque Spoolman contient une bobine sans tag RFID, PrintOps attribue le tag lu à cette bobine au lieu de créer une seconde entrée. À l’insertion, la fenêtre « Nouveau filament détecté » propose « Lier une bobine existante ».',
     syncMode: 'Mode de Sync',
     syncModeAuto: 'Automatique',
     syncModeManual: 'Manuel uniquement',
@@ -7677,6 +7677,7 @@ useEmbeddedHint: 'Découpe comme le concepteur l\'a configuré (parois, rempliss
     unknownSpoolTitle: 'Nouveau filament détecté',
     unknownSpoolMessage: 'Une bobine avec un tag RFID inconnu a été détectée à {{location}}. L\'ajouter à votre inventaire maintenant ?',
     unknownSpoolSlot: 'Emplacement',
+    linkExistingSpool: 'Lier une bobine existante',
     bulk: {
       selectAllVisible: 'Tout sélectionner (visible)',
       selectRow: 'Sélectionner la ligne',

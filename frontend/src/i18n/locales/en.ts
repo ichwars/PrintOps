@@ -5036,7 +5036,7 @@ export default {
     syncInfoAutoCreate: 'New spools are auto-created in Spoolman on first sync',
     syncInfoThirdPartySkipped: 'Non-Bambu Lab spools (third-party, refilled) are skipped',
     linkingExistingSpools: 'Linking Existing Spools',
-    linkingExistingSpoolsDesc: 'To link existing Spoolman spools to your AMS, hover over an AMS slot and click "Link to Spoolman".',
+    linkingExistingSpoolsDesc: 'Where Spoolman holds a spool without an RFID tag, PrintOps assigns the tag it reads to that spool instead of creating a second entry. On insert, the "New filament detected" prompt offers "Link existing spool" for it.',
     syncMode: 'Sync Mode',
     syncModeAuto: 'Automatic',
     syncModeManual: 'Manual Only',
@@ -7760,6 +7760,7 @@ export default {
     unknownSpoolTitle: 'New filament detected',
     unknownSpoolMessage: 'A spool with an unknown RFID tag was detected at {{location}}. Add it to your inventory now?',
     unknownSpoolSlot: 'Slot',
+    linkExistingSpool: 'Link existing spool',
     bulk: {
       selectAllVisible: 'Select all visible',
       selectRow: 'Select row',

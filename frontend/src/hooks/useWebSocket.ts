@@ -460,6 +460,7 @@ export function useWebSocket() {
           tray_color?: string | null;
           tray_sub_brands?: string | null;
           tray_count?: number | null;
+          spoolman_enabled?: boolean;
         };
         window.dispatchEvent(new CustomEvent('unknown-tag', {
           detail: {
@@ -472,6 +473,7 @@ export function useWebSocket() {
             tray_color: m.tray_color,
             tray_sub_brands: m.tray_sub_brands,
             tray_count: m.tray_count,
+            spoolman_enabled: m.spoolman_enabled,
           }
         }));
         break;

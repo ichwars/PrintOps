@@ -20,8 +20,9 @@ import { useIsSidebarCompact } from '../hooks/useIsSidebarCompact';
 import { useColorCatalogVersion } from '../hooks/useColorCatalogVersion';
 import { useSponsorPrompt } from '../hooks/useSponsorPrompt';
 import { useDisplayCurrency } from '../hooks/useDisplayCurrency';
-import { useUnknownTagPrompt } from '../hooks/useUnknownTagPrompt';
+import { useUnknownTagPrompt, type UnknownSpoolPrompt } from '../hooks/useUnknownTagPrompt';
 import { UnknownSpoolModal } from './UnknownSpoolModal';
+import { LinkSpoolModal } from './LinkSpoolModal';
 import { ConfirmOutcomeDialog } from './ConfirmOutcomeDialog';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
@@ -244,6 +245,10 @@ export function Layout() {
   // Unknown-spool prompt — surfaces a confirmation modal when the AMS reports a
   // tag with no inventory match (only when `auto_add_unknown_rfid` is off).
   const unknownSpool = useUnknownTagPrompt();
+  // The spool picker behind "Link existing spool" in the unknown-tag dialog.
+  // It carries the prompt it was opened for, so the modal underneath can hide
+  // and come back untouched when the user closes the picker (#847).
+  const [linkExistingPrompt, setLinkExistingPrompt] = useState<UnknownSpoolPrompt | null>(null);
 
   // Fetch default sidebar order via a public endpoint (no settings:read needed)
   const { data: defaultSidebarData } = useQuery({
@@ -1278,11 +1283,30 @@ export function Layout() {
       {outcome !== null && <ConfirmOutcomeDialog archiveId={outcome.archiveId} runId={outcome.runId} onClose={() => setOutcome(null)} />}
 
       <UnknownSpoolModal
-        prompt={unknownSpool.prompt}
+        prompt={linkExistingPrompt ? null : unknownSpool.prompt}
         isPending={unknownSpool.isPending}
         onConfirm={unknownSpool.confirm}
         onCancel={unknownSpool.cancel}
+        onLinkExisting={() => setLinkExistingPrompt(unknownSpool.prompt)}
       />
+
+      {linkExistingPrompt && (
+        <LinkSpoolModal
+          isOpen
+          onClose={() => setLinkExistingPrompt(null)}
+          tagUid={linkExistingPrompt.tag_uid ?? ''}
+          trayUuid={linkExistingPrompt.tray_uuid ?? ''}
+          printerId={linkExistingPrompt.printer_id}
+          amsId={linkExistingPrompt.ams_id}
+          trayId={linkExistingPrompt.tray_id}
+          onLinked={() => {
+            // The tag is bound and the slot assigned: this slot is settled, so
+            // the prompt behind must not stay queued for the same tag.
+            unknownSpool.cancel();
+            setLinkExistingPrompt(null);
+          }}
+        />
+      )}
 
       {/* Keyboard Shortcuts Modal */}
       {showShortcuts && (
