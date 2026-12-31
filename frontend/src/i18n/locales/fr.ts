@@ -7451,6 +7451,19 @@ export default {
 
   // Slice (slicer-API integration via SliceModal)
   slice: {
+    objects: {
+      title: 'Objets sur la plaque',
+      hint: "Faites pivoter ou déplacez un seul objet. Angles en degrés (X, puis Y, puis Z), décalages en millimètres. La disposition automatique annule les décalages.",
+      loading: 'Lecture des objets…',
+      error: "Les objets n'ont pas pu être lus : {{message}}",
+      empty: 'Cette plaque ne contient aucun objet.',
+      object: 'Objet {{index}}',
+      bounds: 'Dimensions {{x}} × {{y}} × {{z}} mm',
+      edited: '{{total}} modifiés',
+      reset: 'Réinitialiser',
+      resetObject: "Réinitialiser l'objet {{index}}",
+      resetAll: 'Réinitialiser tous les objets',
+    },
     mixedRecipes: {
       title: "Recettes de mélange",
       hint: "Le tranchage sur le serveur avec Bambu Studio utilise les profils intégrés. Les proportions modifiées sont enregistrées dans un nouveau 3MF.",

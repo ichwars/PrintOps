@@ -27,7 +27,8 @@ import type {
   VariantGroup,
   ZipExtractResponse,
 } from './specialized';
-import type { LibraryFilePlatesResponse } from '../../types/plates';
+import type { LibraryFilePlatesResponse, LibraryObjectInstance } from '../../types/plates';
+
 import {
   API_BASE,
   authToken,
@@ -402,6 +403,15 @@ export const historyLibraryMethods = {
 
   getLibraryFilePlates: (fileId: number, forSlice = false) =>
     request<LibraryFilePlatesResponse>(`/library/files/${fileId}/plates${forSlice ? '?for_slice=true' : ''}`),
+
+  // The Slice dialog's object editor reads a plate's build items before an
+  // edit: the index it sends back in `object_rotations` and the bounds the
+  // slicer places each one at (#760). `plate` is one-based, as the slicer
+  // numbers plates; omitted means plate 1.
+  getLibraryFileObjectInstances: (fileId: number, plate?: number | null) =>
+    request<LibraryObjectInstance[]>(
+      `/library/files/${fileId}/object-instances${plate != null ? `?plate=${plate}` : ''}`,
+    ),
 
   getLibraryFileFilamentRequirements: (
     fileId: number,

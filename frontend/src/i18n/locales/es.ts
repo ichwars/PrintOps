@@ -7471,6 +7471,19 @@ export default {
 
   // Slice (slicer-API integration via SliceModal)
   slice: {
+    objects: {
+      title: 'Objetos en la placa',
+      hint: 'Gira o desplaza un solo objeto. Ángulos en grados (X, luego Y, luego Z), desplazamientos en milímetros. La disposición automática anula los desplazamientos.',
+      loading: 'Leyendo objetos…',
+      error: 'No se pudieron leer los objetos: {{message}}',
+      empty: 'Esta placa no tiene objetos.',
+      object: 'Objeto {{index}}',
+      bounds: 'Medidas {{x}} × {{y}} × {{z}} mm',
+      edited: '{{total}} modificados',
+      reset: 'Restablecer',
+      resetObject: 'Restablecer objeto {{index}}',
+      resetAll: 'Restablecer todos los objetos',
+    },
     mixedRecipes: {
       title: "Recetas de mezcla",
       hint: "El laminado en el servidor con Bambu Studio usa los perfiles integrados. Las proporciones editadas se guardan en un nuevo 3MF.",

@@ -7909,6 +7909,19 @@ export default {
     },
   },
   slice: {
+    objects: {
+      title: 'Objekty na podložce',
+      hint: 'Otáčejte nebo posouvejte jeden objekt. Úhly ve stupních (X, pak Y, pak Z), posuny v milimetrech. Automatické rozmístění posuny přepíše.',
+      loading: 'Načítání objektů…',
+      error: 'Objekty se nepodařilo načíst: {{message}}',
+      empty: 'Tato podložka neobsahuje žádné objekty.',
+      object: 'Objekt {{index}}',
+      bounds: 'Rozměry {{x}} × {{y}} × {{z}} mm',
+      edited: '{{total}} upraveno',
+      reset: 'Obnovit',
+      resetObject: 'Obnovit objekt {{index}}',
+      resetAll: 'Obnovit všechny objekty',
+    },
     mixedRecipes: {
       title: 'Recepty míchání',
       hint: 'Slicing na serveru v Bambu Studio používá vestavěné profily. Upravené podíly se uloží do nového 3MF.',

@@ -7462,6 +7462,19 @@ export default {
 
   // Slice (slicer-API integration via SliceModal)
   slice: {
+    objects: {
+      title: 'プレート上のオブジェクト',
+      hint: 'オブジェクトを1つずつ回転・移動します。角度は度（X、Y、Zの順）、移動量はミリメートルです。自動配置を有効にすると移動量は使われません。',
+      loading: 'オブジェクトを読み込み中…',
+      error: 'オブジェクトを読み込めませんでした: {{message}}',
+      empty: 'このプレートにはオブジェクトがありません。',
+      object: 'オブジェクト {{index}}',
+      bounds: 'サイズ {{x}} × {{y}} × {{z}} mm',
+      edited: '{{total}} 件変更',
+      reset: 'リセット',
+      resetObject: 'オブジェクト {{index}} をリセット',
+      resetAll: 'すべてのオブジェクトをリセット',
+    },
     mixedRecipes: {
       title: "混合レシピ",
       hint: "Bambu Studio でのサーバー側スライスでは、埋め込みプロファイルを使用します。変更した混合比率は新しい 3MF に保存されます。",

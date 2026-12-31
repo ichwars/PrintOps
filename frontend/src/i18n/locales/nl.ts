@@ -7535,6 +7535,19 @@ export default {
 
   // Slice (slicer-API integration via SliceModal)
   slice: {
+    objects: {
+      title: 'Objecten op de plaat',
+      hint: 'Draai of verplaats één object. Hoeken in graden (X, dan Y, dan Z), verplaatsingen in millimeters. Automatisch schikken overschrijft de verplaatsingen.',
+      loading: 'Objecten worden gelezen…',
+      error: 'De objecten konden niet worden gelezen: {{message}}',
+      empty: 'Deze plaat heeft geen objecten.',
+      object: 'Voorwerp {{index}}',
+      bounds: 'Afmeting {{x}} × {{y}} × {{z}} mm',
+      edited: '{{total}} gewijzigd',
+      reset: 'Herstellen',
+      resetObject: 'Object {{index}} herstellen',
+      resetAll: 'Alle objecten herstellen',
+    },
     mixedRecipes: {
       title: "Mengrecepten",
       hint: "Slicen op de server met Bambu Studio gebruikt de ingebedde profielen. De gewijzigde verhoudingen worden opgeslagen in een nieuw 3MF-bestand.",

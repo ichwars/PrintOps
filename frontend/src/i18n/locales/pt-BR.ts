@@ -7450,6 +7450,19 @@ export default {
 
   // Slice (slicer-API integration via SliceModal)
   slice: {
+    objects: {
+      title: 'Objetos na mesa',
+      hint: 'Gire ou mova um único objeto. Ângulos em graus (X, depois Y, depois Z), deslocamentos em milímetros. A organização automática anula os deslocamentos.',
+      loading: 'Lendo objetos…',
+      error: 'Não foi possível ler os objetos: {{message}}',
+      empty: 'Esta mesa não tem objetos.',
+      object: 'Objeto {{index}}',
+      bounds: 'Medidas {{x}} × {{y}} × {{z}} mm',
+      edited: '{{total}} alterados',
+      reset: 'Redefinir',
+      resetObject: 'Redefinir objeto {{index}}',
+      resetAll: 'Redefinir todos os objetos',
+    },
     mixedRecipes: {
       title: "Receitas de mistura",
       hint: "O fatiamento no servidor com o Bambu Studio usa os perfis incorporados. As proporções editadas são salvas em um novo 3MF.",

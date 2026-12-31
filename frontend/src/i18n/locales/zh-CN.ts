@@ -7450,6 +7450,19 @@ export default {
 
   // Slice (slicer-API integration via SliceModal)
   slice: {
+    objects: {
+      title: '平台上的对象',
+      hint: '逐个旋转或移动对象。角度以度为单位（依次为 X、Y、Z），位移以毫米为单位。开启自动排布后位移不再使用。',
+      loading: '正在读取对象…',
+      error: '无法读取对象：{{message}}',
+      empty: '该平台没有对象。',
+      object: '对象 {{index}}',
+      bounds: '尺寸 {{x}} × {{y}} × {{z}} mm',
+      edited: '已修改 {{total}} 个',
+      reset: '重置',
+      resetObject: '重置对象 {{index}}',
+      resetAll: '重置所有对象',
+    },
     mixedRecipes: {
       title: "混合配方",
       hint: "服务器使用 Bambu Studio 和嵌入的配置进行切片。修改后的比例将保存在新的 3MF 文件中。",

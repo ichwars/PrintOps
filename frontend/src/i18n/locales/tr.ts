@@ -7451,6 +7451,19 @@ export default {
 
   // Dilimle (SliceModal ile slicer-API entegrasyonu)
   slice: {
+    objects: {
+      title: 'Plakadaki nesneler',
+      hint: 'Tek bir nesneyi döndürün veya taşıyın. Açılar derece (X, sonra Y, sonra Z), kaydırmalar milimetre. Otomatik yerleştirme kaydırmaları geçersiz kılar.',
+      loading: 'Nesneler okunuyor…',
+      error: 'Nesneler okunamadı: {{message}}',
+      empty: 'Bu plakada nesne yok.',
+      object: 'Nesne {{index}}',
+      bounds: 'Ölçü {{x}} × {{y}} × {{z}} mm',
+      edited: '{{total}} değiştirildi',
+      reset: 'Sıfırla',
+      resetObject: '{{index}} numaralı nesneyi sıfırla',
+      resetAll: 'Tüm nesneleri sıfırla',
+    },
     mixedRecipes: {
       title: "Karışım tarifleri",
       hint: "Bambu Studio ile sunucuda dilimleme, gömülü profilleri kullanır. Düzenlenen oranlar yeni bir 3MF dosyasına kaydedilir.",

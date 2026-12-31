@@ -33,6 +33,7 @@ vi.mock('../../api/client', () => ({
     getLibraryFileFilamentRequirements: vi.fn(),
     getArchiveFilamentRequirements: vi.fn(),
     getArchiveCapabilities: vi.fn(),
+    getLibraryFileObjectInstances: vi.fn(),
     getSettings: vi.fn().mockResolvedValue({}),
     getUiFlags: vi.fn().mockResolvedValue({}),
     updateSettings: vi.fn().mockResolvedValue({}),
@@ -54,6 +55,7 @@ const mockApi = api as unknown as {
   getLibraryFileFilamentRequirements: ReturnType<typeof vi.fn>;
   getArchiveFilamentRequirements: ReturnType<typeof vi.fn>;
   getArchiveCapabilities: ReturnType<typeof vi.fn>;
+  getLibraryFileObjectInstances: ReturnType<typeof vi.fn>;
   listSlicerPipelines: ReturnType<typeof vi.fn>;
   createSlicerPipeline: ReturnType<typeof vi.fn>;
 };
@@ -1868,5 +1870,45 @@ describe('pickFilamentForSlot — long-form printer tag (#2628)', () => {
     );
 
     expect(pick).toEqual({ source: 'cloud', id: 'sunlu-tpu-h2d' });
+  });
+});
+
+describe('SliceModal object editor (#760)', () => {
+  it('sends an edited object and leaves untouched objects out', async () => {
+    mockApi.getSlicerPresets.mockResolvedValue(fullThreeTier);
+    mockApi.getLibraryFilePlates.mockResolvedValue({
+      file_id: 100,
+      filename: 'Cube.3mf',
+      plates: [],
+      is_multi_plate: false,
+    });
+    mockApi.getLibraryFileFilamentRequirements.mockResolvedValue({
+      file_id: 100,
+      filename: 'Cube.3mf',
+      plate_id: 1,
+      filaments: [],
+    });
+    mockApi.listSlicerPipelines.mockResolvedValue({ pipelines: [] });
+    mockApi.getLibraryFileObjectInstances.mockResolvedValue([
+      { instance_index: 0, plate_id: 1, min_x: 0, min_y: 0, min_z: 0, max_x: 20, max_y: 20, max_z: 20 },
+      { instance_index: 1, plate_id: 1, min_x: 40, min_y: 0, min_z: 0, max_x: 60, max_y: 20, max_z: 20 },
+    ]);
+    mockApi.sliceLibraryFile.mockResolvedValue({ job_id: 42 });
+    renderWithTracker({ source: { kind: 'libraryFile', id: 100, filename: 'Cube.3mf' }, onClose: vi.fn() });
+
+    await waitForPrinterSelection('Imported X1C 0.4');
+    fireEvent.click(screen.getByRole('button', { name: 'Objects on the plate' }));
+    const angle = await screen.findByRole('spinbutton', { name: 'Y° Object 2' });
+    fireEvent.change(angle, { target: { value: '90' } });
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'X mm Object 2' }), { target: { value: '-5' } });
+
+    fireEvent.click(screen.getByRole('button', { name: /^Slice$/ }));
+
+    await waitFor(() => expect(mockApi.sliceLibraryFile).toHaveBeenCalled());
+    const body = mockApi.sliceLibraryFile.mock.calls[0][1];
+    // Object 1 was never touched, so the source's own transform survives it.
+    expect(body.object_rotations).toEqual([
+      { instance_index: 1, x: 0, y: 90, z: 0, translate_x_mm: -5, translate_y_mm: 0 },
+    ]);
   });
 });

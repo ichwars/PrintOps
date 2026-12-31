@@ -408,6 +408,20 @@ export type MixedRecipeEdit =
   | { slot_id: number; ratios: number[] }
   | { slot_id: number; gradient_range: [number, number] };
 
+// One build item's manual edit (#760). `instance_index` is the item's position
+// in the 3MF's <build> list, which is what keeps copies sharing one mesh apart.
+// Angles are degrees in printer order (X, then Y, then Z); the translations
+// are millimetres relative to the object's current centre, and Z is left to
+// the bed, which the slicer already repairs.
+export interface ObjectRotation {
+  instance_index: number;
+  x: number;
+  y: number;
+  z: number;
+  translate_x_mm: number;
+  translate_y_mm: number;
+}
+
 export interface SliceRequest {
   printer_preset_id?: number;
   process_preset_id?: number;
@@ -444,6 +458,9 @@ export interface SliceRequest {
   // model's deliberate orientation and layout.
   auto_orient?: boolean;
   auto_arrange?: boolean;
+  // Manual orientation and placement for individual build items (#760).
+  // Omitted means every object keeps the source's own transform.
+  object_rotations?: ObjectRotation[];
   // 3MF only (#680): copies of the plate on one bed. Above 1 the backend
   // repeats the plate's objects and slices with arrange on. One plate only.
   copies?: number;
