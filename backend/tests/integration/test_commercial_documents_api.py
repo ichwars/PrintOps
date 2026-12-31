@@ -12,7 +12,7 @@ from sqlalchemy import select
 from backend.app.core.auth import create_access_token
 from backend.app.core.permissions import Permission
 from backend.app.models.business_profile import BusinessProfile
-from backend.app.models.commercial_document import CommercialDocument, DocumentArtifact
+from backend.app.models.commercial_document import CommercialDocument, DocumentArtifact, DocumentRelation
 from backend.app.models.customer import Customer
 from backend.app.models.document_audit import DocumentAuditEvent
 from backend.app.models.group import Group
@@ -363,6 +363,76 @@ async def test_artifact_list_manifest_download_and_integrity_audit(
         )
     )
     assert integrity_event is not None
+
+
+async def test_document_detail_shows_both_ends_of_its_chain(async_client, db_session):
+    profile = await _profile(db_session)
+    quotation = CommercialDocument(
+        document_type="quotation",
+        business_profile_id=profile.id,
+        number="AG-2026-0042",
+        technical_status="issued",
+        language="de-DE",
+        currency="EUR",
+    )
+    confirmation = CommercialDocument(
+        document_type="order_confirmation",
+        business_profile_id=profile.id,
+        number="AB-2026-0042",
+        technical_status="issued",
+        language="de-DE",
+        currency="EUR",
+    )
+    db_session.add_all([quotation, confirmation])
+    await db_session.flush()
+    db_session.add(
+        DocumentRelation(
+            source_document_id=quotation.id,
+            target_document_id=confirmation.id,
+            relation_type="successor",
+            relation_data={"document_number": quotation.number},
+        )
+    )
+    await db_session.commit()
+
+    detail = await async_client.get(f"{BASE_URL}/{confirmation.id}")
+
+    assert detail.status_code == 200
+    assert detail.json()["relations"] == [
+        {
+            "id": detail.json()["relations"][0]["id"],
+            "direction": "predecessor",
+            "relation_type": "successor",
+            "document_id": quotation.id,
+            "document_type": "quotation",
+            "number": "AG-2026-0042",
+            "relation_data": {"document_number": "AG-2026-0042"},
+        }
+    ]
+    # The quotation sees the other direction of the same link.
+    origin = await async_client.get(f"{BASE_URL}/{quotation.id}")
+    assert [(item["direction"], item["document_id"]) for item in origin.json()["relations"]] == [
+        ("successor", confirmation.id)
+    ]
+
+
+async def test_a_standalone_document_reports_an_empty_chain(async_client, db_session):
+    profile = await _profile(db_session)
+    invoice = CommercialDocument(
+        document_type="invoice",
+        business_profile_id=profile.id,
+        number="RE-2026-0043",
+        technical_status="issued",
+        language="de-DE",
+        currency="EUR",
+    )
+    db_session.add(invoice)
+    await db_session.commit()
+
+    detail = await async_client.get(f"{BASE_URL}/{invoice.id}")
+
+    assert detail.status_code == 200
+    assert detail.json()["relations"] == []
 
 
 async def test_document_catalog_is_open_to_document_readers(async_client, db_session):
