@@ -5552,7 +5552,7 @@ export default {
     syncInfoAutoCreate: 'Nové cívky se při první synchronizaci automaticky vytvoří ve Spoolman',
     syncInfoThirdPartySkipped: 'Cívky jiné než Bambu Lab (jiných výrobců, znovu navinuté) se přeskakují',
     linkingExistingSpools: 'Propojení existujících cívek',
-    linkingExistingSpoolsDesc: 'Pro propojení existujících cívek Spoolman s vaším AMS najeďte myší na slot AMS a klikněte na „Propojit se Spoolman“.',
+    linkingExistingSpoolsDesc: 'Vede Spoolman cívku bez RFID štítku, přiřadí PrintOps načtený štítek této cívce, místo aby vytvořil druhý záznam. Při vložení nabídne hlášení „Nový filament rozpoznán“ volbu „Propojit existující cívku“.',
     syncMode: 'Režim synchronizace',
     syncModeAuto: 'Automaticky',
     syncModeManual: 'Pouze ručně',
@@ -8128,6 +8128,7 @@ export default {
     unknownSpoolTitle: 'Zjištěn nový filament',
     unknownSpoolMessage: 'V umístění {{location}} byla zjištěna cívka s neznámým RFID tagem. Přidat ji nyní do skladu?',
     unknownSpoolSlot: 'Slot',
+    linkExistingSpool: 'Propojit existující cívku',
     bulk: {
       selectAllVisible: 'Vybrat všechny viditelné',
       selectRow: 'Vybrat řádek',

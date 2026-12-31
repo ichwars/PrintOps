@@ -16,9 +16,12 @@ interface LinkSpoolModalProps {
   printerId: number;
   amsId: number;
   trayId: number;
+  // Lets the caller advance past the tag it just linked (the unknown-tag
+  // dialog opens this picker, #847).
+  onLinked?: () => void;
 }
 
-export function LinkSpoolModal({ isOpen, onClose, tagUid, trayUuid, printerId, amsId, trayId }: LinkSpoolModalProps) {
+export function LinkSpoolModal({ isOpen, onClose, tagUid, trayUuid, printerId, amsId, trayId, onLinked }: LinkSpoolModalProps) {
   const { t: translateInterface } = useTranslation();
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -60,6 +63,7 @@ export function LinkSpoolModal({ isOpen, onClose, tagUid, trayUuid, printerId, a
       queryClient.invalidateQueries({ queryKey: ['linked-spools'] });
       queryClient.invalidateQueries({ queryKey: ['spoolman-slot-assignments'] });
       showToast(t('spoolman.linkSuccess'), 'success');
+      onLinked?.();
       onClose();
     },
     onError: (err: Error) => {

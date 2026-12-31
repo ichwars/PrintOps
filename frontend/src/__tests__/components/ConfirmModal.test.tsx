@@ -203,4 +203,50 @@ describe('ConfirmModal', () => {
       expect(cancel).toBeDisabled();
     });
   });
+
+  describe('the optional third choice', () => {
+    it('is not rendered without a label and handler', () => {
+      render(<ConfirmModal {...defaultProps} />);
+      expect(screen.getAllByRole('button')).toHaveLength(2);
+    });
+
+    it('calls onAlternate without confirming or cancelling', async () => {
+      const user = userEvent.setup();
+      const onAlternate = vi.fn();
+      const onConfirm = vi.fn();
+      const onCancel = vi.fn();
+      render(
+        <ConfirmModal
+          {...defaultProps}
+          alternateText="Link existing spool"
+          onAlternate={onAlternate}
+          onConfirm={onConfirm}
+          onCancel={onCancel}
+        />
+      );
+
+      await user.click(screen.getByRole('button', { name: 'Link existing spool' }));
+
+      expect(onAlternate).toHaveBeenCalledTimes(1);
+      expect(onConfirm).not.toHaveBeenCalled();
+      expect(onCancel).not.toHaveBeenCalled();
+    });
+
+    it('cannot be taken while the dialog is working', () => {
+      const onAlternate = vi.fn();
+      render(
+        <ConfirmModal
+          {...defaultProps}
+          alternateText="Link existing spool"
+          onAlternate={onAlternate}
+          isLoading={true}
+        />
+      );
+
+      const alternate = screen.getByRole('button', { name: 'Link existing spool' });
+      expect(alternate).toBeDisabled();
+      fireEvent.click(alternate);
+      expect(onAlternate).not.toHaveBeenCalled();
+    });
+  });
 });

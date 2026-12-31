@@ -5038,7 +5038,7 @@ export default {
     syncInfoAutoCreate: "Nieuwe spoelen worden bij de eerste synchronisatie automatisch in Spoolman aangemaakt",
     syncInfoThirdPartySkipped: "Niet-Bambu Lab-spoelen (derden, hervuld) worden overgeslagen",
     linkingExistingSpools: "Bestaande spoelen koppelen",
-    linkingExistingSpoolsDesc: "Om bestaande Spoolman-spoelen aan je AMS te koppelen, beweeg je over een AMS-sleuf en klik je op \"Koppelen aan Spoolman\".",
+    linkingExistingSpoolsDesc: 'Staat er in Spoolman een spoel zonder RFID-tag, dan koppelt PrintOps de gelezen tag aan die spoel in plaats van een tweede regel aan te maken. Bij het plaatsen biedt de melding "Nieuw filament gedetecteerd" de optie "Bestaande spoel koppelen".',
     syncMode: "Synchronisatiemodus",
     syncModeAuto: "Automatisch",
     syncModeManual: "Alleen handmatig",
@@ -7762,6 +7762,7 @@ export default {
     unknownSpoolTitle: "Nieuw filament gedetecteerd",
     unknownSpoolMessage: "Een spoel met een onbekende RFID-tag is gedetecteerd bij {{location}}. Nu aan je voorraad toevoegen?",
     unknownSpoolSlot: "Sleuf",
+    linkExistingSpool: 'Bestaande spoel koppelen',
     bulk: {
       selectAllVisible: "Alle zichtbare selecteren",
       selectRow: "Rij selecteren",

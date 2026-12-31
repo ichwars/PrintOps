@@ -4983,7 +4983,7 @@ export default {
     syncInfoAutoCreate: "Yeni makaralar ilk senkronizasyonda Spoolman'da otomatik olarak oluşturulur",
     syncInfoThirdPartySkipped: 'Bambu Lab dışı makaralar (üçüncü taraf, yeniden doldurulmuş) atlanır',
     linkingExistingSpools: 'Mevcut Makaraları Bağlama',
-    linkingExistingSpoolsDesc: "Mevcut Spoolman makaralarını AMS'inize bağlamak için, bir AMS yuvasının üzerine gelin ve \"Spoolman'a Bağla\"ya tıklayın.",
+    linkingExistingSpoolsDesc: 'Spoolman’da RFID etiketi olmayan bir makara varsa PrintOps okunan etiketi ikinci bir kayıt oluşturmak yerine o makaraya atar. Takıldığında "Yeni filaman algılandı" uyarısı "Mevcut makarayı bağla" seçeneğini sunar.',
     syncMode: 'Senkronizasyon Modu',
     syncModeAuto: 'Otomatik',
     syncModeManual: 'Yalnızca Manuel',
@@ -7677,6 +7677,7 @@ useEmbeddedHint: 'Yukarıdaki profiller yerine tasarımcının ayarlarıyla (duv
     unknownSpoolTitle: 'Yeni filament algılandı',
     unknownSpoolMessage: '{{location}} konumunda bilinmeyen RFID etiketli bir makara algılandı. Şimdi envantere eklensin mi?',
     unknownSpoolSlot: 'Yuva',
+    linkExistingSpool: 'Mevcut makarayı bağla',
     bulk: {
       selectAllVisible: 'Görünenleri seç',
       selectRow: 'Satırı seç',

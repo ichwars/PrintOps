@@ -25,6 +25,12 @@ interface ConfirmModalProps {
   // item is mid-print, so the archive delete must be blocked at the UI
   // layer too even though the backend will 409 anyway).
   confirmDisabled?: boolean;
+  // Optional third choice rendered above the confirm/cancel pair, for dialogs
+  // where "do the default thing" and "don't" are not the only answers (#847:
+  // link the detected tag to a spool that already exists).
+  alternateText?: string;
+  alternateDisabled?: boolean;
+  onAlternate?: () => void;
   // Optional extra content rendered between the message and the buttons —
   // used for opt-in checkboxes (e.g. the "Also remove from statistics"
   // toggle in the archive delete confirmation, #1343).
@@ -45,6 +51,9 @@ export function ConfirmModal({
   isLoading = false,
   loadingText,
   confirmDisabled = false,
+  alternateText,
+  alternateDisabled = false,
+  onAlternate,
   children,
   onConfirm,
   onCancel,
@@ -110,7 +119,17 @@ export function ConfirmModal({
               {children && <div className="mt-4">{children}</div>}
             </div>
           </div>
-          <div className="flex gap-3 mt-6">
+          {alternateText && onAlternate && (
+            <Button
+              variant="secondary"
+              onClick={onAlternate}
+              className="w-full mt-6"
+              disabled={isLoading || alternateDisabled}
+            >
+              {alternateText}
+            </Button>
+          )}
+          <div className={`flex gap-3 ${alternateText && onAlternate ? 'mt-3' : 'mt-6'}`}>
             <Button
               ref={cancelRef}
               variant={cancelVariant ?? 'secondary'}

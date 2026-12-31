@@ -8,9 +8,12 @@ interface UnknownSpoolModalProps {
   isPending: boolean;
   onConfirm: () => void;
   onCancel: () => void;
+  // Only offered when Spoolman holds the inventory: the tag is then linked to a
+  // spool the user already has instead of creating a new one (#847).
+  onLinkExisting?: () => void;
 }
 
-export function UnknownSpoolModal({ prompt, isPending, onConfirm, onCancel }: UnknownSpoolModalProps) {
+export function UnknownSpoolModal({ prompt, isPending, onConfirm, onCancel, onLinkExisting }: UnknownSpoolModalProps) {
   const { t } = useTranslation();
   if (!prompt) return null;
 
@@ -26,6 +29,13 @@ export function UnknownSpoolModal({ prompt, isPending, onConfirm, onCancel }: Un
       variant="default"
       isLoading={isPending}
       loadingText={t('inventory.addToInventoryPending')}
+      alternateText={
+        onLinkExisting && prompt.spoolman_enabled
+          ? t('inventory.linkExistingSpool', 'Link existing spool')
+          : undefined
+      }
+      alternateDisabled={isPending}
+      onAlternate={onLinkExisting}
       onConfirm={onConfirm}
       onCancel={onCancel}
     >
