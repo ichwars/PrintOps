@@ -1873,7 +1873,12 @@ describe('pickFilamentForSlot — long-form printer tag (#2628)', () => {
   });
 });
 
-Cube.3mf',
+describe('SliceModal object editor (#760)', () => {
+  it('sends an edited object and leaves untouched objects out', async () => {
+    mockApi.getSlicerPresets.mockResolvedValue(fullThreeTier);
+    mockApi.getLibraryFilePlates.mockResolvedValue({
+      file_id: 100,
+      filename: 'Cube.3mf',
       plates: [],
       is_multi_plate: false,
     });
