@@ -385,9 +385,10 @@ async def test_document_detail_shows_both_ends_of_its_chain(async_client, db_ses
     )
     db_session.add_all([quotation, confirmation])
     await db_session.flush()
-    confirmation.incoming_relations.append(
+    db_session.add(
         DocumentRelation(
             source_document_id=quotation.id,
+            target_document_id=confirmation.id,
             relation_type="successor",
             relation_data={"document_number": quotation.number},
         )
