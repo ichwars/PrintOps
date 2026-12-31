@@ -362,8 +362,10 @@ async def _resolve_warehouse_lines(
             "sku": article.sku,
             "name": article.name,
             "unit_code": article.unit_code,
-            "sale_price": str(article.sale_price),
-            "tax_rate": str(article.tax_rate),
+            # Fixed scale, because the article's own decimal columns come back
+            # with or without trailing zeros depending on the database driver.
+            "sale_price": str(Decimal(article.sale_price).quantize(Decimal("0.0001"))),
+            "tax_rate": str(Decimal(article.tax_rate).quantize(Decimal("0.0001"))),
             "version": article.version,
         }
         updates: dict[str, object] = {"source_data": snapshot}

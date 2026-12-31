@@ -436,8 +436,8 @@ async def test_warehouse_line_snapshots_the_article_without_booking_stock(async_
         "sku": "ART-1",
         "name": "Filamentrolle",
         "unit_code": "C62",
-        "sale_price": "24.90",
-        "tax_rate": "19.00",
+        "sale_price": "24.9000",
+        "tax_rate": "19.0000",
         "version": 3,
     }
     assert await _ledger_entries(db_session) == ledger_before
