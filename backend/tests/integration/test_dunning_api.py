@@ -129,7 +129,11 @@ async def test_the_status_names_the_next_stage_and_its_deadline(async_client, db
 
 async def test_a_stage_is_raised_once_and_repeats_without_a_second_reminder(async_client, db_session):
     document, _ = await _dunned_invoice(db_session)
-    headers = await _headers(db_session, "dunning-manager", [*FINANCE, "payments:manage"])
+    headers = await _headers(
+        db_session,
+        "dunning-manager",
+        [*FINANCE, "payments:manage", "commercial_documents:approve"],
+    )
 
     first = await async_client.post(
         f"{BASE}/{document.id}/dunning-notices",
@@ -149,6 +153,26 @@ async def test_a_stage_is_raised_once_and_repeats_without_a_second_reminder(asyn
     assert reminder is not None
     assert reminder.document_type == "payment_reminder"
     assert reminder.dunning_level == 1
+
+    draft = await async_client.get(f"{BASE}/{notice['notice_document_id']}", headers=headers)
+    assert draft.status_code == 200, draft.text
+    body = draft.json()
+    assert body["content_options"]["invoice_document_id"] == document.id
+    assert body["due_date"] == "2026-07-15"
+    assert body["tax_amount"] == "0.00"
+    assert body["total_amount"] == "119.00"
+    assert len(body["lines"]) == 1
+    assert body["lines"][0]["tax_category_code"] == "O"
+    assert body["lines"][0]["tax_rate"] == "0.00"
+
+    # The reminder has to travel the ordinary issuance path without repair.
+    ready = await async_client.post(
+        f"{BASE}/{notice['notice_document_id']}/ready",
+        headers=headers,
+        json={"expected_version": body["lock_version"]},
+    )
+    assert ready.status_code == 200, ready.text
+    assert ready.json()["technical_status"] == "ready"
 
     second = await async_client.post(
         f"{BASE}/{document.id}/dunning-notices",

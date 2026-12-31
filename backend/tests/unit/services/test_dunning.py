@@ -161,3 +161,45 @@ async def test_status_refuses_an_unknown_document(db_session):
 
 def test_dunning_errors_are_command_errors():
     assert issubclass(DunningError, ValueError)
+
+
+def test_a_stage_without_wait_still_waits_for_the_due_date():
+    status = _status(
+        _document(due_date=date(2026, 7, 25)),
+        _policy(_stage(1, 0)),
+        [],
+        date(2026, 7, 20),
+    )
+
+    assert status.due_now is False
+    assert status.blocked_reason == "deadline_not_reached"
+
+
+def test_a_document_without_a_due_date_has_no_boundary():
+    status = _status(_document(due_date=None), _policy(_stage(1, 7)), [], date(2026, 7, 20))
+
+    assert status.due_now is False
+    assert status.blocked_reason == "no_due_date"
+
+
+def test_a_type_the_catalogue_grants_no_reminder_is_never_dunned():
+    status = _status(
+        _document(document_type="advance_invoice"),
+        _policy(_stage(1, 0)),
+        [],
+        date(2026, 7, 20),
+    )
+
+    assert status.blocked_reason == "document_not_dunnable"
+
+
+def test_interest_uses_the_configured_rate_with_all_its_decimals():
+    policy = SimpleNamespace(
+        enabled=True,
+        annual_interest_rate=Decimal("9.1250"),
+        stages=[_stage(1, 7)],
+    )
+
+    interest = _interest(_document(open_amount=Decimal("100000.00")), _stage(1, 7, interest=True), policy, 365)
+
+    assert interest == Decimal("9125.00")

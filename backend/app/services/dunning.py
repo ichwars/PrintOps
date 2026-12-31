@@ -15,7 +15,11 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from backend.app.models.commercial_document import CommercialDocument, DocumentDunningNotice
+from backend.app.models.commercial_document import (
+    CommercialDocument,
+    CommercialDocumentLine,
+    DocumentDunningNotice,
+)
 from backend.app.models.document_configuration import DocumentConfiguration, DunningPolicy
 from backend.app.schemas.commercial_document import (
     DocumentDunningNoticeRead,
@@ -24,21 +28,18 @@ from backend.app.schemas.commercial_document import (
     PrepareDunningNoticeCommand,
 )
 from backend.app.services.commercial_documents import create_successor
-from backend.app.services.document_catalog import DocumentType
+from backend.app.services.document_catalog import DOCUMENT_CAPABILITIES, DocumentType
 from backend.app.services.order_errors import ResourceNotFoundError
 
 PAYMENT_REMINDER = "payment_reminder"
 DUNNING_NOTICE = "dunning_notice"
 
 _DUNNABLE_TYPES = frozenset(
-    {
-        DocumentType.ADVANCE_INVOICE,
-        DocumentType.PROGRESS_INVOICE,
-        DocumentType.FINAL_INVOICE,
-        DocumentType.EU_INVOICE,
-        DocumentType.INVOICE,
-    }
+    document_type
+    for document_type, capability in DOCUMENT_CAPABILITIES.items()
+    if DocumentType.PAYMENT_REMINDER in capability.allowed_successors
 )
+"""Types the catalogue allows a reminder for — the ones a stage can follow."""
 
 _ZERO = Decimal("0.00")
 _DAYS_PER_YEAR = Decimal("365")
@@ -58,6 +59,15 @@ def _money(value) -> Decimal:
         return Decimal(str(value)).quantize(Decimal("0.01"))
     except (InvalidOperation, TypeError, ValueError):
         return _ZERO
+
+
+def _rate(value) -> Decimal:
+    """The configured rate as stored, without rounding it into a percentage."""
+    try:
+        rate = Decimal(str(value))
+    except (InvalidOperation, TypeError, ValueError):
+        return _ZERO
+    return rate if rate.is_finite() and rate > 0 else _ZERO
 
 
 async def _load(session: AsyncSession, document_id: int, *, lock: bool = False) -> CommercialDocument:
@@ -133,7 +143,7 @@ def _interest(
 ) -> Decimal:
     if not stage.charge_interest or days <= 0:
         return _ZERO
-    rate = _money(policy.annual_interest_rate)
+    rate = _rate(policy.annual_interest_rate)
     if rate <= 0:
         return _ZERO
     open_amount = document.open_amount if document.open_amount is not None else document.total_amount
@@ -163,6 +173,11 @@ def _status(
         blocked = "document_not_dunnable"
     elif next_stage is None:
         blocked = "final_stage_reached"
+    elif base is None:
+        blocked = "no_due_date"
+    elif today < base:
+        # A stage with no wait at all still waits for the payment due date.
+        blocked = "deadline_not_reached"
     elif since_base < next_stage.wait_days:
         blocked = "deadline_not_reached"
 
@@ -229,9 +244,33 @@ async def prepare_dunning_notice(
     days = max((today - base).days, 0) if base is not None else 0
     interest = _interest(document, stage, policy, days)
     new_due_date = today + timedelta(days=stage.new_due_days)
+    open_amount = document.open_amount if document.open_amount is not None else document.total_amount
     successor = await create_successor(session, document.id, kind, actor_id=actor_id)
     successor.dunning_level = stage.level
+    # A reminder repeats the open balance and adds no VAT of its own, so it
+    # replaces the copied invoice lines with a single tax-free position and
+    # names the invoice whose balance it claims. Without both, the ordinary
+    # issuance validation would refuse the draft it just created.
+    successor.lines = [
+        CommercialDocumentLine(
+            position=1,
+            description=f"Offener Betrag aus Rechnung {document.number or document.id}",
+            quantity=Decimal("1.000"),
+            unit_code="C62",
+            unit_price=open_amount,
+            net_amount=open_amount,
+            tax_category_code="O",
+            tax_rate=Decimal("0.00"),
+            line_kind="text",
+        )
+    ]
+    successor.subtotal_amount = open_amount
+    successor.tax_amount = _ZERO
+    successor.total_amount = open_amount
+    successor.open_amount = open_amount
+    successor.due_date = new_due_date
     payload = dict(successor.content_options or {})
+    payload["invoice_document_id"] = document.id
     payload["dunning"] = {
         "level": stage.level,
         "fee": str(_money(stage.fee)),
