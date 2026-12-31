@@ -3322,6 +3322,21 @@ async def _migrate_document_payments(conn) -> None:
         conn, "CREATE INDEX IF NOT EXISTS ix_document_payments_document_id ON document_payments(document_id)"
     )
 
+    # Migration: bill warehouse articles on commercial documents (#638). A line
+    # may point at the article it was written from; the price stays a snapshot in
+    # the line, and no document command ever books a warehouse movement. Both
+    # clauses are spelled identically on SQLite and Postgres, and SQLite accepts
+    # a nullable REFERENCES on ADD COLUMN.
+    await _safe_execute(
+        conn,
+        "ALTER TABLE commercial_document_lines ADD COLUMN line_kind VARCHAR(24) DEFAULT 'text'",
+    )
+    await _safe_execute(
+        conn,
+        "ALTER TABLE commercial_document_lines ADD COLUMN warehouse_article_id INTEGER "
+        "REFERENCES warehouse_articles(id) ON DELETE SET NULL",
+    )
+
     # Migration: variant grouping for library files (#671 / #2570). The
     # `file_variant_groups` table itself needs no migration — create_all() above
     # builds it — but the two member-side columns do. INTEGER and the inline

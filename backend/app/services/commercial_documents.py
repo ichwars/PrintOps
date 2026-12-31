@@ -23,12 +23,14 @@ from backend.app.models.commercial_document import (
 )
 from backend.app.models.customer import Customer, CustomerAccount
 from backend.app.models.document_configuration import DocumentConfiguration
+from backend.app.models.warehouse_article import WarehouseArticle
 from backend.app.schemas.commercial_document import (
     CommercialDocumentDraft,
     CommercialDocumentLineDraft,
     IssuedDocumentSnapshot,
     RecordPaymentCommand,
     SnapshotLine,
+    normalize_line_kind,
 )
 from backend.app.services.document_audit import append_audit
 from backend.app.services.document_catalog import DOCUMENT_CAPABILITIES, DocumentType
@@ -324,6 +326,57 @@ def _line_from_draft(line: CommercialDocumentLineDraft) -> CommercialDocumentLin
     return CommercialDocumentLine(**line.model_dump())
 
 
+async def _resolve_warehouse_lines(
+    session: AsyncSession,
+    lines: tuple[CommercialDocumentLineDraft, ...],
+) -> tuple[CommercialDocumentLineDraft, ...]:
+    """Freeze the article behind every warehouse line.
+
+    The document stores the article's number, name, sale price and tax rate as a
+    snapshot in ``source_data`` and keeps only a reference next to it, so a later
+    price change cannot rewrite a document that is already out. Booking the
+    movement is deliberately *not* done here: a quote, an invoice and its
+    cancellation must leave the shelf exactly as they found it.
+    """
+
+    referenced = {line.warehouse_article_id for line in lines if line.warehouse_article_id is not None}
+    if not referenced:
+        return lines
+    articles = (await session.scalars(select(WarehouseArticle).where(WarehouseArticle.id.in_(referenced)))).all()
+    by_id = {article.id: article for article in articles}
+    missing = sorted(article_id for article_id in referenced if article_id not in by_id)
+    if missing:
+        raise ValueError(f"Warehouse article {missing[0]} was not found")
+    inactive = sorted(article.id for article in articles if not article.is_active)
+    if inactive:
+        raise ValueError(f"Warehouse article {inactive[0]} is not active")
+    resolved: list[CommercialDocumentLineDraft] = []
+    for line in lines:
+        article = by_id.get(line.warehouse_article_id or 0)
+        if article is None:
+            resolved.append(line)
+            continue
+        snapshot = dict(line.source_data or {})
+        snapshot["warehouse_article"] = {
+            "id": article.id,
+            "sku": article.sku,
+            "name": article.name,
+            "unit_code": article.unit_code,
+            # Fixed scale, because the article's own decimal columns come back
+            # with or without trailing zeros depending on the database driver.
+            "sale_price": str(Decimal(article.sale_price).quantize(Decimal("0.0001"))),
+            "tax_rate": str(Decimal(article.tax_rate).quantize(Decimal("0.0001"))),
+            "version": article.version,
+        }
+        updates: dict[str, object] = {"source_data": snapshot}
+        # An E-invoice line expects the article number as its product
+        # identifier, so the SKU fills the gap when the caller left it empty.
+        if not line.product_identifier:
+            updates["product_identifier"] = article.sku
+        resolved.append(line.model_copy(update=updates))
+    return tuple(resolved)
+
+
 def _amounts(lines: tuple[CommercialDocumentLineDraft, ...]) -> tuple[Decimal, Decimal, Decimal]:
     subtotal = sum((line.net_amount for line in lines), Decimal("0.00"))
     tax = tax_total((line.tax_category_code, line.tax_rate, line.net_amount) for line in lines)
@@ -369,6 +422,8 @@ def _to_draft(document: CommercialDocument) -> CommercialDocumentDraft:
                 tax_category_code=line.tax_category_code,
                 tax_rate=line.tax_rate,
                 product_identifier=line.product_identifier,
+                line_kind=normalize_line_kind(line.line_kind),
+                warehouse_article_id=line.warehouse_article_id,
                 source_data=line.source_data or {},
                 internal_calculation=line.internal_calculation or {},
             )
@@ -383,7 +438,8 @@ async def create_draft(
     *,
     actor_id: int | None,
 ) -> CommercialDocument:
-    subtotal, tax, total = _amounts(data.lines)
+    lines = await _resolve_warehouse_lines(session, data.lines)
+    subtotal, tax, total = _amounts(lines)
     document = CommercialDocument(
         **data.model_dump(exclude={"lines"}),
         technical_status="draft",
@@ -394,7 +450,7 @@ async def create_draft(
         open_amount=total,
         created_by_id=actor_id,
     )
-    document.lines = [_line_from_draft(line) for line in data.lines]
+    document.lines = [_line_from_draft(line) for line in lines]
     session.add(document)
     await session.flush()
     return document
@@ -416,19 +472,20 @@ async def update_draft(
 
     for field, value in data.model_dump(exclude={"lines", "business_profile_id"}).items():
         setattr(document, field, value)
+    lines = await _resolve_warehouse_lines(session, data.lines)
     existing_lines = {line.position: line for line in document.lines}
-    requested_positions = {line.position for line in data.lines}
+    requested_positions = {line.position for line in lines}
     for line in list(document.lines):
         if line.position not in requested_positions:
             document.lines.remove(line)
-    for line_data in data.lines:
+    for line_data in lines:
         line = existing_lines.get(line_data.position)
         if line is None:
             document.lines.append(_line_from_draft(line_data))
             continue
         for field, value in line_data.model_dump().items():
             setattr(line, field, value)
-    subtotal, tax, total = _amounts(data.lines)
+    subtotal, tax, total = _amounts(lines)
     document.subtotal_amount = subtotal
     document.tax_amount = tax
     document.total_amount = total
@@ -668,6 +725,8 @@ async def create_successor(
             tax_category_code=line.tax_category_code,
             tax_rate=line.tax_rate,
             product_identifier=line.product_identifier,
+            line_kind=normalize_line_kind(line.line_kind),
+            warehouse_article_id=line.warehouse_article_id,
             source_data=dict(line.source_data or {}),
             internal_calculation=dict(line.internal_calculation or {}),
         )
