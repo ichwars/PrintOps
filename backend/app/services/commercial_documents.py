@@ -637,6 +637,7 @@ _PAYMENT_RECORDABLE_TYPES = frozenset(
         DocumentType.ADVANCE_INVOICE,
         DocumentType.PROGRESS_INVOICE,
         DocumentType.FINAL_INVOICE,
+        DocumentType.EU_INVOICE,
         DocumentType.INVOICE,
     }
 )
@@ -1427,6 +1428,11 @@ async def _snapshot_payload(
                 else None
             ),
             "tax_decision": dict(document.tax_decision or {}),
+            # The E-invoice renderers read the exemption from these two keys, so
+            # the legal reason a tax decision carries is mapped onto them here
+            # instead of being lost on the way into the XML.
+            "tax_exemption_code": (document.tax_decision or {}).get("legal_reason_code"),
+            "tax_exemption_reason": (document.tax_decision or {}).get("legal_reason_text"),
             "einvoice": {
                 "required": einvoice_required,
                 "standard": standard,

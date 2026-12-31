@@ -33,7 +33,7 @@ const invoiceColumns = ['number', 'customer', 'due'] as const;
 type InvoiceColumn = typeof invoiceColumns[number];
 type InvoiceFilterMode = 'all' | 'open' | 'overdue' | 'paid';
 
-const invoiceTypes = new Set(['advance_invoice', 'progress_invoice', 'final_invoice', 'invoice']);
+const invoiceTypes = new Set(['advance_invoice', 'progress_invoice', 'final_invoice', 'eu_invoice', 'invoice']);
 function amountValue(value: string | number | null | undefined) {
   const parsed = Number(String(value ?? '0').replace(',', '.'));
   return Number.isFinite(parsed) ? parsed : 0;

@@ -324,3 +324,10 @@ def test_eu_invoice_needs_the_buyer_vat_id_and_the_printed_reason():
     findings = validate_document(draft)
 
     assert {item.code for item in findings} == {"eu_invoice_buyer_vat_missing", "eu_invoice_reason_missing"}
+
+
+def test_eu_invoice_is_payment_recordable():
+    from backend.app.services.commercial_documents import _initial_payment_status
+    from backend.app.services.document_catalog import DocumentType
+
+    assert _initial_payment_status(DocumentType.EU_INVOICE) == "unpaid"
