@@ -363,3 +363,48 @@ async def test_artifact_list_manifest_download_and_integrity_audit(
         )
     )
     assert integrity_event is not None
+
+
+async def test_document_catalog_is_open_to_document_readers(async_client, db_session):
+    reader = await _permission_headers(
+        db_session,
+        "catalog-reader",
+        [Permission.COMMERCIAL_DOCUMENTS_READ.value],
+    )
+
+    with patch("backend.app.core.auth.is_auth_enabled", return_value=True):
+        response = await async_client.get(f"{BASE_URL}/catalog", headers=reader)
+
+    assert response.status_code == 200
+    types = {item["key"]: item for item in response.json()["document_types"]}
+    assert "order_confirmation" in types["quotation"]["allowed_successors"]
+    assert types["invoice"]["einvoice"] is True
+
+
+async def test_a_drafter_may_create_a_successor(async_client, db_session):
+    profile = await _profile(db_session)
+    quotation = CommercialDocument(
+        document_type="quotation",
+        business_profile_id=profile.id,
+        number="AG-2026-0100",
+        technical_status="issued",
+        language="de-DE",
+        currency="EUR",
+    )
+    db_session.add(quotation)
+    await db_session.commit()
+    drafter = await _permission_headers(
+        db_session,
+        "chain-drafter",
+        [Permission.COMMERCIAL_DOCUMENTS_READ.value, Permission.COMMERCIAL_DOCUMENTS_DRAFT.value],
+    )
+
+    with patch("backend.app.core.auth.is_auth_enabled", return_value=True):
+        response = await async_client.post(
+            f"{BASE_URL}/{quotation.id}/successor",
+            json={"expected_version": quotation.lock_version, "successor_type": "order_confirmation"},
+            headers=drafter,
+        )
+
+    assert response.status_code == 201, response.text
+    assert response.json()["document_type"] == "order_confirmation"

@@ -226,3 +226,20 @@ describe('CommercialDocumentDialog actions', () => {
     expect(screen.queryByRole('button', { name: 'Create follow-up' })).not.toBeInTheDocument();
   });
 });
+
+describe('CommercialDocumentDialog cache', () => {
+  it('keeps the resolved customer when a command answers without one', async () => {
+    vi.mocked(documentManagementApi.getDocument).mockResolvedValue(
+      document({ customer_id: 7, customer_display_name: 'Musterkunde GmbH' }),
+    );
+    vi.spyOn(documentManagementApi, 'markDocumentReady').mockResolvedValue(
+      document({ technical_status: 'ready', lock_version: 5, customer_display_name: null }),
+    );
+    mount(42);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Mark as ready' }));
+
+    await waitFor(() => expect(documentManagementApi.markDocumentReady).toHaveBeenCalledWith(42, 4));
+    expect(screen.getByText('Musterkunde GmbH')).toBeInTheDocument();
+  });
+});

@@ -44,7 +44,12 @@ export function CommercialDocumentDialog({ id, onClose }: { id: number; onClose:
   });
   const document = query.data;
   const afterAction = (updated: CommercialDocument) => {
-    queryClient.setQueryData(['commercial-documents', 'detail', updated.id, canReadPayments], updated);
+    // The ready and issue responses leave the resolved customer name empty, so
+    // the one already on screen is kept instead of replaced with "No customer".
+    queryClient.setQueryData<CommercialDocument>(
+      ['commercial-documents', 'detail', updated.id, canReadPayments],
+      previous => (previous ? { ...updated, customer_display_name: previous.customer_display_name } : updated),
+    );
     setActionError(null);
     void queryClient.invalidateQueries({ queryKey: ['lexware-documents'] });
   };

@@ -408,7 +408,9 @@ async function parseDownloadError(response: Response): Promise<ApiError> {
 }
 
 export const documentManagementApi = {
-  getCatalog: () => request<DocumentCatalogResponse>('/document-configurations/catalog'),
+  // The document catalog is the one document operators may read: the template
+  // catalog asks for document_templates:read and would empty their picker.
+  getCatalog: () => request<DocumentCatalogResponse>('/commercial-documents/catalog'),
   getPlaceholders: () => request<PlaceholderCatalogResponse>('/document-configurations/placeholders'),
   listConfigurations: (filters: ConfigurationFilters = {}) =>
     request<DocumentConfigurationSummary[]>(`/document-configurations/${queryString(filters)}`),
