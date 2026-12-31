@@ -516,6 +516,28 @@ def _apply_print_service_amounts(
     return tuple(resolved)
 
 
+def _reverse_print_service_snapshot(line: CommercialDocumentLine) -> None:
+    """Make a print-service snapshot follow a reversal.
+
+    ``cancel_document`` negates quantity and amount of every copied line, and a
+    print-service line has its hours and its material share frozen next to them.
+    Leaving those positive would record a cancellation that still claims the
+    material was consumed.
+    """
+
+    payload = (line.source_data or {}).get("print_service")
+    if not isinstance(payload, dict):
+        return
+    reversed_payload = dict(payload)
+    for key in ("material_share", "quantity"):
+        value = reversed_payload.get(key)
+        if value is not None:
+            reversed_payload[key] = str(-Decimal(str(value)))
+    snapshot = dict(line.source_data or {})
+    snapshot["print_service"] = reversed_payload
+    line.source_data = snapshot
+
+
 def _amounts(lines: tuple[CommercialDocumentLineDraft, ...]) -> tuple[Decimal, Decimal, Decimal]:
     subtotal = sum((line.net_amount for line in lines), Decimal("0.00"))
     tax = tax_total((line.tax_category_code, line.tax_rate, line.net_amount) for line in lines)
@@ -902,6 +924,7 @@ async def cancel_document(
     for line in cancellation.lines:
         line.quantity = -line.quantity
         line.net_amount = -line.net_amount
+        _reverse_print_service_snapshot(line)
     cancellation.subtotal_amount = -original.subtotal_amount
     cancellation.tax_amount = -original.tax_amount
     cancellation.total_amount = -original.total_amount
