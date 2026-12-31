@@ -239,6 +239,8 @@ async def test_final_invoice_carries_the_deductions_of_its_predecessors(db_sessi
 
     progress = await create_successor(db_session, advance.id, "progress_invoice", actor_id=None)
     progress.number = "TR-2026-0001"
+    # A final invoice only bills progress that has actually been issued.
+    progress.technical_status = "issued"
     await db_session.flush()
 
     final = await create_successor(db_session, progress.id, "final_invoice", actor_id=None)
