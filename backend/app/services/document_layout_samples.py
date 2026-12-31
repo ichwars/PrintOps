@@ -96,6 +96,8 @@ def _expand_snapshot(payload: dict[str, Any], row: dict[str, str], index: int) -
     fixed_date = date.fromisoformat(payload["fixed_date"])
     data = {
         "document_type": document_type.value,
+        # The number derives from the row position, so new samples are appended to keep the
+        # already published numbers (and their HTML snapshots) stable.
         "number": f"{_NUMBER_PREFIXES[document_type]}-2026-{1001 + index:04d}",
         "issue_date": fixed_date,
         "service_date": fixed_date,

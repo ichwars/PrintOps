@@ -105,8 +105,6 @@
     {"key": "progress-invoice-en-standard", "document_type": "progress_invoice", "language": "en"},
     {"key": "final-invoice-de-standard", "document_type": "final_invoice", "language": "de"},
     {"key": "final-invoice-en-standard", "document_type": "final_invoice", "language": "en"},
-    {"key": "eu-invoice-de-standard", "document_type": "eu_invoice", "language": "de"},
-    {"key": "eu-invoice-en-standard", "document_type": "eu_invoice", "language": "en"},
     {"key": "invoice-de-standard", "document_type": "invoice", "language": "de"},
     {"key": "invoice-en-standard", "document_type": "invoice", "language": "en"},
     {"key": "cancellation-invoice-de-standard", "document_type": "cancellation_invoice", "language": "de"},
@@ -120,6 +118,8 @@
     {"key": "dunning-notice-de-standard", "document_type": "dunning_notice", "language": "de"},
     {"key": "dunning-notice-en-standard", "document_type": "dunning_notice", "language": "en"},
     {"key": "self-billing-de-standard", "document_type": "self_billing", "language": "de"},
-    {"key": "self-billing-en-standard", "document_type": "self_billing", "language": "en"}
+    {"key": "self-billing-en-standard", "document_type": "self_billing", "language": "en"},
+    {"key": "eu-invoice-de-standard", "document_type": "eu_invoice", "language": "de"},
+    {"key": "eu-invoice-en-standard", "document_type": "eu_invoice", "language": "en"},
   ]
 }
