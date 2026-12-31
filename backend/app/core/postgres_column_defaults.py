@@ -19,6 +19,9 @@ _COLUMNS = {
         "can_send_notifications",
         "can_update_energy_cost",
     ),
+    # The line kind was added as a plain column first; alignment pins its
+    # default and NOT NULL to what a fresh installation gets from the model.
+    "commercial_document_lines": ("line_kind",),
     "github_backup_config": ("allow_insecure_http", "provider"),
     "library_files": ("variant_position",),
     "notification_providers": (

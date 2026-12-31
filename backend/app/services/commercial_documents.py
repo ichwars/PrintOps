@@ -30,6 +30,7 @@ from backend.app.schemas.commercial_document import (
     IssuedDocumentSnapshot,
     RecordPaymentCommand,
     SnapshotLine,
+    normalize_line_kind,
 )
 from backend.app.services.document_audit import append_audit
 from backend.app.services.document_catalog import DOCUMENT_CAPABILITIES, DocumentType
@@ -411,7 +412,7 @@ def _to_draft(document: CommercialDocument) -> CommercialDocumentDraft:
                 tax_category_code=line.tax_category_code,
                 tax_rate=line.tax_rate,
                 product_identifier=line.product_identifier,
-                line_kind=line.line_kind or "text",
+                line_kind=normalize_line_kind(line.line_kind),
                 warehouse_article_id=line.warehouse_article_id,
                 source_data=line.source_data or {},
                 internal_calculation=line.internal_calculation or {},
@@ -636,7 +637,7 @@ async def create_successor(
             tax_category_code=line.tax_category_code,
             tax_rate=line.tax_rate,
             product_identifier=line.product_identifier,
-            line_kind=line.line_kind or "text",
+            line_kind=normalize_line_kind(line.line_kind),
             warehouse_article_id=line.warehouse_article_id,
             source_data=dict(line.source_data or {}),
             internal_calculation=dict(line.internal_calculation or {}),
