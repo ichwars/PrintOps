@@ -15,18 +15,16 @@ import { downloadBlob } from '../../utils/clipboard';
 import { Button, Modal, Select } from '../ui';
 import { DocumentAmounts } from './DocumentAmounts';
 
-type EInvoiceFormat = 'xrechnung-ubl' | 'xrechnung-cii' | 'zugferd-en16931';
+type EInvoiceFormat = 'xrechnung-ubl' | 'zugferd-en16931';
 
 const EINVOICE_FORMATS: { format: EInvoiceFormat; command: EInvoiceArtifactInput }[] = [
   { format: 'xrechnung-ubl', command: { standard: 'xrechnung', syntax: 'ubl_2_1', profile: 'xrechnung' } },
-  { format: 'xrechnung-cii', command: { standard: 'xrechnung', syntax: 'cii', profile: 'xrechnung' } },
   { format: 'zugferd-en16931', command: { standard: 'zugferd', syntax: 'cii', profile: 'en16931' } },
 ];
 
 // The format names are product tokens, so they stay the same in every language.
 const FORMAT_LABELS: Record<EInvoiceFormat, string> = {
   'xrechnung-ubl': 'XRechnung · UBL 2.1',
-  'xrechnung-cii': 'XRechnung · CII',
   'zugferd-en16931': 'ZUGFeRD · EN 16931',
 };
 

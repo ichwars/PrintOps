@@ -132,3 +132,31 @@ async def test_unissued_document_is_rejected(db_session, issued_snapshot):
         )
 
     assert failure.value.code == "EINVOICE_DOCUMENT_NOT_ISSUED"
+
+
+async def test_a_second_selection_for_the_same_kind_is_a_conflict(db_session, issued_snapshot, monkeypatch, tmp_path):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    document = await _issued_document(db_session, issued_snapshot)
+    await produce_artifact(
+        db_session,
+        document_id=document.id,
+        standard="xrechnung",
+        syntax="ubl_2_1",
+        profile="xrechnung",
+        actor_id=None,
+        correlation_id="produce-artifact-ubl",
+    )
+    await db_session.commit()
+
+    with pytest.raises(EInvoiceArtifactError) as failure:
+        await produce_artifact(
+            db_session,
+            document_id=document.id,
+            standard="xrechnung",
+            syntax="cii",
+            profile="xrechnung",
+            actor_id=None,
+            correlation_id="produce-artifact-cii",
+        )
+
+    assert failure.value.code == "EINVOICE_ARTIFACT_KIND_EXISTS"

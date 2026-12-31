@@ -11,26 +11,22 @@ from backend.app.schemas.commercial_document import IssuedDocumentSnapshot
 from backend.app.services.document_audit import append_audit
 from backend.app.services.document_catalog import DOCUMENT_CAPABILITIES, DocumentType
 from backend.app.services.einvoice.artifacts import EInvoiceArtifactError, store_artifact
-from backend.app.services.einvoice.rendering import GeneratedArtifact, render_e_invoice
+from backend.app.services.einvoice.rendering import render_e_invoice
 from backend.app.services.order_errors import ResourceNotFoundError
 
 
-def _existing_artifact(
-    document: CommercialDocument,
-    artifact: GeneratedArtifact,
-    snapshot_sha256: str,
-) -> DocumentArtifact | None:
-    """Return the stored artifact for the same snapshot bytes and the same XML."""
-    for item in document.artifacts:
-        receipt = item.render_receipt or {}
-        if (
-            item.kind == artifact.kind
-            and item.sha256 == artifact.sha256
-            and item.validation_status == "valid"
-            and receipt.get("source_snapshot_sha256") == snapshot_sha256
-        ):
-            return item
-    return None
+async def _stored_artifact(session: AsyncSession, *, document_id: int, kind: str) -> DocumentArtifact | None:
+    """Read the artifact of that kind straight from the database.
+
+    A document carries at most one artifact per kind, so the check must not rely
+    on a relationship that was loaded before an earlier artifact was stored.
+    """
+    return await session.scalar(
+        select(DocumentArtifact).where(
+            DocumentArtifact.document_id == document_id,
+            DocumentArtifact.kind == kind,
+        )
+    )
 
 
 async def produce_artifact(
@@ -52,10 +48,7 @@ async def produce_artifact(
     document = await session.scalar(
         select(CommercialDocument)
         .where(CommercialDocument.id == document_id)
-        .options(
-            selectinload(CommercialDocument.snapshot),
-            selectinload(CommercialDocument.artifacts),
-        )
+        .options(selectinload(CommercialDocument.snapshot))
     )
     if document is None:
         raise ResourceNotFoundError(f"Commercial document {document_id} was not found")
@@ -69,9 +62,14 @@ async def produce_artifact(
 
     snapshot = IssuedDocumentSnapshot.model_validate_json(snapshot_row.canonical_json)
     artifact = render_e_invoice(snapshot, standard=standard, syntax=syntax, profile=profile)
-    existing = _existing_artifact(document, artifact, snapshot_row.sha256)
+    existing = await _stored_artifact(session, document_id=document.id, kind=artifact.kind)
     if existing is not None:
-        return existing
+        receipt = existing.render_receipt or {}
+        if existing.sha256 == artifact.sha256 and receipt.get("source_snapshot_sha256") == snapshot_row.sha256:
+            return existing
+        # The evidence of a document holds one artifact per format, and the
+        # bytes were frozen at issuance, so a different selection is a conflict.
+        raise EInvoiceArtifactError("EINVOICE_ARTIFACT_KIND_EXISTS")
 
     stored = await store_artifact(
         session,
