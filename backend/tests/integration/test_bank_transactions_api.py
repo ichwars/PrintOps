@@ -32,10 +32,10 @@ def _statement(*entries: str) -> bytes:
     ).encode()
 
 
-def _entry(amount: str, reference: str, booked_on: str = "2026-07-20") -> str:
+def _entry(amount: str, reference: str, booked_on: str = "2026-07-20", currency: str = "EUR") -> str:
     return (
         "<Ntry>"
-        f'<Amt Ccy="EUR">{amount}</Amt>'
+        f'<Amt Ccy="{currency}">{amount}</Amt>'
         "<CdtDbtInd>CRDT</CdtDbtInd>"
         f"<BookgDt><Dt>{booked_on}</Dt></BookgDt>"
         "<NtryDtls><TxDtls>"
@@ -243,3 +243,98 @@ async def test_an_unreadable_statement_is_refused(async_client, db_session):
 
     assert response.status_code == 422, response.text
     assert response.json()["detail"]["code"] == "bank_statement_invalid"
+
+
+async def test_confirming_across_currencies_is_refused(async_client, db_session):
+    document = await _invoice(db_session, number="RE-2026-0001", total="119.00")
+    headers = await _headers(db_session, "bank-currency", [*FINANCE, "payments:manage"])
+    imported = await async_client.post(
+        f"{BASE}/camt",
+        headers=headers,
+        files={
+            "file": (STATEMENT_NAME, _statement(_entry("119.00", "Rechnung RE-2026-0001", currency="USD")), "text/xml")
+        },
+    )
+    entry = imported.json()["transactions"][0]
+    assert entry["currency"] == "USD"
+
+    confirmed = await async_client.post(
+        f"{BASE}/{entry['id']}/confirm",
+        headers=headers,
+        json={"document_id": document.id},
+    )
+
+    assert confirmed.status_code == 422, confirmed.text
+    assert "currenc" in confirmed.json()["detail"]["message"].lower()
+    payments = await db_session.scalar(select(func.count()).select_from(DocumentPayment))
+    assert payments == 0
+
+
+async def test_confirming_a_missing_invoice_answers_not_found(async_client, db_session):
+    await _invoice(db_session, number="RE-2026-0001", total="119.00")
+    headers = await _headers(db_session, "bank-missing-doc", [*FINANCE, "payments:manage"])
+    imported = await async_client.post(
+        f"{BASE}/camt",
+        headers=headers,
+        files={"file": (STATEMENT_NAME, _statement(_entry("119.00", "Rechnung RE-2026-0001")), "text/xml")},
+    )
+    entry = imported.json()["transactions"][0]
+
+    confirmed = await async_client.post(
+        f"{BASE}/{entry['id']}/confirm",
+        headers=headers,
+        json={"document_id": 999_999},
+    )
+
+    assert confirmed.status_code == 404, confirmed.text
+    assert confirmed.json()["detail"]["code"] == "document_not_found"
+
+
+async def test_confirming_a_draft_answers_a_state_conflict(async_client, db_session):
+    draft = await _invoice(db_session, number="RE-2026-0001", total="119.00")
+    draft.technical_status = "draft"
+    await db_session.commit()
+    headers = await _headers(db_session, "bank-draft", [*FINANCE, "payments:manage"])
+    imported = await async_client.post(
+        f"{BASE}/camt",
+        headers=headers,
+        files={"file": (STATEMENT_NAME, _statement(_entry("119.00", "ohne Bezug")), "text/xml")},
+    )
+    entry = imported.json()["transactions"][0]
+
+    confirmed = await async_client.post(
+        f"{BASE}/{entry['id']}/confirm",
+        headers=headers,
+        json={"document_id": draft.id},
+    )
+
+    assert confirmed.status_code == 409, confirmed.text
+    assert confirmed.json()["detail"]["code"] == "document_state_conflict"
+
+
+async def test_entries_stay_reachable_by_offset_and_by_id(async_client, db_session):
+    await _invoice(db_session, number="RE-2026-0001", total="119.00")
+    headers = await _headers(db_session, "bank-paging", [*FINANCE, "payments:manage"])
+    entries = [
+        _entry("11.00", "erste Zahlung", booked_on="2026-07-01"),
+        _entry("22.00", "zweite Zahlung", booked_on="2026-07-02"),
+        _entry("33.00", "dritte Zahlung", booked_on="2026-07-03"),
+    ]
+    imported = await async_client.post(
+        f"{BASE}/camt",
+        headers=headers,
+        files={"file": (STATEMENT_NAME, _statement(*entries), "text/xml")},
+    )
+    assert imported.json()["imported"] == 3
+
+    first_page = await async_client.get(f"{BASE}", headers=headers, params={"limit": 2})
+    second_page = await async_client.get(f"{BASE}", headers=headers, params={"limit": 2, "offset": 2})
+
+    assert len(first_page.json()) == 2
+    assert len(second_page.json()) == 1
+    oldest = second_page.json()[0]
+    assert oldest["booked_on"] == "2026-07-01"
+
+    detail = await async_client.get(f"{BASE}/{oldest['id']}", headers=headers)
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["id"] == oldest["id"]

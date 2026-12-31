@@ -19,7 +19,9 @@ from backend.app.schemas.bank_transaction import (
     StatementImportRead,
 )
 from backend.app.services.camt import MAX_STATEMENT_BYTES, CamtError, confirm_transaction, import_statement
+from backend.app.services.commercial_documents import InvalidDocumentTransition
 from backend.app.services.document_audit import append_audit
+from backend.app.services.order_errors import ResourceNotFoundError
 from backend.app.utils.archive_budget import read_upload_or_http_413
 
 router = APIRouter(prefix="/bank-transactions", tags=["bank-transactions"])
@@ -32,12 +34,28 @@ def _correlation_id(request: Request) -> str:
     return str(uuid4())
 
 
-def _raise_camt_error(error: CamtError) -> HTTPException:
-    message = str(error)
-    if "not found" in message:
+def _raise_domain_error(error: Exception) -> HTTPException:
+    """Answer a refused match with the status its cause deserves.
+
+    A missing invoice is a `404`, a document that cannot take a payment (draft,
+    cancelled, wrong type) is a `409`, and an unreadable statement stays a `422`.
+    """
+    if isinstance(error, ResourceNotFoundError):
         return HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail={"code": "bank_transaction_not_found", "message": message},
+            detail={"code": "document_not_found", "message": str(error)},
+        )
+    if isinstance(error, InvalidDocumentTransition):
+        return HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"code": "document_state_conflict", "message": str(error)},
+        )
+    message = str(error)
+    if isinstance(error, CamtError) and "not found" in message:
+        code = "bank_transaction_not_found" if "bank transaction" in message.lower() else "document_not_found"
+        return HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": code, "message": message},
         )
     return HTTPException(
         status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -83,9 +101,9 @@ async def import_camt_statement(
             correlation_id=_correlation_id(request),
         )
         await db.commit()
-    except CamtError as error:
+    except (CamtError, ResourceNotFoundError, InvalidDocumentTransition) as error:
         await db.rollback()
-        raise _raise_camt_error(error) from error
+        raise _raise_domain_error(error) from error
     except Exception:
         await db.rollback()
         raise
@@ -102,6 +120,7 @@ async def import_camt_statement(
 async def list_bank_transactions(
     entry_status: str | None = Query(default=None, alias="status"),
     limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
     db: AsyncSession = DB_SESSION,
     _: User | None = RequirePermissionIfAuthEnabled(Permission.PAYMENTS_READ),
 ) -> list[BankTransactionRead]:
@@ -109,8 +128,24 @@ async def list_bank_transactions(
     statement = select(BankTransaction).order_by(BankTransaction.booked_on.desc(), BankTransaction.id.desc())
     if entry_status is not None:
         statement = statement.where(BankTransaction.status == entry_status)
-    rows = (await db.scalars(statement.limit(limit))).all()
+    rows = (await db.scalars(statement.offset(offset).limit(limit))).all()
     return [BankTransactionRead.model_validate(row) for row in rows]
+
+
+@router.get("/{transaction_id}", response_model=BankTransactionRead)
+async def get_bank_transaction(
+    transaction_id: int,
+    db: AsyncSession = DB_SESSION,
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.PAYMENTS_READ),
+) -> BankTransactionRead:
+    """One imported entry, so an old decision stays reachable."""
+    transaction = await db.get(BankTransaction, transaction_id)
+    if transaction is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "bank_transaction_not_found", "message": "The bank transaction was not found"},
+        )
+    return BankTransactionRead.model_validate(transaction)
 
 
 @router.post("/{transaction_id}/confirm", response_model=BankTransactionRead)
@@ -151,7 +186,7 @@ async def confirm_bank_transaction(
         return BankTransactionRead.model_validate(transaction)
     except CamtError as error:
         await db.rollback()
-        raise _raise_camt_error(error) from error
+        raise _raise_domain_error(error) from error
     except Exception:
         await db.rollback()
         raise

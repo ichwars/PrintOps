@@ -139,3 +139,129 @@ def test_an_outgoing_entry_is_never_proposed():
 
     assert document_id is None
     assert reason is None
+
+
+def test_a_comment_in_the_statement_does_not_break_the_import():
+    commented = STATEMENT.replace("<Stmt>", "<Stmt><!-- Hinweis der Bank -->")
+
+    entries = parse_statement(commented.encode())
+
+    assert len(entries) == 2
+
+
+def test_each_statement_keeps_its_own_account():
+    two_accounts = """<?xml version="1.0" encoding="UTF-8"?>
+<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.08">
+  <BkToCstmrStmt>
+    <Stmt>
+      <Acct><Id><IBAN>DE11111111111111111111</IBAN></Id></Acct>
+      <Ntry>
+        <Amt Ccy="EUR">10.00</Amt><CdtDbtInd>CRDT</CdtDbtInd>
+        <BookgDt><Dt>2026-07-20</Dt></BookgDt>
+      </Ntry>
+    </Stmt>
+    <Stmt>
+      <Acct><Id><IBAN>DE22222222222222222222</IBAN></Id></Acct>
+      <Ntry>
+        <Amt Ccy="EUR">10.00</Amt><CdtDbtInd>CRDT</CdtDbtInd>
+        <BookgDt><Dt>2026-07-20</Dt></BookgDt>
+      </Ntry>
+    </Stmt>
+  </BkToCstmrStmt>
+</Document>
+"""
+
+    entries = parse_statement(two_accounts.encode())
+
+    assert [entry.account_iban for entry in entries] == [
+        "DE11111111111111111111",
+        "DE22222222222222222222",
+    ]
+    assert entries[0].fingerprint != entries[1].fingerprint
+
+
+def test_two_identical_transfers_in_one_file_both_survive():
+    duplicated = STATEMENT.replace(
+        "</Stmt>",
+        '<Ntry><Amt Ccy="EUR">77.00</Amt><CdtDbtInd>CRDT</CdtDbtInd>'
+        "<BookgDt><Dt>2026-07-20</Dt></BookgDt></Ntry>"
+        '<Ntry><Amt Ccy="EUR">77.00</Amt><CdtDbtInd>CRDT</CdtDbtInd>'
+        "<BookgDt><Dt>2026-07-20</Dt></BookgDt></Ntry></Stmt>",
+    )
+
+    entries = parse_statement(duplicated.encode())
+    same = [entry for entry in entries if entry.amount == Decimal("77.00")]
+
+    assert len(same) == 2
+    assert same[0].fingerprint != same[1].fingerprint
+
+
+def test_a_batch_is_split_into_its_transfers():
+    batch = """<?xml version="1.0" encoding="UTF-8"?>
+<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.08">
+  <BkToCstmrStmt><Stmt>
+    <Acct><Id><IBAN>DE02120300000000202051</IBAN></Id></Acct>
+    <Ntry>
+      <Amt Ccy="EUR">150.00</Amt><CdtDbtInd>CRDT</CdtDbtInd>
+      <BookgDt><Dt>2026-07-20</Dt></BookgDt>
+      <NtryDtls>
+        <TxDtls>
+          <AmtDtls><TxAmt><Amt Ccy="EUR">100.00</Amt></TxAmt></AmtDtls>
+          <RmtInf><Ustrd>Rechnung RE-2026-0001</Ustrd></RmtInf>
+        </TxDtls>
+        <TxDtls>
+          <AmtDtls><TxAmt><Amt Ccy="EUR">50.00</Amt></TxAmt></AmtDtls>
+          <RmtInf><Ustrd>Rechnung RE-2026-0002</Ustrd></RmtInf>
+        </TxDtls>
+      </NtryDtls>
+    </Ntry>
+  </Stmt></BkToCstmrStmt>
+</Document>
+"""
+
+    entries = parse_statement(batch.encode())
+
+    assert [entry.amount for entry in entries] == [Decimal("100.00"), Decimal("50.00")]
+    assert [entry.remittance for entry in entries] == ["Rechnung RE-2026-0001", "Rechnung RE-2026-0002"]
+
+
+def test_a_batch_without_per_transaction_amounts_is_refused():
+    batch = """<?xml version="1.0" encoding="UTF-8"?>
+<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.08">
+  <BkToCstmrStmt><Stmt>
+    <Acct><Id><IBAN>DE02120300000000202051</IBAN></Id></Acct>
+    <Ntry>
+      <Amt Ccy="EUR">150.00</Amt><CdtDbtInd>CRDT</CdtDbtInd>
+      <BookgDt><Dt>2026-07-20</Dt></BookgDt>
+      <NtryDtls>
+        <TxDtls><RmtInf><Ustrd>ohne Betrag</Ustrd></RmtInf></TxDtls>
+        <TxDtls><RmtInf><Ustrd>auch ohne Betrag</Ustrd></RmtInf></TxDtls>
+      </NtryDtls>
+    </Ntry>
+  </Stmt></BkToCstmrStmt>
+</Document>
+"""
+
+    with pytest.raises(CamtError):
+        parse_statement(batch.encode())
+
+
+def test_a_named_invoice_wins_even_when_the_receipt_is_a_partial_payment():
+    documents = [
+        _document(1, "RE-2026-0001", "100.00"),
+        _document(2, "RE-2026-0002", "50.00"),
+    ]
+
+    document_id, reason = _propose(_entry(amount=Decimal("50.00"), remittance="Abschlag RE-2026-0001"), documents)
+
+    assert document_id == 1
+    assert reason == "invoice_number_in_remittance"
+
+
+def test_a_missing_reference_does_not_fall_back_across_currencies_or_amounts():
+    documents = [_document(1, "RE-2026-0001", "80.00")]
+
+    document_id, reason = _propose(_entry(amount=Decimal("50.00")), documents)
+
+    assert document_id is None
+    assert reason is None

@@ -8,8 +8,9 @@ the match. An entry that matches nothing stays visible as an unreconciled item.
 from __future__ import annotations
 
 import re
+from collections import defaultdict
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from hashlib import sha256
@@ -40,7 +41,7 @@ class CamtError(ValueError):
 
 @dataclass(frozen=True, slots=True)
 class CamtEntry:
-    """One booked entry of a CAMT statement."""
+    """One booked transfer of a CAMT statement."""
 
     booked_on: date
     valued_on: date | None
@@ -50,10 +51,13 @@ class CamtEntry:
     remittance: str | None
     end_to_end_id: str | None
     account_iban: str | None
+    entry_reference: str | None = None
+    servicer_reference: str | None = None
+    occurrence: int = 0
 
     @property
-    def fingerprint(self) -> str:
-        """Identity of the entry, so importing the same file twice is harmless."""
+    def base_fingerprint(self) -> str:
+        """Identity of the transfer without its position inside the statement."""
         material = "|".join(
             (
                 self.account_iban or "",
@@ -61,15 +65,30 @@ class CamtEntry:
                 f"{self.amount:.2f}",
                 self.currency,
                 self.end_to_end_id or "",
+                self.entry_reference or "",
+                self.servicer_reference or "",
                 (self.remittance or "")[:200],
                 (self.counterparty or "")[:120],
             )
         )
         return sha256(material.encode("utf-8")).hexdigest()
 
+    @property
+    def fingerprint(self) -> str:
+        """Identity of the entry, so importing the same file twice is harmless.
+
+        Two transfers with the same descriptive fields stay apart by their
+        occurrence inside the file, which is stable for a repeated import.
+        """
+        return sha256(f"{self.base_fingerprint}|{self.occurrence}".encode()).hexdigest()
+
 
 def _local(node: etree._Element) -> str:
-    return etree.QName(node).localname
+    tag = node.tag
+    if not isinstance(tag, str):
+        # Comments and processing instructions have no element name.
+        return ""
+    return etree.QName(tag).localname
 
 
 def _child(node: etree._Element, name: str) -> etree._Element | None:
@@ -127,6 +146,87 @@ def _parse_amount(node: etree._Element | None) -> tuple[Decimal, str] | None:
     return amount.quantize(Decimal("0.01")), currency
 
 
+def _transaction_amount(node: etree._Element) -> tuple[Decimal, str] | None:
+    """The amount of a single transfer inside a batch, if the bank states it."""
+    amount_details = _find(node, "AmtDtls")
+    if amount_details is None:
+        return None
+    for wrapper in ("TxAmt", "InstdAmt", "Amt"):
+        holder = _find(amount_details, wrapper)
+        if holder is not None:
+            return _parse_amount(_child(holder, "Amt") if wrapper != "Amt" else holder)
+    return None
+
+
+def _details_of(transaction: etree._Element | None) -> dict[str, str | None]:
+    if transaction is None:
+        return {"remittance": None, "end_to_end_id": None, "counterparty": None, "servicer_reference": None}
+    references = _find(transaction, "Refs")
+    parties = _find(transaction, "RltdPties")
+    counterparty = None
+    if parties is not None:
+        counterparty = _text(_find(parties, "Dbtr"), "Nm") or _text(_find(parties, "Cdtr"), "Nm")
+    return {
+        "remittance": _child_text(_find(transaction, "RmtInf"), "Ustrd"),
+        "end_to_end_id": _child_text(references, "EndToEndId"),
+        "counterparty": counterparty,
+        "servicer_reference": _child_text(references, "AcctSvcrRef"),
+    }
+
+
+def _entries_of(node: etree._Element, account_iban: str | None) -> list[CamtEntry]:
+    """Read one booked entry, splitting a batch into its transfers."""
+    amount = _parse_amount(_child(node, "Amt"))
+    booked_on = _parse_date(_child(node, "BookgDt")) or _parse_date(_child(node, "ValDt"))
+    if amount is None or booked_on is None:
+        return []
+    value, currency = amount
+    indicator = (_child_text(node, "CdtDbtInd") or "CRDT").upper()
+    # Money leaving the account is negative; a receivable is a credit.
+    sign = -1 if indicator.startswith("DBIT") else 1
+    valued_on = _parse_date(_child(node, "ValDt"))
+    entry_reference = _child_text(node, "NtryRef")
+    entry_remittance = _child_text(node, "Ustrd")
+    details = _child(node, "NtryDtls")
+    transfers = [_item for _item in details.iter() if _local(_item) == "TxDtls"] if details is not None else []
+    entry_iban = account_iban
+    if details is not None:
+        entry_iban = _text(_find(details, "Acct"), "IBAN") or entry_iban
+
+    def build(amount_value: Decimal, fields: dict[str, str | None], remittance: str | None) -> CamtEntry:
+        return CamtEntry(
+            booked_on=booked_on,
+            valued_on=valued_on,
+            amount=(sign * amount_value).quantize(Decimal("0.01")),
+            currency=currency,
+            counterparty=fields["counterparty"],
+            remittance=remittance,
+            end_to_end_id=fields["end_to_end_id"],
+            account_iban=entry_iban,
+            entry_reference=entry_reference,
+            servicer_reference=fields["servicer_reference"],
+        )
+
+    if len(transfers) <= 1:
+        fields = _details_of(transfers[0] if transfers else None)
+        return [build(value, fields, fields["remittance"] or entry_remittance)]
+
+    entries: list[CamtEntry] = []
+    for transfer in transfers:
+        split = _transaction_amount(transfer)
+        if split is None:
+            raise CamtError(
+                "The statement carries a batch entry without per-transaction amounts; "
+                "import the statement per transfer instead"
+            )
+        split_value, split_currency = split
+        if split_currency != currency:
+            raise CamtError("A transfer inside a batch states a different currency than its entry")
+        fields = _details_of(transfer)
+        entries.append(build(split_value, fields, fields["remittance"]))
+    return entries
+
+
 def parse_statement(content: bytes) -> list[CamtEntry]:
     """Read the booked entries of a CAMT statement, without touching the database."""
     if not content:
@@ -142,57 +242,38 @@ def parse_statement(content: bytes) -> list[CamtEntry]:
                 load_dtd=False,
                 huge_tree=False,
                 recover=False,
+                remove_comments=True,
+                remove_pis=True,
             ),
         )
     except etree.XMLSyntaxError as exc:
         raise CamtError(f"The statement cannot be read: {exc}") from exc
     if _local(root) not in {"Document", "DocumentWithDocument"}:
         raise CamtError("This file is not a CAMT statement")
-    iban = _text(_find(root, "Acct"), "IBAN")
 
-    entries: list[CamtEntry] = []
-    for node in root.iter():
-        if _local(node) != "Ntry":
-            continue
-        if len(entries) >= _MAX_ENTRIES:
-            raise CamtError(f"The statement carries more than {_MAX_ENTRIES} entries")
-        amount = _parse_amount(_child(node, "Amt"))
-        booked_on = _parse_date(_child(node, "BookgDt")) or _parse_date(_child(node, "ValDt"))
-        if amount is None or booked_on is None:
-            continue
-        value, currency = amount
-        indicator = (_child_text(node, "CdtDbtInd") or "CRDT").upper()
-        # Money leaving the account is negative; a receivable is a credit.
-        signed = -value if indicator.startswith("DBIT") else value
-        details = _child(node, "NtryDtls")
-        entry_iban = iban
-        remittance = _child_text(node, "Ustrd")
-        counterparty = None
-        end_to_end_id = None
-        if details is not None:
-            transaction = _child(details, "TxDtls") or details
-            remittance = remittance or _child_text(_find(transaction, "RmtInf"), "Ustrd")
-            end_to_end_id = _child_text(_find(transaction, "Refs"), "EndToEndId")
-            parties = _find(transaction, "RltdPties")
-            if parties is not None:
-                counterparty = _text(_find(parties, "Dbtr"), "Nm") or _text(_find(parties, "Cdtr"), "Nm")
-            account = _find(transaction, "Acct")
-            if account is not None:
-                entry_iban = _text(account, "IBAN") or entry_iban
-        entries.append(
-            CamtEntry(
-                booked_on=booked_on,
-                valued_on=_parse_date(_child(node, "ValDt")),
-                amount=signed,
-                currency=currency,
-                counterparty=counterparty,
-                remittance=remittance,
-                end_to_end_id=end_to_end_id,
-                account_iban=entry_iban,
-            )
-        )
-    if not entries:
+    statements = [node for node in root.iter() if _local(node) == "Stmt"]
+    if not statements:
+        raise CamtError("The statement carries no account statement")
+    raw: list[CamtEntry] = []
+    for statement in statements:
+        # Every statement names its own account, so entries of a second account
+        # are not filed under the first one.
+        account_iban = _text(_find(statement, "Acct"), "IBAN")
+        for node in statement.iter():
+            if _local(node) != "Ntry":
+                continue
+            raw.extend(_entries_of(node, account_iban))
+            if len(raw) > _MAX_ENTRIES:
+                raise CamtError(f"The statement carries more than {_MAX_ENTRIES} entries")
+    if not raw:
         raise CamtError("The statement carries no booked entry")
+
+    seen: dict[str, int] = defaultdict(int)
+    entries: list[CamtEntry] = []
+    for entry in raw:
+        base = entry.base_fingerprint
+        entries.append(replace(entry, occurrence=seen[base]))
+        seen[base] += 1
     return entries
 
 
@@ -213,21 +294,28 @@ async def _open_documents(session: AsyncSession, currency: str) -> list[Commerci
 def _propose(entry: BankTransaction, documents: Iterable[CommercialDocument]) -> tuple[int | None, str | None]:
     """Propose the invoice this credit belongs to, or nothing.
 
-    The invoice number in the remittance wins; a unique amount is next. Two
-    candidates with the same amount stay unproposed instead of guessing.
+    A named invoice wins, even when the receipt is a partial payment. Only
+    without a reference does a unique open amount decide; two candidates with
+    the same amount stay unproposed instead of guessing.
     """
     if entry.amount <= 0:
         return None, None
-    target = entry.amount
     haystack = _normalized(f"{entry.remittance or ''}{entry.end_to_end_id or ''}")
+    referenced = [
+        document
+        for document in documents
+        if document.number and _normalized(document.number) and _normalized(document.number) in haystack
+    ]
+    if len(referenced) == 1:
+        return referenced[0].id, "invoice_number_in_remittance"
+    if len(referenced) > 1:
+        return None, None
+    target = entry.amount
     by_amount = [
         document
         for document in documents
         if (document.open_amount if document.open_amount is not None else document.total_amount) == target
     ]
-    for document in by_amount:
-        if document.number and _normalized(document.number) and _normalized(document.number) in haystack:
-            return document.id, "invoice_number_in_remittance"
     if len(by_amount) == 1:
         return by_amount[0].id, "unique_open_amount"
     return None, None
@@ -257,12 +345,13 @@ async def import_statement(
     created: list[BankTransaction] = []
     duplicates = 0
     for entry in entries:
-        existing = await session.scalar(select(BankTransaction).where(BankTransaction.fingerprint == entry.fingerprint))
+        fingerprint = entry.fingerprint
+        existing = await session.scalar(select(BankTransaction).where(BankTransaction.fingerprint == fingerprint))
         if existing is not None:
             duplicates += 1
             continue
         transaction = BankTransaction(
-            fingerprint=entry.fingerprint,
+            fingerprint=fingerprint,
             account_iban=entry.account_iban,
             booked_on=entry.booked_on,
             valued_on=entry.valued_on,
@@ -315,6 +404,14 @@ async def confirm_transaction(
         raise CamtError("This bank transaction is already confirmed")
     if transaction.amount <= 0:
         raise CamtError("Only an incoming payment can be confirmed against an invoice")
+    target = await session.scalar(select(CommercialDocument).where(CommercialDocument.id == document_id))
+    if target is None:
+        raise CamtError("The commercial document was not found")
+    if target.currency != transaction.currency:
+        raise CamtError(
+            f"The invoice is in {target.currency}, the receipt in {transaction.currency}; "
+            "a payment cannot settle across currencies"
+        )
 
     command = RecordPaymentCommand(
         amount=transaction.amount,
