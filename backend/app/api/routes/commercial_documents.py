@@ -20,7 +20,7 @@ from backend.app.core.auth import (
 from backend.app.core.database import DB_SESSION
 from backend.app.core.paths import resolve_data_dir, safe_join
 from backend.app.core.permissions import Permission
-from backend.app.models.commercial_document import CommercialDocument, DocumentArtifact
+from backend.app.models.commercial_document import CommercialDocument, DocumentArtifact, DocumentRelation
 from backend.app.models.document_audit import DocumentAuditEvent
 from backend.app.models.user import User
 from backend.app.schemas.commercial_document import (
@@ -30,6 +30,7 @@ from backend.app.schemas.commercial_document import (
     CommercialDocumentRead,
     DocumentAuditEventRead,
     DocumentPaymentRead,
+    DocumentRelationRead,
     IssueDocumentCommand,
     ReasonedDocumentCommand,
     RecordPaymentCommand,
@@ -38,6 +39,7 @@ from backend.app.schemas.commercial_document import (
     UpdateCommercialDocumentCommand,
     VersionedDocumentCommand,
 )
+from backend.app.schemas.document_configuration import DocumentCatalogItem, DocumentCatalogResponse
 from backend.app.services.commercial_documents import (
     DocumentValidationFailed,
     EInvoiceValidationFailed,
@@ -54,13 +56,16 @@ from backend.app.services.commercial_documents import (
     validate_draft,
 )
 from backend.app.services.document_audit import append_audit
+from backend.app.services.document_catalog import DOCUMENT_CAPABILITIES
 from backend.app.services.document_recipients import document_recipient, resolve_recipient_names
 from backend.app.services.document_snapshot import IssuedPdfError
+from backend.app.services.einvoice.validator import pinned_rule_versions
 from backend.app.services.order_errors import (
     OrderDomainError,
     ResourceNotFoundError,
     VersionConflictError,
 )
+from backend.app.services.tax_decision import TAX_RULES_2026_1
 
 router = APIRouter(prefix="/commercial-documents", tags=["commercial-documents"])
 
@@ -69,6 +74,10 @@ _LOAD_OPTIONS = (
     selectinload(CommercialDocument.artifacts),
     selectinload(CommercialDocument.snapshot),
     selectinload(CommercialDocument.payments),
+    # The chain is part of the read model, so both ends come along — including
+    # the other document, whose type and number name the link.
+    selectinload(CommercialDocument.incoming_relations).selectinload(DocumentRelation.source_document),
+    selectinload(CommercialDocument.outgoing_relations).selectinload(DocumentRelation.target_document),
 )
 
 
@@ -85,6 +94,29 @@ def _correlation_id(request: Request) -> str:
 
 def _can_read_payments(user: User | None) -> bool:
     return user is None or user.has_all_permissions(Permission.PAYMENTS_READ.value)
+
+
+def _relation_read(relation: DocumentRelation, *, direction: str) -> DocumentRelationRead:
+    other = relation.source_document if direction == "predecessor" else relation.target_document
+    return DocumentRelationRead(
+        id=relation.id,
+        direction="predecessor" if direction == "predecessor" else "successor",
+        relation_type=relation.relation_type,
+        document_id=other.id,
+        document_type=other.document_type,
+        number=other.number,
+        relation_data=dict(relation.relation_data or {}),
+    )
+
+
+def _relations(document: CommercialDocument) -> list[DocumentRelationRead]:
+    """Both ends of the chain, oldest link first."""
+    predecessors = [_relation_read(relation, direction="predecessor") for relation in document.incoming_relations]
+    successors = [_relation_read(relation, direction="successor") for relation in document.outgoing_relations]
+    return sorted(
+        predecessors + successors,
+        key=lambda item: (item.direction != "predecessor", item.id),
+    )
 
 
 def _read(
@@ -123,6 +155,7 @@ def _read(
         lines=[CommercialDocumentLineRead.model_validate(item) for item in document.lines],
         artifacts=[_artifact_read(item) for item in document.artifacts],
         payments=[DocumentPaymentRead.model_validate(item) for item in document.payments] if include_payments else [],
+        relations=_relations(document),
         snapshot_sha256=document.snapshot.sha256 if document.snapshot is not None else None,
     )
 
@@ -336,6 +369,34 @@ async def create_document(
     except Exception as error:
         await db.rollback()
         await _raise_domain_error(request, error)
+
+
+@router.get("/catalog", response_model=DocumentCatalogResponse)
+async def get_document_catalog(
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.COMMERCIAL_DOCUMENTS_READ),
+) -> DocumentCatalogResponse:
+    """The document types and their allowed successors, for document operators.
+
+    The template catalog carries the same list, but it asks for
+    ``document_templates:read``: a user who may read and chain documents would
+    otherwise be handed an empty successor picker.
+    """
+
+    return DocumentCatalogResponse(
+        tax_rule_version=TAX_RULES_2026_1.version,
+        einvoice_rule_versions=pinned_rule_versions(),
+        document_types=[
+            DocumentCatalogItem(
+                key=document_type.value,
+                einvoice=capability.einvoice,
+                issuer_role=capability.issuer_role,
+                has_payment_terms=capability.has_payment_terms,
+                has_tax=capability.has_tax,
+                allowed_successors=sorted(item.value for item in capability.allowed_successors),
+            )
+            for document_type, capability in DOCUMENT_CAPABILITIES.items()
+        ],
+    )
 
 
 @router.get("/{document_id}", response_model=CommercialDocumentRead)
@@ -685,7 +746,7 @@ async def create_document_successor(
     command: SuccessorDocumentCommand,
     request: Request,
     db: AsyncSession = DB_SESSION,
-    actor: User | None = RequirePermissionIfAuthEnabled(Permission.COMMERCIAL_DOCUMENTS_CORRECT),
+    actor: User | None = RequirePermissionIfAuthEnabled(Permission.COMMERCIAL_DOCUMENTS_DRAFT),
 ) -> CommercialDocumentRead:
     try:
         await _require_version(db, document_id, command.expected_version)
