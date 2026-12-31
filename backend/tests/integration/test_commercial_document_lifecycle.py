@@ -188,3 +188,46 @@ async def test_cancellation_is_a_full_reversal_and_preserves_original_number(db_
     assert cancellation.lines[0].quantity == Decimal("-1.000")
     assert cancellation.lines[0].net_amount == Decimal("-100.00")
     assert cancellation.incoming_relations[0].relation_type == "cancellation"
+
+
+@pytest.mark.asyncio
+async def test_print_service_line_bills_hours_and_material(db_session):
+    profile = await _profile(db_session)
+    draft = CommercialDocumentDraft(
+        document_type="invoice",
+        business_profile_id=profile.id,
+        language="de-DE",
+        currency="EUR",
+        lines=(
+            CommercialDocumentLineDraft(
+                position=1,
+                description="Druckleistung",
+                quantity=Decimal("2.000"),
+                unit_code="HUR",
+                unit_price=Decimal("0.00"),
+                net_amount=Decimal("0.00"),
+                tax_category_code="S",
+                tax_rate=Decimal("19.00"),
+                line_kind="print_service",
+                internal_calculation={"print_service": {"hourly_rate": "45.00", "material_share": "30.00"}},
+            ),
+        ),
+    )
+
+    document = await create_draft(db_session, draft, actor_id=None)
+
+    line = document.lines[0]
+    # Two machine hours at 45.00 plus 30.00 material share, derived rather than
+    # typed: the sent 0.00 is what a caller gets for not sending an amount.
+    assert line.unit_price == Decimal("45.00")
+    assert line.net_amount == Decimal("120.00")
+    assert document.subtotal_amount == Decimal("120.00")
+    assert document.tax_amount == Decimal("22.80")
+    assert document.total_amount == Decimal("142.80")
+    assert line.source_data["print_service"] == {
+        "hourly_rate": "45.00",
+        "material_share": "30.00",
+        "quantity": "2.000",
+        "printer_id": None,
+        "print_run_id": None,
+    }

@@ -1,10 +1,26 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+
+
+class PrintServiceLine(BaseModel):
+    """The production share of a print-service line.
+
+    ``hourly_rate`` is the machine hour rate, ``material_share`` the material
+    and energy that went into the run (the print run's actual cost minus its
+    machine share), so the line shows both parts instead of one blended price.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=True)
+
+    hourly_rate: Decimal = Field(ge=0)
+    material_share: Decimal = Field(ge=0)
+    printer_id: int | None = Field(default=None, gt=0)
+    print_run_id: int | None = Field(default=None, gt=0)
 
 
 class CommercialDocumentLineDraft(BaseModel):
@@ -19,7 +35,7 @@ class CommercialDocumentLineDraft(BaseModel):
     tax_category_code: str = Field(min_length=1, max_length=8)
     tax_rate: Decimal = Field(ge=0, le=100)
     product_identifier: str | None = Field(default=None, max_length=255)
-    line_kind: Literal["text", "warehouse_article"] = "text"
+    line_kind: Literal["text", "warehouse_article", "print_service"] = "text"
     warehouse_article_id: int | None = Field(default=None, gt=0)
     source_data: dict[str, Any] = Field(default_factory=dict)
     internal_calculation: dict[str, Any] = Field(default_factory=dict)
@@ -32,7 +48,38 @@ class CommercialDocumentLineDraft(BaseModel):
             raise ValueError("A warehouse line must reference a warehouse article")
         if self.line_kind != "warehouse_article" and self.warehouse_article_id is not None:
             raise ValueError("Only a warehouse line may reference a warehouse article")
+        if self.line_kind == "print_service" and print_service_cost(self) is None:
+            raise ValueError(
+                "A print-service line needs internal_calculation.print_service with a hourly_rate and a material_share"
+            )
         return self
+
+
+def print_service_cost(line: CommercialDocumentLineDraft) -> PrintServiceLine | None:
+    """Read the production share of a print-service line, or None when it is not one."""
+
+    if line.line_kind != "print_service":
+        return None
+    payload = (line.internal_calculation or {}).get("print_service")
+    if not isinstance(payload, dict):
+        return None
+    try:
+        return PrintServiceLine(**payload)
+    except ValidationError:
+        return None
+
+
+def print_service_net(line: CommercialDocumentLineDraft) -> Decimal | None:
+    """What a print-service line must bill: hours × machine rate plus material.
+
+    Rounded half up to cents, the same way every other money amount on a
+    document is rounded, so the line total and the tax grouped over it agree.
+    """
+
+    cost = print_service_cost(line)
+    if cost is None:
+        return None
+    return (line.quantity * cost.hourly_rate + cost.material_share).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
 class CommercialDocumentDraft(BaseModel):

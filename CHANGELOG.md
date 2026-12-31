@@ -111,6 +111,7 @@ All notable changes to PrintOps will be documented in this file.
 
 ### Orders and purchasing
 
+- A commercial document line can bill a completed print run as a print service. The line carries the machine hourly rate and the run's material share, and bills hours × rate plus material, computed by the server instead of typed: a print-service line that arrives with a different amount or a different rate is reported as blocking before the document can be issued, and the rate, the material share and the run it came from are frozen onto the line. [#638](https://github.com/ichwars/PrintOps/issues/638)
 - A commercial document line can bill a warehouse article. The line keeps a snapshot of the article it was written from — SKU, name, unit, sale price and tax rate — and offers a reference next to it, so re-pricing the article cannot rewrite a document that is already out. Writing the line books no stock: a quote, an invoice and its cancellation leave the shelf exactly as they found it. [#638](https://github.com/ichwars/PrintOps/issues/638)
 - Material demand from offers and orders can carry through to purchasing. Color tooltips stay within the viewport and the selection control in the offer form is aligned. [#621](https://github.com/ichwars/PrintOps/pull/621) · [#646](https://github.com/ichwars/PrintOps/pull/646)
 
