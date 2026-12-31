@@ -263,6 +263,7 @@ def load_all_models():
         api_key,
         archive,
         auth_ephemeral,
+        bank_transaction,
         bug_report,
         business_profile,
         calculation_project,
