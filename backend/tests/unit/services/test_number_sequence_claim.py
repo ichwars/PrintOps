@@ -55,3 +55,17 @@ def test_something_else_is_not_claimed(number: str):
 
 def test_a_month_that_cannot_exist_is_not_a_number():
     assert parse_number(pattern="{PREFIX}-{YYMM}-{###}", prefix="RE", number="RE-2613-001") is None
+
+
+def test_a_pattern_that_repeats_the_year_reads_back():
+    # The pattern validator accepts a repeated token, so the reader must too.
+    parsed = parse_number(pattern="{YYYY}-{YYYY}-{###}", prefix="", number="2026-2026-001")
+
+    assert parsed is not None
+    assert (parsed.counter, parsed.year) == (1, 2026)
+
+
+def test_year_zero_is_not_a_number_printops_could_have_written():
+    # `reserve_number` refuses period `0000`, so claiming it would wedge the
+    # sequence in a state it cannot count from.
+    assert parse_number(pattern="{YYYY}-{###}", prefix="", number="0000-471") is None

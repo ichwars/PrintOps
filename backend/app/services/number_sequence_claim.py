@@ -39,22 +39,31 @@ class ParsedNumber:
     month: int | None
 
 
-def _pattern_regex(pattern: str, prefix: str) -> re.Pattern[str]:
-    """Build the reader for one pattern, mirroring `format_number`."""
+def _pattern_regex(pattern: str, prefix: str) -> tuple[re.Pattern[str], list[tuple[str, int]]]:
+    """Build the reader for one pattern, mirroring `format_number`.
+
+    Every token gets its own numbered group: a pattern may legally repeat a
+    date token (`{YYYY}-{YYYY}-{###}`), and two groups of the same name would
+    not compile. The token list returned beside the expression says which group
+    belongs to which token.
+    """
     parts: list[str] = []
+    tokens: list[tuple[str, int]] = []
     previous_end = 0
     counter_seen = False
     for match in _TOKEN_PATTERN.finditer(pattern):
         parts.append(re.escape(pattern[previous_end : match.start()]))
         token = match.group(0)
+        index = len(tokens)
+        tokens.append((token, index))
         if token == "{PREFIX}":
             parts.append(re.escape(prefix))
         elif token == "{YYYY}":
-            parts.append(r"(?P<year>[0-9]{4})")
+            parts.append(rf"(?P<t{index}>[0-9]{{4}})")
         elif token == "{YY}":
-            parts.append(r"(?P<yy>[0-9]{2})")
+            parts.append(rf"(?P<t{index}>[0-9]{{2}})")
         elif token == "{YYMM}":
-            parts.append(r"(?P<yymm>[0-9]{4})")
+            parts.append(rf"(?P<t{index}>[0-9]{{4}})")
         else:
             width = _COUNTER_WIDTH.fullmatch(token)
             if width is None or counter_seen:
@@ -62,34 +71,50 @@ def _pattern_regex(pattern: str, prefix: str) -> re.Pattern[str]:
             counter_seen = True
             # `format_number` pads to the token width but never truncates, so a
             # counter may be longer than the token.
-            parts.append(rf"(?P<counter>[0-9]{{{len(width.group(1))},}})")
+            parts.append(rf"(?P<t{index}>[0-9]{{{len(width.group(1))},}})")
         previous_end = match.end()
     parts.append(re.escape(pattern[previous_end:]))
-    return re.compile("".join(parts))
+    return re.compile("".join(parts)), tokens
 
 
 def parse_number(*, pattern: str, prefix: str, number: str) -> ParsedNumber | None:
-    """Read a number back through the pattern, or `None` when it is not one of ours."""
-    match = _pattern_regex(pattern, prefix).fullmatch(number)
+    """Read a number back through the pattern, or `None` when it is not one of ours.
+
+    A year of zero is not a number PrintOps could have written — `format_number`
+    never emits one, and `reserve_number` refuses period `0000` — so such a claim
+    is refused here instead of leaving the sequence in a state it cannot count
+    from.
+    """
+    regex, tokens = _pattern_regex(pattern, prefix)
+    match = regex.fullmatch(number)
     if match is None:
         return None
-    groups = match.groupdict()
+    counter: int | None = None
     year: int | None = None
     month: int | None = None
-    if groups.get("year") is not None:
-        year = int(groups["year"])
-    if groups.get("yy") is not None:
-        # A two-digit year cannot name a century, so the one PrintOps formats in
-        # is assumed; a claim from before 2000 is not something a live sequence
-        # can be sitting in.
-        year = 2000 + int(groups["yy"])
-    if groups.get("yymm") is not None:
-        raw = groups["yymm"]
-        year = 2000 + int(raw[:2])
-        month = int(raw[2:])
-        if not 1 <= month <= 12:
+    for token, index in tokens:
+        raw = match.group(f"t{index}")
+        if token == "{PREFIX}":
+            continue
+        if token == "{YY}":
+            candidate = 2000 + int(raw)
+        elif token == "{YYMM}":
+            month = int(raw[2:])
+            if not 1 <= month <= 12:
+                return None
+            candidate = 2000 + int(raw[:2])
+        elif token == "{YYYY}":
+            candidate = int(raw)
+        else:
+            counter = int(raw)
+            continue
+        if candidate < 1:
             return None
-    return ParsedNumber(counter=int(groups["counter"]), year=year, month=month)
+        if year is None:
+            year = candidate
+    if counter is None:
+        return None
+    return ParsedNumber(counter=counter, year=year, month=month)
 
 
 def _target_period(sequence: NumberSequence, parsed: ParsedNumber) -> str | None:
@@ -152,11 +177,7 @@ async def claim_number(
     takeover can be repeated without moving the counter twice.
     """
     sequence = await _load(session, business_profile_id, sequence_id)
-    parsed = parse_number(pattern=sequence.pattern, prefix=sequence.prefix, number=number)
-    if parsed is None:
-        raise NumberClaimInvalid(
-            f"The number {number!r} does not match the pattern {sequence.pattern!r} with prefix {sequence.prefix!r}"
-        )
+    parsed = _read(sequence, number)
     next_value, current_period = _next_state(sequence, parsed)
     if next_value == sequence.next_value and current_period == sequence.current_period:
         return sequence
@@ -178,9 +199,22 @@ async def claim_number(
         if attempt < _MAX_CLAIM_ATTEMPTS - 1:
             session.expire(sequence)
             sequence = await _load(session, business_profile_id, sequence_id)
+            # The prefix or pattern may have changed under us; the number has to
+            # be read again through the configuration that is about to be used.
+            parsed = _read(sequence, number)
             next_value, current_period = _next_state(sequence, parsed)
 
     raise VersionConflictError(f"Could not claim number {number!r} for sequence {sequence_id}")
+
+
+def _read(sequence: NumberSequence, number: str) -> ParsedNumber:
+    """Read the number through the sequence's current configuration."""
+    parsed = parse_number(pattern=sequence.pattern, prefix=sequence.prefix, number=number)
+    if parsed is None:
+        raise NumberClaimInvalid(
+            f"The number {number!r} does not match the pattern {sequence.pattern!r} with prefix {sequence.prefix!r}"
+        )
+    return parsed
 
 
 __all__ = [
