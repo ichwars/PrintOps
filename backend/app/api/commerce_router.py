@@ -3,6 +3,7 @@
 from fastapi import APIRouter
 
 from backend.app.api.routes import (
+    bank_transactions,
     business_profiles,
     calculation_projects,
     calculations,
@@ -25,6 +26,7 @@ from backend.app.api.routes import (
 
 router = APIRouter()
 for module in (
+    bank_transactions,
     business_profiles,
     document_configurations,
     document_layouts,

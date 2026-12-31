@@ -4,6 +4,7 @@ from backend.app.models.api_key import APIKey
 from backend.app.models.archive import PrintArchive
 from backend.app.models.archive_alias import ArchiveAlias
 from backend.app.models.auth_ephemeral import AuthEphemeralToken, AuthRateLimitEvent
+from backend.app.models.bank_transaction import BankTransaction
 from backend.app.models.business_profile import (
     BusinessProfile,
     BusinessProfileAddress,
@@ -195,6 +196,7 @@ __all__ = [
     "UserOTPCode",
     "UserTOTP",
     "AuthEphemeralToken",
+    "BankTransaction",
     "AuthRateLimitEvent",
     "LongLivedToken",
     "BusinessProfile",
