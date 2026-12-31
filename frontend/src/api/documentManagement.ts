@@ -254,6 +254,8 @@ export interface DocumentPayment {
   id: number;
   document_id: number;
   amount: string;
+  /** Early-payment discount granted with this payment; settles the same way. */
+  discount_amount: string;
   currency: string;
   paid_at: string;
   method: PaymentMethod;
@@ -335,6 +337,8 @@ export interface DocumentFilters {
 export interface RecordPaymentInput {
   amount: string;
   paid_at: string;
+  /** Optional early-payment discount that settles part of the open amount. */
+  discount_amount?: string;
   method: PaymentMethod;
   reference?: string | null;
   note?: string | null;

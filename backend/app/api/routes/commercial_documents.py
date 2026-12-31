@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import asdict
+from datetime import date
 from hashlib import sha256
 from typing import NoReturn
 from uuid import uuid4
@@ -28,11 +29,13 @@ from backend.app.schemas.commercial_document import (
     CommercialDocumentDraft,
     CommercialDocumentLineRead,
     CommercialDocumentRead,
+    CustomerOpenItemsRead,
     DocumentAuditEventRead,
     DocumentPaymentRead,
     DocumentRelationRead,
     EInvoiceArtifactCommand,
     IssueDocumentCommand,
+    OpenItemsResponse,
     ReasonedDocumentCommand,
     RecordPaymentCommand,
     SuccessorDocumentCommand,
@@ -63,6 +66,7 @@ from backend.app.services.document_snapshot import IssuedPdfError
 from backend.app.services.einvoice.artifacts import EInvoiceArtifactError
 from backend.app.services.einvoice.production import produce_artifact
 from backend.app.services.einvoice.validator import pinned_rule_versions
+from backend.app.services.open_items import collect_open_items, customer_open_items
 from backend.app.services.order_errors import (
     OrderDomainError,
     ResourceNotFoundError,
@@ -354,6 +358,52 @@ async def list_documents(
     return [_read(row, include_payments=include_payments, customer_display_name=names[row.id]) for row in rows]
 
 
+@router.get("/open-items", response_model=OpenItemsResponse)
+async def list_open_items(
+    business_profile_id: int | None = Query(default=None, gt=0),
+    customer_id: int | None = Query(default=None, gt=0),
+    currency: str | None = Query(default=None, min_length=3, max_length=3),
+    overdue_only: bool = False,
+    as_of: date | None = None,
+    db: AsyncSession = DB_SESSION,
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.COMMERCIAL_DOCUMENTS_READ, Permission.PAYMENTS_READ),
+) -> OpenItemsResponse:
+    """Every unpaid or partially paid document with its totals.
+
+    The figures are money a customer owes, so this surface needs the payment
+    permission on top of reading documents.
+    """
+    return await collect_open_items(
+        db,
+        as_of=as_of,
+        business_profile_id=business_profile_id,
+        customer_id=customer_id,
+        currency=currency,
+        overdue_only=overdue_only,
+    )
+
+
+@router.get("/open-items/by-customer", response_model=list[CustomerOpenItemsRead])
+async def list_open_items_by_customer(
+    business_profile_id: int | None = Query(default=None, gt=0),
+    customer_id: int | None = Query(default=None, gt=0),
+    currency: str | None = Query(default=None, min_length=3, max_length=3),
+    overdue_only: bool = False,
+    as_of: date | None = None,
+    db: AsyncSession = DB_SESSION,
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.COMMERCIAL_DOCUMENTS_READ, Permission.PAYMENTS_READ),
+) -> list[CustomerOpenItemsRead]:
+    """The same open items, added up per customer and currency."""
+    return await customer_open_items(
+        db,
+        as_of=as_of,
+        business_profile_id=business_profile_id,
+        customer_id=customer_id,
+        currency=currency,
+        overdue_only=overdue_only,
+    )
+
+
 @router.post("", response_model=CommercialDocumentRead, status_code=status.HTTP_201_CREATED)
 async def create_document(
     command: CommercialDocumentDraft,
@@ -476,6 +526,7 @@ async def record_document_payment(
                 "payment_status": document.payment_status,
                 "open_amount": str(document.open_amount),
                 "amount": str(command.amount),
+                "discount_amount": str(command.discount_amount),
                 "paid_at": command.paid_at.isoformat(),
                 "method": command.method,
                 "reference": command.reference,
