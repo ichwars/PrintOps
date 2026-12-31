@@ -10,6 +10,7 @@ import {
   ZERO_ROTATION,
   type ObjectRotationMap,
 } from '../utils/sliceObjectRotation';
+import { NumberField } from './ui';
 
 
 interface SliceObjectOrientationProps {
@@ -33,8 +34,10 @@ const FIELD_LABELS: Record<Field, string> = {
   translate_y_mm: 'Y mm',
 };
 
+// An emptied number field reads 0, and a value is kept to a thousandth of a
+// unit so the request carries what the field showed.
 function toNumber(raw: string): number {
-  const parsed = Number(raw.replace(',', '.'));
+  const parsed = Number(raw);
   if (!Number.isFinite(parsed)) return 0;
   return Math.round(parsed * 1000) / 1000;
 }
@@ -162,21 +165,21 @@ export function SliceObjectOrientation({
                       </div>
                       <div className="grid grid-cols-5 gap-1">
                         {FIELDS.map((field) => (
-                          <label key={field} className="flex flex-col gap-0.5">
+                          <div key={field} className="flex flex-col gap-0.5">
                             <span className="text-[10px] text-bambu-gray">{FIELD_LABELS[field]}</span>
-                            <input
-                              type="number"
-                              step="1"
-                              inputMode="decimal"
+                            <NumberField
+                              step={1}
+                              compact
+                              stepperTabIndex={-1}
                               value={rotation[field]}
                               disabled={disabled}
-                              onChange={(event) => setField(instance.instance_index, field, toNumber(event.target.value))}
-                              className="w-full rounded bg-bambu-dark px-1 py-0.5 text-xs text-white border border-bambu-dark-tertiary/60 focus:border-bambu-green focus:outline-none disabled:opacity-50"
+                              onValueChange={(raw) => setField(instance.instance_index, field, toNumber(raw))}
+                              className="w-full px-1 py-0.5 text-xs"
                               aria-label={`${FIELD_LABELS[field]} ${t('slice.objects.object', {
                                 index: instance.instance_index + 1,
                               })}`}
                             />
-                          </label>
+                          </div>
                         ))}
                       </div>
                     </div>
