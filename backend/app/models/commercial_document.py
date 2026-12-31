@@ -167,6 +167,14 @@ class CommercialDocumentLine(Base):
     tax_category_code: Mapped[str] = mapped_column(String(8))
     tax_rate: Mapped[Decimal] = mapped_column(Numeric(7, 4))
     product_identifier: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # ``line_kind`` says what the line was written from. A ``warehouse_article``
+    # line keeps a snapshot of the article in ``source_data`` and only points at
+    # it here, so re-pricing an article later cannot rewrite an issued document.
+    line_kind: Mapped[str] = mapped_column(String(24), default="text")
+    warehouse_article_id: Mapped[int | None] = mapped_column(
+        ForeignKey("warehouse_articles.id", ondelete="SET NULL"),
+        nullable=True,
+    )
     source_data: Mapped[dict] = mapped_column(JSON, default=dict)
     internal_calculation: Mapped[dict] = mapped_column(JSON, default=dict)
 

@@ -263,6 +263,8 @@ export interface CommercialDocumentLine {
   tax_category_code: string;
   tax_rate: string;
   product_identifier: string | null;
+  line_kind: string;
+  warehouse_article_id: number | null;
 }
 
 export interface CommercialDocument {

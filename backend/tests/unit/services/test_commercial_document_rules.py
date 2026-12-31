@@ -176,3 +176,33 @@ def test_stored_totals_satisfy_einvoice_math_validation():
     )
 
     assert validate_math(from_snapshot(snapshot)) == ()
+
+
+def test_warehouse_line_requires_an_article_reference():
+    with pytest.raises(ValidationError, match="must reference a warehouse article"):
+        CommercialDocumentLineDraft(
+            position=1,
+            description="Filamentrolle",
+            quantity=Decimal("1.000"),
+            unit_code="C62",
+            unit_price=Decimal("24.90"),
+            net_amount=Decimal("24.90"),
+            tax_category_code="S",
+            tax_rate=Decimal("19.00"),
+            line_kind="warehouse_article",
+        )
+
+
+def test_plain_line_cannot_carry_an_article_reference():
+    with pytest.raises(ValidationError, match="Only a warehouse line may reference"):
+        CommercialDocumentLineDraft(
+            position=1,
+            description="Filamentrolle",
+            quantity=Decimal("1.000"),
+            unit_code="C62",
+            unit_price=Decimal("24.90"),
+            net_amount=Decimal("24.90"),
+            tax_category_code="S",
+            tax_rate=Decimal("19.00"),
+            warehouse_article_id=7,
+        )

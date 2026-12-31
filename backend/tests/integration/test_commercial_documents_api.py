@@ -7,16 +7,18 @@ from decimal import Decimal
 from hashlib import sha256
 from unittest.mock import patch
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from backend.app.core.auth import create_access_token
 from backend.app.core.permissions import Permission
 from backend.app.models.business_profile import BusinessProfile
-from backend.app.models.commercial_document import CommercialDocument, DocumentArtifact
+from backend.app.models.commercial_document import CommercialDocument, CommercialDocumentLine, DocumentArtifact
 from backend.app.models.customer import Customer
 from backend.app.models.document_audit import DocumentAuditEvent
 from backend.app.models.group import Group
+from backend.app.models.small_part import SmallPartUnit
 from backend.app.models.user import User
+from backend.app.models.warehouse_article import WarehouseArticle, WarehouseArticleLedgerEntry
 from backend.app.schemas.commercial_document import IssuedDocumentSnapshot
 from backend.app.schemas.document_layout import (
     CloneLayoutRequest,
@@ -363,3 +365,93 @@ async def test_artifact_list_manifest_download_and_integrity_audit(
         )
     )
     assert integrity_event is not None
+
+
+def _warehouse_payload(profile_id: int, article_id: int | None, *, kind: str = "warehouse_article") -> dict:
+    return {
+        "document_type": "invoice",
+        "business_profile_id": profile_id,
+        "issue_date": date(2026, 8, 3).isoformat(),
+        "language": "de-DE",
+        "currency": "EUR",
+        "lines": [
+            {
+                "position": 1,
+                "description": "Filamentrolle",
+                "quantity": "2.000",
+                "unit_code": "C62",
+                "unit_price": "24.90",
+                "net_amount": "49.80",
+                "tax_category_code": "S",
+                "tax_rate": "19.00",
+                "line_kind": kind,
+                "warehouse_article_id": article_id,
+            }
+        ],
+    }
+
+
+async def _warehouse_article(db_session) -> WarehouseArticle:
+    db_session.add(SmallPartUnit(code="C62", label="Stück", decimal_places=6))
+    article = WarehouseArticle(
+        sku="ART-1",
+        name="Filamentrolle",
+        kind="trade",
+        stock_source="own",
+        unit_code="C62",
+        sale_price=Decimal("24.90"),
+        tax_rate=Decimal("19.00"),
+        version=3,
+    )
+    db_session.add(article)
+    await db_session.commit()
+    return article
+
+
+async def _ledger_entries(db_session) -> int:
+    return await db_session.scalar(select(func.count()).select_from(WarehouseArticleLedgerEntry))
+
+
+async def test_warehouse_line_snapshots_the_article_without_booking_stock(async_client, db_session):
+    profile = await _profile(db_session)
+    article = await _warehouse_article(db_session)
+    ledger_before = await _ledger_entries(db_session)
+
+    created = await async_client.post(BASE_URL, json=_warehouse_payload(profile.id, article.id))
+
+    assert created.status_code == 201
+    body = created.json()
+    assert body["lines"][0]["line_kind"] == "warehouse_article"
+    assert body["lines"][0]["warehouse_article_id"] == article.id
+    line = await db_session.scalar(
+        select(CommercialDocumentLine).where(CommercialDocumentLine.document_id == body["id"])
+    )
+    assert line.source_data["warehouse_article"] == {
+        "id": article.id,
+        "sku": "ART-1",
+        "name": "Filamentrolle",
+        "unit_code": "C62",
+        "sale_price": "24.90",
+        "tax_rate": "19.00",
+        "version": 3,
+    }
+    assert await _ledger_entries(db_session) == ledger_before
+
+
+async def test_warehouse_line_rejects_an_unknown_article(async_client, db_session):
+    profile = await _profile(db_session)
+
+    rejected = await async_client.post(BASE_URL, json=_warehouse_payload(profile.id, 987654))
+
+    assert rejected.status_code == 422
+    assert rejected.json()["detail"]["code"] == "document_command_invalid"
+    assert "987654" in rejected.json()["detail"]["message"]
+
+
+async def test_plain_line_cannot_reference_a_warehouse_article(async_client, db_session):
+    profile = await _profile(db_session)
+    article = await _warehouse_article(db_session)
+
+    rejected = await async_client.post(BASE_URL, json=_warehouse_payload(profile.id, article.id, kind="text"))
+
+    assert rejected.status_code == 422

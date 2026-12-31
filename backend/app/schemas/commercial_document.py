@@ -19,8 +19,20 @@ class CommercialDocumentLineDraft(BaseModel):
     tax_category_code: str = Field(min_length=1, max_length=8)
     tax_rate: Decimal = Field(ge=0, le=100)
     product_identifier: str | None = Field(default=None, max_length=255)
+    line_kind: Literal["text", "warehouse_article"] = "text"
+    warehouse_article_id: int | None = Field(default=None, gt=0)
     source_data: dict[str, Any] = Field(default_factory=dict)
     internal_calculation: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def require_article_for_warehouse_line(self) -> CommercialDocumentLineDraft:
+        """A warehouse line without an article would bill an unnamed shelf item."""
+
+        if self.line_kind == "warehouse_article" and self.warehouse_article_id is None:
+            raise ValueError("A warehouse line must reference a warehouse article")
+        if self.line_kind != "warehouse_article" and self.warehouse_article_id is not None:
+            raise ValueError("Only a warehouse line may reference a warehouse article")
+        return self
 
 
 class CommercialDocumentDraft(BaseModel):
@@ -149,6 +161,8 @@ class CommercialDocumentLineRead(BaseModel):
     tax_category_code: str
     tax_rate: Decimal
     product_identifier: str | None
+    line_kind: str = "text"
+    warehouse_article_id: int | None = None
 
 
 class CommercialDocumentArtifactRead(BaseModel):

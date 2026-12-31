@@ -66,7 +66,7 @@ describe('Dutch commerce runtime', () => {
       confirmation: {
         currency: 'EUR', subtotal_amount: '25.00', tax_amount: '1.75', total_amount: '26.75',
         lines: [{ id: 1, position: 1, description: 'Mounting set', quantity: '2', unit_code: 'C62',
-          unit_price: '12.50', net_amount: '25.00', tax_category_code: 'S', tax_rate: '7', product_identifier: null }],
+          unit_price: '12.50', net_amount: '25.00', tax_category_code: 'S', tax_rate: '7', product_identifier: null, line_kind: 'text', warehouse_article_id: null }],
       },
     };
     vi.spyOn(ordersApi, 'get').mockResolvedValue(detail);
