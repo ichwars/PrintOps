@@ -93,9 +93,11 @@ def parse_number(*, pattern: str, prefix: str, number: str) -> ParsedNumber | No
     year: int | None = None
     month: int | None = None
     for token, index in tokens:
-        raw = match.group(f"t{index}")
+        # The prefix is matched but not captured: its group would only repeat
+        # what the sequence already knows.
         if token == "{PREFIX}":
             continue
+        raw = match.group(f"t{index}")
         if token == "{YY}":
             candidate = 2000 + int(raw)
         elif token == "{YYMM}":
