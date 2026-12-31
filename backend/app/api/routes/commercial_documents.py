@@ -31,11 +31,14 @@ from backend.app.schemas.commercial_document import (
     CommercialDocumentRead,
     CustomerOpenItemsRead,
     DocumentAuditEventRead,
+    DocumentDunningNoticeRead,
     DocumentPaymentRead,
     DocumentRelationRead,
+    DunningStatusRead,
     EInvoiceArtifactCommand,
     IssueDocumentCommand,
     OpenItemsResponse,
+    PrepareDunningNoticeCommand,
     ReasonedDocumentCommand,
     RecordPaymentCommand,
     SuccessorDocumentCommand,
@@ -63,6 +66,7 @@ from backend.app.services.document_audit import append_audit
 from backend.app.services.document_catalog import DOCUMENT_CAPABILITIES
 from backend.app.services.document_recipients import document_recipient, resolve_recipient_names
 from backend.app.services.document_snapshot import IssuedPdfError
+from backend.app.services.dunning import dunning_status, prepare_dunning_notice
 from backend.app.services.einvoice.artifacts import EInvoiceArtifactError
 from backend.app.services.einvoice.production import produce_artifact
 from backend.app.services.einvoice.validator import pinned_rule_versions
@@ -154,6 +158,7 @@ def _read(
         tax_amount=document.tax_amount,
         total_amount=document.total_amount,
         open_amount=document.open_amount,
+        dunning_level=document.dunning_level,
         content_options=dict(document.content_options or {}),
         tax_decision=dict(document.tax_decision or {}),
         lock_version=document.lock_version,
@@ -476,6 +481,74 @@ async def get_document(
             customer_display_name=names[document.id],
         )
     except Exception as error:
+        await _raise_domain_error(request, error)
+
+
+@router.get("/{document_id}/dunning", response_model=DunningStatusRead)
+async def get_document_dunning(
+    document_id: int,
+    request: Request,
+    run_on: date | None = None,
+    db: AsyncSession = DB_SESSION,
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.COMMERCIAL_DOCUMENTS_READ, Permission.PAYMENTS_READ),
+) -> DunningStatusRead:
+    """Where the document stands in the dunning ladder, and what comes next."""
+    try:
+        return await dunning_status(db, document_id, run_on=run_on)
+    except Exception as error:
+        await _raise_domain_error(request, error)
+
+
+@router.post(
+    "/{document_id}/dunning-notices",
+    response_model=DocumentDunningNoticeRead,
+    status_code=status.HTTP_201_CREATED,
+)
+async def prepare_document_dunning_notice(
+    document_id: int,
+    command: PrepareDunningNoticeCommand,
+    request: Request,
+    response: Response,
+    db: AsyncSession = DB_SESSION,
+    actor: User | None = RequirePermissionIfAuthEnabled(Permission.PAYMENTS_MANAGE),
+) -> DocumentDunningNoticeRead:
+    """Raise the next stage once; a repeated run answers with the recorded step.
+
+    The reminder document that carries the stage is created as a draft
+    successor, so issuing it stays the ordinary issuance command.
+    """
+    try:
+        notice, notice_document_id, created = await prepare_dunning_notice(
+            db,
+            document_id,
+            command,
+            actor_id=_actor_id(actor),
+        )
+        if not created:
+            response.status_code = status.HTTP_200_OK
+            return notice
+        await append_audit(
+            db,
+            action="prepare_dunning_notice",
+            object_type="commercial_document",
+            object_id=document_id,
+            actor_id=_actor_id(actor),
+            reason=command.reason,
+            before=None,
+            after={
+                "level": notice.level,
+                "kind": notice.kind,
+                "notice_document_id": notice_document_id,
+                "fee": str(notice.fee),
+                "interest": str(notice.interest),
+                "new_due_date": notice.new_due_date.isoformat() if notice.new_due_date else None,
+            },
+            correlation_id=_correlation_id(request),
+        )
+        await db.commit()
+        return notice
+    except Exception as error:
+        await db.rollback()
         await _raise_domain_error(request, error)
 
 

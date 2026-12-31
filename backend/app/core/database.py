@@ -3335,6 +3335,10 @@ async def _migrate_document_payments(conn) -> None:
         "ALTER TABLE document_payments ADD COLUMN discount_amount NUMERIC(18, 2) NOT NULL DEFAULT '0'",
     )
 
+    # Migration: the dunning stage a reminder carries (#640). Every other
+    # document leaves it empty, so the column stays nullable without a default.
+    await _safe_execute(conn, "ALTER TABLE commercial_documents ADD COLUMN dunning_level INTEGER")
+
     # Migration: bill warehouse articles on commercial documents (#638). A line
     # may point at the article it was written from; the price stays a snapshot in
     # the line, and no document command ever books a warehouse movement. Both
