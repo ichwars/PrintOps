@@ -54,6 +54,20 @@ def _money(value: Decimal) -> str:
     return format(value.quantize(Decimal("0.01")), "f")
 
 
+def _price(value: Decimal) -> str:
+    """A line price keeps up to six decimals so quantity × price reconciles.
+
+    Money is cents, but a price per unit is not: 24 hours at 45.00 plus 1.00
+    material is 45.041667 per hour, and rounding that to 45.04 would make the
+    exported line total disagree with the quantity it bills.
+    """
+
+    text = format(value.quantize(Decimal("0.000001")), "f")
+    whole, _, fraction = text.partition(".")
+    digits = fraction.rstrip("0")
+    return f"{whole}.{digits.ljust(2, chr(48)) if len(digits) < 2 else digits}"
+
+
 def _number(value: Decimal) -> str:
     return format(value, "f")
 
@@ -133,7 +147,7 @@ def _render_cii(invoice: CanonicalInvoice, context: str) -> bytes:
 
         agreement = _element(line_item, RAM, "SpecifiedLineTradeAgreement")
         price = _element(agreement, RAM, "NetPriceProductTradePrice")
-        _element(price, RAM, "ChargeAmount", _money(line.unit_price))
+        _element(price, RAM, "ChargeAmount", _price(line.unit_price))
         _element(price, RAM, "BasisQuantity", "1", unitCode=line.unit_code)
 
         delivery = _element(line_item, RAM, "SpecifiedLineTradeDelivery")

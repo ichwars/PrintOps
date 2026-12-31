@@ -1,12 +1,29 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
-LineKind = Literal["text", "warehouse_article"]
+
+class PrintServiceLine(BaseModel):
+    """The production share of a print-service line.
+
+    ``hourly_rate`` is the machine hour rate, ``material_share`` the material
+    and energy that went into the run (the print run's actual cost minus its
+    machine share), so the line shows both parts instead of one blended price.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=True)
+
+    hourly_rate: Decimal = Field(ge=0)
+    material_share: Decimal = Field(ge=0)
+    printer_id: int | None = Field(default=None, gt=0)
+    print_run_id: int | None = Field(default=None, gt=0)
+
+
+LineKind = Literal["text", "warehouse_article", "print_service"]
 
 
 def normalize_line_kind(value: str | None) -> LineKind:
@@ -14,6 +31,8 @@ def normalize_line_kind(value: str | None) -> LineKind:
 
     if value == "warehouse_article":
         return "warehouse_article"
+    if value == "print_service":
+        return "print_service"
     return "text"
 
 
@@ -42,7 +61,65 @@ class CommercialDocumentLineDraft(BaseModel):
             raise ValueError("A warehouse line must reference a warehouse article")
         if self.line_kind != "warehouse_article" and self.warehouse_article_id is not None:
             raise ValueError("Only a warehouse line may reference a warehouse article")
+        if self.line_kind == "print_service" and print_service_cost(self) is None:
+            raise ValueError(
+                "A print-service line needs internal_calculation.print_service with a hourly_rate and a material_share"
+            )
+        cost = print_service_cost(self)
+        if cost is not None and self.quantity == 0 and cost.material_share != 0:
+            # Zero units cannot carry the material: quantity × price would be
+            # zero while the line bills the share, which no invoice reconciles.
+            raise ValueError("A print-service line needs billable units for its material share")
         return self
+
+
+def print_service_cost(line: CommercialDocumentLineDraft) -> PrintServiceLine | None:
+    """Read the production share of a print-service line, or None when it is not one."""
+
+    if line.line_kind != "print_service":
+        return None
+    payload = (line.internal_calculation or {}).get("print_service")
+    if not isinstance(payload, dict):
+        return None
+    try:
+        return PrintServiceLine(**payload)
+    except ValidationError:
+        return None
+
+
+def print_service_net(line: CommercialDocumentLineDraft) -> Decimal | None:
+    """What a print-service line must bill: hours × machine rate plus material.
+
+    Rounded half up to cents, the same way every other money amount on a
+    document is rounded, so the line total and the tax grouped over it agree.
+    A cancellation arrives with a negative quantity, and a reversal has to take
+    the material share with it — otherwise the reversed line would still carry
+    the material it is meant to give back.
+    """
+
+    cost = print_service_cost(line)
+    if cost is None:
+        return None
+    material = cost.material_share if line.quantity >= 0 else -cost.material_share
+    return (line.quantity * cost.hourly_rate + material).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+def print_service_unit_price(line: CommercialDocumentLineDraft) -> Decimal | None:
+    """The price one unit has to carry so quantity × price equals the line total.
+
+    An E-invoice line states one price, so the material share is spread over the
+    units instead of sitting outside the arithmetic: two machine hours at 45.00
+    plus 30.00 material bill as 2 × 60.00. Rates that do not divide evenly are
+    carried to six decimals, the precision the line price column stores.
+    """
+
+    net = print_service_net(line)
+    cost = print_service_cost(line)
+    if net is None or cost is None:
+        return None
+    if line.quantity == 0:
+        return cost.hourly_rate
+    return (net / line.quantity).quantize(Decimal("0.000001"), rounding=ROUND_HALF_UP)
 
 
 class CommercialDocumentDraft(BaseModel):
@@ -173,6 +250,7 @@ class CommercialDocumentLineRead(BaseModel):
     product_identifier: str | None
     line_kind: str = "text"
     warehouse_article_id: int | None = None
+    print_service: PrintServiceLine | None = None
 
 
 class CommercialDocumentArtifactRead(BaseModel):

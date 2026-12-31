@@ -11,6 +11,8 @@ from backend.app.schemas.commercial_document import (
     CommercialDocumentLineDraft,
     IssuedDocumentSnapshot,
     SnapshotLine,
+    print_service_net,
+    print_service_unit_price,
 )
 from backend.app.services.commercial_documents import _amounts, validate_document
 from backend.app.services.einvoice.canonical import from_snapshot, validate_math
@@ -207,3 +209,89 @@ def test_plain_line_cannot_carry_an_article_reference():
             tax_rate=Decimal("19.00"),
             warehouse_article_id=7,
         )
+
+
+def _print_service_line(*, net: str = "0.00", unit_price: str = "0.00") -> CommercialDocumentLineDraft:
+    return CommercialDocumentLineDraft(
+        position=1,
+        description="Druckleistung",
+        quantity=Decimal("2.000"),
+        unit_code="HUR",
+        unit_price=Decimal(unit_price),
+        net_amount=Decimal(net),
+        tax_category_code="S",
+        tax_rate=Decimal("19.00"),
+        line_kind="print_service",
+        internal_calculation={"print_service": {"hourly_rate": "45.00", "material_share": "30.00"}},
+    )
+
+
+def test_print_service_line_must_carry_rate_and_material_share():
+    with pytest.raises(ValidationError, match="hourly_rate and a material_share"):
+        CommercialDocumentLineDraft(
+            position=1,
+            description="Druckleistung",
+            quantity=Decimal("2.000"),
+            unit_code="HUR",
+            unit_price=Decimal("45.00"),
+            net_amount=Decimal("120.00"),
+            tax_category_code="S",
+            tax_rate=Decimal("19.00"),
+            line_kind="print_service",
+            internal_calculation={"print_service": {"hourly_rate": "45.00"}},
+        )
+
+
+def test_print_service_amount_mismatch_is_a_finding():
+    draft = _draft("invoice", lines=(_print_service_line(net="120.00", unit_price="60.00"),))
+    assert validate_document(draft) == ()
+
+
+def test_print_service_derives_hours_times_rate_plus_material():
+    # Two hours at 45.00 plus 30.00 material share.
+    assert print_service_net(_print_service_line()) == Decimal("120.00")
+
+
+def test_print_service_wrong_amount_is_blocking():
+    draft = _draft("invoice", lines=(_print_service_line(net="90.00", unit_price="60.00"),))
+
+    findings = validate_document(draft)
+
+    assert {item.code for item in findings} == {"print_service_amount_mismatch"}
+
+
+def test_print_service_wrong_unit_price_is_blocking():
+    draft = _draft("invoice", lines=(_print_service_line(net="120.00", unit_price="40.00"),))
+
+    findings = validate_document(draft)
+
+    assert {item.code for item in findings} == {"print_service_rate_mismatch"}
+
+
+def test_print_service_line_needs_billable_units_for_its_material():
+    with pytest.raises(ValidationError, match="billable units for its material share"):
+        CommercialDocumentLineDraft(
+            position=1,
+            description="Druckleistung",
+            quantity=Decimal("0.000"),
+            unit_code="HUR",
+            unit_price=Decimal("0.00"),
+            net_amount=Decimal("30.00"),
+            tax_category_code="S",
+            tax_rate=Decimal("19.00"),
+            line_kind="print_service",
+            internal_calculation={"print_service": {"hourly_rate": "45.00", "material_share": "30.00"}},
+        )
+
+
+def test_an_uneven_material_share_keeps_its_price_precision():
+    line = _print_service_line(net="0.00", unit_price="0.00").model_copy(
+        update={
+            "quantity": Decimal("24.000"),
+            "internal_calculation": {"print_service": {"hourly_rate": "45.00", "material_share": "1.00"}},
+        }
+    )
+
+    # 24 × 45.00 + 1.00 = 1081.00, which is 45.041667 per hour.
+    assert print_service_net(line) == Decimal("1081.00")
+    assert print_service_unit_price(line) == Decimal("45.041667")

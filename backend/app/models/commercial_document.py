@@ -180,6 +180,18 @@ class CommercialDocumentLine(Base):
 
     document: Mapped[CommercialDocument] = relationship(back_populates="lines")
 
+    @property
+    def print_service(self) -> dict | None:
+        """The rate and material share a print-service line was written from.
+
+        The read model exposes these so a client can reload such a draft and
+        edit it; without them the mandatory inputs would be lost and every
+        update would be rejected.
+        """
+
+        payload = (self.internal_calculation or {}).get("print_service")
+        return payload if isinstance(payload, dict) else None
+
 
 class DocumentPayment(Base):
     __tablename__ = "document_payments"

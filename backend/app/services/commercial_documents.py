@@ -31,6 +31,9 @@ from backend.app.schemas.commercial_document import (
     RecordPaymentCommand,
     SnapshotLine,
     normalize_line_kind,
+    print_service_cost,
+    print_service_net,
+    print_service_unit_price,
 )
 from backend.app.services.document_audit import append_audit
 from backend.app.services.document_catalog import DOCUMENT_CAPABILITIES, DocumentType
@@ -228,6 +231,46 @@ def _deduction_findings(draft: CommercialDocumentDraft) -> list[DocumentFinding]
     return findings
 
 
+def _print_service_findings(draft: CommercialDocumentDraft) -> list[DocumentFinding]:
+    """A print-service line bills hours × machine rate plus its material share."""
+
+    findings: list[DocumentFinding] = []
+    for line in draft.lines:
+        if line.line_kind != "print_service":
+            continue
+        expected = print_service_net(line)
+        path = f"lines[{line.position}]"
+        if expected is None:
+            findings.append(
+                _finding(
+                    "print_service_cost_missing",
+                    f"{path}.internal_calculation.print_service",
+                    "A print-service line needs an hourly rate and a material share",
+                )
+            )
+            continue
+        cost = print_service_cost(line)
+        price = print_service_unit_price(line)
+        assert cost is not None and price is not None
+        if line.unit_price != price:
+            findings.append(
+                _finding(
+                    "print_service_rate_mismatch",
+                    f"{path}.unit_price",
+                    f"A print-service line carries {price} per unit for its hours and material share",
+                )
+            )
+        if line.net_amount != expected:
+            findings.append(
+                _finding(
+                    "print_service_amount_mismatch",
+                    f"{path}.net_amount",
+                    f"A print-service line bills {expected} for its hours and material share",
+                )
+            )
+    return findings
+
+
 def validate_document(draft: CommercialDocumentDraft) -> tuple[DocumentFinding, ...]:
     findings: list[DocumentFinding] = []
     try:
@@ -260,6 +303,8 @@ def validate_document(draft: CommercialDocumentDraft) -> tuple[DocumentFinding, 
         )
     if document_type == DocumentType.FINAL_INVOICE:
         findings.extend(_deduction_findings(draft))
+
+    findings.extend(_print_service_findings(draft))
 
     if document_type in {DocumentType.PAYMENT_REMINDER, DocumentType.DUNNING_NOTICE}:
         if not options.get("invoice_document_id"):
@@ -377,6 +422,70 @@ async def _resolve_warehouse_lines(
     return tuple(resolved)
 
 
+def _apply_print_service_amounts(
+    lines: tuple[CommercialDocumentLineDraft, ...],
+) -> tuple[CommercialDocumentLineDraft, ...]:
+    """Derive a print-service line's money from its hours and material share.
+
+    This is the one line kind whose amount is computed instead of typed, so the
+    caller cannot bill a number that disagrees with the run behind it. The line
+    price is the effective price per unit — the material share is spread over
+    the units so an E-invoice line reconciles quantity × price against its total
+    — and the rate, the share and the run behind it are frozen into
+    ``source_data`` next to the amount they produced.
+    """
+
+    resolved: list[CommercialDocumentLineDraft] = []
+    for line in lines:
+        cost = print_service_cost(line)
+        expected = print_service_net(line)
+        price = print_service_unit_price(line)
+        if cost is None or expected is None or price is None:
+            resolved.append(line)
+            continue
+        material = cost.material_share if line.quantity >= 0 else -cost.material_share
+        snapshot = dict(line.source_data or {})
+        snapshot["print_service"] = {
+            "hourly_rate": str(cost.hourly_rate),
+            "material_share": str(material),
+            "quantity": str(line.quantity),
+            "printer_id": cost.printer_id,
+            "print_run_id": cost.print_run_id,
+        }
+        resolved.append(
+            line.model_copy(
+                update={
+                    "unit_price": price,
+                    "net_amount": expected,
+                    "source_data": snapshot,
+                }
+            )
+        )
+    return tuple(resolved)
+
+
+def _reverse_print_service_snapshot(line: CommercialDocumentLine) -> None:
+    """Make a print-service snapshot follow a reversal.
+
+    ``cancel_document`` negates quantity and amount of every copied line, and a
+    print-service line has its hours and its material share frozen next to them.
+    Leaving those positive would record a cancellation that still claims the
+    material was consumed.
+    """
+
+    payload = (line.source_data or {}).get("print_service")
+    if not isinstance(payload, dict):
+        return
+    reversed_payload = dict(payload)
+    for key in ("material_share", "quantity"):
+        value = reversed_payload.get(key)
+        if value is not None:
+            reversed_payload[key] = str(-Decimal(str(value)))
+    snapshot = dict(line.source_data or {})
+    snapshot["print_service"] = reversed_payload
+    line.source_data = snapshot
+
+
 def _amounts(lines: tuple[CommercialDocumentLineDraft, ...]) -> tuple[Decimal, Decimal, Decimal]:
     subtotal = sum((line.net_amount for line in lines), Decimal("0.00"))
     tax = tax_total((line.tax_category_code, line.tax_rate, line.net_amount) for line in lines)
@@ -438,7 +547,7 @@ async def create_draft(
     *,
     actor_id: int | None,
 ) -> CommercialDocument:
-    lines = await _resolve_warehouse_lines(session, data.lines)
+    lines = _apply_print_service_amounts(await _resolve_warehouse_lines(session, data.lines))
     subtotal, tax, total = _amounts(lines)
     document = CommercialDocument(
         **data.model_dump(exclude={"lines"}),
@@ -472,7 +581,7 @@ async def update_draft(
 
     for field, value in data.model_dump(exclude={"lines", "business_profile_id"}).items():
         setattr(document, field, value)
-    lines = await _resolve_warehouse_lines(session, data.lines)
+    lines = _apply_print_service_amounts(await _resolve_warehouse_lines(session, data.lines))
     existing_lines = {line.position: line for line in document.lines}
     requested_positions = {line.position for line in lines}
     for line in list(document.lines):
@@ -762,6 +871,7 @@ async def cancel_document(
     for line in cancellation.lines:
         line.quantity = -line.quantity
         line.net_amount = -line.net_amount
+        _reverse_print_service_snapshot(line)
     cancellation.subtotal_amount = -original.subtotal_amount
     cancellation.tax_amount = -original.tax_amount
     cancellation.total_amount = -original.total_amount
