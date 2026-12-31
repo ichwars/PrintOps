@@ -129,10 +129,25 @@ async def test_confirming_files_the_document_and_keeps_the_original(async_client
     assert assignment["purchase_order_id"] == order.id
     assert assignment["purchase_order_number"] == "PO-4711"
     assert assignment["note"] == "Wareneingang 12"
-    assert assignment["assigned_by_id"] is not None
     # Filing a document never rewrites what arrived.
     original = await async_client.get(f"{BASE}/{document['id']}/original", headers=headers)
     assert original.content == _fixture_xml()
+
+
+async def test_an_assignment_records_who_confirmed_it(async_client, db_session, monkeypatch, tmp_path):
+    headers = await _headers(db_session, "assignment-actor", IMPORT)
+    supplier = await _supplier(db_session)
+    document = await _imported(async_client, headers, monkeypatch, tmp_path)
+
+    with patch("backend.app.core.auth.is_auth_enabled", return_value=True):
+        confirmed = await async_client.post(
+            f"{BASE}/{document['id']}/assignment",
+            json={"supplier_id": supplier.id},
+            headers=headers,
+        )
+
+    assert confirmed.status_code == 200, confirmed.text
+    assert confirmed.json()["assignment"]["assigned_by_id"] is not None
 
 
 async def test_an_assignment_refuses_unknown_targets_and_a_foreign_order(
@@ -173,12 +188,15 @@ async def test_the_history_names_import_and_assignment_with_actor_and_time(
     headers = await _headers(db_session, "assignment-history", IMPORT)
     supplier = await _supplier(db_session)
     first = await _supplier(db_session, name="Zweiter Lieferant GmbH")
-    document = await _imported(async_client, headers, monkeypatch, tmp_path)
-    url = f"{BASE}/{document['id']}/assignment"
 
-    await async_client.post(url, json={"supplier_id": supplier.id, "note": "erste Zuordnung"}, headers=headers)
-    await async_client.post(url, json={"supplier_id": first.id}, headers=headers)
-    history = await async_client.get(f"{BASE}/{document['id']}/history", headers=headers)
+    # With auth on, every step of the document carries the user who did it —
+    # the import included, so the trail starts with who received it.
+    with patch("backend.app.core.auth.is_auth_enabled", return_value=True):
+        document = await _imported(async_client, headers, monkeypatch, tmp_path)
+        url = f"{BASE}/{document['id']}/assignment"
+        await async_client.post(url, json={"supplier_id": supplier.id, "note": "erste Zuordnung"}, headers=headers)
+        await async_client.post(url, json={"supplier_id": first.id}, headers=headers)
+        history = await async_client.get(f"{BASE}/{document['id']}/history", headers=headers)
 
     assert history.status_code == 200, history.text
     steps = history.json()
