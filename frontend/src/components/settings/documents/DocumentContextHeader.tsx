@@ -29,6 +29,7 @@ const documentTypeFallbacks: Record<DocumentType, string> = {
   advance_invoice: 'Advance invoice',
   progress_invoice: 'Progress invoice',
   final_invoice: 'Final invoice',
+  eu_invoice: 'EU invoice',
   invoice: 'Invoice',
   cancellation_invoice: 'Cancellation invoice',
   invoice_correction: 'Invoice correction',

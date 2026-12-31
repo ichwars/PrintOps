@@ -268,6 +268,73 @@ def test_print_service_wrong_unit_price_is_blocking():
     assert {item.code for item in findings} == {"print_service_rate_mismatch"}
 
 
+def _eu_draft(
+    *, treatment: str = "intra_community_supply", rate: str = "0.00", category: str = "K"
+) -> CommercialDocumentDraft:
+    return CommercialDocumentDraft(
+        document_type="eu_invoice",
+        business_profile_id=1,
+        language="de-DE",
+        currency="EUR",
+        lines=(
+            CommercialDocumentLineDraft(
+                position=1,
+                description="Additiv gefertigtes Bauteil",
+                quantity=Decimal("1.000"),
+                unit_code="C62",
+                unit_price=Decimal("100.00"),
+                net_amount=Decimal("100.00"),
+                tax_category_code=category,
+                tax_rate=Decimal(rate),
+            ),
+        ),
+        tax_decision={
+            "treatment": treatment,
+            "category_code": category,
+            "rate": rate,
+            "legal_reason_code": "VATEX-EU-IC",
+            "legal_reason_text": "Steuerfreie innergemeinschaftliche Lieferung",
+            "buyer_vat_id": "DE987654321",
+        },
+    )
+
+
+def test_eu_invoice_accepts_an_intra_community_supply():
+    assert validate_document(_eu_draft()) == ()
+
+
+def test_eu_invoice_accepts_a_reverse_charged_service():
+    draft = _eu_draft(treatment="eu_reverse_charge", category="AE")
+    assert validate_document(draft) == ()
+
+
+def test_eu_invoice_needs_a_tax_treatment():
+    findings = validate_document(_eu_draft(treatment="domestic_standard"))
+
+    assert {item.code for item in findings} == {"eu_invoice_treatment_missing"}
+
+
+def test_eu_invoice_bills_no_tax_on_its_lines():
+    findings = validate_document(_eu_draft(rate="19.00", category="S"))
+
+    assert {item.code for item in findings} == {"eu_invoice_tax_category_invalid"}
+
+
+def test_eu_invoice_needs_the_buyer_vat_id_and_the_printed_reason():
+    draft = _eu_draft().model_copy(update={"tax_decision": {"treatment": "intra_community_supply"}})
+
+    findings = validate_document(draft)
+
+    assert {item.code for item in findings} == {"eu_invoice_buyer_vat_missing", "eu_invoice_reason_missing"}
+
+
+def test_eu_invoice_is_payment_recordable():
+    from backend.app.services.commercial_documents import _initial_payment_status
+    from backend.app.services.document_catalog import DocumentType
+
+    assert _initial_payment_status(DocumentType.EU_INVOICE) == "unpaid"
+
+
 def test_print_service_line_needs_billable_units_for_its_material():
     with pytest.raises(ValidationError, match="billable units for its material share"):
         CommercialDocumentLineDraft(

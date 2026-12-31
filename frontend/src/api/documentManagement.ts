@@ -7,6 +7,7 @@ export type DocumentType =
   | 'advance_invoice'
   | 'progress_invoice'
   | 'final_invoice'
+  | 'eu_invoice'
   | 'invoice'
   | 'cancellation_invoice'
   | 'invoice_correction'

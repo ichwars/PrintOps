@@ -139,6 +139,7 @@ _TITLES = {
     "advance_invoice": ("Abschlagsrechnung", "Advance invoice"),
     "progress_invoice": ("Teilrechnung", "Progress invoice"),
     "final_invoice": ("Schlussrechnung", "Final invoice"),
+    "eu_invoice": ("EU-Rechnung", "EU invoice"),
     "invoice": ("Rechnung", "Invoice"),
     "cancellation_invoice": ("Stornorechnung", "Cancellation invoice"),
     "invoice_correction": ("Rechnungskorrektur", "Invoice correction"),

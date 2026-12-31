@@ -267,8 +267,8 @@ async def document_detail(
 
 
 _LOCAL_TYPES = {
-    "invoice": {"invoice", "advance_invoice", "progress_invoice", "final_invoice"},
-    "salesinvoice": {"invoice", "advance_invoice", "progress_invoice", "final_invoice"},
+    "invoice": {"invoice", "advance_invoice", "progress_invoice", "final_invoice", "eu_invoice"},
+    "salesinvoice": {"invoice", "advance_invoice", "progress_invoice", "final_invoice", "eu_invoice"},
     "creditnote": {"invoice_correction", "commercial_credit_note", "cancellation_invoice"},
     "salescreditnote": {"invoice_correction", "commercial_credit_note", "cancellation_invoice"},
     "purchaseinvoice": {"self_billing"},

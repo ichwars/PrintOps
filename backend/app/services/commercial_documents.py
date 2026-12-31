@@ -22,7 +22,7 @@ from backend.app.models.commercial_document import (
     DocumentRelation,
 )
 from backend.app.models.customer import Customer, CustomerAccount
-from backend.app.models.document_configuration import DocumentConfiguration
+from backend.app.models.document_configuration import DocumentConfiguration, EInvoicePolicy
 from backend.app.models.warehouse_article import WarehouseArticle
 from backend.app.schemas.commercial_document import (
     CommercialDocumentDraft,
@@ -197,6 +197,56 @@ def _print_service_findings(draft: CommercialDocumentDraft) -> list[DocumentFind
     return findings
 
 
+def _eu_invoice_findings(draft: CommercialDocumentDraft) -> list[DocumentFinding]:
+    """An EU invoice bills across a border, so it carries its own evidence.
+
+    The tax decision names the treatment (intra-community supply of goods or a
+    reverse-charged service), and every line has to bill the matching zero-rated
+    category — a 19 % line on an EU invoice would tax a supply that leaves the
+    country untaxed on purpose.
+    """
+
+    expected_categories = {"intra_community_supply": "K", "eu_reverse_charge": "AE"}
+    decision = draft.tax_decision or {}
+    treatment = decision.get("treatment")
+    if treatment not in expected_categories:
+        return [
+            _finding(
+                "eu_invoice_treatment_missing",
+                "tax_decision.treatment",
+                "An EU invoice needs the intra-community supply or reverse-charge treatment",
+            )
+        ]
+    category = expected_categories[str(treatment)]
+    findings: list[DocumentFinding] = []
+    if not decision.get("buyer_vat_id"):
+        findings.append(
+            _finding(
+                "eu_invoice_buyer_vat_missing",
+                "tax_decision.buyer_vat_id",
+                "An EU invoice needs the buyer's VAT identifier",
+            )
+        )
+    if not decision.get("legal_reason_text"):
+        findings.append(
+            _finding(
+                "eu_invoice_reason_missing",
+                "tax_decision.legal_reason_text",
+                "An EU invoice needs the legal reason printed on it",
+            )
+        )
+    for line in draft.lines:
+        if line.tax_rate != 0 or line.tax_category_code != category:
+            findings.append(
+                _finding(
+                    "eu_invoice_tax_category_invalid",
+                    f"lines[{line.position}].tax_category_code",
+                    f"An EU invoice bills tax category {category} at 0 %",
+                )
+            )
+    return findings
+
+
 def validate_document(draft: CommercialDocumentDraft) -> tuple[DocumentFinding, ...]:
     findings: list[DocumentFinding] = []
     try:
@@ -229,6 +279,8 @@ def validate_document(draft: CommercialDocumentDraft) -> tuple[DocumentFinding, 
         )
     if document_type == DocumentType.FINAL_INVOICE:
         findings.extend(_deduction_findings(draft))
+    if document_type == DocumentType.EU_INVOICE:
+        findings.extend(_eu_invoice_findings(draft))
 
     findings.extend(_print_service_findings(draft))
 
@@ -543,6 +595,7 @@ _PAYMENT_RECORDABLE_TYPES = frozenset(
         DocumentType.ADVANCE_INVOICE,
         DocumentType.PROGRESS_INVOICE,
         DocumentType.FINAL_INVOICE,
+        DocumentType.EU_INVOICE,
         DocumentType.INVOICE,
     }
 )
@@ -1125,6 +1178,42 @@ async def _lock_ready_document(
     return document
 
 
+def _tax_decision_metadata(document: CommercialDocument) -> dict:
+    """The tax decision as the snapshot carries it, plus the rendered exemption.
+
+    The E-invoice renderers read the exemption from ``tax_exemption_code`` and
+    ``tax_exemption_reason``, so the legal reason a tax decision carries is
+    mapped onto them instead of being lost on the way into the XML.
+    """
+
+    decision = dict(document.tax_decision or {})
+    return {
+        "tax_decision": decision,
+        "tax_exemption_code": decision.get("legal_reason_code"),
+        "tax_exemption_reason": decision.get("legal_reason_text"),
+    }
+
+
+def _einvoice_metadata(
+    policy: EInvoicePolicy | None,
+    required: bool,
+    standard: str,
+    syntax: str,
+    profile_name: str,
+) -> dict:
+    """The E-invoice policy as the snapshot carries it, pinned for the renderers."""
+
+    return {
+        "required": required,
+        "standard": standard,
+        "syntax": syntax,
+        "profile": profile_name,
+        "en16931_version": policy.en16931_version if policy is not None else None,
+        "cius_name": policy.cius_name if policy is not None else None,
+        "cius_version": policy.cius_version if policy is not None else None,
+    }
+
+
 async def _snapshot_payload(
     session: AsyncSession,
     document: CommercialDocument,
@@ -1411,16 +1500,8 @@ async def _snapshot_payload(
                 if configuration.basic_policy is not None
                 else None
             ),
-            "tax_decision": dict(document.tax_decision or {}),
-            "einvoice": {
-                "required": einvoice_required,
-                "standard": standard,
-                "syntax": syntax,
-                "profile": profile_name,
-                "en16931_version": (einvoice_policy.en16931_version if einvoice_policy is not None else None),
-                "cius_name": einvoice_policy.cius_name if einvoice_policy is not None else None,
-                "cius_version": (einvoice_policy.cius_version if einvoice_policy is not None else None),
-            },
+            **_tax_decision_metadata(document),
+            "einvoice": _einvoice_metadata(einvoice_policy, einvoice_required, standard, syntax, profile_name),
         },
     )
 

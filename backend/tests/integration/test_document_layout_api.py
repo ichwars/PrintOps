@@ -83,7 +83,7 @@ async def test_layout_catalog_draft_autosave_detail_and_readiness(async_client, 
         "compact",
     }
     assert samples.status_code == 200
-    assert len(samples.json()) == 26
+    assert len(samples.json()) == 28
     assert created.status_code == 201, created.text
     layout_id = created.json()["id"]
 
