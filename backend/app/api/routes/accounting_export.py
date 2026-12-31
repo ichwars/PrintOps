@@ -43,9 +43,11 @@ async def export_documents(
     db: AsyncSession = DB_SESSION,
     _: User | None = RequirePermissionIfAuthEnabled(Permission.COMMERCIAL_DOCUMENTS_READ, Permission.PAYMENTS_READ),
 ) -> Response:
-    """Every issued document of the period, with what was paid and what is still open.
+    """Every document of the period that reached the books, with what was paid.
 
-    The open column is the same figure the open-items list shows, so an exported
+    A cancelled invoice stays in the file next to the reversal it produced, so
+    a cancellation nets to zero instead of turning into a negative amount. The
+    open column is the same figure the open-items list shows, so an exported
     file and the list in the app cannot tell different stories.
     """
     rows = await document_rows(

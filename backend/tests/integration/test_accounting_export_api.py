@@ -266,3 +266,74 @@ async def test_a_document_of_another_profile_stays_out_of_the_file(async_client,
     )
 
     assert [row["Belegnummer"] for row in _table(exported)] == ["RE-2026-0400"]
+
+
+async def test_a_cancellation_keeps_the_invoice_it_reverses(async_client, db_session):
+    profile, customer = await _profile(db_session)
+    invoice = await _invoice(
+        db_session,
+        profile=profile,
+        customer=customer,
+        number="RE-2026-0500",
+        total="119.00",
+    )
+    reversal = CommercialDocument(
+        document_type="cancellation_invoice",
+        business_profile_id=profile.id,
+        customer_id=customer.id,
+        language="de-DE",
+        currency="EUR",
+        technical_status="issued",
+        payment_status="not_applicable",
+        issue_date=date(2026, 7, 1),
+        number="ST-2026-0500",
+        subtotal_amount=Decimal("-119.00"),
+        tax_amount=Decimal("0.00"),
+        total_amount=Decimal("-119.00"),
+        open_amount=Decimal("-119.00"),
+    )
+    invoice.technical_status = "cancelled"
+    db_session.add(reversal)
+    await db_session.commit()
+    headers = await _headers(db_session, "export-cancel", FINANCE)
+
+    exported = await async_client.get(f"{BASE}/documents.csv", headers=headers)
+    open_items = await async_client.get(OPEN_ITEMS, headers=headers)
+
+    rows = _table(exported)
+    # Both lines stay in the file: without the invoice, the period would only
+    # show the reversal and report minus one hundred nineteen euro.
+    assert [row["Belegnummer"] for row in rows] == ["RE-2026-0500", "ST-2026-0500"]
+    assert sum((_amount(row["Gesamt"]) for row in rows), Decimal("0.00")) == Decimal("0.00")
+    assert _amount(rows[1]["Gesamt"]) == Decimal("-119.00")
+    # A cancelled document is owed by nobody, so it never counts as open.
+    assert sum((_amount(row["Offen"]) for row in rows), Decimal("0.00")) == Decimal("0.00")
+    assert open_items.json()["totals"] == []
+
+
+async def test_a_formula_in_free_text_stays_text(async_client, db_session):
+    profile, customer = await _profile(db_session)
+    await _invoice(
+        db_session,
+        profile=profile,
+        customer=customer,
+        number="RE-2026-0600",
+        total="119.00",
+        paid="119.00",
+        payment_status="paid",
+    )
+    stored = (await db_session.scalars(select(DocumentPayment))).all()
+    stored[0].note = "=cmd|' /C calc'!A0"
+    stored[0].reference = "@SUM(A1:A9)"
+    await db_session.commit()
+    headers = await _headers(db_session, "export-formula", FINANCE)
+
+    exported = await async_client.get(f"{BASE}/payments.csv", headers=headers)
+
+    row = _table(exported)[0]
+    # A quoted cell is still evaluated by Excel, so the value itself is defused.
+    assert row["Notiz"] == "'=cmd|' /C calc'!A0"
+    assert row["Referenz"] == "'@SUM(A1:A9)"
+    # An amount keeps its leading minus: that is a number, not a formula.
+    documents = await async_client.get(f"{BASE}/documents.csv", headers=headers)
+    assert _amount(_table(documents)[0]["Gesamt"]) == Decimal("119.00")

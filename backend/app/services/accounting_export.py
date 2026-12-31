@@ -9,9 +9,10 @@ The shape is the one German accounting tools swallow without rework: UTF-8 with
 a byte-order mark, semicolon separated, `CRLF`, amounts with a decimal comma and
 dates as `DD.MM.YYYY`.
 
-A cancellation is exported as the cancellation invoice it produced, carrying
-negative amounts, while the document it cancels is no longer `issued` and stays
-out. Both files therefore add up to what was actually billed.
+A cancelled invoice keeps its own line and the cancellation invoice it produced
+is exported beside it with negative amounts, so a cancellation nets to zero in
+the period it happened. A cancelled document never counts as open, because
+nobody owes money on it.
 """
 
 from __future__ import annotations
@@ -28,7 +29,8 @@ from sqlalchemy.orm import selectinload
 from backend.app.models.bank_transaction import BankTransaction
 from backend.app.models.commercial_document import CommercialDocument, DocumentPayment
 from backend.app.services.document_recipients import document_recipient, resolve_recipient_names
-from backend.app.services.open_items import OPEN_ITEM_STATUSES
+from backend.app.services.open_items import OPEN_ITEM_STATUSES, OPEN_ITEM_TECHNICAL_STATUS
+from backend.app.services.spool_csv import _sanitize_cell
 
 DOCUMENT_COLUMNS = (
     "Belegnummer",
@@ -46,7 +48,7 @@ DOCUMENT_COLUMNS = (
     "Zahlungsstatus",
     "Mahnstufe",
 )
-"""One row per issued document; `Offen` is the same figure the open items show."""
+"""One row per document of the period; `Offen` is the figure the open items show."""
 
 PAYMENT_COLUMNS = (
     "Zahlungsdatum",
@@ -67,6 +69,9 @@ PAYMENT_COLUMNS = (
 _ZERO = Decimal("0.00")
 _BOM = "\ufeff"
 
+ACCOUNTED_TECHNICAL_STATUSES = frozenset({"issued", "cancelled", "corrected", "replaced"})
+"""States a document reached before it entered the books; a draft never did."""
+
 # Excel and every German accounting import expect these three, not the ISO form.
 _DELIMITER = ";"
 _LINETERMINATOR = "\r\n"
@@ -84,17 +89,28 @@ def _day(value: date | None) -> str:
 
 
 def _text(value: str | None) -> str:
-    return value.replace("\r\n", " ").replace("\n", " ").replace("\r", " ") if value else ""
+    """Render a free-text field as one line, defused for a spreadsheet.
+
+    A customer name, reference or note is arbitrary text, and Excel evaluates a
+    cell that begins with `=`, `+`, `-` or `@` as a formula whether or not it is
+    quoted. The guard is applied here and never to an amount, whose leading
+    minus must survive.
+    """
+    if not value:
+        return ""
+    flattened = value.replace("\r\n", " ").replace("\n", " ").replace("\r", " ")
+    return _sanitize_cell(flattened)
 
 
 def _open_amount(document: CommercialDocument) -> Decimal:
     """Return what is still owed on a document, or nothing when nothing is owed.
 
-    The open-items list defines owing by payment status, so the export uses the
-    same rule instead of its own: a paid or unused document contributes `0.00`
-    even if a stale figure sat on the row.
+    The open-items list defines owing by an issued document whose payment state
+    still shows a remainder, so the export uses the same rule instead of its
+    own: a cancelled, settled or unused document contributes `0.00` even if a
+    figure sat on the row.
     """
-    if document.payment_status not in OPEN_ITEM_STATUSES:
+    if document.technical_status != OPEN_ITEM_TECHNICAL_STATUS or document.payment_status not in OPEN_ITEM_STATUSES:
         return _ZERO
     return document.open_amount or _ZERO
 
@@ -106,10 +122,15 @@ async def collect_documents(
     to_date: date | None = None,
     business_profile_id: int | None = None,
 ) -> list[CommercialDocument]:
-    """Return every issued document of the period, oldest first."""
+    """Return every document of the period that made it into the books.
+
+    A cancelled or corrected document is kept: the reversal is a line of its
+    own, and without the document it reverses the period would only show the
+    negative amount. Oldest first, so a cancellation follows what it cancels.
+    """
     statement = (
         select(CommercialDocument)
-        .where(CommercialDocument.technical_status == "issued")
+        .where(CommercialDocument.technical_status.in_(tuple(ACCOUNTED_TECHNICAL_STATUSES)))
         .options(
             selectinload(CommercialDocument.payments),
             selectinload(CommercialDocument.snapshot),
@@ -131,7 +152,7 @@ async def document_rows(
     to_date: date | None = None,
     business_profile_id: int | None = None,
 ) -> list[list[str]]:
-    """Return the document list, one row per issued document."""
+    """Return the document list, one row per document of the period."""
     documents = await collect_documents(
         session,
         from_date=from_date,
@@ -247,6 +268,7 @@ def render_csv(columns: tuple[str, ...], rows: list[list[str]]) -> bytes:
 
 
 __all__ = [
+    "ACCOUNTED_TECHNICAL_STATUSES",
     "DOCUMENT_COLUMNS",
     "PAYMENT_COLUMNS",
     "collect_documents",
