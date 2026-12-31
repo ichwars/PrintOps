@@ -429,6 +429,8 @@ export default {
       successorType: 'Následný doklad',
       createSuccessor: 'Vytvořit následný doklad',
       working: 'Probíhá…',
+      einvoiceFormat: 'Formát e-faktury',
+      produceEInvoice: 'Vytvořit e-fakturu',
     },
     rowActions: {
       openOrder: 'Otevřít objednávku',

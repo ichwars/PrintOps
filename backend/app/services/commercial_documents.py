@@ -43,13 +43,11 @@ from backend.app.services.document_readiness import check_issuance_readiness
 from backend.app.services.document_snapshot import attach_issued_snapshot, render_issued_pdf
 from backend.app.services.document_tax import round_money, tax_total
 from backend.app.services.einvoice.artifacts import store_artifact
-from backend.app.services.einvoice.canonical import from_snapshot, validate_math
-from backend.app.services.einvoice.validator import (
-    EInvoiceValidationReport,
-    validate_xml,
+from backend.app.services.einvoice.rendering import (
+    EInvoiceValidationFailed,
+    GeneratedArtifact,
+    render_e_invoice,
 )
-from backend.app.services.einvoice.xrechnung import render_xrechnung
-from backend.app.services.einvoice.zugferd import render_zugferd
 from backend.app.services.order_errors import ResourceInUseError, ResourceNotFoundError, VersionConflictError
 
 
@@ -63,33 +61,8 @@ class DocumentValidationFailed(ResourceInUseError):
         self.findings = findings
 
 
-class EInvoiceValidationFailed(ResourceInUseError):
-    failure_code = "einvoice_invalid"
-
-
 class IssuanceConflict(ResourceInUseError):
     pass
-
-
-@dataclass(frozen=True, slots=True)
-class GeneratedArtifact:
-    kind: str
-    content_type: str
-    content: bytes
-    sha256: str
-    report: EInvoiceValidationReport
-
-    @property
-    def validation_status(self) -> str:
-        return "valid" if self.report.valid else "invalid"
-
-    @property
-    def validation_report(self) -> dict:
-        return self.report.to_dict()
-
-    @property
-    def rule_versions(self) -> dict:
-        return dict(self.report.rule_versions)
 
 
 async def generate_required_artifact(
@@ -102,58 +75,11 @@ async def generate_required_artifact(
     policy = dict(snapshot.metadata.get("einvoice") or {})
     if document.customer_id is None or not policy.get("required"):
         return None
-
-    standard = str(policy.get("standard") or "xrechnung").lower()
-    syntax = str(policy.get("syntax") or "ubl_2_1").lower()
-    profile = str(policy.get("profile") or "xrechnung").lower()
-    try:
-        invoice = from_snapshot(snapshot)
-        math_findings = validate_math(invoice)
-        if math_findings:
-            details = ", ".join(f"{item.code} ({item.path})" for item in math_findings)
-            raise EInvoiceValidationFailed(f"E-invoice totals are inconsistent: {details}")
-
-        if standard == "xrechnung":
-            if syntax in {"ubl", "ubl_2_1", "ubl-2.1"}:
-                renderer_syntax = "ubl"
-            elif syntax in {"cii", "cii_d16b", "cii-d16b"}:
-                renderer_syntax = "cii"
-            else:
-                raise ValueError(f"Unsupported XRechnung syntax {syntax!r}")
-            normalized_syntax = "ubl-2.1" if renderer_syntax == "ubl" else "cii-d16b"
-            xml = render_xrechnung(invoice, renderer_syntax)
-            kind = "xrechnung_xml"
-            profile = "xrechnung"
-        elif standard == "zugferd":
-            if profile not in {"en16931", "xrechnung"}:
-                raise ValueError(f"Unsupported ZUGFeRD profile {profile!r}")
-            xml = render_zugferd(invoice, profile)
-            normalized_syntax = "cii-d22b"
-            kind = "zugferd_xml"
-        else:
-            raise ValueError(f"Unsupported E-invoice standard {standard!r}")
-    except EInvoiceValidationFailed:
-        raise
-    except (TypeError, ValueError) as exc:
-        raise EInvoiceValidationFailed(f"E-invoice source data is incomplete: {exc}") from exc
-
-    report = validate_xml(
-        xml,
-        standard=standard,
-        syntax=normalized_syntax,
-        profile=profile,
-    )
-    if not report.valid:
-        detail = report.processing_error or "; ".join(
-            f"{item.rule_id} {item.field_path}: {item.message}" for item in report.blockers[:10]
-        )
-        raise EInvoiceValidationFailed(f"Generated electronic invoice is invalid: {detail}")
-    return GeneratedArtifact(
-        kind=kind,
-        content_type="application/xml",
-        content=xml,
-        sha256=sha256(xml).hexdigest(),
-        report=report,
+    return render_e_invoice(
+        snapshot,
+        standard=str(policy.get("standard") or "xrechnung"),
+        syntax=str(policy.get("syntax") or "ubl_2_1"),
+        profile=str(policy.get("profile") or "xrechnung"),
     )
 
 

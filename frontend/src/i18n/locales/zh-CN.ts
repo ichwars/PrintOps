@@ -373,6 +373,8 @@ export default {
       successorType: '后续单据',
       createSuccessor: '创建后续单据',
       working: '处理中…',
+      einvoiceFormat: '电子发票格式',
+      produceEInvoice: '生成电子发票',
     },
     rowActions: {
       openOrder: "打开订单",

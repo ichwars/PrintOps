@@ -370,6 +370,8 @@ export default {
       successorType: '후속 문서',
       createSuccessor: '후속 문서 만들기',
       working: '처리 중…',
+      einvoiceFormat: '전자 인보이스 형식',
+      produceEInvoice: '전자 인보이스 생성',
     },
     rowActions: {
       openOrder: "주문 열기",

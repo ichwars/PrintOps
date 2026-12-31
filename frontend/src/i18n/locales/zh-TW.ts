@@ -373,6 +373,8 @@ export default {
       successorType: '後續單據',
       createSuccessor: '建立後續單據',
       working: '處理中…',
+      einvoiceFormat: '電子發票格式',
+      produceEInvoice: '產生電子發票',
     },
     rowActions: {
       openOrder: "開啟訂單",
