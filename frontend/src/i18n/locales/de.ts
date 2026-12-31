@@ -7499,6 +7499,19 @@ export default {
 
   // Slice (slicer-API integration via SliceModal)
   slice: {
+    objects: {
+      title: 'Objekte auf der Platte',
+      hint: 'Drehe oder verschiebe ein einzelnes Objekt. Winkel in Grad (X, dann Y, dann Z), Verschiebungen in Millimetern. Automatisch anordnen überschreibt die Verschiebungen.',
+      loading: 'Objekte werden gelesen…',
+      error: 'Die Objekte konnten nicht gelesen werden: {{message}}',
+      empty: 'Diese Platte enthält keine Objekte.',
+      object: 'Objekt {{index}}',
+      bounds: 'Maße {{x}} × {{y}} × {{z}} mm',
+      edited: '{{total}} geändert',
+      reset: 'Zurücksetzen',
+      resetObject: 'Objekt {{index}} zurücksetzen',
+      resetAll: 'Alle Objekte zurücksetzen',
+    },
     mixedRecipes: {
       title: "Mischrezepte",
       hint: "Der serverseitige Schnitt in Bambu Studio verwendet die eingebetteten Profile. Die geänderten Anteile werden in einer neuen 3MF gespeichert.",

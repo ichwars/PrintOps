@@ -7254,6 +7254,19 @@ export default {
     },
   },
   slice: {
+    objects: {
+      title: '플레이트의 객체',
+      hint: '객체를 하나씩 회전하거나 이동합니다. 각도는 도(X, Y, Z 순), 이동량은 밀리미터입니다. 자동 정렬을 켜면 이동량은 사용되지 않습니다.',
+      loading: '객체를 읽는 중…',
+      error: '객체를 읽을 수 없습니다: {{message}}',
+      empty: '이 플레이트에는 객체가 없습니다.',
+      object: '객체 {{index}}',
+      bounds: '크기 {{x}} × {{y}} × {{z}} mm',
+      edited: '{{total}}개 수정됨',
+      reset: '초기화',
+      resetObject: '객체 {{index}} 초기화',
+      resetAll: '모든 객체 초기화',
+    },
     mixedRecipes: {
       title: "혼합 레시피",
       hint: "Bambu Studio의 서버 슬라이싱은 내장 프로필을 사용합니다. 수정한 비율은 새 3MF에 저장됩니다.",

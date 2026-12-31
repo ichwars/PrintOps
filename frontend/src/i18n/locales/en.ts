@@ -7533,6 +7533,19 @@ export default {
 
   // Slice (slicer-API integration via SliceModal)
   slice: {
+    objects: {
+      title: 'Objects on the plate',
+      hint: 'Rotate or move a single object. Angles in degrees (X, then Y, then Z), offsets in millimetres. Auto arrange overrides the offsets.',
+      loading: 'Reading objects…',
+      error: 'The objects could not be read: {{message}}',
+      empty: 'This plate has no objects.',
+      object: 'Object {{index}}',
+      bounds: '{{x}} × {{y}} × {{z}} mm',
+      edited: '{{total}} edited',
+      reset: 'Reset',
+      resetObject: 'Reset object {{index}}',
+      resetAll: 'Reset all objects',
+    },
     mixedRecipes: {
       title: "Mixing recipes",
       hint: "Server-side slicing in Bambu Studio uses the embedded profiles. Edited shares are saved in a new 3MF.",

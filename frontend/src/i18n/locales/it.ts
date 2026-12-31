@@ -7450,6 +7450,19 @@ export default {
 
   // Slice (slicer-API integration via SliceModal)
   slice: {
+    objects: {
+      title: 'Oggetti sulla piastra',
+      hint: 'Ruota o sposta un singolo oggetto. Angoli in gradi (X, poi Y, poi Z), spostamenti in millimetri. La disposizione automatica annulla gli spostamenti.',
+      loading: 'Lettura degli oggetti…',
+      error: 'Impossibile leggere gli oggetti: {{message}}',
+      empty: 'Questa piastra non contiene oggetti.',
+      object: 'Oggetto {{index}}',
+      bounds: 'Dimensioni {{x}} × {{y}} × {{z}} mm',
+      edited: '{{total}} modificati',
+      reset: 'Reimposta',
+      resetObject: 'Reimposta oggetto {{index}}',
+      resetAll: 'Reimposta tutti gli oggetti',
+    },
     mixedRecipes: {
       title: "Ricette di miscelazione",
       hint: "Lo slicing sul server con Bambu Studio usa i profili incorporati. Le percentuali modificate vengono salvate in un nuovo 3MF.",
