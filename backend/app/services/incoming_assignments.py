@@ -110,6 +110,18 @@ def _snapshot(assignment: IncomingDocumentAssignment | None) -> dict | None:
     }
 
 
+async def _lock_document(session: AsyncSession, document: IncomingDocument) -> None:
+    """Take the document row before its assignment is read.
+
+    Two confirmations that arrive together would otherwise both read the same
+    assignment, both pass their checks, and leave a supplier/order pair neither
+    of them asked for — SQLAlchemy only writes the columns that changed. The row
+    lock serializes them, so the second one reads what the first one wrote. On
+    SQLite the clause is a no-op, where a database write is serialized anyway.
+    """
+    await session.scalar(select(IncomingDocument.id).where(IncomingDocument.id == document.id).with_for_update())
+
+
 async def assign(
     session: AsyncSession,
     document: IncomingDocument,
@@ -123,6 +135,7 @@ async def assign(
     Confirming twice is allowed: the row is replaced, the history keeps both
     steps, and the original is never touched.
     """
+    await _lock_document(session, document)
     supplier = None
     if command.supplier_id is not None:
         supplier = await session.get(Supplier, command.supplier_id)

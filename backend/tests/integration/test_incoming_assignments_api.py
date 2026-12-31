@@ -232,3 +232,29 @@ async def test_filing_needs_the_import_permission(async_client, db_session, monk
 
     assert denied.status_code == 403
     assert allowed_history.status_code == 200
+
+
+async def test_a_new_assignment_replaces_the_whole_place(async_client, db_session, monkeypatch, tmp_path):
+    """Switching supplier without an order must not keep the old order behind.
+
+    A confirmation writes every column it owns, so a movement that names only a
+    supplier cannot leave the previous order paired with the new supplier.
+    """
+    headers = await _headers(db_session, "assignment-replace", IMPORT)
+    supplier = await _supplier(db_session)
+    order = await _purchase_order(db_session, supplier_id=supplier.id)
+    other = await _supplier(db_session, name="Zweiter Lieferant GmbH")
+    document = await _imported(async_client, headers, monkeypatch, tmp_path)
+    url = f"{BASE}/{document['id']}/assignment"
+
+    first = await async_client.post(
+        url, json={"supplier_id": supplier.id, "purchase_order_id": order.id}, headers=headers
+    )
+    second = await async_client.post(url, json={"supplier_id": other.id}, headers=headers)
+
+    assert first.status_code == 200, first.text
+    assert second.status_code == 200, second.text
+    assignment = second.json()["assignment"]
+    assert assignment["supplier_id"] == other.id
+    assert assignment["purchase_order_id"] is None
+    assert assignment["purchase_order_number"] is None
