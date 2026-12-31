@@ -455,3 +455,35 @@ async def test_plain_line_cannot_reference_a_warehouse_article(async_client, db_
     rejected = await async_client.post(BASE_URL, json=_warehouse_payload(profile.id, article.id, kind="text"))
 
     assert rejected.status_code == 422
+
+
+async def test_reading_a_print_service_line_returns_its_inputs(async_client, db_session):
+    profile = await _profile(db_session)
+    payload = _warehouse_payload(profile.id, None)
+    payload["lines"] = [
+        {
+            "position": 1,
+            "description": "Druckleistung",
+            "quantity": "2.000",
+            "unit_code": "HUR",
+            "unit_price": "0.00",
+            "net_amount": "0.00",
+            "tax_category_code": "S",
+            "tax_rate": "19.00",
+            "line_kind": "print_service",
+            "internal_calculation": {"print_service": {"hourly_rate": "45.00", "material_share": "30.00"}},
+        }
+    ]
+
+    created = await async_client.post(BASE_URL, json=payload)
+
+    assert created.status_code == 201, created.text
+    line = created.json()["lines"][0]
+    # Without these inputs a client could not reload and edit the draft.
+    assert line["print_service"] == {
+        "hourly_rate": "45.00",
+        "material_share": "30.00",
+        "printer_id": None,
+        "print_run_id": None,
+    }
+    assert line["unit_price"] == "60.000000"
