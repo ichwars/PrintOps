@@ -77,7 +77,7 @@ const detail = {
 function useDocumentSettingsApi() {
   server.use(
     http.get('/api/v1/business-profiles/options', () => HttpResponse.json([profile])),
-    http.get('/api/v1/document-configurations/catalog', () => HttpResponse.json({
+    http.get('/api/v1/commercial-documents/catalog', () => HttpResponse.json({
       tax_rule_version: '2026.1',
       einvoice_rule_versions: { en16931: '1.3.16', xrechnung: '3.0.2-2026-01-31' },
       document_types: [
@@ -134,7 +134,7 @@ describe('DocumentSettings', () => {
     const requestedLanguages: string[] = [];
     server.use(
       http.get('/api/v1/business-profiles/options', () => HttpResponse.json([{ ...profile, default_locale: 'en' }])),
-      http.get('/api/v1/document-configurations/catalog', () => HttpResponse.json({
+      http.get('/api/v1/commercial-documents/catalog', () => HttpResponse.json({
         tax_rule_version: '2026.1',
         einvoice_rule_versions: { en16931: '1.3.16', xrechnung: '3.0.2-2026-01-31' },
         document_types: [
@@ -178,7 +178,7 @@ describe('DocumentSettings', () => {
     const user = userEvent.setup();
     server.use(
       http.get('/api/v1/business-profiles/options', () => HttpResponse.json([profile])),
-      http.get('/api/v1/document-configurations/catalog', () => HttpResponse.json({
+      http.get('/api/v1/commercial-documents/catalog', () => HttpResponse.json({
         tax_rule_version: '2026.1',
         einvoice_rule_versions: { en16931: '1.3.16', xrechnung: '3.0.2-2026-01-31' },
         document_types: [

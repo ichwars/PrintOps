@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from hashlib import sha256
-from typing import Literal
+from typing import Any, Literal
 
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
@@ -41,7 +41,7 @@ from backend.app.services.document_configuration import activate_due_configurati
 from backend.app.services.document_numbering import reserve_document_number
 from backend.app.services.document_readiness import check_issuance_readiness
 from backend.app.services.document_snapshot import attach_issued_snapshot, render_issued_pdf
-from backend.app.services.document_tax import tax_total
+from backend.app.services.document_tax import round_money, tax_total
 from backend.app.services.einvoice.artifacts import store_artifact
 from backend.app.services.einvoice.canonical import from_snapshot, validate_math
 from backend.app.services.einvoice.validator import (
@@ -177,8 +177,10 @@ TECHNICAL_TRANSITIONS = {
 
 _LOAD_OPTIONS = (
     selectinload(CommercialDocument.lines),
-    selectinload(CommercialDocument.incoming_relations),
-    selectinload(CommercialDocument.outgoing_relations),
+    # The read model names both ends of the chain, so the other document comes
+    # along with its type and number instead of a lazy load per relation.
+    selectinload(CommercialDocument.incoming_relations).selectinload(DocumentRelation.source_document),
+    selectinload(CommercialDocument.outgoing_relations).selectinload(DocumentRelation.target_document),
     selectinload(CommercialDocument.snapshot),
     selectinload(CommercialDocument.artifacts),
     selectinload(CommercialDocument.payments),
@@ -344,13 +346,19 @@ def validate_document(draft: CommercialDocumentDraft) -> tuple[DocumentFinding, 
         DocumentType.CANCELLATION_INVOICE,
         DocumentType.INVOICE_CORRECTION,
         DocumentType.COMMERCIAL_CREDIT_NOTE,
+        # A Teil- or Schlussrechnung is only meaningful inside a chain: it
+        # deducts what the earlier invoices billed, so it has to name the
+        # document it continues.
+        DocumentType.ADVANCE_INVOICE,
+        DocumentType.PROGRESS_INVOICE,
+        DocumentType.FINAL_INVOICE,
     }
     if document_type in relation_required and not options.get("original_document_id"):
         findings.append(
             _finding(
                 "original_document_reference_missing",
                 "content_options.original_document_id",
-                "The corrective document must reference its original document",
+                f"A {document_type.value} must reference the document it continues or corrects",
             )
         )
 
@@ -399,8 +407,10 @@ async def _resolve_warehouse_lines(
             "sku": article.sku,
             "name": article.name,
             "unit_code": article.unit_code,
-            "sale_price": str(article.sale_price),
-            "tax_rate": str(article.tax_rate),
+            # Fixed scale, because the article's own decimal columns come back
+            # with or without trailing zeros depending on the database driver.
+            "sale_price": str(Decimal(article.sale_price).quantize(Decimal("0.0001"))),
+            "tax_rate": str(Decimal(article.tax_rate).quantize(Decimal("0.0001"))),
             "version": article.version,
         }
         updates: dict[str, object] = {"source_data": snapshot}
@@ -673,6 +683,76 @@ async def mark_ready(
     return await transition_document(session, document, "ready")
 
 
+_DEDUCTION_DOCUMENT_TYPES = (DocumentType.ADVANCE_INVOICE, DocumentType.PROGRESS_INVOICE)
+# A document that was cancelled or corrected no longer bills what it billed, so
+# the invoice that follows it must not deduct that amount again.
+_REVERSED_DOCUMENT_STATUSES = frozenset({"cancelled", "corrected"})
+
+
+def _gross_by_tax_group(document: CommercialDocument) -> dict[tuple[str, Decimal], Decimal]:
+    """Gross amount per tax category and rate, rounded the way EN 16931 wants it."""
+    net_by_group: dict[tuple[str, Decimal], Decimal] = {}
+    for line in document.lines:
+        key = (line.tax_category_code, line.tax_rate)
+        net_by_group[key] = net_by_group.get(key, Decimal("0.00")) + line.net_amount
+    gross_by_group: dict[tuple[str, Decimal], Decimal] = {}
+    for key, net in net_by_group.items():
+        tax = round_money(net * key[1] / Decimal("100"))
+        gross_by_group[key] = round_money(net + tax)
+    return gross_by_group
+
+
+async def _deductions_to_carry(session: AsyncSession, source: CommercialDocument) -> list[dict]:
+    """The advance and progress invoices a Teil- or Schlussrechnung has to deduct.
+
+    Walks the whole chain backwards from ``source`` through the ``successor``
+    links it was created with, so a final invoice that follows a progress
+    invoice still deducts the advance payments behind it. Every document is
+    visited once, so a cycle cannot loop and a long chain cannot drop its oldest
+    invoice. A predecessor that was cancelled or corrected afterwards drops out:
+    its amount is no longer billed.
+    """
+
+    documents: list[CommercialDocument] = (
+        [source] if DocumentType(source.document_type) in _DEDUCTION_DOCUMENT_TYPES else []
+    )
+    seen = {source.id}
+    frontier = {relation.source_document_id for relation in source.incoming_relations}
+    while frontier:
+        pending = frontier - seen
+        if not pending:
+            break
+        statement = (
+            select(CommercialDocument)
+            .where(CommercialDocument.id.in_(pending))
+            .options(selectinload(CommercialDocument.lines), selectinload(CommercialDocument.incoming_relations))
+        )
+        earlier = list(await session.scalars(statement))
+        seen.update(document.id for document in earlier)
+        frontier = {relation.source_document_id for document in earlier for relation in document.incoming_relations}
+        documents.extend(
+            document
+            for document in earlier
+            if DocumentType(document.document_type) in _DEDUCTION_DOCUMENT_TYPES
+            and document.technical_status not in _REVERSED_DOCUMENT_STATUSES
+        )
+
+    documents.sort(key=lambda document: document.id)
+    entries: list[dict] = []
+    for document in documents:
+        for (tax_category_code, tax_rate), gross in _gross_by_tax_group(document).items():
+            entries.append(
+                {
+                    "document_id": document.id,
+                    "document_number": document.number,
+                    "tax_category_code": tax_category_code,
+                    "tax_rate": str(tax_rate),
+                    "gross": str(gross),
+                }
+            )
+    return entries
+
+
 async def create_successor(
     session: AsyncSession,
     source_document_id: int,
@@ -692,9 +772,17 @@ async def create_successor(
     if source.technical_status != "issued":
         raise InvalidDocumentTransition("Only issued documents can create successors")
 
-    content_options = {"original_document_id": source.id}
+    content_options: dict[str, Any] = {"original_document_id": source.id}
     if target_type == DocumentType.SELF_BILLING:
         content_options["issuer_role"] = "buyer"
+    if target_type in (DocumentType.PROGRESS_INVOICE, DocumentType.FINAL_INVOICE):
+        # A Teil- or Schlussrechnung carries what the earlier invoices of the
+        # chain already billed, so the deduction rule has something to check
+        # against instead of failing on a hand-written content_options dict.
+        prior = await _deductions_to_carry(session, source)
+        if prior:
+            content_options["prior_invoices"] = prior
+            content_options["prior_payment_deductions"] = [dict(entry) for entry in prior]
     successor = CommercialDocument(
         document_type=target_type.value,
         business_profile_id=source.business_profile_id,

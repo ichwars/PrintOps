@@ -12,7 +12,12 @@ from sqlalchemy import func, select
 from backend.app.core.auth import create_access_token
 from backend.app.core.permissions import Permission
 from backend.app.models.business_profile import BusinessProfile
-from backend.app.models.commercial_document import CommercialDocument, CommercialDocumentLine, DocumentArtifact
+from backend.app.models.commercial_document import (
+    CommercialDocument,
+    CommercialDocumentLine,
+    DocumentArtifact,
+    DocumentRelation,
+)
 from backend.app.models.customer import Customer
 from backend.app.models.document_audit import DocumentAuditEvent
 from backend.app.models.group import Group
@@ -431,8 +436,8 @@ async def test_warehouse_line_snapshots_the_article_without_booking_stock(async_
         "sku": "ART-1",
         "name": "Filamentrolle",
         "unit_code": "C62",
-        "sale_price": "24.90",
-        "tax_rate": "19.00",
+        "sale_price": "24.9000",
+        "tax_rate": "19.0000",
         "version": 3,
     }
     assert await _ledger_entries(db_session) == ledger_before
@@ -487,3 +492,118 @@ async def test_reading_a_print_service_line_returns_its_inputs(async_client, db_
         "print_run_id": None,
     }
     assert line["unit_price"] == "60.000000"
+
+
+async def test_document_detail_shows_both_ends_of_its_chain(async_client, db_session):
+    profile = await _profile(db_session)
+    quotation = CommercialDocument(
+        document_type="quotation",
+        business_profile_id=profile.id,
+        number="AG-2026-0042",
+        technical_status="issued",
+        language="de-DE",
+        currency="EUR",
+    )
+    confirmation = CommercialDocument(
+        document_type="order_confirmation",
+        business_profile_id=profile.id,
+        number="AB-2026-0042",
+        technical_status="issued",
+        language="de-DE",
+        currency="EUR",
+    )
+    db_session.add_all([quotation, confirmation])
+    await db_session.flush()
+    db_session.add(
+        DocumentRelation(
+            source_document_id=quotation.id,
+            target_document_id=confirmation.id,
+            relation_type="successor",
+            relation_data={"document_number": quotation.number},
+        )
+    )
+    await db_session.commit()
+
+    detail = await async_client.get(f"{BASE_URL}/{confirmation.id}")
+
+    assert detail.status_code == 200
+    assert detail.json()["relations"] == [
+        {
+            "id": detail.json()["relations"][0]["id"],
+            "direction": "predecessor",
+            "relation_type": "successor",
+            "document_id": quotation.id,
+            "document_type": "quotation",
+            "number": "AG-2026-0042",
+            "relation_data": {"document_number": "AG-2026-0042"},
+        }
+    ]
+    # The quotation sees the other direction of the same link.
+    origin = await async_client.get(f"{BASE_URL}/{quotation.id}")
+    assert [(item["direction"], item["document_id"]) for item in origin.json()["relations"]] == [
+        ("successor", confirmation.id)
+    ]
+
+
+async def test_a_standalone_document_reports_an_empty_chain(async_client, db_session):
+    profile = await _profile(db_session)
+    invoice = CommercialDocument(
+        document_type="invoice",
+        business_profile_id=profile.id,
+        number="RE-2026-0043",
+        technical_status="issued",
+        language="de-DE",
+        currency="EUR",
+    )
+    db_session.add(invoice)
+    await db_session.commit()
+
+    detail = await async_client.get(f"{BASE_URL}/{invoice.id}")
+
+    assert detail.status_code == 200
+    assert detail.json()["relations"] == []
+
+
+async def test_document_catalog_is_open_to_document_readers(async_client, db_session):
+    reader = await _permission_headers(
+        db_session,
+        "catalog-reader",
+        [Permission.COMMERCIAL_DOCUMENTS_READ.value],
+    )
+
+    with patch("backend.app.core.auth.is_auth_enabled", return_value=True):
+        response = await async_client.get(f"{BASE_URL}/catalog", headers=reader)
+
+    assert response.status_code == 200
+    types = {item["key"]: item for item in response.json()["document_types"]}
+    assert "order_confirmation" in types["quotation"]["allowed_successors"]
+    assert types["invoice"]["einvoice"] is True
+
+
+async def test_a_drafter_may_create_a_successor(async_client, db_session):
+    profile = await _profile(db_session)
+    quotation = CommercialDocument(
+        document_type="quotation",
+        business_profile_id=profile.id,
+        number="AG-2026-0100",
+        technical_status="issued",
+        language="de-DE",
+        currency="EUR",
+    )
+    db_session.add(quotation)
+    await db_session.commit()
+    drafter = await _permission_headers(
+        db_session,
+        "chain-drafter",
+        [Permission.COMMERCIAL_DOCUMENTS_READ.value, Permission.COMMERCIAL_DOCUMENTS_DRAFT.value],
+    )
+
+    with patch("backend.app.core.auth.is_auth_enabled", return_value=True):
+        response = await async_client.post(
+            f"{BASE_URL}/{quotation.id}/successor",
+            json={"expected_version": quotation.lock_version, "successor_type": "order_confirmation"},
+            headers=drafter,
+        )
+
+    assert response.status_code == 201, response.text
+    assert response.json()["document_type"] == "order_confirmation"

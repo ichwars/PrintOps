@@ -267,6 +267,26 @@ class CommercialDocumentArtifactRead(BaseModel):
     created_at: datetime
 
 
+class DocumentRelationRead(BaseModel):
+    """One end of the document chain, as the document itself sees it.
+
+    ``direction`` says which way the link points from the document that is
+    being read: ``predecessor`` is the document this one came from (a quote
+    behind an order confirmation), ``successor`` is one that came after it
+    (an invoice behind a delivery note). ``relation_type`` keeps the reason the
+    chain recorded, and ``number`` is the other document's number once it has
+    one — a draft successor has none yet.
+    """
+
+    id: int
+    direction: Literal["predecessor", "successor"]
+    relation_type: str
+    document_id: int
+    document_type: str | None
+    number: str | None
+    relation_data: dict[str, Any] = Field(default_factory=dict)
+
+
 class DocumentPaymentRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -314,6 +334,9 @@ class CommercialDocumentRead(BaseModel):
     lines: list[CommercialDocumentLineRead]
     artifacts: list[CommercialDocumentArtifactRead]
     payments: list[DocumentPaymentRead] = Field(default_factory=list)
+    # The chain this document sits in: what it was made from and what was made
+    # from it. Empty lists mean it stands alone (a plain invoice, a quote).
+    relations: list[DocumentRelationRead] = Field(default_factory=list)
     snapshot_sha256: str | None = None
 
 
