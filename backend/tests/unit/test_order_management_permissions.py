@@ -31,6 +31,8 @@ ORDER_PERMISSIONS = {
     "ORDER_SETTINGS_READ": "order_settings:read",
     "ORDER_SETTINGS_MANAGE": "order_settings:manage",
     "ACCOUNTING_INTEGRATIONS_MANAGE": "accounting_integrations:manage",
+    "INCOMING_DOCUMENTS_READ": "incoming_documents:read",
+    "INCOMING_DOCUMENTS_IMPORT": "incoming_documents:import",
 }
 
 OPERATOR_DEFAULTS = {
@@ -45,6 +47,8 @@ OPERATOR_DEFAULTS = {
     "commercial_documents:read",
     "commercial_documents:draft",
     "commercial_documents:approve",
+    "incoming_documents:read",
+    "incoming_documents:import",
     "payments:read",
     "order_audit:read",
     "document_layouts:read",
@@ -55,6 +59,7 @@ VIEWER_DEFAULTS = {
     "calculations:read",
     "orders:read",
     "commercial_documents:read",
+    "incoming_documents:read",
     "payments:read",
     "order_audit:read",
     "document_layouts:read",

@@ -55,6 +55,7 @@ def stage_document_evidence(staging_dir: Path, data_dir: Path) -> None:
     """
     evidence_roots = {
         "document-artifacts": "einvoice",
+        "incoming-documents": "incoming_original",
         "document-layout-assets": "layout_asset",
         "document-render-artifacts": "rendered_pdf",
         "document-validation-reports": "validation_report",
