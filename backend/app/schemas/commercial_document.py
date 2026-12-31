@@ -65,6 +65,11 @@ class CommercialDocumentLineDraft(BaseModel):
             raise ValueError(
                 "A print-service line needs internal_calculation.print_service with a hourly_rate and a material_share"
             )
+        cost = print_service_cost(self)
+        if cost is not None and self.quantity == 0 and cost.material_share != 0:
+            # Zero units cannot carry the material: quantity × price would be
+            # zero while the line bills the share, which no invoice reconciles.
+            raise ValueError("A print-service line needs billable units for its material share")
         return self
 
 

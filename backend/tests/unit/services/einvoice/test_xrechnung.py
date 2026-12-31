@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -68,3 +69,15 @@ def test_cii_xrechnung_is_complete_and_byte_deterministic(canonical_invoice) -> 
 def test_xrechnung_rejects_unknown_syntax(canonical_invoice) -> None:
     with pytest.raises(ValueError, match="syntax"):
         render_xrechnung(canonical_invoice, "edifact")
+
+
+def test_a_line_price_keeps_its_precision(canonical_invoice) -> None:
+    lines = tuple(
+        replace(line, quantity=Decimal("24.000"), unit_price=Decimal("45.041667"), net_amount=Decimal("1081.00"))
+        for line in canonical_invoice.lines
+    )
+
+    root = etree.fromstring(render_xrechnung(replace(canonical_invoice, lines=lines), "ubl"))
+
+    # Six decimals, so 24 × 45.041667 reconciles with the 1081.00 line total.
+    assert _text(root, "//cac:InvoiceLine/cac:Price/cbc:PriceAmount") == "45.041667"
