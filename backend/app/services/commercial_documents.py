@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from hashlib import sha256
-from typing import Literal
+from typing import Any, Literal
 
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
@@ -621,7 +621,7 @@ async def create_successor(
     if source.technical_status != "issued":
         raise InvalidDocumentTransition("Only issued documents can create successors")
 
-    content_options = {"original_document_id": source.id}
+    content_options: dict[str, Any] = {"original_document_id": source.id}
     if target_type == DocumentType.SELF_BILLING:
         content_options["issuer_role"] = "buyer"
     if target_type in (DocumentType.PROGRESS_INVOICE, DocumentType.FINAL_INVOICE):
