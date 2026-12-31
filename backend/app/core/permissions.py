@@ -91,6 +91,8 @@ class Permission(StrEnum):
     COMMERCIAL_DOCUMENTS_CORRECT = "commercial_documents:correct"
     COMMERCIAL_DOCUMENTS_EXPORT = "commercial_documents:export"
     COMMERCIAL_DOCUMENTS_TAX_OVERRIDE = "commercial_documents:tax_override"
+    INCOMING_DOCUMENTS_READ = "incoming_documents:read"
+    INCOMING_DOCUMENTS_IMPORT = "incoming_documents:import"
     DOCUMENT_TEMPLATES_READ = "document_templates:read"
     DOCUMENT_TEMPLATES_MANAGE = "document_templates:manage"
     DOCUMENT_LAYOUTS_READ = "document_layouts:read"
@@ -289,6 +291,8 @@ PERMISSION_CATEGORIES = {
         Permission.COMMERCIAL_DOCUMENTS_CORRECT,
         Permission.COMMERCIAL_DOCUMENTS_EXPORT,
         Permission.COMMERCIAL_DOCUMENTS_TAX_OVERRIDE,
+        Permission.INCOMING_DOCUMENTS_READ,
+        Permission.INCOMING_DOCUMENTS_IMPORT,
         Permission.DOCUMENT_TEMPLATES_READ,
         Permission.DOCUMENT_TEMPLATES_MANAGE,
         Permission.DOCUMENT_LAYOUTS_READ,
@@ -481,6 +485,8 @@ DEFAULT_GROUPS = {
             Permission.COMMERCIAL_DOCUMENTS_READ.value,
             Permission.COMMERCIAL_DOCUMENTS_DRAFT.value,
             Permission.COMMERCIAL_DOCUMENTS_APPROVE.value,
+            Permission.INCOMING_DOCUMENTS_READ.value,
+            Permission.INCOMING_DOCUMENTS_IMPORT.value,
             Permission.PAYMENTS_READ.value,
             Permission.ORDER_AUDIT_READ.value,
             Permission.DOCUMENT_LAYOUTS_READ.value,
@@ -562,6 +568,7 @@ DEFAULT_GROUPS = {
             Permission.CALCULATIONS_READ.value,
             Permission.ORDERS_READ.value,
             Permission.COMMERCIAL_DOCUMENTS_READ.value,
+            Permission.INCOMING_DOCUMENTS_READ.value,
             Permission.PAYMENTS_READ.value,
             Permission.ORDER_AUDIT_READ.value,
             Permission.DOCUMENT_LAYOUTS_READ.value,
