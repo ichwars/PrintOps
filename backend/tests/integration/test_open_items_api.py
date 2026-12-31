@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from unittest.mock import patch
 
@@ -10,8 +10,9 @@ from sqlalchemy import select
 
 from backend.app.core.auth import create_access_token
 from backend.app.models.business_profile import BusinessProfile
-from backend.app.models.commercial_document import CommercialDocument, DocumentPayment
+from backend.app.models.commercial_document import CommercialDocument, DocumentPayment, DocumentSnapshot
 from backend.app.models.customer import Customer
+from backend.app.models.document_configuration import DocumentConfiguration, PaymentPolicy
 from backend.app.models.group import Group
 from backend.app.models.user import User
 
@@ -239,3 +240,97 @@ async def test_a_discount_above_the_open_amount_is_refused(async_client, db_sess
 
     assert response.status_code == 422, response.text
     assert response.json()["detail"]["code"] == "document_command_invalid"
+
+
+def _configuration(profile, version: int, days: int, percent: str, effective_from: date) -> DocumentConfiguration:
+    return DocumentConfiguration(
+        business_profile_id=profile.id,
+        document_type="invoice",
+        language="de-DE",
+        version=version,
+        status="active",
+        effective_from=effective_from,
+    )
+
+
+def _payment_policy(configuration: DocumentConfiguration, days: int, percent: str) -> PaymentPolicy:
+    return PaymentPolicy(
+        configuration_id=configuration.id,
+        early_payment_rules=[{"days": days, "percent": percent}],
+    )
+
+
+async def test_the_discount_follows_the_configuration_the_invoice_was_issued_under(async_client, db_session):
+    profile = await _profile(db_session)
+    customer = Customer(kind="company", display_name="Atelier Nord GmbH")
+    db_session.add(customer)
+    await db_session.flush()
+    issued_configuration = _configuration(profile, 1, 10, "2.00", date(2026, 1, 1))
+    successor = _configuration(profile, 2, 5, "5.00", date(2026, 7, 1))
+    db_session.add_all([issued_configuration, successor])
+    await db_session.flush()
+    db_session.add_all(
+        [
+            _payment_policy(issued_configuration, 10, "2.00"),
+            _payment_policy(successor, 5, "5.00"),
+        ]
+    )
+    document = _document(profile, customer, issue_date=date(2026, 7, 15))
+    db_session.add(document)
+    await db_session.flush()
+    db_session.add(
+        DocumentSnapshot(
+            document_id=document.id,
+            canonical_json="{}",
+            sha256="a" * 64,
+            configuration_id=issued_configuration.id,
+            configuration_version=1,
+            tax_rule_version="2026.1",
+            issued_at=datetime.now(UTC),
+        )
+    )
+    await db_session.commit()
+    headers = await _headers(db_session, "open-items-discount-terms", READ_AND_FINANCE)
+
+    response = await async_client.get(f"{BASE}/open-items", headers=headers, params={"as_of": "2026-07-20"})
+
+    assert response.status_code == 200, response.text
+    discount = response.json()["items"][0]["discount"]
+    assert discount["percent"] == "2.00"
+    assert discount["days"] == 10
+    assert discount["amount"] == "2.38"
+    assert discount["expired"] is False
+
+
+async def test_a_snapshot_without_configuration_uses_the_one_in_force(async_client, db_session):
+    profile = await _profile(db_session)
+    customer = Customer(kind="company", display_name="Atelier Nord GmbH")
+    db_session.add(customer)
+    await db_session.flush()
+    current = _configuration(profile, 2, 5, "5.00", date(2026, 7, 1))
+    db_session.add(current)
+    await db_session.flush()
+    db_session.add(_payment_policy(current, 5, "5.00"))
+    document = _document(profile, customer, issue_date=date(2026, 7, 1))
+    db_session.add(document)
+    await db_session.flush()
+    db_session.add(
+        DocumentSnapshot(
+            document_id=document.id,
+            canonical_json="{}",
+            sha256="b" * 64,
+            configuration_id=None,
+            configuration_version=2,
+            tax_rule_version="2026.1",
+            issued_at=datetime.now(UTC),
+        )
+    )
+    await db_session.commit()
+    headers = await _headers(db_session, "open-items-fallback-terms", READ_AND_FINANCE)
+
+    response = await async_client.get(f"{BASE}/open-items", headers=headers, params={"as_of": "2026-07-20"})
+
+    assert response.status_code == 200, response.text
+    discount = response.json()["items"][0]["discount"]
+    assert discount["percent"] == "5.00"
+    assert discount["amount"] == "5.95"

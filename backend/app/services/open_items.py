@@ -9,6 +9,7 @@ happens when the payment is recorded, never on its own.
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Mapping
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 
@@ -17,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from backend.app.models.commercial_document import CommercialDocument, DocumentPayment
+from backend.app.models.customer import Customer
 from backend.app.models.document_configuration import DocumentConfiguration
 from backend.app.schemas.commercial_document import (
     CustomerOpenItemsRead,
@@ -84,6 +86,48 @@ def _is_active_at(configuration: DocumentConfiguration, day: date) -> bool:
     """Whether this configuration was already in force on the given day."""
     effective_from = configuration.effective_from
     return configuration.status == "active" and effective_from is not None and effective_from <= day
+
+
+async def _issued_configurations(
+    session: AsyncSession,
+    documents: list[CommercialDocument],
+) -> dict[int, DocumentConfiguration]:
+    """Load the configurations the documents were actually issued under.
+
+    An invoice keeps the terms it was billed with, so a later configuration
+    version must not change the discount an outstanding invoice offers.
+    """
+    configuration_ids = {
+        document.snapshot.configuration_id
+        for document in documents
+        if document.snapshot is not None and document.snapshot.configuration_id is not None
+    }
+    if not configuration_ids:
+        return {}
+    rows = (
+        await session.scalars(
+            select(DocumentConfiguration)
+            .where(DocumentConfiguration.id.in_(configuration_ids))
+            .options(selectinload(DocumentConfiguration.payment_policy))
+        )
+    ).all()
+    return {configuration.id: configuration for configuration in rows}
+
+
+def _configuration_for(
+    document: CommercialDocument,
+    issued: dict[int, DocumentConfiguration],
+    effective: dict[tuple[int, str, str], DocumentConfiguration],
+) -> DocumentConfiguration | None:
+    """Prefer the issuance configuration, fall back to the one in force.
+
+    Older snapshots carry no configuration id; for those the newest active
+    configuration of the document's type is the closest honest answer.
+    """
+    configuration_id = document.snapshot.configuration_id if document.snapshot is not None else None
+    if configuration_id is not None and configuration_id in issued:
+        return issued[configuration_id]
+    return effective.get((document.business_profile_id, document.document_type, document.language))
 
 
 async def _effective_configurations(
@@ -154,7 +198,8 @@ async def collect_open_items(
         statement = statement.where(CommercialDocument.currency == currency.upper())
     documents = list((await session.scalars(statement)).all())
     names = await resolve_recipient_names(session, {item.id: document_recipient(item) for item in documents})
-    configurations = await _effective_configurations(session, documents, today)
+    issued = await _issued_configurations(session, documents)
+    fallback = await _effective_configurations(session, documents, today)
 
     items: list[OpenItemRead] = []
     for document in documents:
@@ -165,9 +210,7 @@ async def collect_open_items(
         )
         if overdue_only and overdue_days <= 0:
             continue
-        rule = _discount_rule(
-            configurations.get((document.business_profile_id, document.document_type, document.language))
-        )
+        rule = _discount_rule(_configuration_for(document, issued, fallback))
         items.append(
             OpenItemRead(
                 document_id=document.id,
@@ -213,29 +256,69 @@ def _totals(items: list[OpenItemRead]) -> list[OpenItemsTotals]:
     ]
 
 
-def summarise_by_customer(items: list[OpenItemRead]) -> list[CustomerOpenItemsRead]:
-    """Group open items by customer and currency, so a customer file adds up."""
+def summarise_by_customer(
+    items: list[OpenItemRead],
+    customer_names: Mapping[int, str] | None = None,
+) -> list[CustomerOpenItemsRead]:
+    """Group open items per customer and currency, so a customer file adds up.
+
+    A renamed customer keeps one balance: an identified customer is grouped by
+    its id, never by the name frozen in an individual invoice, and the name is
+    taken from the current customer record. Documents without a customer fall
+    back to their own recipient name so unrelated invoices stay apart.
+    """
+    names = customer_names or {}
     grouped: dict[tuple[int | None, str | None, str], list[OpenItemRead]] = defaultdict(list)
     for item in items:
-        grouped[(item.customer_id, item.customer_name, item.currency)].append(item)
+        # The name is part of the key only when there is no customer id to use.
+        name_key = item.customer_name if item.customer_id is None else None
+        grouped[(item.customer_id, name_key, item.currency)].append(item)
     summaries = [
         CustomerOpenItemsRead(
             customer_id=customer_id,
-            customer_name=customer_name,
+            customer_name=(names.get(customer_id) if customer_id is not None else name_key)
+            or next((entry.customer_name for entry in entries if entry.customer_name), None),
             currency=currency,
             item_count=len(entries),
             overdue_count=sum(1 for entry in entries if entry.overdue_days > 0),
             open_amount=sum((entry.open_amount for entry in entries), _ZERO),
             overdue_amount=sum((entry.open_amount for entry in entries if entry.overdue_days > 0), _ZERO),
         )
-        for (customer_id, customer_name, currency), entries in grouped.items()
+        for (customer_id, name_key, currency), entries in grouped.items()
     ]
     summaries.sort(key=lambda entry: (-entry.open_amount, entry.customer_name or ""))
     return summaries
 
 
+async def customer_open_items(
+    session: AsyncSession,
+    *,
+    as_of: date | None = None,
+    business_profile_id: int | None = None,
+    customer_id: int | None = None,
+    currency: str | None = None,
+    overdue_only: bool = False,
+) -> list[CustomerOpenItemsRead]:
+    """Return the open items added up per customer, with their current names."""
+    response = await collect_open_items(
+        session,
+        as_of=as_of,
+        business_profile_id=business_profile_id,
+        customer_id=customer_id,
+        currency=currency,
+        overdue_only=overdue_only,
+    )
+    ids = {item.customer_id for item in response.items if item.customer_id is not None}
+    names: dict[int, str] = {}
+    if ids:
+        rows = await session.execute(select(Customer.id, Customer.display_name).where(Customer.id.in_(ids)))
+        names.update(dict(rows.tuples().all()))
+    return summarise_by_customer(response.items, names)
+
+
 __all__ = [
     "OPEN_ITEM_STATUSES",
     "collect_open_items",
+    "customer_open_items",
     "summarise_by_customer",
 ]

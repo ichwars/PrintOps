@@ -66,7 +66,7 @@ from backend.app.services.document_snapshot import IssuedPdfError
 from backend.app.services.einvoice.artifacts import EInvoiceArtifactError
 from backend.app.services.einvoice.production import produce_artifact
 from backend.app.services.einvoice.validator import pinned_rule_versions
-from backend.app.services.open_items import collect_open_items, summarise_by_customer
+from backend.app.services.open_items import collect_open_items, customer_open_items
 from backend.app.services.order_errors import (
     OrderDomainError,
     ResourceNotFoundError,
@@ -394,7 +394,7 @@ async def list_open_items_by_customer(
     _: User | None = RequirePermissionIfAuthEnabled(Permission.COMMERCIAL_DOCUMENTS_READ, Permission.PAYMENTS_READ),
 ) -> list[CustomerOpenItemsRead]:
     """The same open items, added up per customer and currency."""
-    response = await collect_open_items(
+    return await customer_open_items(
         db,
         as_of=as_of,
         business_profile_id=business_profile_id,
@@ -402,7 +402,6 @@ async def list_open_items_by_customer(
         currency=currency,
         overdue_only=overdue_only,
     )
-    return summarise_by_customer(response.items)
 
 
 @router.post("", response_model=CommercialDocumentRead, status_code=status.HTTP_201_CREATED)
