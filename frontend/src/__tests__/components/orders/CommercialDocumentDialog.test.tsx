@@ -3,9 +3,9 @@ import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { documentManagementApi, type CommercialDocument } from '../../api/documentManagement';
-import i18n from '../../i18n';
-import { CommercialDocumentDialog } from '../../components/orders/CommercialDocumentDialog';
+import { documentManagementApi, type CommercialDocument } from '../../../api/documentManagement';
+import i18n from '../../../i18n';
+import { CommercialDocumentDialog } from '../../../components/orders/CommercialDocumentDialog';
 
 const permissions = vi.hoisted(() => ({ draft: true, approve: true, issue: true, export: false }));
 vi.mock('../../contexts/AuthContext', () => ({
