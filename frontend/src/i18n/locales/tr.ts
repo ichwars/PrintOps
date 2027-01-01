@@ -7474,6 +7474,11 @@ export default {
       reset: 'Sıfırla',
       resetObject: '{{index}} numaralı nesneyi sıfırla',
       resetAll: 'Tüm nesneleri sıfırla',
+      placementTitle: 'Nesneleri tablaya yerleştir',
+      placementHint: 'Bir nesneyi seçmek için tıklayın, taşımak veya döndürmek için sürükleyin.',
+      placementSelected: 'Nesne {{index}} seçildi — düzenlemek için sürükleyin.',
+      placementMove: 'Taşı',
+      placementRotate: 'Döndür',
     },
     mixedRecipes: {
       title: "Karışım tarifleri",

@@ -7473,6 +7473,11 @@ export default {
       reset: '重置',
       resetObject: '重置对象 {{index}}',
       resetAll: '重置所有对象',
+      placementTitle: '在打印板上放置对象',
+      placementHint: '点击对象以选中，然后拖动以移动或旋转。',
+      placementSelected: '已选中对象 {{index}}，拖动即可编辑。',
+      placementMove: '移动',
+      placementRotate: '旋转',
     },
     mixedRecipes: {
       title: "混合配方",

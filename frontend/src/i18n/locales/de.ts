@@ -7522,6 +7522,11 @@ export default {
       reset: 'Zurücksetzen',
       resetObject: 'Objekt {{index}} zurücksetzen',
       resetAll: 'Alle Objekte zurücksetzen',
+      placementTitle: 'Objekte auf der Platte platzieren',
+      placementHint: 'Klicke ein Objekt an und ziehe es, um es zu verschieben oder zu drehen.',
+      placementSelected: 'Objekt {{index}} ausgewählt – ziehen zum Bearbeiten.',
+      placementMove: 'Verschieben',
+      placementRotate: 'Drehen',
     },
     mixedRecipes: {
       title: "Mischrezepte",

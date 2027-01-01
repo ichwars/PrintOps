@@ -7277,6 +7277,11 @@ export default {
       reset: '초기화',
       resetObject: '객체 {{index}} 초기화',
       resetAll: '모든 객체 초기화',
+      placementTitle: '플레이트에 오브젝트 배치',
+      placementHint: '오브젝트를 클릭해 선택한 뒤 드래그하여 이동하거나 회전하세요.',
+      placementSelected: '오브젝트 {{index}} 선택됨 — 드래그하여 편집하세요.',
+      placementMove: '이동',
+      placementRotate: '회전',
     },
     mixedRecipes: {
       title: "혼합 레시피",

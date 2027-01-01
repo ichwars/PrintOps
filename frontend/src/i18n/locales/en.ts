@@ -7556,6 +7556,11 @@ export default {
       reset: 'Reset',
       resetObject: 'Reset object {{index}}',
       resetAll: 'Reset all objects',
+      placementTitle: 'Place objects on the plate',
+      placementHint: 'Click an object to select it, then drag to move or rotate it.',
+      placementSelected: 'Object {{index}} selected — drag to edit it.',
+      placementMove: 'Move',
+      placementRotate: 'Rotate',
     },
     mixedRecipes: {
       title: "Mixing recipes",

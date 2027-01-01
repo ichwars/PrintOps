@@ -7494,6 +7494,11 @@ export default {
       reset: 'Restablecer',
       resetObject: 'Restablecer objeto {{index}}',
       resetAll: 'Restablecer todos los objetos',
+      placementTitle: 'Colocar objetos en la placa',
+      placementHint: 'Haz clic en un objeto para seleccionarlo y arrástralo para moverlo o girarlo.',
+      placementSelected: 'Objeto {{index}} seleccionado: arrastra para editarlo.',
+      placementMove: 'Mover',
+      placementRotate: 'Girar',
     },
     mixedRecipes: {
       title: "Recetas de mezcla",

@@ -7485,6 +7485,11 @@ export default {
       reset: 'リセット',
       resetObject: 'オブジェクト {{index}} をリセット',
       resetAll: 'すべてのオブジェクトをリセット',
+      placementTitle: 'プレート上のオブジェクトを配置',
+      placementHint: 'オブジェクトをクリックして選択し、ドラッグして移動または回転します。',
+      placementSelected: 'オブジェクト {{index}} を選択中 — ドラッグして編集します。',
+      placementMove: '移動',
+      placementRotate: '回転',
     },
     mixedRecipes: {
       title: "混合レシピ",

@@ -7473,6 +7473,11 @@ export default {
       reset: '重設',
       resetObject: '重設物件 {{index}}',
       resetAll: '重設所有物件',
+      placementTitle: '在列印板上放置物件',
+      placementHint: '點擊物件以選取，然後拖曳以移動或旋轉。',
+      placementSelected: '已選取物件 {{index}}，拖曳即可編輯。',
+      placementMove: '移動',
+      placementRotate: '旋轉',
     },
     mixedRecipes: {
       title: "混合配方",
