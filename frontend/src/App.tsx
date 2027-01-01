@@ -154,7 +154,14 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
-function PermissionRoute({ permission, children, adminOnly }: { permission: string; children: React.ReactNode; adminOnly?: boolean }) {
+function PermissionRoute({ permission, permissions, children, adminOnly }: {
+  permission?: string;
+  // Several permissions are required together, not one of them: the endpoints
+  // behind the page demand all of them (#640).
+  permissions?: string[];
+  children: React.ReactNode;
+  adminOnly?: boolean;
+}) {
   const { t: translateInterface } = useTranslation();
   // Permission-gated route: any user with the given permission can enter, not
   // just admins. Individual components below this guard apply their own
@@ -179,7 +186,8 @@ function PermissionRoute({ permission, children, adminOnly }: { permission: stri
     return <Navigate to="/login" replace state={{ from: location }} />;
   }
 
-  if ((adminOnly && !isAdmin) || !hasPermission(permission as Parameters<typeof hasPermission>[0])) {
+  const required = permissions ?? (permission ? [permission] : []);
+  if ((adminOnly && !isAdmin) || !required.every((entry) => hasPermission(entry as Parameters<typeof hasPermission>[0]))) {
     return <Navigate to="/" replace />;
   }
 
@@ -291,7 +299,7 @@ function App() {
                   <Route path="orders/customers" element={<OrdersCustomersPage />} />
                   <Route path="orders/calculation" element={<CalculationsPage />} />
                   <Route path="orders/offers" element={<OffersPage />} />
-                  <Route path="orders/receivables" element={<PermissionRoute permission="payments:read"><ReceivablesPage /></PermissionRoute>} />
+                  <Route path="orders/receivables" element={<PermissionRoute permissions={['commercial_documents:read', 'payments:read']}><ReceivablesPage /></PermissionRoute>} />
                   <Route path="orders/invoices" element={<OrdersPage />} />
                   <Route path="orders/lexware" element={<PermissionRoute permission="commercial_documents:read"><LexwareDocumentsPage /></PermissionRoute>} />
                   <Route path="files" element={<FileManagerPage />} />

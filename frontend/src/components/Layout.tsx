@@ -444,6 +444,7 @@ export function Layout() {
       'orders-offers': 'commercial_documents:read',
       'orders-calculation': 'calculations:read',
       'orders-customers': 'customers:read',
+      'orders-receivables': ['commercial_documents:read', 'payments:read'],
       'orders-invoice': 'commercial_documents:read',
       'orders-lexware': 'commercial_documents:read',
       settings: ['settings:read', 'accounting_integrations:manage'],
@@ -472,7 +473,9 @@ export function Layout() {
       // don't get hidden from users who only hold the granular variant (#1755).
       if (authEnabled && id in navPermissions) {
         const required = navPermissions[id];
-        const granted = id === 'business-dashboard'
+        const granted = id === 'orders-receivables'
+          ? hasPermission('commercial_documents:read') && hasPermission('payments:read')
+          : id === 'business-dashboard'
           ? hasPermission('stats:read')
             && hasPermission('orders:read')
             && hasPermission('inventory:read')

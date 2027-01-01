@@ -88,6 +88,25 @@ describe('ReceivablesPage', () => {
     expect(screen.getAllByText('Partially paid').length).toBe(2);
   });
 
+  it('refreshes the customer balances together with the documents', async () => {
+    let customerRequests = 0;
+    server.use(
+      http.get('*/commercial-documents/open-items', () => HttpResponse.json(totals([item]))),
+      http.get('*/commercial-documents/open-items/by-customer', () => {
+        customerRequests += 1;
+        return HttpResponse.json(byCustomer([item]));
+      }),
+    );
+
+    render(<ReceivablesPage />);
+    await screen.findByText('RE-2027-0007');
+    await waitFor(() => expect(customerRequests).toBe(1));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+
+    await waitFor(() => expect(customerRequests).toBe(2));
+  });
+
   it('asks the backend for the overdue items only', async () => {
     const requests: string[] = [];
     server.use(

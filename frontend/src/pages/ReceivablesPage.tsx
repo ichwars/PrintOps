@@ -60,7 +60,11 @@ export function ReceivablesPage() {
   return (
     <div className={orderPageClass}>
       <OrderHeader icon={HandCoins} title={text('title')} description={text('description')}>
-        <Button variant="secondary" onClick={() => void openItems.refetch()} loading={openItems.isFetching}>
+        <Button
+          variant="secondary"
+          onClick={() => void Promise.all([openItems.refetch(), byCustomer.refetch()])}
+          loading={openItems.isFetching || byCustomer.isFetching}
+        >
           <RefreshCw aria-hidden="true" size={16} />
           {text('refresh')}
         </Button>
@@ -114,7 +118,7 @@ export function ReceivablesPage() {
           <ul className="space-y-2 text-sm">
             {byCustomer.data.map((entry) => (
               <li
-                key={`${entry.customer_id ?? 'none'}-${entry.currency}`}
+                key={`${entry.customer_id ?? `name:${entry.customer_name ?? 'none'}`}-${entry.currency}`}
                 className="flex flex-wrap items-baseline justify-between gap-2 border-t border-bambu-dark-tertiary pt-2 first:border-t-0 first:pt-0"
               >
                 <span className="text-white">{entry.customer_name ?? text('noCustomer')}</span>
