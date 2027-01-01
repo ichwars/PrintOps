@@ -172,16 +172,17 @@ export function rotationAxisForDrag(
 }
 
 /**
- * The pixel delta that turns the object.
+ * The pixel delta that turns the object about `axis`.
  *
- * The pull that is actually happening, whichever way it goes: a locked axis
- * must never sit dead under the hand because the drag went the other way, and
- * unlocked the guess picks this same delta's direction anyway.
+ * Z is the turntable — its handle is the horizontal pull, seen from above — and
+ * X and Y both tip the object over, which the screen shows vertically. One
+ * delta per axis, never the dominant of the two: which of them is larger can
+ * change in the middle of a gesture, and a turn that swaps its input halfway
+ * through jumps instead of following the hand.
  */
-export function rotationDragPixels(deltaX: number, deltaY: number): number {
-  return Math.abs(deltaX) >= Math.abs(deltaY) ? deltaX : deltaY;
+export function rotationDragPixels(deltaX: number, deltaY: number, axis: PlacementAxis): number {
+  return axis === 'z' ? deltaX : deltaY;
 }
-
 /**
  * The placement a drag leaves behind, starting from the values it began with.
  *
@@ -216,7 +217,7 @@ export function draggedPlacement(current: PlacementValues, drag: PlacementDrag):
   }
 
   const axis = rotationAxisForDrag(drag.deltaX, drag.deltaY, locked);
-  const degrees = screenDeltaToDegrees(rotationDragPixels(drag.deltaX, drag.deltaY));
+  const degrees = screenDeltaToDegrees(rotationDragPixels(drag.deltaX, drag.deltaY, axis));
   const turned: PlacementValues = { ...current };
   turned[axis] = roundToThousandth(current[axis] + degrees);
   return turned;

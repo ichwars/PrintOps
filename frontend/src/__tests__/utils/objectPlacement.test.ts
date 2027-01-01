@@ -191,12 +191,10 @@ describe('objectPlacement axis lock (#838)', () => {
     expect(rotationAxisForDrag(30, 2, null)).toBe('z');
   });
 
-  it('turns by the pull that is happening, whichever way it goes', () => {
-    expect(rotationDragPixels(40, 7)).toBe(40);
-    expect(rotationDragPixels(7, 40)).toBe(40);
-    expect(rotationDragPixels(-3, 2)).toBe(-3);
-    // A locked axis must not sit dead under a pull in the other direction.
-    expect(rotationDragPixels(0, -30)).toBe(-30);
+  it('turns Z with a horizontal pull and X and Y with a vertical one', () => {
+    expect(rotationDragPixels(40, 7, 'z')).toBe(40);
+    expect(rotationDragPixels(40, 7, 'x')).toBe(7);
+    expect(rotationDragPixels(40, 7, 'y')).toBe(7);
   });
 
   it('turns about the locked axis and leaves the other two alone', () => {
@@ -207,21 +205,41 @@ describe('objectPlacement axis lock (#838)', () => {
       deltaY: 90,
       mmPerPixel: 0.5,
     });
+    // Y is a tip, not a turntable: the vertical pull turns it, the horizontal
+    // one is not a second axis.
     expect(turned.y).toBe(45);
     expect(turned.x).toBe(0);
     expect(turned.z).toBe(0);
 
-    // Y is reachable from a purely horizontal pull too — the axis is locked,
-    // not the direction the hand has to move.
-    const fromSide = draggedPlacement(untouched, {
+    const sideways = draggedPlacement(untouched, {
       mode: 'rotate',
       axis: 'y',
       deltaX: -40,
       deltaY: 0,
       mmPerPixel: 0.5,
     });
-    expect(fromSide.y).toBe(-20);
-    expect(fromSide.x).toBe(0);
+    expect(sideways.y).toBe(0);
+  });
+
+  it('follows one delta per axis, so a turn cannot flip mid-gesture', () => {
+    // Crossing the diagonal changes which delta is larger. A locked axis that
+    // read the larger one would jump from +50 to -50 degrees in one pixel.
+    const before = draggedPlacement(untouched, {
+      mode: 'rotate',
+      axis: 'y',
+      deltaX: 100,
+      deltaY: -100,
+      mmPerPixel: 0.5,
+    });
+    const after = draggedPlacement(untouched, {
+      mode: 'rotate',
+      axis: 'y',
+      deltaX: 100,
+      deltaY: -101,
+      mmPerPixel: 0.5,
+    });
+    expect(before.y).toBe(-50);
+    expect(after.y).toBe(-50.5);
   });
 
   it('moves along the locked plate axis and keeps the other offset', () => {
