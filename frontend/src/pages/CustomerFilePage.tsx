@@ -1,13 +1,15 @@
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useParams, useSearchParams } from 'react-router';
-import { ArrowLeft, ContactRound } from 'lucide-react';
+import { ArrowLeft, ContactRound, Receipt } from 'lucide-react';
 
 import { api } from '../api/client';
 import { OrderHeader, orderPageClass, orderPanelClass } from '../components/orders/OrderLayout';
+import { BatchInvoiceDialog } from '../components/orders/BatchInvoiceDialog';
 import { CustomerHistoryTab } from '../components/orders/CustomerHistoryTab';
 import { CustomerTasksTab } from '../components/orders/CustomerTasksTab';
-import { Tabs } from '../components/ui';
+import { Button, Tabs } from '../components/ui';
 
 type CustomerFileTab = 'history' | 'tasks';
 
@@ -15,6 +17,7 @@ export default function CustomerFilePage() {
   const { t } = useTranslation();
   const params = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
+  const [batchInvoiceOpen, setBatchInvoiceOpen] = useState(false);
   const customerId = Number(params.id);
   const customer = useQuery({
     queryKey: ['customer', customerId],
@@ -43,6 +46,10 @@ export default function CustomerFilePage() {
         title={customer.data?.display_name ?? t('orders.customerFile.title')}
         description={t('orders.customerFile.subtitle')}
       >
+        <Button variant="secondary" size="sm" onClick={() => setBatchInvoiceOpen(true)}>
+          <Receipt aria-hidden="true" className="size-4" />
+          {t('orders.customerFile.batchInvoice.open')}
+        </Button>
         <Link
           to="/orders/customers"
           className="inline-flex items-center gap-1.5 text-sm text-table-secondary hover:text-white"
@@ -51,6 +58,10 @@ export default function CustomerFilePage() {
           {t('common.back')}
         </Link>
       </OrderHeader>
+
+      {batchInvoiceOpen && (
+        <BatchInvoiceDialog customerId={customerId} onClose={() => setBatchInvoiceOpen(false)} />
+      )}
 
       {customer.isError && <p role="alert" className={`${orderPanelClass} text-sm`}>{t('common.errorLoading')}</p>}
 

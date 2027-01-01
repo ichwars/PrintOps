@@ -1,5 +1,8 @@
 import { request } from './core';
 import type {
+  BatchInvoiceCreate,
+  BatchInvoiceDraft,
+  BatchInvoicePreview,
   CustomerHistoryParams,
   CustomerHistoryResponse,
   CustomerTask,
@@ -54,4 +57,13 @@ export const customerFileMethods = {
 
   deleteCustomerTask: (customerId: number, taskId: number) =>
     request<void>(`/customers/${customerId}/tasks/${taskId}`, { method: 'DELETE' }),
+
+  getBatchInvoicePreview: (customerId: number) =>
+    request<BatchInvoicePreview>(`/customers/${customerId}/batch-invoice`),
+
+  createBatchInvoice: (customerId: number, data: BatchInvoiceCreate) =>
+    request<BatchInvoiceDraft>(`/customers/${customerId}/batch-invoice`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
 };
