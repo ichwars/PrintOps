@@ -2,7 +2,7 @@ import { useState, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { ArrowLeft, Save, Loader2, Search, Shield, AlertTriangle } from 'lucide-react';
+import { Save, Loader2, Search, Shield, AlertTriangle } from 'lucide-react';
 import { api } from '../api/client';
 import type { GroupCreate, GroupUpdate, Permission, PermissionCategory } from '../api/client';
 import { Button } from '../components/Button';
@@ -179,13 +179,7 @@ export function GroupEditPage() {
       <div className={`${dashboardStyles.page} mx-auto max-w-5xl space-y-4`}>
       {/* Header */}
       <div className="flex items-center gap-3">
-        <button
-          onClick={() => navigate('/settings?tab=users')}
-          aria-label={t('common.back')}
-          className="p-2 rounded-lg hover:bg-bambu-dark-tertiary text-table-secondary hover:text-white transition-colors"
-        >
-          <ArrowLeft className="w-5 h-5" />
-        </button>
+        <BackLink to="/settings?tab=users" label={t('users.backToSettings')} />
         <h1 className={dashboardStyles.title}>
           {isEditing ? t('groups.editor.title') : t('groups.editor.createTitle')}
         </h1>

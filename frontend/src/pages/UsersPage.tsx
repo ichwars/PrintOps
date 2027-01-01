@@ -1,10 +1,9 @@
 import { TablePagination } from '../components/ui/TablePagination';
 import { useTablePagination } from '../hooks/useTablePagination';
 import { useState, useEffect, useMemo } from 'react';
-import { useNavigate } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { X, Plus, Edit2, Trash2, Save, Loader2, Users as UsersIcon, Shield, ArrowLeft, RotateCcw } from 'lucide-react';
+import { X, Plus, Edit2, Trash2, Save, Loader2, Users as UsersIcon, Shield, RotateCcw } from 'lucide-react';
 import { api } from '../api/client';
 import type { UserCreate, UserUpdate, UserResponse } from '../api/client';
 import { useAuth } from '../contexts/AuthContext';
@@ -14,7 +13,7 @@ import { Card, CardContent, CardHeader } from '../components/Card';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { CreateUserAdvancedAuthModal } from '../components/CreateUserAdvancedAuthModal';
 import { LdapUserPicker } from '../components/LdapUserPicker';
-import { Checkbox, TextField } from '../components/ui';
+import { Checkbox, BackLink, TextField } from '../components/ui';
 
 interface FormData extends Omit<UserCreate, 'allowed_printer_ids'> {
   group_ids: number[];
@@ -24,7 +23,6 @@ interface FormData extends Omit<UserCreate, 'allowed_printer_ids'> {
 }
 
 export function UsersPage() {
-  const navigate = useNavigate();
   const { t } = useTranslation();
   const { user: currentUser, hasPermission } = useAuth();
   const { showToast } = useToast();
@@ -287,13 +285,7 @@ export function UsersPage() {
     <div className="p-6">
       <div className="flex justify-between items-center mb-6">
         <div className="flex items-center gap-4">
-          <button
-            onClick={() => navigate('/settings?tab=users')}
-            className="p-2 rounded-lg bg-bambu-dark-secondary hover:bg-bambu-dark-tertiary text-bambu-gray hover:text-white transition-colors"
-            title={t('users.backToSettings')}
-          >
-            <ArrowLeft className="w-5 h-5" />
-          </button>
+          <BackLink to="/settings?tab=users" label={t('users.backToSettings')} />
           <div>
             <h1 className="text-2xl font-bold text-white flex items-center gap-2">
               <UsersIcon className="w-6 h-6 text-bambu-green" />
