@@ -41,6 +41,9 @@ def test_public_origin_is_normalised(value, expected):
         "https://user:pw@print.example.com",  # credentials
         "ftp://print.example.com",  # not a browser origin
         "https:///",  # no host
+        "https://print.example.com:abc",  # unreadable port
+        "https://print.example.com:65536",  # port out of range
+        "https://print.example.com:0",  # port 0 is never an origin
         "null",
     ],
 )

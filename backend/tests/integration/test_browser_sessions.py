@@ -228,6 +228,8 @@ async def test_declared_public_origin_replaces_the_derived_check(async_client, b
         {**public, "Sec-Fetch-Site": "cross-site"},
         {"Origin": "https://print.example.test.evil.test"},
         {"Origin": "https://print.example.test/path"},
+        {"Origin": "https://print.example.test:abc"},
+        {"Origin": "https://print.example.test:65536"},
         {"Origin": "null"},
         {},
     ):
@@ -237,9 +239,10 @@ async def test_declared_public_origin_replaces_the_derived_check(async_client, b
     assert (await async_client.get(_ME)).status_code == 401
 
 
-async def test_unparsable_public_origin_fails_closed(async_client, bearer, monkeypatch):
+@pytest.mark.parametrize("declared", ["print.example.test/login", "https://print.example.test:abc"])
+async def test_unparsable_public_origin_fails_closed(async_client, bearer, monkeypatch, declared):
     """A value that slipped past validation must never open the guard."""
-    monkeypatch.setattr(settings, "printops_public_origin", "print.example.test/login")
+    monkeypatch.setattr(settings, "printops_public_origin", declared)
     assert (await _login(async_client)).status_code == 403
     public = {"Origin": "https://print.example.test", "X-PrintOps-Session": "session"}
     assert (await async_client.post(_LOGIN, headers=public, json=_CREDENTIALS)).status_code == 403

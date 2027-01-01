@@ -229,6 +229,14 @@ class Settings(BaseSettings):
         if not origin:
             return ""
         parsed = urlparse(origin)
+        try:
+            port = parsed.port
+        except ValueError as exc:
+            # A port typo must stop startup: the value is compared against the
+            # browser's Origin, and an unreadable port would otherwise fail on
+            # every login instead of never matching.
+            raise ValueError("PRINTOPS_PUBLIC_ORIGIN has an invalid port (use 1-65535 or omit it)") from exc
+        invalid_port = port is not None and not 1 <= port <= 65535
         if (
             parsed.scheme not in {"http", "https"}
             or not parsed.hostname
@@ -237,6 +245,7 @@ class Settings(BaseSettings):
             or parsed.path
             or parsed.query
             or parsed.fragment
+            or invalid_port
         ):
             raise ValueError("PRINTOPS_PUBLIC_ORIGIN must be a bare http(s) origin, e.g. https://print.example.com")
         return origin

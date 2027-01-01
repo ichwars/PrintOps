@@ -63,16 +63,21 @@ def _authority(url: URL, scheme: str) -> tuple[str | None, int]:
 
 
 def _origin(value: str) -> tuple[str, str, int] | None:
-    """Reduce an ``Origin`` header to (scheme, host, port), or None when unusable."""
+    """Reduce an ``Origin`` header to (scheme, host, port), or None when unusable.
+
+    Everything runs inside the handler: starlette's URL parses lazily, so a
+    malformed port (``:abc``, ``:65536``) or authority only raises when it is
+    read, and an unusable Origin must be a refused request, never a 500.
+    """
     try:
         url = URL(value)
+        if url.scheme not in {"http", "https"} or not url.hostname:
+            return None
+        if url.username is not None or url.path or url.query or url.fragment:
+            return None
+        return url.scheme, url.hostname, _authority(url, url.scheme)[1]
     except ValueError:
         return None
-    if url.scheme not in {"http", "https"} or not url.hostname:
-        return None
-    if url.username is not None or url.path or url.query or url.fragment:
-        return None
-    return url.scheme, url.hostname, _authority(url, url.scheme)[1]
 
 
 def same_browser_origin(request: Request) -> bool:
@@ -90,7 +95,10 @@ def same_browser_origin(request: Request) -> bool:
         # An unparsable value compares against None, so it fails closed.
         return origin == _origin(settings.printops_public_origin)
     scheme = "https" if _cookie_name(request) == _SECURE_COOKIE_NAME else "http"
-    return origin[0] == scheme and (origin[1], origin[2]) == _authority(request.url, scheme)
+    try:
+        return origin[0] == scheme and (origin[1], origin[2]) == _authority(request.url, scheme)
+    except ValueError:
+        return False  # A Host header with an unusable port authorizes nothing.
 
 
 def browser_login_mode(request: Request) -> str | None:
