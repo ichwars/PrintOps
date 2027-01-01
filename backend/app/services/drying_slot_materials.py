@@ -12,15 +12,22 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.models.spool import Spool
 from backend.app.models.spool_assignment import SpoolAssignment
+from backend.app.services.inventory_mode import spoolman_owns_assignments
 
 
 async def assigned_slot_materials(db: AsyncSession, printer_id: int, ams_id: int) -> dict[int, str]:
     """Tray-local slot → material of the spool assigned there in the inventory.
 
     One assignment per slot is guaranteed by ``spool_assignment``'s unique
-    constraint, so this is a plain lookup. Spoolman-owned slots are not
-    included: their material lives in Spoolman and would need a live lookup.
+    constraint, so this is a plain lookup.
+
+    Empty while Spoolman owns the assignments: that mode keeps the built-in
+    ledger as it was and stops reconciling it, so its rows can name a spool that
+    was swapped out long ago. Planning a drying from an obsolete spool's
+    material would be worse than planning nothing.
     """
+    if await spoolman_owns_assignments(db):
+        return {}
     rows = (
         await db.execute(
             select(SpoolAssignment.tray_id, Spool.material)

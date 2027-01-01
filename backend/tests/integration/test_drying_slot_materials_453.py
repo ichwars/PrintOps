@@ -102,3 +102,31 @@ async def test_the_inventory_names_the_material_per_slot(db_session, printer_fac
     await db_session.commit()
 
     assert await assigned_slot_materials(db_session, printer.id, 0) == {1: "PETG", 2: "PLA"}
+
+
+async def test_spoolman_owned_assignments_plan_nothing(db_session, printer_factory, spool_factory):
+    """Spoolman keeps the built-in ledger stale instead of reconciling it.
+
+    Planning a drying from a material that was swapped out under Spoolman would
+    be worse than planning nothing, so the fallback stays empty in that mode.
+    """
+    from backend.app.models.settings import Settings
+
+    printer = await printer_factory()
+    spool = await spool_factory(material="PETG")
+    db_session.add(SpoolAssignment(printer_id=printer.id, ams_id=0, tray_id=0, spool_id=spool.id))
+    db_session.add(Settings(key="spoolman_enabled", value="true"))
+    await db_session.commit()
+
+    assert await assigned_slot_materials(db_session, printer.id, 0) == {}
+
+
+async def test_the_humidity_threshold_follows_the_assigned_material():
+    """The start gate and the plan must agree on the material (#453 review)."""
+    from backend.app.services.print_scheduler import PrintScheduler
+
+    trays = [{"id": "0", "exists": True, "tray_type": ""}]
+    thresholds = {"PETG": 40, "default": 60}
+
+    assert PrintScheduler.resolve_humidity_threshold(trays, thresholds, 60) == 60
+    assert PrintScheduler.resolve_humidity_threshold(trays, thresholds, 60, {0: "PETG"}) == 40
