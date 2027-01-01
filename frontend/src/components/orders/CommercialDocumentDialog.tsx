@@ -51,6 +51,19 @@ export function CommercialDocumentDialog({ id, onClose }: { id: number; onClose:
     queryFn: () => documentManagementApi.getDocument(currentId),
     enabled: canRead,
   });
+  const canManagePayments = hasPermission('payments:manage');
+  const dunning = useQuery({
+    queryKey: ['commercial-documents', 'dunning', currentId],
+    queryFn: () => documentManagementApi.getDunningStatus(currentId),
+    // The section is gated on the same permission, so the request follows it.
+    enabled: canRead && canReadPayments,
+  });
+  const prepareDunning = useMutation({
+    mutationFn: () => documentManagementApi.prepareDunningNotice(currentId, {}),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['commercial-documents'] });
+    },
+  });
   const catalog = useQuery({
     queryKey: ['document-catalog'],
     queryFn: () => documentManagementApi.getCatalog(),
@@ -122,6 +135,7 @@ export function CommercialDocumentDialog({ id, onClose }: { id: number; onClose:
     : isInvoice ? 'orders.documentDetails.invoicePositions' : 'orders.documentDetails.positions');
   const money = (value: string, currency = document?.currency ?? 'EUR') => formatMoney(value, i18n.language, currency);
   const labels = (key: string) => t(`orders.runtimeDomain.lexwareDocuments.${key}`);
+  const dtext = (key: string) => t(`orders.runtimeDomain.dunning.${key}`);
   const catalogItem = catalog.data?.document_types.find(item => item.key === document?.document_type);
   const allowedSuccessors = catalogItem?.allowed_successors ?? [];
   const relations: DocumentRelation[] = document?.relations ?? [];
@@ -235,6 +249,51 @@ export function CommercialDocumentDialog({ id, onClose }: { id: number; onClose:
               </ul>
             )}
           </section>}
+          {canReadPayments && dunning.data && dunning.data.stages.length > 0 && (
+            <section className="space-y-2" aria-label={dtext('title')}>
+              <h3 className="font-semibold text-white">{dtext('title')}</h3>
+              <p>
+                {dtext('currentLevel')} <strong className="text-white">{dunning.data.current_level}</strong>
+                {dunning.data.next_stage && (
+                  <span className="text-table-secondary">
+                    {' · '}
+                    {dtext('nextLevel')} {dunning.data.next_stage.level} ({dunning.data.next_stage.wait_days}{' '}
+                    {dtext('waitDays')})
+                  </span>
+                )}
+                {dunning.data.overdue_days > 0 && (
+                  <span className="text-table-secondary"> · {dunning.data.overdue_days} {t('orders.runtimeDomain.openItems.daysOverdue')}</span>
+                )}
+              </p>
+              {dunning.data.blocked_reason && (
+                <p className="text-table-secondary">
+                  {dtext('blocked')}: {dunning.data.blocked_reason}
+                </p>
+              )}
+              {canManagePayments && dunning.data.next_level !== null && dunning.data.due_now && (
+                <Button
+                  variant="secondary"
+                  loading={prepareDunning.isPending}
+                  onClick={() => prepareDunning.mutate()}
+                >
+                  {dtext('prepare')} {dunning.data.next_level}
+                </Button>
+              )}
+              {prepareDunning.isError && (
+                <p role="alert" className="text-red-700 dark:text-red-300">{dtext('prepareFailed')}</p>
+              )}
+              {prepareDunning.data && (
+                <p role="status" className="text-table-secondary">
+                  {dtext('prepared')}: {dtext('currentLevel')} {prepareDunning.data.level} ·{' '}
+                  {money(prepareDunning.data.fee)} {dtext('fee')} · {money(prepareDunning.data.interest)}{' '}
+                  {dtext('interest')}
+                  {prepareDunning.data.new_due_date && (
+                    <> · {dtext('newDue')} {prepareDunning.data.new_due_date}</>
+                  )}
+                </p>
+              )}
+            </section>
+          )}
           {canExport && <section className="space-y-2">
             <h3 className="font-semibold text-white">{t('common.download')}</h3>
             {canProduceArtifact && (

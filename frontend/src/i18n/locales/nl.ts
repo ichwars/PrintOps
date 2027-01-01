@@ -1061,6 +1061,19 @@ export default {
         "localActor": "Lokaal / API",
         "archiveNote": "Archiveren behoudt het volledige journaal en kan alleen als er geen voorraad of reserveringen zijn."
       },
+      "dunning": {
+        "title": "Aanmaningen",
+        "currentLevel": "Stap",
+        "nextLevel": "Volgende stap",
+        "waitDays": "dagen",
+        "blocked": "Nog niet vervallen",
+        "prepare": "Stap voorbereiden",
+        "prepareFailed": "De aanmaning kon niet worden voorbereid.",
+        "prepared": "Voorbereid",
+        "fee": "kosten",
+        "interest": "rente",
+        "newDue": "nieuwe vervaldatum"
+      },
       "openItems": {
         "title": "Openstaande posten",
         "description": "Wat klanten nog verschuldigd zijn — per stuk en per klant, met vervaldatum, deelbetalingen en wat achterstallig is.",

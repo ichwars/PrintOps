@@ -1029,6 +1029,19 @@ export default {
         "localActor": "Local / API",
         "archiveNote": "Archiving retains the complete journal and is only possible with no stock or reservations."
       },
+      "dunning": {
+        "title": "Recordatorios",
+        "currentLevel": "Nivel",
+        "nextLevel": "Nivel siguiente",
+        "waitDays": "días",
+        "blocked": "Aún no vencido",
+        "prepare": "Preparar nivel",
+        "prepareFailed": "No se pudo preparar el recordatorio.",
+        "prepared": "Preparado",
+        "fee": "recargo",
+        "interest": "intereses",
+        "newDue": "nuevo vencimiento"
+      },
       "openItems": {
         "title": "Partidas pendientes",
         "description": "Lo que los clientes siguen debiendo — por documento y por cliente, con vencimiento, pagos parciales y lo vencido.",

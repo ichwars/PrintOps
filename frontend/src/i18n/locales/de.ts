@@ -1059,6 +1059,19 @@ export default {
         "localActor": "Lokal / API",
         "archiveNote": "Archivieren erhält die gesamte Historie und ist nur ohne Bestand oder Reservierungen möglich."
       },
+      "dunning": {
+        "title": "Mahnwesen",
+        "currentLevel": "Mahnstufe",
+        "nextLevel": "Nächste Stufe",
+        "waitDays": "Tage",
+        "blocked": "Noch nicht fällig",
+        "prepare": "Stufe vorbereiten",
+        "prepareFailed": "Die Mahnung konnte nicht vorbereitet werden.",
+        "prepared": "Vorbereitet",
+        "fee": "Gebühr",
+        "interest": "Zinsen",
+        "newDue": "neue Fälligkeit"
+      },
       "openItems": {
         "title": "Offene Posten",
         "description": "Was Kunden noch schulden — je Beleg und je Kunde, mit Fälligkeit, Teilzahlungen und Überfälligem.",

@@ -1022,6 +1022,19 @@ export default {
         "localActor": "Local / API",
         "archiveNote": "Archiving retains the complete journal and is only possible with no stock or reservations."
       },
+      "dunning": {
+        "title": "İhtarlar",
+        "currentLevel": "Kademe",
+        "nextLevel": "Sonraki kademe",
+        "waitDays": "gün",
+        "blocked": "Henüz vadesi gelmedi",
+        "prepare": "Kademeyi hazırla",
+        "prepareFailed": "İhtar hazırlanamadı.",
+        "prepared": "Hazırlandı",
+        "fee": "ücret",
+        "interest": "faiz",
+        "newDue": "yeni vade"
+      },
       "openItems": {
         "title": "Açık kalemler",
         "description": "Müşterilerin hâlâ borçlu olduğu tutarlar — belge ve müşteri bazında, vade, kısmi ödemeler ve gecikenlerle birlikte.",

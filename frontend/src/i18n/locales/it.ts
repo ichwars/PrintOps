@@ -1023,6 +1023,19 @@ export default {
         "localActor": "Local / API",
         "archiveNote": "Archiving retains the complete journal and is only possible with no stock or reservations."
       },
+      "dunning": {
+        "title": "Solleciti",
+        "currentLevel": "Livello",
+        "nextLevel": "Livello successivo",
+        "waitDays": "giorni",
+        "blocked": "Non ancora scaduto",
+        "prepare": "Prepara livello",
+        "prepareFailed": "Non è stato possibile preparare il sollecito.",
+        "prepared": "Preparato",
+        "fee": "spese",
+        "interest": "interessi",
+        "newDue": "nuova scadenza"
+      },
       "openItems": {
         "title": "Partite aperte",
         "description": "Quanto i clienti devono ancora — per documento e per cliente, con scadenza, pagamenti parziali e ciò che è scaduto.",

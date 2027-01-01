@@ -1023,6 +1023,19 @@ export default {
         "localActor": "Local / API",
         "archiveNote": "Archiving retains the complete journal and is only possible with no stock or reservations."
       },
+      "dunning": {
+        "title": "Relances",
+        "currentLevel": "Niveau",
+        "nextLevel": "Niveau suivant",
+        "waitDays": "jours",
+        "blocked": "Pas encore échu",
+        "prepare": "Préparer le niveau",
+        "prepareFailed": "La relance n'a pas pu être préparée.",
+        "prepared": "Préparée",
+        "fee": "frais",
+        "interest": "intérêts",
+        "newDue": "nouvelle échéance"
+      },
       "openItems": {
         "title": "Postes ouvertes",
         "description": "Ce que les clients doivent encore — par pièce et par client, avec échéance, paiements partiels et ce qui est en retard.",

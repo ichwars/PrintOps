@@ -1023,6 +1023,19 @@ export default {
         "localActor": "Local / API",
         "archiveNote": "Archiving retains the complete journal and is only possible with no stock or reservations."
       },
+      "dunning": {
+        "title": "Cobrança",
+        "currentLevel": "Nível",
+        "nextLevel": "Próximo nível",
+        "waitDays": "dias",
+        "blocked": "Ainda não vencido",
+        "prepare": "Preparar nível",
+        "prepareFailed": "Não foi possível preparar a cobrança.",
+        "prepared": "Preparada",
+        "fee": "taxa",
+        "interest": "juros",
+        "newDue": "novo vencimento"
+      },
       "openItems": {
         "title": "Lançamentos em aberto",
         "description": "O que os clientes ainda devem — por documento e por cliente, com vencimento, pagamentos parciais e o que está atrasado.",

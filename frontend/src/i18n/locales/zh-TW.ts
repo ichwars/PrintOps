@@ -1023,6 +1023,19 @@ export default {
         "localActor": "Local / API",
         "archiveNote": "Archiving retains the complete journal and is only possible with no stock or reservations."
       },
+      "dunning": {
+        "title": "催款",
+        "currentLevel": "級別",
+        "nextLevel": "下一級",
+        "waitDays": "天",
+        "blocked": "尚未到期",
+        "prepare": "準備該級別",
+        "prepareFailed": "催款單無法準備。",
+        "prepared": "已準備",
+        "fee": "費用",
+        "interest": "利息",
+        "newDue": "新到期日"
+      },
       "openItems": {
         "title": "未收款項目",
         "description": "客戶仍欠的金額 — 依單據與客戶列出，含到期日、部分付款與逾期部分。",

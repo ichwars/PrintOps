@@ -1020,6 +1020,19 @@ export default {
         "localActor": "Local / API",
         "archiveNote": "Archiving retains the complete journal and is only possible with no stock or reservations."
       },
+      "dunning": {
+        "title": "독촉",
+        "currentLevel": "단계",
+        "nextLevel": "다음 단계",
+        "waitDays": "일",
+        "blocked": "아직 기한 전입니다",
+        "prepare": "단계 준비",
+        "prepareFailed": "독촉장을 준비하지 못했습니다.",
+        "prepared": "준비됨",
+        "fee": "수수료",
+        "interest": "이자",
+        "newDue": "새 지급 기한"
+      },
       "openItems": {
         "title": "미수 항목",
         "description": "고객이 아직 지불해야 할 금액 — 전표별, 고객별로 지급 기한, 부분 입금, 연체분과 함께.",

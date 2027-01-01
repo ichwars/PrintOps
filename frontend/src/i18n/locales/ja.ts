@@ -1023,6 +1023,19 @@ export default {
         "localActor": "Local / API",
         "archiveNote": "Archiving retains the complete journal and is only possible with no stock or reservations."
       },
+      "dunning": {
+        "title": "督促",
+        "currentLevel": "段階",
+        "nextLevel": "次の段階",
+        "waitDays": "日",
+        "blocked": "まだ期限前です",
+        "prepare": "段階を準備",
+        "prepareFailed": "督促状を準備できませんでした。",
+        "prepared": "準備済み",
+        "fee": "手数料",
+        "interest": "利息",
+        "newDue": "新しい支払期日"
+      },
       "openItems": {
         "title": "未回収項目",
         "description": "顧客がまだ支払うべき金額 — 伝票ごと、顧客ごとに、支払期日・一部入金・延滞分とともに。",

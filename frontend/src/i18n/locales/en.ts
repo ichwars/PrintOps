@@ -1059,6 +1059,19 @@ export default {
         "localActor": "Local / API",
         "archiveNote": "Archiving retains the complete journal and is only possible with no stock or reservations."
       },
+      "dunning": {
+        "title": "Dunning",
+        "currentLevel": "Stage",
+        "nextLevel": "Next stage",
+        "waitDays": "days",
+        "blocked": "Not due yet",
+        "prepare": "Prepare stage",
+        "prepareFailed": "The dunning notice could not be prepared.",
+        "prepared": "Prepared",
+        "fee": "fee",
+        "interest": "interest",
+        "newDue": "new due date"
+      },
       "openItems": {
         "title": "Open items",
         "description": "What customers still owe, per document and per customer, with due date, partial payments and what is overdue.",

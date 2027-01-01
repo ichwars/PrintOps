@@ -1242,6 +1242,19 @@ export default {
         localActor: 'Místní / API',
         archiveNote: 'Archivace zachová celý deník a je možná jen bez zásob a rezervací.',
       },
+      "dunning": {
+        "title": "Upomínky",
+        "currentLevel": "Stupeň",
+        "nextLevel": "Další stupeň",
+        "waitDays": "dní",
+        "blocked": "Zatím není splatné",
+        "prepare": "Připravit stupeň",
+        "prepareFailed": "Upomínku se nepodařilo připravit.",
+        "prepared": "Připraveno",
+        "fee": "poplatek",
+        "interest": "úrok",
+        "newDue": "nová splatnost"
+      },
       "openItems": {
         "title": "Otevřené položky",
         "description": "Co zákazníci ještě dluží — po dokladech a po zákaznících, se splatností, částečnými platbami a tím, co je po splatnosti.",
