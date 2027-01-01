@@ -413,3 +413,17 @@ describe('ProjectDetailPage', () => {
     });
   });
 });
+
+describe('ProjectDetailPage back navigation (#540)', () => {
+  it('offers a labelled link back to the project list instead of an icon-only button', async () => {
+    server.use(
+      http.get('/api/v1/projects/:id', () => HttpResponse.json(mockProject)),
+      http.get('/api/v1/library/files', () => HttpResponse.json([])),
+    );
+
+    render(<ProjectDetailPage />);
+
+    const back = await screen.findByRole('link', { name: /back to projects/i });
+    expect(back).toHaveAttribute('href', '/projects');
+  });
+});
