@@ -218,7 +218,9 @@ async def apply_remain_fallback(
                 )
                 weight_grams = allowed_grams
                 # The history column and its schema are integers (#627 review).
-                percent_used = round(weight_grams / (spool.label_weight or 1000) * 100) if spool.label_weight else delta_pct
+                percent_used = (
+                    round(weight_grams / (spool.label_weight or 1000) * 100) if spool.label_weight else delta_pct
+                )
             else:
                 percent_used = delta_pct
 
