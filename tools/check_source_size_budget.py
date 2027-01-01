@@ -98,7 +98,7 @@ FILE_ALLOWLIST = {
     "frontend/src/components/ConfigureAmsSlotModal.tsx": 1613,
     "frontend/src/components/ForecastPanel.tsx": 1949,
     "frontend/src/components/KProfilesView.tsx": 1720,
-    "frontend/src/components/SliceModal.tsx": 1534,
+    "frontend/src/components/SliceModal.tsx": 1545,
     "frontend/src/lib/orderMasterDataValidation.ts": 1733,
     "frontend/src/pages/ArchivesPage.tsx": 4298,
     "frontend/src/pages/BusinessDashboardPage.tsx": 2941,

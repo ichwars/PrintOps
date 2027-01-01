@@ -16,6 +16,7 @@ import {
 import { useSliceJobTracker } from '../contexts/SliceJobTrackerContext';
 import { useToast } from '../contexts/ToastContext';
 import { useSliceLoadedSpools } from '../hooks/useSliceLoadedSpools';
+import { usePlacementFeedback } from '../hooks/usePlacementFeedback';
 import { printerPresetModel, sameModel } from '../utils/sliceLoadedSpools';
 import { SliceLoadedSpoolSelect } from './SliceLoadedSpoolSelect';
 import { SliceFilamentSettings } from './SliceFilamentSettings';
@@ -266,10 +267,6 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
   // Per-object manual orientation and placement (#760), keyed by the build
   // item's index. Empty means every object keeps the source's transform.
   const [objectRotations, setObjectRotations] = useState<ObjectRotationMap>({});
-  // The layout preflight's refusal of the placement on screen (#838). Shown by
-  // the editor and honoured here: a slice does not leave with a layout the
-  // preflight already refused.
-  const [placementViolation, setPlacementViolation] = useState<string | null>(null);
   // Copies of the plate on one bed (#680), 3MF only: the backend repeats the
   // plate's objects and has the slicer arrange them, so arrange is on — and
   // shown as on — whenever there is more than one copy. Kept as typed, so the
@@ -607,6 +604,23 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
   // Manual object edits act on the geometry, so they ride along whichever
   // config drives the slice — the same reason auto orient does (#760).
   const manualRotations = activeObjectRotations(objectRotations);
+
+  // The layout preflight's verdict for the placement on screen (#838). It
+  // decides whether a slice may leave, so the dialog owns it rather than the
+  // editor that draws it.
+  const placementFeedback = usePlacementFeedback({
+    fileId: source.kind === 'libraryFile' ? source.id : null,
+    plate: selectedPlate,
+    rotations: objectRotations,
+    printerPreset,
+    useEmbeddedSettings: useEmbedded && canUseEmbedded,
+    enabled:
+      source.kind === 'libraryFile' &&
+      source.filename.toLowerCase().endsWith('.3mf') &&
+      !sliceAllPlates &&
+      !autoArrange &&
+      !copiesActive,
+  });
 
   const enqueueMutation = useMutation({
     mutationFn: async (plate: number | null) => {
@@ -1054,10 +1068,7 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
                   rotations={objectRotations}
                   onChange={setObjectRotations}
                   disabled={isEnqueuing}
-                  printerPreset={printerPreset}
-                  useEmbeddedSettings={useEmbedded && canUseEmbedded}
-                  checkLayout={!autoArrange && !copiesActive}
-                  onViolationChange={setPlacementViolation}
+                  feedback={placementFeedback}
                 />
               )}
               {/* Filament reqs may need a server-side preview-slice for
@@ -1216,8 +1227,8 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
               setErrorMessage(null);
               // The preflight already refused this placement (#838). Sending it
               // would only make the backend refuse it again, in the same words.
-              if (placementViolation) {
-                setErrorMessage(placementViolation);
+              if (placementFeedback) {
+                setErrorMessage(placementFeedback.message);
                 return;
               }
               // ``plate=0`` is the sidecar's "all plates" sentinel — passes

@@ -1,22 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { api, type PresetRef } from '../api/client';
+import { api } from '../api/client';
+import type { PlacementFeedback } from '../utils/placementFeedback';
 import type { PlacementMode } from '../utils/objectPlacement';
-import {
-  currentFeedback,
-  feedbackFrom,
-  placementKey,
-  type PlacementFeedback,
-} from '../utils/placementFeedback';
-import { activeObjectRotations, type ObjectRotationMap } from '../utils/sliceObjectRotation';
+import type { ObjectRotationMap } from '../utils/sliceObjectRotation';
 import { Button } from './Button';
 import { ModelViewer, type PlacementIssue } from './ModelViewer';
 import { SliceObjectOrientation } from './SliceObjectOrientation';
-
-// A gesture may rest this long before the layout preflight is asked (#838).
-// Long enough that a drag asks once instead of per pixel, short enough that a
-// released object reports before the hand moves on.
-const CHECK_DELAY_MS = 500;
 
 interface SliceObjectPlacementProps {
   fileId: number;
@@ -25,13 +15,11 @@ interface SliceObjectPlacementProps {
   rotations: ObjectRotationMap;
   disabled?: boolean;
   onChange: (next: ObjectRotationMap) => void;
-  /** The printer whose bed decides. Null while none is picked or in embedded mode. */
-  printerPreset: PresetRef | null;
-  useEmbeddedSettings: boolean;
-  /** Off while the slicer arranges the plate itself — placement is then its own. */
-  checkLayout: boolean;
-  /** The refusal of the placement on screen, so the dialog can refuse to send it. */
-  onViolationChange?: (message: string | null) => void;
+  /**
+   * The layout preflight's refusal of this placement (#838), asked for by the
+   * dialog that also refuses to slice on it. Shown here, never decided here.
+   */
+  feedback?: PlacementFeedback | null;
 }
 
 /**
@@ -41,10 +29,9 @@ interface SliceObjectPlacementProps {
  * drag writes the build item's index the backend keys `object_rotations` by, a
  * typed number writes that same index, and neither keeps a copy of its own.
  *
- * A placement is judged by the layout preflight that guards the slice (#834),
- * asked once the hand rests: same bed, same rule, same wording. Nothing here
- * decides whether a layout fits — it reports what the preflight said and leaves
- * every value editable.
+ * A refused placement is marked on the object and next to the numbers. Nothing
+ * is disabled: the values stay editable, and the reason comes from the layout
+ * preflight (#834) rather than from a guess made here.
  */
 export function SliceObjectPlacement({
   fileId,
@@ -52,10 +39,7 @@ export function SliceObjectPlacement({
   rotations,
   disabled = false,
   onChange,
-  printerPreset,
-  useEmbeddedSettings,
-  checkLayout,
-  onViolationChange,
+  feedback,
 }: SliceObjectPlacementProps) {
   const { t } = useTranslation();
   const [mode, setMode] = useState<PlacementMode>('move');
@@ -64,13 +48,6 @@ export function SliceObjectPlacement({
   // membership per object and cannot tell two copies of one object apart, so
   // this is what keeps a drag on one plate's item out of another plate's model.
   const [editable, setEditable] = useState<number[] | null>(null);
-  const [feedback, setFeedback] = useState<PlacementFeedback | null>(null);
-  // Read inside the debounced call, kept current without restarting its timer:
-  // a preset object with a new identity must not cancel the question.
-  const presetRef = useRef(printerPreset);
-  useEffect(() => {
-    presetRef.current = printerPreset;
-  });
 
   // A build index only means something on the plate it was read from, so a
   // change of plate starts without a selection instead of highlighting the
@@ -96,69 +73,20 @@ export function SliceObjectPlacement({
     };
   }, [fileId, plate]);
 
-  useEffect(() => {
-    if (!checkLayout || disabled) {
-      setFeedback(null);
-      return;
-    }
-    const edits = activeObjectRotations(rotations);
-    if (edits.length === 0) {
-      setFeedback(null);
-      return;
-    }
-    let cancelled = false;
-    const timer = setTimeout(() => {
-      const ask = async () => {
-        try {
-          const answer = await api.checkLibraryFilePlacement(fileId, {
-            plate,
-            object_rotations: edits,
-            printer_preset: presetRef.current,
-            use_embedded_settings: useEmbeddedSettings,
-          });
-          if (!cancelled) setFeedback(feedbackFrom(answer, placementKey(rotations)));
-        } catch {
-          // A preflight that cannot answer is not a refusal; the slice still
-          // refuses on its own if the layout really does not fit.
-          if (!cancelled) setFeedback(null);
-        }
-      };
-      void ask();
-    }, CHECK_DELAY_MS);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [rotations, fileId, plate, useEmbeddedSettings, checkLayout, disabled]);
-
-  const live = currentFeedback(feedback, rotations);
-  const reason = live
-    ? live.kind === 'overlap'
+  const reason = feedback
+    ? feedback.kind === 'overlap'
       ? t('slice.objects.violationOverlap')
-      : live.kind === 'outside_bed'
+      : feedback.kind === 'outside_bed'
         ? t('slice.objects.violationOutsideBed')
         : t('slice.objects.violationPlacement')
     : null;
   const issues: PlacementIssue[] | undefined =
-    live && reason
-      ? live.instances.map((instanceIndex) => ({ instanceIndex, label: reason }))
+    feedback && reason
+      ? feedback.instances.map((instanceIndex) => ({ instanceIndex, label: reason }))
       : undefined;
   const violations = issues
     ? Object.fromEntries(issues.map((issue) => [issue.instanceIndex, issue.label]))
     : undefined;
-
-  // Hand the refusal to the dialog so a slice cannot leave with a layout the
-  // preflight already refused; a corrected map clears it again. Unmounting the
-  // editor clears it too, or a hidden verdict would block a later slice.
-  const notify = useRef(onViolationChange);
-  useEffect(() => {
-    notify.current = onViolationChange;
-  });
-  const liveMessage = live?.message ?? null;
-  useEffect(() => {
-    notify.current?.(liveMessage);
-  }, [liveMessage]);
-  useEffect(() => () => notify.current?.(null), []);
 
   return (
     <div className="space-y-2">
@@ -187,7 +115,7 @@ export function SliceObjectPlacement({
           </div>
         </div>
         <div className="px-3 pb-3 space-y-2">
-          {live ? (
+          {feedback ? (
             <div
               className="rounded border border-red-500/50 bg-red-950/40 px-2 py-1.5 space-y-0.5"
               role="alert"
@@ -195,7 +123,7 @@ export function SliceObjectPlacement({
               <p className="text-xs font-medium text-red-200">{t('slice.objects.blockedTitle')}</p>
               {/* The preflight's own sentence, the same one the slice refuses
                   with — the backend owns that wording, not this dialog. */}
-              <p className="text-[11px] leading-snug text-red-200/90">{live.message}</p>
+              <p className="text-[11px] leading-snug text-red-200/90">{feedback.message}</p>
               <p className="text-[11px] text-bambu-gray">{t('slice.objects.blockedHint')}</p>
             </div>
           ) : null}
