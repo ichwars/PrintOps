@@ -7482,6 +7482,13 @@ export default {
 
   // Slice (slicer-API integration via SliceModal)
   slice: {
+    resultPreview: {
+      action: 'Ver resultado',
+      title: 'Cómo se imprimirá',
+      hint: 'El slicer lo calcula una vez; puede tardar unos segundos.',
+      loading: 'Calculando…',
+      failed: 'No se pudo calcular la vista previa: {{message}}',
+    },
     objects: {
       title: 'Objetos en la placa',
       hint: 'Gira o desplaza un solo objeto. Ángulos en grados (X, luego Y, luego Z), desplazamientos en milímetros. La disposición automática anula los desplazamientos.',

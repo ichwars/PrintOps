@@ -33,7 +33,7 @@ import type {
   SlicerPipelinesListResponse,
   UnifiedPresetsResponse,
 } from './types';
-import { API_BASE, authToken, request } from './core';
+import { API_BASE, authToken, request, requestBlob } from './core';
 
 export const backupsSlicerMethods = {
   // GitHub Backup
@@ -141,6 +141,20 @@ export const backupsSlicerMethods = {
     request<SliceJobEnqueueResponse>(`/archives/${archiveId}/slice`, {
       method: 'POST',
       body: JSON.stringify(body),
+    }),
+
+  /**
+   * The geometry the slicer would produce for this request (#835).
+   *
+   * One full slicer run per call — coalesced while it runs, and refused with
+   * `503` when too many distinct previews are pending — so it is asked for on
+   * purpose, never while a hand is moving.
+   */
+  previewLibraryFileGeometry: (fileId: number, body: SliceRequest, signal?: AbortSignal) =>
+    requestBlob(`/library/files/${fileId}/geometry-preview`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+      signal,
     }),
 
   getSliceJob: (jobId: number) =>

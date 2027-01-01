@@ -7461,6 +7461,13 @@ export default {
 
   // Slice (slicer-API integration via SliceModal)
   slice: {
+    resultPreview: {
+      action: '查看結果',
+      title: '將要列印的形狀',
+      hint: '切片器會計算一次，可能需要幾秒鐘。',
+      loading: '切片中…',
+      failed: '無法計算預覽：{{message}}',
+    },
     objects: {
       title: '平台上的物件',
       hint: '逐一旋轉或移動物件。角度以度為單位（依序為 X、Y、Z），位移以毫米為單位。開啟自動排列後位移不再使用。',

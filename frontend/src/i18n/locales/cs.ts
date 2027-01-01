@@ -7921,6 +7921,13 @@ export default {
     },
   },
   slice: {
+    resultPreview: {
+      action: 'Zobrazit výsledek',
+      title: 'Co se bude tisknout',
+      hint: 'Slicer to jednou spočítá — může to trvat několik sekund.',
+      loading: 'Slicer počítá…',
+      failed: 'Náhled se nepodařilo spočítat: {{message}}',
+    },
     objects: {
       title: 'Objekty na podložce',
       hint: 'Otáčejte nebo posouvejte jeden objekt. Úhly ve stupních (X, pak Y, pak Z), posuny v milimetrech. Automatické rozmístění posuny přepíše.',
