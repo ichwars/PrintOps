@@ -51,13 +51,32 @@ def _material_parameters(
     return values[module_type], values[duration_key], base
 
 
+def _fallback_material(tray: dict, fallback_materials: Mapping[int, str] | None) -> str:
+    """Material the inventory knows for this slot, when the AMS reports none."""
+    if not fallback_materials:
+        return ""
+    tray_id = tray.get("id")
+    if isinstance(tray_id, str) and tray_id.isascii() and tray_id.isdecimal():
+        tray_id = int(tray_id)
+    if type(tray_id) is not int:
+        return ""
+    return _material_key(fallback_materials.get(tray_id))
+
+
 def plan_automatic_drying(
     trays: list[dict],
     module_type: str,
     presets: Mapping[str, object],
     defaults: Mapping[str, Mapping[str, int]],
+    fallback_materials: Mapping[int, str] | None = None,
 ) -> tuple[int, int, str] | None:
-    """Choose the lowest allowed temperature and longest time of all loaded trays."""
+    """Choose the lowest allowed temperature and longest time of all loaded trays.
+
+    ``fallback_materials`` maps a tray-local slot to the material of the spool
+    assigned there in the inventory. It is consulted only when the AMS reports
+    no material of its own — a third-party spool without RFID is still assigned
+    here, and without it the unit would never be dried (#453).
+    """
     if module_type not in _MAX_PRESET_TEMPERATURE:
         return None
 
@@ -71,9 +90,13 @@ def plan_automatic_drying(
         reported = tray.get("tray_type")
         material = _material_key(reported)
         if not material:
-            if present is True or (reported is not None and not isinstance(reported, str)):
+            if reported is not None and not isinstance(reported, str):
                 return None
-            continue
+            material = _fallback_material(tray, fallback_materials)
+            if not material:
+                if present is True:
+                    return None
+                continue
         params = _material_parameters(material, module_type, configured, defaults)
         if params is None:
             return None

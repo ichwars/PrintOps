@@ -2389,7 +2389,12 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
         return out
 
     @staticmethod
-    def resolve_humidity_threshold(trays: list[dict], thresholds: dict[str, int], fallback: int) -> int:
+    def resolve_humidity_threshold(
+        trays: list[dict],
+        thresholds: dict[str, int],
+        fallback: int,
+        fallback_materials: Mapping[int, str] | None = None,
+    ) -> int:
         """Resolve the effective humidity threshold for an AMS unit (#1605).
 
         For mixed filament types loaded into one AMS, returns the most
@@ -2398,6 +2403,10 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
         Empty / unloaded trays contribute no constraint. Unknown types use the
         ``default`` key, falling through to ``fallback`` (= ``ams_humidity_fair``)
         when no per-type map is configured at all.
+
+        ``fallback_materials`` names the material the inventory assigned to a
+        slot the AMS could not describe, so such a slot is gated by the same
+        per-type threshold as a recognised one (#453).
         """
         default = thresholds.get("default", fallback)
         if not thresholds:
@@ -2405,6 +2414,12 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
         candidates: list[int] = []
         for tray in trays:
             tray_type = str(tray.get("tray_type") or "").strip()
+            if not tray_type and fallback_materials:
+                tray_id = tray.get("id")
+                if isinstance(tray_id, str) and tray_id.isascii() and tray_id.isdecimal():
+                    tray_id = int(tray_id)
+                if type(tray_id) is int:
+                    tray_type = str(fallback_materials.get(tray_id) or "").strip()
             if not tray_type:
                 continue
             base_type = tray_type.split()[0].upper()
@@ -2414,9 +2429,13 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
         return min(candidates)
 
     def _get_conservative_drying_params(
-        self, trays: list[dict], module_type: str, presets: Mapping[str, object]
+        self,
+        trays: list[dict],
+        module_type: str,
+        presets: Mapping[str, object],
+        fallback_materials: Mapping[int, str] | None = None,
     ) -> tuple[int, int, str] | None:
-        return plan_automatic_drying(trays, module_type, presets, self.DEFAULT_DRYING_PRESETS)
+        return plan_automatic_drying(trays, module_type, presets, self.DEFAULT_DRYING_PRESETS, fallback_materials)
 
     async def _check_auto_drying(
         self,
