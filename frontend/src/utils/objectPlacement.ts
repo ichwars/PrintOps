@@ -11,10 +11,30 @@ export interface PlacementPoint {
   z: number;
 }
 
+/** A direction on the plate, in the printer's own X/Y. */
+export interface PlacementDirection {
+  x: number;
+  y: number;
+}
+
 /** Axis-aligned bounds, in the viewer's own coordinates. */
 export interface PlacementBounds {
   min: PlacementPoint;
   max: PlacementPoint;
+}
+
+export interface PlacementGround {
+  /** Unit direction on the plate that a rightward drag pushes the object. */
+  right: PlacementDirection;
+  /** Unit direction that a drag towards the top of the screen pushes it. */
+  forward: PlacementDirection;
+  /**
+   * Millimetres per pixel for the vertical drag.
+   *
+   * A pixel of screen height covers more plate than a pixel of screen width
+   * once the camera tilts, by the same angle the plate is foreshortened by.
+   */
+  forwardMmPerPixel: number;
 }
 
 export interface PlacementDrag {
@@ -25,7 +45,23 @@ export interface PlacementDrag {
   deltaY: number;
   /** Millimetres one pixel covers at the depth of the object being dragged. */
   mmPerPixel: number;
+  /**
+   * Where the screen points on the plate, once the camera has been orbited.
+   *
+   * Left out, a rightward drag is printer +X and a drag towards the top of the
+   * screen is printer +Y. A viewer that knows its camera passes the plate
+   * directions it sees instead, so the object keeps following the cursor after
+   * the view was turned — without this, orbiting to the far side makes a
+   * rightward drag move the object left.
+   */
+  ground?: PlacementGround;
 }
+
+const PLATE_RIGHT: PlacementDirection = { x: 1, y: 0 };
+const PLATE_FORWARD: PlacementDirection = { x: 0, y: 1 };
+// Floor for the camera's elevation sine, so a view almost parallel to the
+// plate cannot blow the vertical drag up to a full bed per pixel.
+const MIN_VIEW_SINE = 0.1;
 
 /**
  * Degrees per dragged pixel.
@@ -71,6 +107,20 @@ export function millimetersPerPixel(visibleHeightMm: number, viewportHeightPx: n
   return visibleHeightMm / viewportHeightPx;
 }
 
+/**
+ * Millimetres per pixel for the vertical drag of an orbited camera.
+ *
+ * The plate is seen at the camera's elevation: flat from above, edge-on from
+ * the side. A pixel of screen height therefore covers `1 / sin(elevation)`
+ * times the ground a pixel of width covers. The sine is floored so a camera
+ * grazing the plate cannot turn a small wobble into a jump across the bed.
+ */
+export function forwardMillimetersPerPixel(mmPerPixel: number, elevation: number): number {
+  if (!Number.isFinite(mmPerPixel) || !Number.isFinite(elevation)) return 0;
+  const sine = Math.max(MIN_VIEW_SINE, Math.abs(Math.sin(elevation)));
+  return mmPerPixel / sine;
+}
+
 /** A horizontal drag in millimetres of object travel. */
 export function screenDeltaToMillimeters(deltaPixels: number, mmPerPixel: number): number {
   if (!Number.isFinite(deltaPixels) || !Number.isFinite(mmPerPixel)) return 0;
@@ -108,15 +158,22 @@ export function rotationAxisForDrag(deltaX: number, deltaY: number): 'x' | 'z' {
  */
 export function draggedPlacement(current: PlacementValues, drag: PlacementDrag): PlacementValues {
   if (drag.mode === 'move') {
+    const right = drag.ground?.right ?? PLATE_RIGHT;
+    const forward = drag.ground?.forward ?? PLATE_FORWARD;
+    const rightward = screenDeltaToMillimeters(drag.deltaX, drag.mmPerPixel);
+    // Dragging up pushes the object away from the camera; the screen reports
+    // the opposite sign.
+    const awayward = screenDeltaToMillimeters(
+      -drag.deltaY,
+      drag.ground?.forwardMmPerPixel ?? drag.mmPerPixel,
+    );
     return {
       ...current,
       translate_x_mm: roundToThousandth(
-        current.translate_x_mm + screenDeltaToMillimeters(drag.deltaX, drag.mmPerPixel),
+        current.translate_x_mm + rightward * right.x + awayward * forward.x,
       ),
-      // Dragging up pushes the object away from the camera, which is the
-      // printer's +Y; the screen reports the opposite sign.
       translate_y_mm: roundToThousandth(
-        current.translate_y_mm - screenDeltaToMillimeters(drag.deltaY, drag.mmPerPixel),
+        current.translate_y_mm + rightward * right.y + awayward * forward.y,
       ),
     };
   }

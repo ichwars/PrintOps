@@ -15,12 +15,24 @@ import type { ObjectRotation } from '../api/client/types/settings-slicer';
 import { isZeroRotation, ZERO_ROTATION, type ObjectRotationMap } from '../utils/sliceObjectRotation';
 import {
   draggedPlacement,
+  forwardMillimetersPerPixel,
   millimetersPerPixel,
+  type PlacementGround,
   type PlacementMode,
   type PlacementValues,
 } from '../utils/objectPlacement';
 
 const DEFAULT_BUILD_VOLUME = { x: 256, y: 256, z: 256 };
+
+// The volume types the backend leaves out of its pivot and its height repair
+// (`_NON_PRINTED_PART_TYPES`). An off-centre helper must not move the point an
+// object turns about, or the preview would show a placement the slice cannot.
+const NON_PRINTED_PART_TYPES = new Set([
+  'modifier_part',
+  'negative_part',
+  'support_enforcer',
+  'support_blocker',
+]);
 
 interface BuildVolume {
   x: number;
@@ -51,12 +63,22 @@ interface ModelViewerProps {
    * drags it, a press anywhere else orbits the camera as before.
    */
   onObjectRotationsChange?: (next: ObjectRotationMap) => void;
+  /**
+   * The build items that belong to the plate on screen, from the backend's
+   * own instance list. The preview reads plate membership per object, which
+   * cannot tell two copies of one object apart, so an item outside this list
+   * stays unpickable — better a dead click than an edit on another plate.
+   */
+  editableObjectIndices?: number[];
 }
 
 interface MeshData {
   vertices: number[];
   triangles: number[];
   extruder: number; // Per-mesh extruder index for coloring
+  // A modifier, negative or support volume: drawn, but never printed, so it
+  // must not decide where the object's pivot or its height sits.
+  nonPrinted?: boolean;
 }
 
 interface ObjectData {
@@ -213,6 +235,7 @@ async function parse3MF(arrayBuffer: ArrayBuffer): Promise<Parsed3MFData> {
   // Maps: object ID -> default extruder, and (object ID, part ID) -> part-specific extruder
   const extruderMapById = new Map<string, number>();
   const partExtruderMap = new Map<string, number>(); // Key: "objectId:partId"
+  const partVolumeTypeMap = new Map<string, string>(); // Key: "objectId:partId"
   const objectNameById = new Map<string, string>();
   const plateAssignmentsByObjectId = new Map<string, number>();
   const modelSettingsFile = zip.files['Metadata/model_settings.config'];
@@ -251,6 +274,9 @@ async function parse3MF(arrayBuffer: ArrayBuffer): Promise<Parsed3MFData> {
           const partEl = partElements[j];
           const partId = partEl.getAttribute('id');
           if (!partId) continue;
+
+          const volumeType = partEl.getAttribute('subtype');
+          if (volumeType) partVolumeTypeMap.set(`${objectId}:${partId}`, volumeType);
 
           // Look for extruder in part's direct children
           const partMetadata = Array.from(partEl.children).filter(
@@ -459,6 +485,9 @@ async function parse3MF(arrayBuffer: ArrayBuffer): Promise<Parsed3MFData> {
           // Look up per-part extruder, falling back to object's default
           const partKey = compObjectId ? `${objectId}:${compObjectId}` : null;
           const compExtruder = partKey ? (partExtruderMap.get(partKey) ?? defaultExtruder) : defaultExtruder;
+          const compNonPrinted = partKey
+            ? NON_PRINTED_PART_TYPES.has(partVolumeTypeMap.get(partKey) ?? '')
+            : false;
 
           const extMeshes = await parseMeshFromDoc(extDoc, compExtruder);
 
@@ -479,9 +508,10 @@ async function parse3MF(arrayBuffer: ArrayBuffer): Promise<Parsed3MFData> {
                 vertices: transformedVertices,
                 triangles: transformedTriangleWinding(mesh.triangles, compTransform.determinant()),
                 extruder: mesh.extruder,
+                nonPrinted: compNonPrinted,
               });
             } else {
-              meshes.push(mesh);
+              meshes.push({ ...mesh, nonPrinted: compNonPrinted });
             }
           }
         }
@@ -597,10 +627,14 @@ function buildItemGroup(
   itemExtruder: number | undefined,
   filamentColors?: string[],
 ): THREE.Group | null {
-  const geometriesByExtruder = new Map<number, THREE.BufferGeometry[]>();
+  const geometriesByKey = new Map<
+    string,
+    { extruder: number; nonPrinted: boolean; geometries: THREE.BufferGeometry[] }
+  >();
   for (const meshData of objectData.meshes) {
     // Use mesh's extruder, or item override, or object default
     const extruder = itemExtruder ?? meshData.extruder;
+    const nonPrinted = meshData.nonPrinted === true;
     const geometry = transform
       ? createGeometryFromMesh({
           vertices: applyBuildTransform(meshData.vertices, transform),
@@ -608,25 +642,33 @@ function buildItemGroup(
           extruder,
         })
       : createGeometryFromMesh(meshData);
-    const geometries = geometriesByExtruder.get(extruder);
-    if (geometries) geometries.push(geometry);
-    else geometriesByExtruder.set(extruder, [geometry]);
+    // Printed geometry and helpers merge separately: a merged mesh would hide
+    // which vertices may decide the pivot, and the bounds are read per mesh.
+    const key = `${extruder}|${nonPrinted ? 'helper' : 'printed'}`;
+    const bucket = geometriesByKey.get(key);
+    if (bucket) bucket.geometries.push(geometry);
+    else geometriesByKey.set(key, { extruder, nonPrinted, geometries: [geometry] });
   }
 
-  if (geometriesByExtruder.size === 0) return null;
+  if (geometriesByKey.size === 0) return null;
 
   const group = new THREE.Group();
   // The placement effect owns this group's matrix, so a rebuilt group starts
   // at the file's own placement instead of recomputing one behind its back.
   group.matrixAutoUpdate = false;
-  const bounds = new THREE.Box3();
+  const printedBounds = new THREE.Box3();
+  const helperBounds = new THREE.Box3();
 
-  for (const [extruder, geometries] of geometriesByExtruder) {
+  for (const { extruder, nonPrinted, geometries } of geometriesByKey.values()) {
     const merged = geometries.length === 1 ? geometries[0] : mergeGeometries(geometries, false);
     if (merged) {
-      group.add(new THREE.Mesh(merged, createExtruderMaterial(extruder, filamentColors)));
+      const mesh = new THREE.Mesh(merged, createExtruderMaterial(extruder, filamentColors));
+      mesh.userData.nonPrinted = nonPrinted;
+      group.add(mesh);
       merged.computeBoundingBox();
-      if (merged.boundingBox) bounds.union(merged.boundingBox);
+      if (merged.boundingBox) {
+        (nonPrinted ? helperBounds : printedBounds).union(merged.boundingBox);
+      }
     }
     // Dispose the individual geometries if merged
     if (geometries.length > 1) {
@@ -635,7 +677,10 @@ function buildItemGroup(
   }
 
   if (instanceIndex != null) group.userData.instanceIndex = instanceIndex;
-  group.userData.bounds = bounds;
+  // An object that is nothing but helpers has no printed geometry to measure;
+  // it gets the helpers' own box rather than an empty one that would make the
+  // placement vanish.
+  group.userData.bounds = printedBounds.isEmpty() ? helperBounds : printedBounds;
   return group;
 }
 
@@ -706,7 +751,8 @@ function placementQuaternion(rotation: ObjectRotation): THREE.Quaternion {
  *
  * Exact rather than an axis-aligned box: a box grown around a turned object
  * would lift it by up to its own diagonal, and the preview would show a height
- * the slice does not produce.
+ * the slice does not produce. Helpers stay out of it for the same reason they
+ * stay out of the pivot.
  */
 function rotatedBottom(
   item: THREE.Group,
@@ -716,7 +762,7 @@ function rotatedBottom(
   const vertex = new THREE.Vector3();
   let bottom = Number.POSITIVE_INFINITY;
   item.traverse((child) => {
-    if (!(child instanceof THREE.Mesh)) return;
+    if (!(child instanceof THREE.Mesh) || child.userData.nonPrinted === true) return;
     const position = child.geometry.getAttribute('position');
     if (!position) return;
     for (let i = 0; i < position.count; i += 1) {
@@ -804,6 +850,39 @@ function applyGroupPlacements(
   }
 }
 
+/**
+ * Where the screen points on the plate, for the camera as it stands.
+ *
+ * The plate is the printer's X/Y, which is the view's X/Z. Screen-right comes
+ * from the camera's own basis; screen-up becomes the plate direction pointing
+ * away from the camera, shortened by the angle the plate is seen at. A camera
+ * looking straight down has no azimuth to read and keeps the plain axes.
+ */
+function plateGround(
+  camera: THREE.PerspectiveCamera,
+  target: THREE.Vector3,
+  mmPerPixel: number,
+): PlacementGround {
+  const ground: PlacementGround = {
+    right: { x: 1, y: 0 },
+    forward: { x: 0, y: 1 },
+    forwardMmPerPixel: mmPerPixel,
+  };
+  if (target.distanceTo(camera.position) <= 0) return ground;
+
+  const toCamera = new THREE.Vector3().subVectors(camera.position, target);
+  const elevation = Math.asin(THREE.MathUtils.clamp(toCamera.clone().normalize().y, -1, 1));
+  ground.forwardMmPerPixel = forwardMillimetersPerPixel(mmPerPixel, elevation);
+
+  toCamera.y = 0;
+  if (toCamera.lengthSq() <= 1e-6) return ground;
+  toCamera.normalize();
+  // cross(up, toCamera): a rightward pull follows the camera's own right hand.
+  ground.right = { x: toCamera.z, y: -toCamera.x };
+  ground.forward = { x: -toCamera.x, y: -toCamera.z };
+  return ground;
+}
+
 // The nearest ancestor that carries a build index — the object a click names.
 function instanceIndexOf(object: THREE.Object3D | null): number | null {
   let current: THREE.Object3D | null = object;
@@ -828,6 +907,7 @@ export function ModelViewer({
   selectedObjectIndex = null,
   onSelectObject,
   onObjectRotationsChange,
+  editableObjectIndices,
 }: ModelViewerProps) {
   const { t } = useTranslation();
   const previewType = (fileType || url.split('?')[0].split('.').pop() || '').toLowerCase();
@@ -855,6 +935,7 @@ export function ModelViewer({
     onSelectObject,
     onObjectRotationsChange,
     rotations: objectRotations ?? {},
+    editableObjectIndices,
   });
   useEffect(() => {
     editorRef.current = {
@@ -863,6 +944,7 @@ export function ModelViewer({
       onSelectObject,
       onObjectRotationsChange,
       rotations: objectRotations ?? {},
+      editableObjectIndices,
     };
   });
   const [stepMeshes, setStepMeshes] = useState<StepMesh[] | null>(null);
@@ -920,6 +1002,7 @@ export function ModelViewer({
       startY: number;
       values: PlacementValues;
       mmPerPixel: number;
+      ground: PlacementGround;
     } | null = null;
 
     const toPointerCoordinates = (event: PointerEvent): boolean => {
@@ -935,10 +1018,13 @@ export function ModelViewer({
     const instanceAt = (event: PointerEvent): number | null => {
       const group = modelGroupRef.current;
       if (!group || !toPointerCoordinates(event)) return null;
+      const editable = editorRef.current.editableObjectIndices;
       raycaster.setFromCamera(pointer, camera);
       for (const intersection of raycaster.intersectObject(group, true)) {
         const index = instanceIndexOf(intersection.object);
-        if (index != null) return index;
+        if (index == null) continue;
+        if (editable && !editable.includes(index)) continue;
+        return index;
       }
       return null;
     };
@@ -964,21 +1050,27 @@ export function ModelViewer({
       if (index == null) return;
       const rect = renderer.domElement.getBoundingClientRect();
       const distance = camera.position.distanceTo(controls.target);
+      const mmPerPixel = millimetersPerPixel(
+        2 * distance * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)),
+        rect.height,
+      );
       drag = {
         pointerId: event.pointerId,
         index,
         startX: event.clientX,
         startY: event.clientY,
         values: editor.rotations[index] ?? ZERO_ROTATION,
-        mmPerPixel: millimetersPerPixel(
-          2 * distance * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)),
-          rect.height,
-        ),
+        mmPerPixel,
+        ground: plateGround(camera, controls.target, mmPerPixel),
       };
       editor.onSelectObject?.(index);
       // The hand is moving the object, not the camera: keep this press away
       // from OrbitControls so no camera turn rides along with the drag.
       controls.enabled = false;
+      // Capture the pointer for the whole gesture. Without it, a release over
+      // the modal backdrop becomes a click there — which closes the dialog and
+      // throws the placement away.
+      container.setPointerCapture(event.pointerId);
       event.preventDefault();
       event.stopPropagation();
     };
@@ -994,6 +1086,7 @@ export function ModelViewer({
           deltaX: event.clientX - drag.startX,
           deltaY: event.clientY - drag.startY,
           mmPerPixel: drag.mmPerPixel,
+          ground: drag.ground,
         }),
       );
       event.preventDefault();
@@ -1003,6 +1096,9 @@ export function ModelViewer({
       if (!drag || event.pointerId !== drag.pointerId) return;
       drag = null;
       controls.enabled = true;
+      if (container.hasPointerCapture(event.pointerId)) {
+        container.releasePointerCapture(event.pointerId);
+      }
     };
 
     container.addEventListener('pointerdown', handlePointerDown, true);

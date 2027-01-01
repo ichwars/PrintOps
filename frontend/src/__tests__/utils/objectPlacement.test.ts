@@ -3,6 +3,7 @@ import {
   boundsCenter,
   DEGREES_PER_PIXEL,
   draggedPlacement,
+  forwardMillimetersPerPixel,
   millimetersPerPixel,
   rotationAxisForDrag,
   roundToThousandth,
@@ -147,5 +148,35 @@ describe('objectPlacement', () => {
       mmPerPixel: 0.5,
     });
     expect(yawed.z).toBe(0.5);
+  });
+
+  it('follows the cursor after the camera was orbited', () => {
+    // A view turned a quarter around: the plate's right now points at the
+    // printer's -Y, and away from the camera is the printer's +X.
+    const turned = {
+      right: { x: 0, y: -1 },
+      forward: { x: 1, y: 0 },
+      forwardMmPerPixel: 0.5,
+    };
+    const moved = draggedPlacement(untouched, {
+      mode: 'move',
+      deltaX: 40,
+      deltaY: -20,
+      mmPerPixel: 0.5,
+      ground: turned,
+    });
+    // 20 mm rightward along -Y, 10 mm away from the camera along +X.
+    expect(moved.translate_x_mm).toBe(10);
+    expect(moved.translate_y_mm).toBe(-20);
+  });
+
+  it('covers more plate per vertical pixel as the camera tilts', () => {
+    // Seen from straight above the plate is flat and both drags measure the same.
+    expect(forwardMillimetersPerPixel(0.5, Math.PI / 2)).toBeCloseTo(0.5, 6);
+    // At 45 degrees a pixel of height covers the plate by 1 / sin(45).
+    expect(forwardMillimetersPerPixel(0.5, Math.PI / 4)).toBeCloseTo(0.7071, 4);
+    // Grazing the plate is clamped instead of jumping across the bed.
+    expect(forwardMillimetersPerPixel(0.5, 0)).toBe(5);
+    expect(forwardMillimetersPerPixel(Number.NaN, 1)).toBe(0);
   });
 });

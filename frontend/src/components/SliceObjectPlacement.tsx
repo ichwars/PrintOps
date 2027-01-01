@@ -35,12 +35,30 @@ export function SliceObjectPlacement({
   const { t } = useTranslation();
   const [mode, setMode] = useState<PlacementMode>('move');
   const [selected, setSelected] = useState<number | null>(null);
+  // The backend's own instance list for this plate. The preview reads plate
+  // membership per object and cannot tell two copies of one object apart, so
+  // this is what keeps a drag on one plate's item out of another plate's model.
+  const [editable, setEditable] = useState<number[] | null>(null);
 
   // A build index only means something on the plate it was read from, so a
   // change of plate starts without a selection instead of highlighting the
   // object that used to sit at that index.
   useEffect(() => {
     setSelected(null);
+    let cancelled = false;
+    setEditable(null);
+    api.getLibraryFileObjectInstances(fileId, plate)
+      .then((instances) => {
+        if (!cancelled) setEditable(instances.map((instance) => instance.instance_index));
+      })
+      .catch(() => {
+        // An unreadable list must not lock the view: falling back to every
+        // build item is what the preview did before this cut.
+        if (!cancelled) setEditable(null);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [fileId, plate]);
 
   return (
@@ -85,6 +103,7 @@ export function SliceObjectPlacement({
             selectedObjectIndex={selected}
             onSelectObject={setSelected}
             onObjectRotationsChange={disabled ? undefined : onChange}
+            editableObjectIndices={editable ?? undefined}
           />
         </div>
       </div>
