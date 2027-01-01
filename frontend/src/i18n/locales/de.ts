@@ -1059,6 +1059,25 @@ export default {
         "localActor": "Lokal / API",
         "archiveNote": "Archivieren erhält die gesamte Historie und ist nur ohne Bestand oder Reservierungen möglich."
       },
+      "dunning": {
+        "title": "Mahnwesen",
+        "currentLevel": "Mahnstufe",
+        "nextLevel": "Nächste Stufe",
+        "waitDays": "Tage",
+        "blocked": "Nicht vorbereitbar",
+        "blocked_deadline_not_reached": "Die Wartezeit dieser Stufe ist noch nicht um.",
+        "blocked_nothing_open": "Auf diesem Beleg ist nichts mehr offen.",
+        "blocked_document_not_dunnable": "Nur gestellte Rechnungen und Gutschriften können gemahnt werden.",
+        "blocked_final_stage_reached": "Die letzte eingerichtete Stufe ist erreicht.",
+        "blocked_no_due_date": "Der Beleg hat kein Fälligkeitsdatum, von dem aus gezählt werden kann.",
+        "blocked_no_dunning_stages": "Für dieses Geschäftsprofil sind keine Mahnstufen eingerichtet.",
+        "prepare": "Stufe vorbereiten",
+        "prepareFailed": "Die Mahnung konnte nicht vorbereitet werden.",
+        "prepared": "Vorbereitet",
+        "fee": "Gebühr",
+        "interest": "Zinsen",
+        "newDue": "neue Fälligkeit"
+      },
       "openItems": {
         "title": "Offene Posten",
         "description": "Was Kunden noch schulden — je Beleg und je Kunde, mit Fälligkeit, Teilzahlungen und Überfälligem.",

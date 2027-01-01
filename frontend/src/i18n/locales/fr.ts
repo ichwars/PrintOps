@@ -1023,6 +1023,25 @@ export default {
         "localActor": "Local / API",
         "archiveNote": "Archiving retains the complete journal and is only possible with no stock or reservations."
       },
+      "dunning": {
+        "title": "Relances",
+        "currentLevel": "Niveau",
+        "nextLevel": "Niveau suivant",
+        "waitDays": "jours",
+        "blocked": "Non préparables",
+        "blocked_deadline_not_reached": "Le délai d'attente de ce niveau n'est pas encore écoulé.",
+        "blocked_nothing_open": "Plus rien n'est ouvert sur ce document.",
+        "blocked_document_not_dunnable": "Seules les factures émises et les avoirs peuvent être relancés.",
+        "blocked_final_stage_reached": "Le dernier niveau configuré est atteint.",
+        "blocked_no_due_date": "Le document n'a pas d'échéance à partir de laquelle compter.",
+        "blocked_no_dunning_stages": "Aucun niveau de relance n'est configuré pour ce profil d'entreprise.",
+        "prepare": "Préparer le niveau",
+        "prepareFailed": "La relance n'a pas pu être préparée.",
+        "prepared": "Préparée",
+        "fee": "frais",
+        "interest": "intérêts",
+        "newDue": "nouvelle échéance"
+      },
       "openItems": {
         "title": "Postes ouvertes",
         "description": "Ce que les clients doivent encore — par pièce et par client, avec échéance, paiements partiels et ce qui est en retard.",

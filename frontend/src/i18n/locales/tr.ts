@@ -1022,6 +1022,25 @@ export default {
         "localActor": "Local / API",
         "archiveNote": "Archiving retains the complete journal and is only possible with no stock or reservations."
       },
+      "dunning": {
+        "title": "İhtarlar",
+        "currentLevel": "Kademe",
+        "nextLevel": "Sonraki kademe",
+        "waitDays": "gün",
+        "blocked": "Hazırlanamaz",
+        "blocked_deadline_not_reached": "Bu kademenin bekleme süresi henüz dolmadı.",
+        "blocked_nothing_open": "Bu belgede açık tutar kalmadı.",
+        "blocked_document_not_dunnable": "Yalnızca düzenlenmiş faturalar ve alacak dekontları ihtar edilebilir.",
+        "blocked_final_stage_reached": "Yapılandırılmış son kademeye ulaşıldı.",
+        "blocked_no_due_date": "Belgenin sayılabilecek bir vadesi yok.",
+        "blocked_no_dunning_stages": "Bu işletme profili için ihtar kademesi yapılandırılmamış.",
+        "prepare": "Kademeyi hazırla",
+        "prepareFailed": "İhtar hazırlanamadı.",
+        "prepared": "Hazırlandı",
+        "fee": "ücret",
+        "interest": "faiz",
+        "newDue": "yeni vade"
+      },
       "openItems": {
         "title": "Açık kalemler",
         "description": "Müşterilerin hâlâ borçlu olduğu tutarlar — belge ve müşteri bazında, vade, kısmi ödemeler ve gecikenlerle birlikte.",

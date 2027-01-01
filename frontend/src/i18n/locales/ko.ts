@@ -1020,6 +1020,25 @@ export default {
         "localActor": "Local / API",
         "archiveNote": "Archiving retains the complete journal and is only possible with no stock or reservations."
       },
+      "dunning": {
+        "title": "독촉",
+        "currentLevel": "단계",
+        "nextLevel": "다음 단계",
+        "waitDays": "일",
+        "blocked": "준비할 수 없음",
+        "blocked_deadline_not_reached": "이 단계의 대기 기간이 아직 지나지 않았습니다.",
+        "blocked_nothing_open": "이 증빙에 미수 금액이 남아 있지 않습니다.",
+        "blocked_document_not_dunnable": "발행된 청구서와 대변전표만 독촉할 수 있습니다.",
+        "blocked_final_stage_reached": "설정된 마지막 단계에 도달했습니다.",
+        "blocked_no_due_date": "증빙에 계산 기준이 되는 지급 기한이 없습니다.",
+        "blocked_no_dunning_stages": "이 사업 프로필에는 독촉 단계가 설정되어 있지 않습니다.",
+        "prepare": "단계 준비",
+        "prepareFailed": "독촉장을 준비하지 못했습니다.",
+        "prepared": "준비됨",
+        "fee": "수수료",
+        "interest": "이자",
+        "newDue": "새 지급 기한"
+      },
       "openItems": {
         "title": "미수 항목",
         "description": "고객이 아직 지불해야 할 금액 — 전표별, 고객별로 지급 기한, 부분 입금, 연체분과 함께.",

@@ -1029,6 +1029,25 @@ export default {
         "localActor": "Local / API",
         "archiveNote": "Archiving retains the complete journal and is only possible with no stock or reservations."
       },
+      "dunning": {
+        "title": "Recordatorios",
+        "currentLevel": "Nivel",
+        "nextLevel": "Nivel siguiente",
+        "waitDays": "días",
+        "blocked": "No se puede preparar",
+        "blocked_deadline_not_reached": "El plazo de espera de este nivel aún no ha pasado.",
+        "blocked_nothing_open": "Ya no queda nada pendiente en este documento.",
+        "blocked_document_not_dunnable": "Solo se pueden reclamar facturas emitidas y abonos.",
+        "blocked_final_stage_reached": "Se ha alcanzado el último nivel configurado.",
+        "blocked_no_due_date": "El documento no tiene vencimiento desde el que contar.",
+        "blocked_no_dunning_stages": "No hay niveles de reclamación configurados para este perfil de empresa.",
+        "prepare": "Preparar nivel",
+        "prepareFailed": "No se pudo preparar el recordatorio.",
+        "prepared": "Preparado",
+        "fee": "recargo",
+        "interest": "intereses",
+        "newDue": "nuevo vencimiento"
+      },
       "openItems": {
         "title": "Partidas pendientes",
         "description": "Lo que los clientes siguen debiendo — por documento y por cliente, con vencimiento, pagos parciales y lo vencido.",

@@ -1023,6 +1023,25 @@ export default {
         "localActor": "Local / API",
         "archiveNote": "Archiving retains the complete journal and is only possible with no stock or reservations."
       },
+      "dunning": {
+        "title": "Solleciti",
+        "currentLevel": "Livello",
+        "nextLevel": "Livello successivo",
+        "waitDays": "giorni",
+        "blocked": "Non preparabile",
+        "blocked_deadline_not_reached": "Il periodo di attesa di questo livello non è ancora trascorso.",
+        "blocked_nothing_open": "Su questo documento non è più aperto nulla.",
+        "blocked_document_not_dunnable": "Si possono sollecitare solo fatture emesse e note di credito.",
+        "blocked_final_stage_reached": "È stato raggiunto l'ultimo livello configurato.",
+        "blocked_no_due_date": "Il documento non ha una scadenza da cui contare.",
+        "blocked_no_dunning_stages": "Per questo profilo aziendale non sono configurati livelli di sollecito.",
+        "prepare": "Prepara livello",
+        "prepareFailed": "Non è stato possibile preparare il sollecito.",
+        "prepared": "Preparato",
+        "fee": "spese",
+        "interest": "interessi",
+        "newDue": "nuova scadenza"
+      },
       "openItems": {
         "title": "Partite aperte",
         "description": "Quanto i clienti devono ancora — per documento e per cliente, con scadenza, pagamenti parziali e ciò che è scaduto.",

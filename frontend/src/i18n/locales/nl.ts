@@ -1061,6 +1061,25 @@ export default {
         "localActor": "Lokaal / API",
         "archiveNote": "Archiveren behoudt het volledige journaal en kan alleen als er geen voorraad of reserveringen zijn."
       },
+      "dunning": {
+        "title": "Aanmaningen",
+        "currentLevel": "Stap",
+        "nextLevel": "Volgende stap",
+        "waitDays": "dagen",
+        "blocked": "Niet voor te bereiden",
+        "blocked_deadline_not_reached": "De wachttijd van deze stap is nog niet verstreken.",
+        "blocked_nothing_open": "Op dit document staat niets meer open.",
+        "blocked_document_not_dunnable": "Alleen verzonden facturen en creditnota's kunnen worden aangemaand.",
+        "blocked_final_stage_reached": "De laatste ingestelde stap is bereikt.",
+        "blocked_no_due_date": "Het document heeft geen vervaldatum om vanaf te tellen.",
+        "blocked_no_dunning_stages": "Voor dit bedrijfsprofiel zijn geen aanmaningsstappen ingesteld.",
+        "prepare": "Stap voorbereiden",
+        "prepareFailed": "De aanmaning kon niet worden voorbereid.",
+        "prepared": "Voorbereid",
+        "fee": "kosten",
+        "interest": "rente",
+        "newDue": "nieuwe vervaldatum"
+      },
       "openItems": {
         "title": "Openstaande posten",
         "description": "Wat klanten nog verschuldigd zijn — per stuk en per klant, met vervaldatum, deelbetalingen en wat achterstallig is.",

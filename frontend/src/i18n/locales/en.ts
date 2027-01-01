@@ -1059,6 +1059,25 @@ export default {
         "localActor": "Local / API",
         "archiveNote": "Archiving retains the complete journal and is only possible with no stock or reservations."
       },
+      "dunning": {
+        "title": "Dunning",
+        "currentLevel": "Stage",
+        "nextLevel": "Next stage",
+        "waitDays": "days",
+        "blocked": "Not preparable",
+        "blocked_deadline_not_reached": "The waiting period of this stage has not passed yet.",
+        "blocked_nothing_open": "Nothing is open on this document any more.",
+        "blocked_document_not_dunnable": "Only issued invoices and credit notes can be dunned.",
+        "blocked_final_stage_reached": "The last configured stage is reached.",
+        "blocked_no_due_date": "The document has no due date to count from.",
+        "blocked_no_dunning_stages": "No dunning stages are configured for this business profile.",
+        "prepare": "Prepare stage",
+        "prepareFailed": "The dunning notice could not be prepared.",
+        "prepared": "Prepared",
+        "fee": "fee",
+        "interest": "interest",
+        "newDue": "new due date"
+      },
       "openItems": {
         "title": "Open items",
         "description": "What customers still owe, per document and per customer, with due date, partial payments and what is overdue.",

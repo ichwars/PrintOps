@@ -1023,6 +1023,25 @@ export default {
         "localActor": "Local / API",
         "archiveNote": "Archiving retains the complete journal and is only possible with no stock or reservations."
       },
+      "dunning": {
+        "title": "Cobrança",
+        "currentLevel": "Nível",
+        "nextLevel": "Próximo nível",
+        "waitDays": "dias",
+        "blocked": "Não preparável",
+        "blocked_deadline_not_reached": "O prazo de espera deste nível ainda não passou.",
+        "blocked_nothing_open": "Não há mais nada em aberto neste documento.",
+        "blocked_document_not_dunnable": "Só faturas emitidas e notas de crédito podem ser cobradas.",
+        "blocked_final_stage_reached": "O último nível configurado foi alcançado.",
+        "blocked_no_due_date": "O documento não tem vencimento para contar a partir dele.",
+        "blocked_no_dunning_stages": "Não há níveis de cobrança configurados para este perfil de empresa.",
+        "prepare": "Preparar nível",
+        "prepareFailed": "Não foi possível preparar a cobrança.",
+        "prepared": "Preparada",
+        "fee": "taxa",
+        "interest": "juros",
+        "newDue": "novo vencimento"
+      },
       "openItems": {
         "title": "Lançamentos em aberto",
         "description": "O que os clientes ainda devem — por documento e por cliente, com vencimento, pagamentos parciais e o que está atrasado.",

@@ -380,6 +380,44 @@ export interface CustomerOpenItems {
   overdue_amount: string;
 }
 
+/** One configured dunning stage: its deadline, fee and interest rule (#640). */
+export interface DunningStage {
+  level: number;
+  wait_days: number;
+  fee: string;
+  charge_interest: boolean;
+  new_due_days: number;
+  escalation_hint: string | null;
+}
+
+export interface DunningStatus {
+  document_id: number;
+  payment_status: PaymentStatus;
+  open_amount: string;
+  due_date: string | null;
+  overdue_days: number;
+  current_level: number;
+  next_level: number | null;
+  next_kind: string | null;
+  next_stage: DunningStage | null;
+  due_now: boolean;
+  blocked_reason: string | null;
+  stages: DunningStage[];
+}
+
+export interface DunningNotice {
+  id: number;
+  document_id: number;
+  notice_document_id: number | null;
+  level: number;
+  kind: string;
+  wait_days: number;
+  fee: string;
+  interest: string;
+  new_due_date: string | null;
+  raised_on: string;
+}
+
 export interface RecordPaymentInput {
   amount: string;
   paid_at: string;
@@ -580,6 +618,13 @@ export const documentManagementApi = {
         successor_type: successorType,
         relation_type: relationType,
       }),
+    }),
+  getDunningStatus: (documentId: number) =>
+    request<DunningStatus>(`/commercial-documents/${documentId}/dunning`),
+  prepareDunningNotice: (documentId: number, command: { reason?: string | null } = {}) =>
+    request<DunningNotice>(`/commercial-documents/${documentId}/dunning-notices`, {
+      method: 'POST',
+      body: JSON.stringify(command),
     }),
   listPayments: (documentId: number) =>
     request<DocumentPayment[]>(`/commercial-documents/${documentId}/payments`),

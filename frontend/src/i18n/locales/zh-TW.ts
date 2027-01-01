@@ -1023,6 +1023,25 @@ export default {
         "localActor": "Local / API",
         "archiveNote": "Archiving retains the complete journal and is only possible with no stock or reservations."
       },
+      "dunning": {
+        "title": "催款",
+        "currentLevel": "級別",
+        "nextLevel": "下一級",
+        "waitDays": "天",
+        "blocked": "無法準備",
+        "blocked_deadline_not_reached": "該級別的等待期尚未結束。",
+        "blocked_nothing_open": "該憑證已無未結金額。",
+        "blocked_document_not_dunnable": "只有已開立的發票與貸項憑證可以催款。",
+        "blocked_final_stage_reached": "已達到設定的最後一個級別。",
+        "blocked_no_due_date": "該憑證沒有可用於起算的到期日。",
+        "blocked_no_dunning_stages": "該業務主體未設定催款級別。",
+        "prepare": "準備該級別",
+        "prepareFailed": "催款單無法準備。",
+        "prepared": "已準備",
+        "fee": "費用",
+        "interest": "利息",
+        "newDue": "新到期日"
+      },
       "openItems": {
         "title": "未收款項目",
         "description": "客戶仍欠的金額 — 依單據與客戶列出，含到期日、部分付款與逾期部分。",
