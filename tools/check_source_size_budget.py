@@ -93,7 +93,7 @@ FILE_ALLOWLIST = {
     "backend/tests/unit/services/test_bambu_mqtt.py": 6618,
     "backend/tests/unit/test_github_restore.py": 3470,
     "backend/tests/unit/services/test_virtual_printer.py": 4036,
-    "frontend/src/__tests__/pages/SettingsPage.test.tsx": 2103,
+    "frontend/src/__tests__/pages/SettingsPage.test.tsx": 2104,
     "frontend/src/components/AddSmartPlugModal.tsx": 1643,
     "frontend/src/components/ConfigureAmsSlotModal.tsx": 1613,
     "frontend/src/components/ForecastPanel.tsx": 1949,

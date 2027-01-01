@@ -1042,6 +1042,7 @@ describe('SettingsPage', () => {
       'orders-receivables',
       'orders-invoice',
       'orders-lexware',
+      'orders-incoming',
       'notifications',
       'settings',
       ...settingsSidebarChildIds,

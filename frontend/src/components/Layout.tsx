@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { NavLink, Outlet, useNavigate, useLocation } from 'react-router';
-import { Printer, Archive, ListOrdered, BarChart3, Cloud, Settings, ShoppingCart, Sun, Moon, Monitor, ChevronLeft, ChevronRight, ChevronDown, Keyboard, Github, ArrowUpCircle, Wrench, FolderKanban, FolderOpen, X, Menu, Info, Plug, Bug, LogOut, Key, Loader2, ShieldAlert, Globe, Bell, Warehouse, ClipboardList, Package, Boxes, PackageCheck, FileText, Calculator, Users, Receipt, Database, Truck, CircleDollarSign, HandCoins, type LucideIcon } from 'lucide-react';
+import { Printer, Archive, ListOrdered, BarChart3, Cloud, Settings, ShoppingCart, Sun, Moon, Monitor, ChevronLeft, ChevronRight, ChevronDown, Keyboard, Github, ArrowUpCircle, Wrench, FolderKanban, FolderOpen, X, Menu, Info, Plug, Bug, LogOut, Key, Loader2, ShieldAlert, Globe, Bell, Warehouse, ClipboardList, Package, Boxes, PackageCheck, FileText, Calculator, Users, Receipt, Database, Truck, CircleDollarSign, HandCoins, Inbox, type LucideIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { PrintOpsWordmark } from './PrintOpsWordmark';
 import { LanguagePicker } from './LanguagePicker';
@@ -79,6 +79,7 @@ export const defaultNavItems: NavItem[] = [
   { id: 'orders-receivables', to: '/orders/receivables', icon: HandCoins, labelKey: 'printops.nav.receivables', defaultLabel: 'Open items', defaultLabelDe: 'Offene Posten', parentId: 'orders' },
   { id: 'orders-invoice', to: '/orders/invoices', icon: Receipt, labelKey: 'printops.nav.invoice', defaultLabel: 'Invoice', defaultLabelDe: 'Rechnung', parentId: 'orders' },
   { id: 'orders-lexware', to: '/orders/lexware', icon: Receipt, labelKey: 'printops.nav.lexware', defaultLabel: 'Lexware documents', defaultLabelDe: 'Lexware-Belege', parentId: 'orders' },
+  { id: 'orders-incoming', to: '/orders/incoming', icon: Inbox, labelKey: 'printops.nav.incomingDocuments', defaultLabel: 'Incoming invoices', defaultLabelDe: 'Eingangsrechnungen', parentId: 'orders' },
   // User-account feature: gated in isHidden() on advanced auth + user_notifications
   // + the notifications:user_email permission. Kept adjacent to Settings
   // intentionally. Do not drop this entry — without it the /notifications page
@@ -447,6 +448,7 @@ export function Layout() {
       'orders-receivables': ['commercial_documents:read', 'payments:read'],
       'orders-invoice': 'commercial_documents:read',
       'orders-lexware': 'commercial_documents:read',
+      'orders-incoming': 'incoming_documents:read',
       settings: ['settings:read', 'accounting_integrations:manage'],
       'settings-general': 'settings:read',
       'settings-users-security': 'settings:read',
