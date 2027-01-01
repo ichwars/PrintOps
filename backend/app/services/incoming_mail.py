@@ -255,6 +255,20 @@ def _accepted(name: str, content_type: str) -> bool:
     return name.lower().endswith(ACCEPTED_SUFFIXES) or content_type in ACCEPTED_CONTENT_TYPES
 
 
+def _part_bytes(part: Message) -> bytes:
+    """Read one attachment as bytes without trusting its transfer encoding.
+
+    A part carries whatever the sender claimed. Anything that is not actual
+    bytes fails closed into an empty payload, which the intake then refuses with
+    a reason instead of dropping the mail.
+    """
+    try:
+        decoded = part.get_payload(decode=True)
+    except (AssertionError, TypeError, ValueError):
+        return b""
+    return bytes(decoded) if isinstance(decoded, (bytes, bytearray)) else b""
+
+
 def _parts(message: Message) -> tuple[list[MailAttachment], list[dict]]:
     """Split a message into fileable attachments and refused ones with a reason."""
     accepted: list[MailAttachment] = []
@@ -287,8 +301,8 @@ def _parts(message: Message) -> tuple[list[MailAttachment], list[dict]]:
                 }
             )
             continue
-        decoded = part.get_payload(decode=True)
-        payload = bytes(decoded) if isinstance(decoded, (bytes, bytearray)) else b""
+        decoded = _part_bytes(part)
+        payload = decoded
         if len(payload) > MAX_CONTAINER_BYTES:
             refused.append(
                 {
@@ -552,7 +566,7 @@ async def run_once(db: AsyncSession, *, trigger: str, actor_id: int | None) -> d
     except Exception as error:  # noqa: BLE001 — a dead server must not kill the loop
         report["status"] = "error"
         report["error"] = f"INCOMING_MAIL_FAILED: {type(error).__name__}"
-        logger.warning("Mailbox intake could not read %s (%s)", settings.host, type(error).__name__)
+        logger.warning("Mailbox intake could not read %s (%s)", settings.host, type(error).__name__, exc_info=True)
         await store_state(db, status="error", error=report["error"], result=report)
         return report
 

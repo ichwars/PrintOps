@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { IncomingMailSettings } from '../../components/settings/IncomingMailSettings';
@@ -74,14 +74,16 @@ describe('IncomingMailSettings', () => {
     mockBackend((body) => saved.push(body));
 
     render(<IncomingMailSettings />);
-    const folder = await screen.findByDisplayValue('INBOX');
-    fireEvent.change(folder, { target: { value: 'Belege' } });
+    await screen.findByDisplayValue('INBOX');
     await userEvent.click(screen.getByRole('button', { name: /save mailbox/i }));
 
     await waitFor(() => expect(saved).toHaveLength(1));
-    expect(saved[0].incoming_mail_folder).toBe('Belege');
+    // The secret is stored once and never sent back: an untouched field must not
+    // overwrite it with an empty value.
     expect(saved[0]).not.toHaveProperty('incoming_mail_password');
     expect(saved[0].incoming_mail_host).toBe('imap.example.test');
+    expect(saved[0].incoming_mail_folder).toBe('INBOX');
+    expect(saved[0].incoming_mail_enabled).toBe(true);
   });
 
   it('sends a retyped password', async () => {

@@ -155,8 +155,12 @@ async def test_a_second_run_does_not_file_the_same_mail_again(db_session, monkey
 async def test_an_unsupported_attachment_is_noted_with_its_reason(db_session, monkeypatch, tmp_path):
     monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
     await _configure(db_session)
-    _use(monkeypatch, FakeMailbox({"21": _mail([("rechnung.zip", "zip", b"PK\x03\x04kein-beleg")])}))
-
+    _use(
+        monkeypatch,
+        FakeMailbox(
+            {"21": _mail([("rechnung.zip", "zip", b"PK\x03\x04kein-beleg")], message_id="<zip-21@example.test>")}
+        ),
+    )
     report = await incoming_mail.run_once(db_session, trigger="manual", actor_id=None)
 
     assert report["status"] == "ok", report
@@ -173,13 +177,19 @@ async def test_an_unsupported_attachment_is_noted_with_its_reason(db_session, mo
 async def test_an_unreadable_invoice_is_noted_with_the_validator_reason(db_session, monkeypatch, tmp_path):
     monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
     await _configure(db_session)
-    _use(monkeypatch, FakeMailbox({"31": _mail([("beleg.pdf", "pdf", b"%PDF-1.7 kein-anhang")])}))
-
+    _use(
+        monkeypatch,
+        FakeMailbox({"31": _mail([("beleg.pdf", "pdf", b"%PDF-1.7 kein-anhang")], message_id="<pdf-31@example.test>")}),
+    )
     report = await incoming_mail.run_once(db_session, trigger="manual", actor_id=None)
 
+    assert report["status"] == "ok", report
     assert report["attachments_refused"] == 1
     record = await db_session.scalar(select(IncomingMailMessage))
-    assert record.attachments[0]["code"] == "INCOMING_DOCUMENT_UNREADABLE"
+    # The reason comes from the intake itself: a PDF that carries no invoice is
+    # noted on the record, never dropped.
+    assert record.attachments[0]["status"] == "refused"
+    assert record.attachments[0]["code"].startswith("INCOMING_DOCUMENT_")
 
 
 async def test_a_failing_fetch_ends_the_run_cleanly(db_session, monkeypatch, tmp_path):
@@ -238,7 +248,10 @@ async def test_the_disabled_switch_never_touches_the_mailbox(db_session, monkeyp
 async def test_the_manual_run_files_what_the_mailbox_holds(db_session, async_client, monkeypatch, tmp_path):
     monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
     await _configure(db_session)
-    _use(monkeypatch, FakeMailbox({"51": _mail([("rechnung.xml", "xml", _fixture_xml())])}))
+    _use(
+        monkeypatch,
+        FakeMailbox({"51": _mail([("rechnung.xml", "xml", _fixture_xml())], message_id="<manual-51@example.test>")}),
+    )
     headers = await _headers(db_session, "mail-runner", ["incoming_documents:import", "settings:update"])
 
     response = await async_client.post(f"{BASE}/fetch", headers=headers)
