@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
+from typing import cast
 
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -328,7 +329,18 @@ async def list_customer_tasks(
     return CustomerTaskListResponse(
         items=[
             CustomerTaskListItem(
-                **_task_values(task),
+                id=task.id,
+                customer_id=task.customer_id,
+                kind=cast(CustomerTaskKind, task.kind),
+                title=task.title,
+                details=task.details,
+                due_date=task.due_date,
+                status=cast(CustomerTaskStatus, task.status),
+                assigned_user_id=task.assigned_user_id,
+                completed_at=task.completed_at,
+                version=task.version,
+                created_at=task.created_at,
+                updated_at=task.updated_at,
                 customer_display_name=display_name,
             )
             for task, display_name in rows
@@ -337,23 +349,6 @@ async def list_customer_tasks(
         limit=limit,
         offset=offset,
     )
-
-
-def _task_values(task: CustomerTask) -> dict[str, object]:
-    return {
-        "id": task.id,
-        "customer_id": task.customer_id,
-        "kind": task.kind,
-        "title": task.title,
-        "details": task.details,
-        "due_date": task.due_date,
-        "status": task.status,
-        "assigned_user_id": task.assigned_user_id,
-        "completed_at": task.completed_at,
-        "version": task.version,
-        "created_at": task.created_at,
-        "updated_at": task.updated_at,
-    }
 
 
 async def create_task(session: AsyncSession, customer_id: int, data: CustomerTaskCreate) -> CustomerTask:
@@ -397,9 +392,10 @@ async def update_task(
         update(CustomerTask)
         .where(CustomerTask.id == task_id, CustomerTask.version == data.version)
         .values(**values, version=CustomerTask.version + 1)
+        .returning(CustomerTask.version)
         .execution_options(synchronize_session=False)
     )
-    if result.rowcount == 0:
+    if result.one_or_none() is None:
         raise VersionConflictError(f"Task {task_id} changed concurrently; reload it and retry")
     await session.refresh(task)
     return task
@@ -412,8 +408,3 @@ async def delete_task(session: AsyncSession, customer_id: int, task_id: int) -> 
         raise ResourceNotFoundError(f"Task {task_id} was not found for customer {customer_id}")
     await session.delete(task)
 
-
-def task_payload(task: CustomerTask) -> dict[str, object]:
-    """Serialize a task row for the response models."""
-
-    return _task_values(task)

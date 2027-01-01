@@ -64,7 +64,7 @@ class CustomerTaskUpdate(CustomerTaskCreate):
 
 
 class CustomerTaskResponse(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", from_attributes=True)
 
     id: int
     customer_id: int

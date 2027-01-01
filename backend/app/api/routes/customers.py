@@ -448,7 +448,7 @@ async def create_customer_task(
         )
     except OrderDomainError as exc:
         _raise_http_error(exc)
-    return CustomerTaskResponse.model_validate(customer_file_service.task_payload(task))
+    return CustomerTaskResponse.model_validate(task)
 
 
 @router.put("/{customer_id}/tasks/{task_id}", response_model=CustomerTaskResponse)
@@ -467,7 +467,7 @@ async def update_customer_task(
         )
     except OrderDomainError as exc:
         _raise_http_error(exc)
-    return CustomerTaskResponse.model_validate(customer_file_service.task_payload(task))
+    return CustomerTaskResponse.model_validate(task)
 
 
 @router.delete("/{customer_id}/tasks/{task_id}", status_code=status.HTTP_204_NO_CONTENT)
