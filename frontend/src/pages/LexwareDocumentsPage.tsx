@@ -1,5 +1,6 @@
 import { TablePagination } from '../components/ui/TablePagination';
 import { TableActionHeader, TableRowActions, type TableAction } from '../components/ui/TableRowActions';
+import { BankStatementDialog } from '../components/orders/BankStatementDialog';
 import { CommercialDocumentDialog } from '../components/orders/CommercialDocumentDialog';
 import { downloadBlob } from '../utils/clipboard';
 import { useTranslation } from 'react-i18next';
@@ -7,7 +8,7 @@ import { OrderSortHeader } from '../components/orders/OrderSortHeader';
 import { nextOrderSort, type OrderSort } from '../utils/orderSorting';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Download, Eye, FileText, Receipt, RefreshCw } from 'lucide-react';
+import { Download, Eye, FileText, Landmark, Receipt, RefreshCw } from 'lucide-react';
 import { api } from '../api/client';
 import { lexwareDocumentsApi, type LexwareDocument, type LexwareDocumentSortKey } from '../api/client/lexware-documents';
 import { Button } from '../components/Button';
@@ -29,6 +30,8 @@ export default function LexwareDocumentsPage() {
   const canRead = hasPermission('commercial_documents:read');
   const canFinance = hasPermission('payments:read');
   const canLink = canFinance && hasPermission('commercial_documents:draft');
+  // Importing a statement prepares payments, so it needs the managing permission (#640).
+  const canManagePayments = hasPermission('payments:manage');
   const [search, setSearch] = useState('');
   const [voucherType, setVoucherType] = useState('');
   const [profile, setProfile] = useState('');
@@ -39,6 +42,7 @@ export default function LexwareDocumentsPage() {
   const [selected, setSelected] = useState<number | null>(null);
   const [localDocument, setLocalDocument] = useState<number | null>(null);
   const [downloadError, setDownloadError] = useState(false);
+  const [bankStatement, setBankStatement] = useState(false);
   const [downloading, setDownloading] = useState<number | null>(null);
   const filters = { search, voucher_type: voucherType, business_profile_id: profile ? Number(profile) : undefined, offset, limit: pageSize, sort: activeSort.key, direction: activeSort.direction };
   const profiles = useQuery({ queryKey: ['business-profile-options'], queryFn: () => api.getBusinessProfileOptions(), enabled: canRead });
@@ -94,6 +98,7 @@ export default function LexwareDocumentsPage() {
   if (!canRead) return <p className="p-6">{labels.denied}</p>;
   return <div className={orderPageClass}>
     <OrderHeader icon={Receipt} title={labels.title} description={labels.description}>
+      {canManagePayments && <Button variant="secondary" onClick={() => setBankStatement(true)}><Landmark aria-hidden="true" size={16} />{t('orders.runtimeDomain.bankStatement.open')}</Button>}
       <Button variant="secondary" className="max-[768px]:min-h-[44px]!" onClick={() => void reload()} loading={listing.isFetching}><RefreshCw aria-hidden="true" size={16} />{labels.refresh}</Button>
     </OrderHeader>
     <Select
@@ -184,6 +189,7 @@ export default function LexwareDocumentsPage() {
         </table>
       </OrderTable>
     )}
+    {bankStatement && <BankStatementDialog onClose={() => setBankStatement(false)} />}
     {localDocument !== null && <CommercialDocumentDialog key={localDocument} id={localDocument} onClose={() => setLocalDocument(null)} />}
     {selected !== null && detail.isLoading && <p role="status">{labels.loading}</p>}
     {selected !== null && detail.isError && <p role="alert">{labels.error} <Button variant="ghost" onClick={() => void detail.refetch()}>{labels.retry}</Button></p>}
