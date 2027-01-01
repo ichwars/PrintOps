@@ -6,6 +6,9 @@ import csv
 import io
 
 from httpx import AsyncClient
+from sqlalchemy import select
+
+from backend.app.models.spool import Spool
 
 BASE = "/api/v1/inventory/spools"
 EAN13 = "4006381333931"
@@ -44,24 +47,24 @@ async def test_the_list_follows_a_scanned_barcode(async_client: AsyncClient):
     assert broken.json() == []
 
 
-async def test_the_csv_export_writes_the_gtin_and_reads_it_back(async_client: AsyncClient):
-    await async_client.post(BASE, json={"material": "PLA", "color_name": "Jade White", "gtin": EAN13})
-
+async def test_the_csv_export_writes_the_gtin_and_reads_it_back(async_client: AsyncClient, db_session):
+    created = await async_client.post(BASE, json={"material": "PLA", "color_name": "Jade White", "gtin": EAN13})
     exported = await async_client.get(f"{BASE}/export")
 
     assert exported.status_code == 200, exported.text
     rows = list(csv.DictReader(io.StringIO(exported.content.decode("utf-8")), delimiter=","))
     assert rows[0]["gtin"] == EAN13
 
-    # The exported file is what the importer accepts: the number survives the
-    # round-trip instead of being dropped as an unknown column.
-    parsed = await async_client.post(
-        f"{BASE}/import?dry_run=true",
+    # The exported file is what the importer accepts: into an empty inventory
+    # the number survives instead of being dropped as an unknown column.
+    await db_session.delete(await db_session.get(Spool, created.json()["id"]))
+    await db_session.commit()
+    imported = await async_client.post(
+        f"{BASE}/import",
         files={"file": ("inventory.csv", exported.content, "text/csv")},
     )
 
-    assert parsed.status_code == 200, parsed.text
-    body = parsed.json()
-    assert body["valid_count"] == 1
-    assert body["rows"][0]["status"] == "valid"
-    assert body["rows"][0]["gtin"] == EAN13
+    assert imported.status_code == 200, imported.text
+    assert imported.json()["created"] == 1
+    restored = (await db_session.scalars(select(Spool))).one()
+    assert restored.gtin == EAN13
