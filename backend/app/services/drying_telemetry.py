@@ -130,7 +130,7 @@ def observe_ams_drying(client, explicit_units, merged_units) -> None:
             continue
         previous = client._previous_dry_times.get(ams_id, 0)
         client._previous_dry_times[ams_id] = current
-        _observe_device_stop(telemetry, ams_id, (unit, details))
+        _observe_device_stop(telemetry, ams_id, unit)
         if current > 0:
             cycle = telemetry.cycles.get(ams_id)
             request = client._drying_targets.get(ams_id)
@@ -181,18 +181,22 @@ def _drying_phase(source: dict) -> int | None:
         return None
 
 
-def _observe_device_stop(telemetry: DryingTelemetry, ams_id: int, sources: tuple[dict, ...]) -> None:
+def _observe_device_stop(telemetry: DryingTelemetry, ams_id: int, explicit: dict) -> None:
     """Mark a cycle stopped on the printer or in Bambu Handy as stopped (#454).
 
     PrintOps' own stop marks the cycle directly. The same stop pressed on the
     device reaches us as phase 4 (Stopping) — without it, a stop in the final
     five minutes looks exactly like a cycle that ran out, and the completion
     notice would be sent for a cycle the user cancelled.
+
+    Only this push's own phase counts: the merged AMS cache still carries the
+    ``info`` of the cycle that was stopped, and a new cycle receiving
+    countdown-only partials would otherwise inherit that stop.
     """
     cycle = telemetry.cycles.get(ams_id)
     if cycle is None or cycle.device_stop_seen:
         return
-    if any(_drying_phase(source) == 4 for source in sources):
+    if _drying_phase(explicit) == 4:
         cycle.device_stop_seen = True
 
 

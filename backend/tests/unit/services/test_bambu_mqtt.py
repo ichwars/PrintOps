@@ -5692,6 +5692,23 @@ class TestDryingCompleteCallback:
 
         assert mqtt_client._drying_events == [0]
 
+    def test_a_stale_stop_in_the_ams_cache_does_not_mark_a_new_cycle(self, mqtt_client):
+        """The cached ``info`` still names the stopped cycle.
+
+        Countdown-only partials of the next drying must not inherit it — only a
+        fresh phase report can stop a cycle (#454 review).
+        """
+        mqtt_client._handle_ams_data({"ams": [{"id": "0", "dry_time": 3, "dry_status": 2, "tray": []}]})
+        mqtt_client._handle_ams_data({"ams": [{"id": "0", "dry_time": 0, "info": "40", "tray": []}]})
+        assert mqtt_client._drying_events == []
+
+        mqtt_client._handle_ams_data({"ams": [{"id": "0", "dry_time": 3, "tray": []}]})
+        mqtt_client._handle_ams_data({"ams": [{"id": "0", "dry_time": 2, "tray": []}]})
+        mqtt_client._handle_ams_data({"ams": [{"id": "0", "dry_time": 1, "info": "20", "tray": []}]})
+        mqtt_client._handle_ams_data({"ams": [{"id": "0", "dry_time": 0, "info": "30", "tray": []}]})
+
+        assert mqtt_client._drying_events == [0]
+
     def test_a_device_stop_does_not_poison_the_next_cycle(self, mqtt_client):
         mqtt_client._handle_ams_data({"ams": [{"id": "0", "dry_time": 3, "dry_status": 2, "tray": []}]})
         mqtt_client._handle_ams_data({"ams": [{"id": "0", "dry_time": 0, "dry_status": 4, "tray": []}]})
