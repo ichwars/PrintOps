@@ -428,6 +428,22 @@ export function AdditionalSection({
         />
       </div>
 
+      {/* Article number (#468), typed from the filament box. Local spools only:
+          Spoolman has no field for it, so offering it there would promise a
+          value the Spoolman path cannot store. */}
+      {!spoolmanMode && (
+        <TextField
+          id="spool-gtin"
+          label={t('inventory.gtin')}
+          helperText={t('inventory.gtinHint')}
+          inputMode="numeric"
+          autoComplete="off"
+          placeholder={t('inventory.gtinPlaceholder')}
+          value={formData.gtin}
+          onChange={(e) => updateField('gtin', e.target.value)}
+        />
+      )}
+
       {/* Storage Location */}
       <div>
         <label className="block text-sm font-medium text-bambu-gray mb-1" htmlFor="spool-storage-location">

@@ -254,6 +254,8 @@ export interface DocumentPayment {
   id: number;
   document_id: number;
   amount: string;
+  /** Early-payment discount granted with this payment; settles the same way. */
+  discount_amount: string;
   currency: string;
   paid_at: string;
   method: PaymentMethod;
@@ -332,9 +334,144 @@ export interface DocumentFilters {
   status?: string;
 }
 
+/** One unpaid or partially paid document, seen as an open item (#640). */
+export interface OpenItem {
+  document_id: number;
+  document_number: string | null;
+  document_type: string;
+  business_profile_id: number;
+  customer_id: number | null;
+  customer_name: string | null;
+  issue_date: string | null;
+  due_date: string | null;
+  currency: string;
+  total_amount: string;
+  paid_amount: string;
+  discount_total: string;
+  open_amount: string;
+  payment_status: PaymentStatus;
+  overdue_days: number;
+  discount: Record<string, unknown> | null;
+}
+
+export interface OpenItemsTotals {
+  currency: string;
+  item_count: number;
+  overdue_count: number;
+  open_amount: string;
+  overdue_amount: string;
+}
+
+export interface OpenItemsResponse {
+  as_of: string;
+  item_count: number;
+  totals: OpenItemsTotals[];
+  items: OpenItem[];
+}
+
+/** The open items of one customer, added up per currency (#640). */
+export interface CustomerOpenItems {
+  customer_id: number | null;
+  customer_name: string | null;
+  currency: string;
+  item_count: number;
+  overdue_count: number;
+  open_amount: string;
+  overdue_amount: string;
+}
+
+/** One week of the liquidity forecast (#641). */
+export interface LiquidityBucket {
+  index: number;
+  start_date: string;
+  end_date: string;
+  item_count: number;
+  open_amount: string;
+  overdue_amount: string;
+}
+
+/** What was already paid on the open items of one currency (#641). */
+export interface LiquidityPaymentShare {
+  paid_amount: string;
+  discount_total: string;
+}
+
+/** The expected payment curve of one currency; currencies never mix (#641). */
+export interface LiquidityCurrencyForecast {
+  currency: string;
+  item_count: number;
+  open_total: string;
+  overdue_total: string;
+  overdue_item_count: number;
+  expected_within_horizon: string;
+  expected_beyond_horizon: string;
+  no_due_date_total: string;
+  no_due_date_count: number;
+  payments: LiquidityPaymentShare | null;
+  buckets: LiquidityBucket[];
+}
+
+export interface LiquidityForecast {
+  as_of: string;
+  horizon_days: number;
+  bucket_days: number;
+  payments_included: boolean;
+  item_count: number;
+  currencies: LiquidityCurrencyForecast[];
+}
+
+/** One configured dunning stage: its deadline, fee and interest rule (#640). */
+export interface DunningStage {
+  level: number;
+  wait_days: number;
+  fee: string;
+  charge_interest: boolean;
+  new_due_days: number;
+  escalation_hint: string | null;
+}
+
+export interface DunningStatus {
+  document_id: number;
+  payment_status: PaymentStatus;
+  open_amount: string;
+  due_date: string | null;
+  overdue_days: number;
+  current_level: number;
+  next_level: number | null;
+  next_kind: string | null;
+  next_stage: DunningStage | null;
+  due_now: boolean;
+  blocked_reason: string | null;
+  stages: DunningStage[];
+}
+
+export interface DunningNotice {
+  id: number;
+  document_id: number;
+  notice_document_id: number | null;
+  level: number;
+  kind: string;
+  wait_days: number;
+  fee: string;
+  interest: string;
+  new_due_date: string | null;
+  raised_on: string;
+}
+
+/** The two files the accounting export offers (#640). */
+export type AccountingExportKind = 'documents' | 'payments';
+
+export interface AccountingExportFilter {
+  fromDate?: string;
+  toDate?: string;
+  businessProfileId?: number;
+}
+
 export interface RecordPaymentInput {
   amount: string;
   paid_at: string;
+  /** Optional early-payment discount that settles part of the open amount. */
+  discount_amount?: string;
   method: PaymentMethod;
   reference?: string | null;
   note?: string | null;
@@ -476,6 +613,33 @@ export const documentManagementApi = {
     }),
   listDocuments: (filters: DocumentFilters = {}) =>
     request<CommercialDocument[]>(`/commercial-documents${documentQueryString(filters)}`),
+  // The payable documents behind the bank statement picker: only these can take a
+  // payment, and they carry the invoice number the clerk reads off the statement.
+  listOpenItems: (params: { overdueOnly?: boolean; currency?: string } = {}) => {
+    const search = new URLSearchParams();
+    if (params.overdueOnly) search.set('overdue_only', 'true');
+    if (params.currency) search.set('currency', params.currency);
+    const query = search.toString();
+    return request<OpenItemsResponse>(`/commercial-documents/open-items${query ? `?${query}` : ''}`);
+  },
+  listOpenItemsByCustomer: (params: { overdueOnly?: boolean; currency?: string } = {}) => {
+    const search = new URLSearchParams();
+    if (params.overdueOnly) search.set('overdue_only', 'true');
+    if (params.currency) search.set('currency', params.currency);
+    const query = search.toString();
+    return request<CustomerOpenItems[]>(
+      `/commercial-documents/open-items/by-customer${query ? `?${query}` : ''}`,
+    );
+  },
+  // The expected payment curve of the open items (#641). The horizon is the
+  // only knob: every figure is derived, so nothing has to be stored for it.
+  listLiquidityForecast: (params: { horizonDays?: number; businessProfileId?: number } = {}) => {
+    const search = new URLSearchParams();
+    if (params.horizonDays) search.set('horizon_days', String(params.horizonDays));
+    if (params.businessProfileId) search.set('business_profile_id', String(params.businessProfileId));
+    const query = search.toString();
+    return request<LiquidityForecast>(`/commercial-documents/liquidity-forecast${query ? `?${query}` : ''}`);
+  },
   getDocument: (documentId: number) => request<CommercialDocument>(`/commercial-documents/${documentId}`),
   // The chain actions (#638). Every command carries the version the caller
   // read, so two people editing the same document cannot overwrite each other.
@@ -512,6 +676,13 @@ export const documentManagementApi = {
         successor_type: successorType,
         relation_type: relationType,
       }),
+    }),
+  getDunningStatus: (documentId: number) =>
+    request<DunningStatus>(`/commercial-documents/${documentId}/dunning`),
+  prepareDunningNotice: (documentId: number, command: { reason?: string | null } = {}) =>
+    request<DunningNotice>(`/commercial-documents/${documentId}/dunning-notices`, {
+      method: 'POST',
+      body: JSON.stringify(command),
     }),
   listPayments: (documentId: number) =>
     request<DocumentPayment[]>(`/commercial-documents/${documentId}/payments`),
@@ -568,6 +739,37 @@ export const documentManagementApi = {
     if (!response.ok) throw await parseDownloadError(response);
     const disposition = response.headers.get('Content-Disposition');
     const filename = disposition?.match(/filename="?([^";]+)"?/i)?.[1] ?? `einvoice-${artifactId}.xml`;
+    return { blob: await response.blob(), filename };
+  },
+  /**
+   * The accounting export of a period, as the file the backend names.
+   *
+   * A CSV is not JSON, so it takes the download path: the browser needs the
+   * filename from `Content-Disposition` and the auth token from the store, the
+   * same way the artifact download does.
+   */
+  downloadAccountingExport: async (
+    kind: AccountingExportKind,
+    filter: AccountingExportFilter = {},
+  ): Promise<{ blob: Blob; filename: string }> => {
+    const query = new URLSearchParams();
+    if (filter.fromDate) query.set('from_date', filter.fromDate);
+    if (filter.toDate) query.set('to_date', filter.toDate);
+    if (filter.businessProfileId !== undefined) {
+      query.set('business_profile_id', String(filter.businessProfileId));
+    }
+    const suffix = query.toString() ? `?${query.toString()}` : '';
+    const headers: Record<string, string> = {};
+    const token = getAuthToken();
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const response = await fetch(`/api/v1/accounting-export/${kind}.csv${suffix}`, {
+      headers,
+      cache: 'no-store',
+      credentials: 'include',
+    });
+    if (!response.ok) throw await parseDownloadError(response);
+    const disposition = response.headers.get('Content-Disposition');
+    const filename = disposition?.match(/filename="?([^";]+)"?/i)?.[1] ?? `printops_${kind}.csv`;
     return { blob: await response.blob(), filename };
   },
 };

@@ -26,6 +26,8 @@ export interface SpoolFormData {
   // solid (the default).
   extra_colors: string;
   effect_type: string;
+  // The article number (EAN/UPC/GTIN), typed from the box or scanned (#468).
+  gtin: string;
   label_weight: number;
   core_weight: number;
   core_weight_catalog_id: number | null;
@@ -60,6 +62,7 @@ export const defaultFormData: SpoolFormData = {
   slicer_filament_name: null,
   threedfp_filament_id: null,
   note: '',
+  gtin: '',
   cost_per_kg: null,
   category: '',
   low_stock_threshold_pct: null,

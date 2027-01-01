@@ -8,19 +8,21 @@ import subprocess
 import urllib.request
 from pathlib import Path
 
-# ``6ba1201`` adds the ``filamentMap`` field PrintOps sends for a planned
-# filament map (#4074/#729); the wrapper forwards it as ``--filament-map`` with
-# ``--filament-map-mode Manual``. An older pin accepts the whole slice request
-# but drops the field, which silently prints from the slicer's own side.
-WRAPPER_COMMIT = "6ba12014216e39325e2f87fe51d728fa798d9118"
-WRAPPER_SHA256 = "3682e45eac2acb544f31ec077c0f44af4aebed36fe1876c0ca2c6e8bb71a4964"
-ORCA_VERSION = "2.4.2"
+# ``6312157`` adds the ``nozzleVolumeType`` field PrintOps sends for the
+# selected nozzle flow (#438, E3D High Flow); the wrapper forwards it as
+# ``--nozzle-volume-type`` per extruder. It builds on ``6ba1201``, which adds
+# the ``filamentMap`` field (#4074/#729). An older pin accepts the whole slice
+# request but drops both, which silently prints from the slicer's own side and
+# nozzle flow.
+WRAPPER_COMMIT = "631215737a02364eaef35172d80bfd2b548d1d1e"
+WRAPPER_SHA256 = "c97d4048ed5ec233a309e5dc2a33f2625bf66398156f2f742f1d0f34a5535ea6"
+ORCA_VERSION = "2.5.3"
 
 
 def engine_asset(arch: str) -> dict:
     assets = {
-        "arm64": ("_aarch64", 183, "e1a07275a25f176626c55a5df39e91bc4476d8c28ee4a3192ff758e29dd5c3ba"),
-        "amd64": ("", 62, "d12fb8c8eac1aecd2dfb6377acd48f994f8fa439ed5292fa532dd82880f029fd"),
+        "arm64": ("_aarch64", 183, "c81ccb6553e92d138d3a67e887029cf82f7f68c44df7a6c9fea9eb0675f53810"),
+        "amd64": ("", 62, "9f267beb0d6264d0326c888616d2a5a81461acb847de1c44a5a3178b3049b89a"),
     }
     if arch not in assets:
         raise ValueError(f"Unsupported architecture: {arch}")
@@ -67,6 +69,16 @@ def install_engine(arch: str, root: Path) -> None:
     image.chmod(0o755)
     # Extraction runs only a verified native runtime; FUSE is not required.
     subprocess.run([str(image.resolve()), "--appimage-extract"], cwd=root, check=True, stdout=subprocess.DEVNULL)
+    # OrcaSlicer 2.5.3 ships libexec/orca-slicer-env without the exec bit,
+    # which AppRun execs; the extracted tree must be runnable as-is.
+    app_run = root / "squashfs-root" / "AppRun"
+    if app_run.is_file():
+        app_run.chmod(0o755)
+    for directory in (root / "squashfs-root" / "libexec", root / "squashfs-root" / "bin"):
+        if directory.is_dir():
+            for file in directory.rglob("*"):
+                if file.is_file():
+                    file.chmod(0o755)
     verify_elf(root / "squashfs-root/bin/orca-slicer", arch)
     image.unlink()
 

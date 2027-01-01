@@ -23,6 +23,20 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+def _refused_e3d_flow(response: httpx.Response, nozzle_volume_type: list[str]) -> bool:
+    """Whether a sidecar from before E3D High Flow refused it (#438).
+
+    It answers 400 ``Invalid nozzleVolumeType "..."`` for a flow it does not
+    know. Slicing that nozzle for Standard instead would give a file the
+    printer's start check refuses, so the caller gets a clear error.
+    """
+    return (
+        response.status_code == 400
+        and "E3D High Flow" in nozzle_volume_type
+        and "Invalid nozzleVolumeType" in response.text
+    )
+
+
 class SlicerApiError(Exception):
     """Base error from the slicer API sidecar."""
 
@@ -266,6 +280,7 @@ class SlicerApiService:
         on_progress: Callable[[dict], None] | None = None,
         filament_map: list[int] | None = None,
         hotend_rack: "HotendRack | None" = None,
+        nozzle_volume_type: list[str] | None = None,
     ) -> SliceResult:
         """POST /slice with model + printer/process/filament profiles.
 
@@ -311,6 +326,13 @@ class SlicerApiService:
         ``extruderNozzleVolumeType`` and ``extruderNozzleDiameter`` fields;
         ``None`` omits all three.
 
+        ``nozzle_volume_type``: the nozzle flow per slicer extruder,
+        ``Standard``, ``High Flow`` or ``E3D High Flow`` (#438). Sent as the
+        sidecar's ``nozzleVolumeType`` field, which it passes to the CLI as
+        ``--nozzle-volume-type``; without it the CLI slices every extruder for
+        a Standard nozzle. ``None`` or empty sends nothing, and a sidecar too
+        old to know the field slices for Standard as before.
+
         Raises:
             SlicerInputError: 4xx from sidecar (caller-supplied input is bad).
             SlicerApiUnavailableError: connection error or 5xx from sidecar.
@@ -339,6 +361,7 @@ class SlicerApiService:
         _add_layout_flags(data, arrange=arrange, orient=orient)
         _add_filament_map(data, filament_map)
         _add_hotend_rack(data, hotend_rack)
+        _add_nozzle_volume_type(data, nozzle_volume_type)
         if request_id is not None:
             data["requestId"] = request_id
 
@@ -371,6 +394,11 @@ class SlicerApiService:
                 except (asyncio.CancelledError, Exception):
                     pass  # Polling errors must not fail the slice.
 
+        if nozzle_volume_type and _refused_e3d_flow(response, nozzle_volume_type):
+            raise SlicerInputError(
+                "The slicer sidecar is too old for E3D High Flow nozzles. Update the sidecar image, "
+                "or slice for another nozzle flow."
+            )
         return await asyncio.to_thread(_handle_slice_response, response, export_3mf=export_3mf)
 
     async def slice_without_profiles(
@@ -451,6 +479,18 @@ class SlicerApiService:
                     pass
 
         return await asyncio.to_thread(_handle_slice_response, response, export_3mf=export_3mf)
+
+
+def _add_nozzle_volume_type(data: dict[str, str], nozzle_volume_type: list[str] | None) -> None:
+    """Set the sidecar's ``nozzleVolumeType`` field for the selected flows.
+
+    The sidecar turns the comma-separated list into ``--nozzle-volume-type``
+    (wrapper commit ``1bf84d083570``, E3D High Flow in ``631215737a02``).
+    Omitting the field keeps the slicer's own Standard default, so callers
+    that pass ``None`` send exactly the payload of a request from before #438.
+    """
+    if nozzle_volume_type:
+        data["nozzleVolumeType"] = ",".join(nozzle_volume_type)
 
 
 def _add_filament_map(data: dict[str, str], filament_map: list[int] | None) -> None:

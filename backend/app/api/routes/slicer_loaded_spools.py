@@ -11,6 +11,7 @@ from backend.app.core.row_visibility import resolve_row_visibility
 from backend.app.models.printer import Printer
 from backend.app.models.slot_preset import SlotPresetMapping
 from backend.app.schemas.slicer_presets import (
+    LoadedSpoolNozzle,
     LoadedSpoolPreset,
     LoadedSpoolPrinter,
     LoadedSpoolsResponse,
@@ -18,6 +19,7 @@ from backend.app.schemas.slicer_presets import (
     LoadedSpoolUnit,
 )
 from backend.app.services.ams_slot_presence import spool_present
+from backend.app.services.nozzle_volume_type import fitted_nozzles
 from backend.app.services.printer_manager import printer_manager
 from backend.app.utils.printer_models import normalize_printer_model, normalize_printer_model_id
 
@@ -57,7 +59,21 @@ def _tray(raw: dict, ams_id: int, tray_id: int, presets: dict[tuple[int, int], L
     )
 
 
-def _printer(printer: Printer, raw: dict, presets: dict[tuple[int, int], LoadedSpoolPreset]) -> LoadedSpoolPrinter:
+def _nozzles(status: object, nozzle_count: int) -> list[LoadedSpoolNozzle]:
+    """The fitted nozzles and their flow, for the Slice dialog's default (#438)."""
+    return [
+        LoadedSpoolNozzle(extruder_id=nozzle.extruder_id, diameter=nozzle.diameter, flow=nozzle.flow)
+        for nozzle in fitted_nozzles(status, nozzle_count)
+        if nozzle.diameter is not None or nozzle.flow is not None
+    ]
+
+
+def _printer(
+    printer: Printer,
+    raw: dict,
+    presets: dict[tuple[int, int], LoadedSpoolPreset],
+    status: object | None = None,
+) -> LoadedSpoolPrinter:
     units = []
     ams = raw.get("ams")
     for unit in _records(ams.get("ams") if isinstance(ams, dict) else ams):
@@ -83,6 +99,7 @@ def _printer(printer: Printer, raw: dict, presets: dict[tuple[int, int], LoadedS
         ams=units,
         external=list(holders.values()),
         external_holders=max(holders, default=-1) + 1,
+        nozzles=_nozzles(status, printer.nozzle_count) if status is not None else [],
     )
 
 
@@ -105,7 +122,7 @@ async def list_loaded_spools(
     for printer in (await db.scalars(query)).all():
         status = printer_manager.get_status(printer.id)
         if status is not None and status.connected:
-            connected[printer.id] = (printer, status.raw_data or {})
+            connected[printer.id] = (printer, status.raw_data or {}, status)
     if not connected:
         return LoadedSpoolsResponse()
 
@@ -119,5 +136,8 @@ async def list_loaded_spools(
             tray_info_idx=mapping.tray_info_idx,
         )
     return LoadedSpoolsResponse(
-        printers=[_printer(printer, raw, by_printer.get(printer.id, {})) for printer, raw in connected.values()]
+        printers=[
+            _printer(printer, raw, by_printer.get(printer.id, {}), status)
+            for printer, raw, status in connected.values()
+        ]
     )

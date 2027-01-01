@@ -33,6 +33,22 @@ function trashItem(overrides: Partial<Record<string, unknown>> = {}) {
 afterEach(() => server.resetHandlers());
 
 describe('LibraryTrashPage', () => {
+  it('offers the way back to the file library as a labelled link (#540)', async () => {
+    server.use(
+      http.get('*/library/trash', () =>
+        HttpResponse.json({ items: [], total: 0, retention_days: 30 }),
+      ),
+      http.get('*/library/trash/settings', () =>
+        HttpResponse.json({ retention_days: 30 }),
+      ),
+    );
+
+    render(<LibraryTrashPage />);
+
+    const back = await screen.findByRole('link', { name: /back to file manager/i });
+    expect(back).toHaveAttribute('href', '/files');
+  });
+
   it('shows the empty state when there are no trashed files', async () => {
     server.use(
       http.get('*/library/trash', () =>

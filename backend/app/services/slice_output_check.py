@@ -41,15 +41,28 @@ def _project_settings(content: bytes) -> dict | None:
     return settings if isinstance(settings, dict) else None
 
 
+# The flows a local machine profile may declare for its one extruder: the one
+# PrintOps checked before E3D High Flow existed, and the E3D one since (#438).
+_IMPORTED_FLOW_DECLARATIONS = (["High Flow"], ["E3D High Flow"])
+
+
 def imported_high_flow_profile(ref: PresetRef | None, printer_json: str | None) -> bool:
-    """Recognise the explicit single-extruder field of a local machine profile."""
+    """Recognise an explicit single-extruder flow of a local machine profile.
+
+    ``["High Flow"]`` was the only flow a caller could import before E3D High
+    Flow existed; a profile that declares either one is checked against the
+    slice result, so a sidecar that ignores it cannot hand the printer a file
+    the start check refuses (HMS 0500-803C).
+    """
     if ref is None or ref.source != "local" or not printer_json:
         return False
     try:
         profile = json.loads(printer_json)
     except (ValueError, RecursionError):
         return False
-    return isinstance(profile, dict) and profile.get("nozzle_volume_type") == ["High Flow"]
+    if not isinstance(profile, dict):
+        return False
+    return profile.get("nozzle_volume_type") in _IMPORTED_FLOW_DECLARATIONS
 
 
 def start_gcode_is_missing(content: bytes, *, export_3mf: bool) -> bool:
@@ -104,6 +117,39 @@ def unresolved_filament_message(slots: list[int], preset_names: list[str | None]
     )
 
 
+def _flow_list(value: object) -> list[str] | None:
+    """The ``nozzle_volume_type`` setting as a list of names, or None."""
+    if isinstance(value, str):
+        value = [value]
+    if not isinstance(value, list) or not value:
+        return None
+    return [str(item) for item in value if isinstance(item, (str, int, float))]
+
+
+def nozzle_volume_type_mismatch(settings: dict, expected: list[str]) -> str | None:
+    """Return a user-facing reason when a 3MF is cut for another nozzle flow.
+
+    A missing key means the slicer's own Standard default, so a result sliced
+    for Standard is not wrong without it. Anything that names a High Flow, E3D
+    High Flow or an otherwise different list is a positive mismatch and would
+    make the printer warn at the start of the print (HMS 0500-803C).
+    """
+    actual = _flow_list(settings.get("nozzle_volume_type"))
+    known = actual is not None
+    if actual is None:
+        actual = ["Standard"]
+    if actual == expected:
+        return None
+    if not known and all(flow == "Standard" for flow in expected):
+        return None
+    wanted = ", ".join(expected)
+    got = ", ".join(actual) if known else "no nozzle flow"
+    return (
+        f"The slicer returned a file for {got} instead of the selected {wanted}. "
+        "Check the imported machine profile and the slicer sidecar, then slice again."
+    )
+
+
 def slicer_output_error(
     content: bytes,
     *,
@@ -111,12 +157,24 @@ def slicer_output_error(
     printer_preset_name: str | None,
     filament_preset_names: list[str | None],
     require_high_flow: bool = False,
+    expected_nozzle_volume_type: list[str] | None = None,
 ) -> str | None:
     """Return a user-facing reason when a sidecar result is not print-ready."""
-    if require_high_flow and export_3mf:
+    expected = list(expected_nozzle_volume_type) if expected_nozzle_volume_type else None
+    if expected is None and require_high_flow:
+        expected = ["High Flow"]
+    if expected and export_3mf:
         settings = _project_settings(content)
-        if settings is None or settings.get("nozzle_volume_type") != ["High Flow"]:
-            return "High Flow is missing from the slicer result. Check the imported machine profile and OrcaSlicer sidecar."
+        if settings is None:
+            if any(flow != "Standard" for flow in expected):
+                return (
+                    "The slicer result could not be checked for its nozzle flow. "
+                    f"Expected {', '.join(expected)}. Check the slicer sidecar and slice again."
+                )
+        else:
+            mismatch = nozzle_volume_type_mismatch(settings, expected)
+            if mismatch:
+                return mismatch
     if printer_preset_name and start_gcode_is_missing(content, export_3mf=export_3mf):
         return missing_start_gcode_message(printer_preset_name)
     unresolved = unresolved_filament_slots(content, export_3mf=export_3mf)

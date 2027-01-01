@@ -23,13 +23,17 @@
 
 services:
   orca-slicer-api:
-    # Immutable digest of the upstream `latest` tag, resolved 2026-12-22 —
-    # mutable tags can be silently republished by the image maintainer.
-    # To move to a newer image, resolve the new digest (anonymous GHCR
-    # token, then HEAD the manifest for docker-content-digest) and update
-    # it here, or set SIDECAR_TAG in .env to an explicit existing tag
-    # (e.g. printops-X.Y.Z) to override the pin.
-    image: ghcr.io/maziggy/orca-slicer-api:${SIDECAR_TAG:-latest@sha256:c83a55265c39140075f79c196f5f7f6ec6ff22509b9201a66a7397cb4db0e82f}
+    # Immutable digest of the upstream `daily` build of 2026-12-29 — the first
+    # published image whose /slice route parses `nozzleVolumeType` (Standard,
+    # High Flow, E3D High Flow) and the hotend rack (#438). The released
+    # `bambuddy-1.4.1` tag (2026-12-23) predates that wrapper commit, so a
+    # printer with a High Flow nozzle warns at the start of every print
+    # (HMS 0500-803C) on it. Mutable tags can be silently republished, so the
+    # digest is pinned. To move to a newer image, resolve the new digest
+    # (anonymous GHCR token, then HEAD the manifest for docker-content-digest)
+    # and update it here, or set SIDECAR_TAG in .env to an explicit existing
+    # tag (e.g. printops-X.Y.Z) to override the pin.
+    image: ghcr.io/maziggy/orca-slicer-api:${SIDECAR_TAG:-daily@sha256:6715f80d1c4523eeb37dafedc9a4975d52ba228106b05bd3981ca00b0f43bee9}
     container_name: orca-slicer-api
     restart: unless-stopped
     ports:
@@ -50,10 +54,10 @@ services:
       retries: 3
 
   bambu-studio-api:
-    # Pinned to the immutable digest of the upstream `latest` tag
-    # (resolved 2026-12-22); see the orca-slicer-api comment for how to
-    # update or override via SIDECAR_TAG.
-    image: ghcr.io/maziggy/bambu-studio-api:${SIDECAR_TAG:-latest@sha256:1517d63d75fd1e6f98494dad129d5cda091193c99323eca79f9f8f8d1fe7ffc0}
+    # Pinned to the immutable digest of the upstream `daily` build of
+    # 2026-12-29, the Bambu Studio counterpart of the orca-slicer-api pin
+    # above (#438); see its comment for how to update or override the pin.
+    image: ghcr.io/maziggy/bambu-studio-api:${SIDECAR_TAG:-daily@sha256:0bda019cdb3efc4a60fc6a11c656641d1c291a1ac9e9d066619bc0926da4334a}
     container_name: bambu-studio-api
     restart: unless-stopped
     ports:

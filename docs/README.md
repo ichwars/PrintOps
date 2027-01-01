@@ -2,9 +2,9 @@
 
 The website is the home of the user wiki and its installation, feature and troubleshooting guides.
 
-- [Wiki in English](https://printops.mysyslab.de/en/wiki/)
-- [Wiki auf Deutsch](https://printops.mysyslab.de/de/wiki/)
-- [Installation (DE)](https://printops.mysyslab.de/de/wiki/installation/) · [Installation (EN)](https://printops.mysyslab.de/en/wiki/installation/)
+- [Wiki in English](https://www.printops.eu/en/wiki/)
+- [Wiki auf Deutsch](https://www.printops.eu/de/wiki/)
+- [Installation (DE)](https://www.printops.eu/de/wiki/installation/) · [Installation (EN)](https://www.printops.eu/en/wiki/installation/)
 
 This directory contains engineering references, repository procedures, release records
 and hardware acceptance evidence. Link user-facing documentation from the website

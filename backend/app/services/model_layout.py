@@ -46,6 +46,23 @@ class ModelLayoutError(ValueError):
     """The placed model cannot be checked or does not fit the selected bed."""
 
 
+class ModelLayoutViolation(ModelLayoutError):
+    """A placement the bed cannot take, naming the objects it names.
+
+    The message is the whole refusal — a caller that only shows it behaves
+    exactly like the slice path. ``instance_indices`` carries the zero-based
+    build items behind it, so a dialog can mark those objects instead of
+    printing a sentence and letting the user hunt for what moved. ``kind`` is
+    the part of the reason a client may want to say in its own language; the
+    sentence stays the authority and the slice path's 400 body.
+    """
+
+    def __init__(self, message: str, instance_indices: tuple[int, ...], kind: str) -> None:
+        super().__init__(message)
+        self.instance_indices = instance_indices
+        self.kind = kind
+
+
 @dataclass(frozen=True)
 class _InstanceBounds:
     plate_id: int
@@ -508,11 +525,17 @@ def _validate_plate(
             f"Object bounds: {object_text}; selected-printer bed bounds: {bed_text}. "
         )
         if dx > bed_width + _EPSILON_MM or dy > bed_depth + _EPSILON_MM:
-            raise ModelLayoutError(
+            raise ModelLayoutViolation(
                 prefix + "The object's X/Y footprint is larger than the bed, so Auto arrange cannot make it fit. "
-                "Rotate or resize the object, or choose a larger printer."
+                "Rotate or resize the object, or choose a larger printer.",
+                (instance.instance_index,),
+                "outside_bed",
             )
-        raise ModelLayoutError(prefix + "Move it inside the bed or enable Auto arrange.")
+        raise ModelLayoutViolation(
+            prefix + "Move it inside the bed or enable Auto arrange.",
+            (instance.instance_index,),
+            "outside_bed",
+        )
 
     # Edge and corner touching are valid. Reject only positive-area XY overlap
     # beyond numerical noise; Z does not separate or join build-plate footprints.
@@ -549,10 +572,12 @@ def _validate_plate(
                     ):
                         continue
                 first, second = sorted((other, current), key=lambda item: item.instance_index)
-                raise ModelLayoutError(
+                raise ModelLayoutViolation(
                     f"Plate {plate_id}: objects #{first.instance_index + 1} and #{second.instance_index + 1} "
                     "may overlap after placement: their X/Y bounding boxes intersect (conservative AABB check, "
-                    "not triangle-exact). Move them apart or enable Auto arrange."
+                    "not triangle-exact). Move them apart or enable Auto arrange.",
+                    (first.instance_index, second.instance_index),
+                    "overlap",
                 )
         active.append(current)
 

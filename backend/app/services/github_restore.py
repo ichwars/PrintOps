@@ -1144,6 +1144,7 @@ class GitHubRestoreService:
                 "tray_uuid": entry.get("tray_uuid"),
                 "data_origin": entry.get("data_origin"),
                 "tag_type": entry.get("tag_type"),
+                "gtin": entry.get("gtin"),
                 "archived_at": _parse_dt(entry.get("archived_at")),
             }
             baseline = _restored_number(entry.get("weight_used_baseline"))
@@ -1390,6 +1391,7 @@ class GitHubRestoreService:
                 percent_used=percent or 0,
                 status=entry.get("status") or "completed",
                 cost=cost,
+                extruder=entry.get("extruder") if isinstance(entry.get("extruder"), int) else None,
             )
             if created_at is not None:
                 row.created_at = created_at

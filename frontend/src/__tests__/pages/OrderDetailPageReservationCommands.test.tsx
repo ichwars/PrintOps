@@ -189,4 +189,11 @@ describe('OrderDetailPage reservation commands', () => {
     expect([firstOrderId, secondOrderId]).toEqual([1, 2]);
     expect(secondKey).not.toBe(firstKey);
   });
+
+  it('keeps the way back to the offer list as a real link with a visible label (#540)', async () => {
+    mount();
+
+    const back = await screen.findByRole('link', { name: 'Back to offers' });
+    expect(back).toHaveAttribute('href', '/orders/offers');
+  });
 });

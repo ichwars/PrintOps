@@ -343,7 +343,7 @@ async def _run_route(
         patch("backend.app.services.preset_resolver.resolve_preset_ref", new=AsyncMock(side_effect=resolve)),
         patch("backend.app.services.filament_map.plan_filament_map", new=plan_map),
         patch.object(hotend_rack_module, "auto_hotend_rack", new=auto_rack),
-        patch("backend.app.api.routes.library._raise_for_unsafe_slicer_output"),
+        patch("backend.app.api.routes.library.guard_slicer_output"),
         patch.object(slicer_api_module, "SlicerApiService", return_value=service),
     ):
         _, used_embedded = await _run_slicer_with_fallback(

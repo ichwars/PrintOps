@@ -4,6 +4,7 @@ from backend.app.models.api_key import APIKey
 from backend.app.models.archive import PrintArchive
 from backend.app.models.archive_alias import ArchiveAlias
 from backend.app.models.auth_ephemeral import AuthEphemeralToken, AuthRateLimitEvent
+from backend.app.models.bank_transaction import BankTransaction
 from backend.app.models.business_profile import (
     BusinessProfile,
     BusinessProfileAddress,
@@ -32,6 +33,7 @@ from backend.app.models.commercial_document import (
     CommercialDocument,
     CommercialDocumentLine,
     DocumentArtifact,
+    DocumentDunningNotice,
     DocumentNumberReservation,
     DocumentPayment,
     DocumentRelation,
@@ -83,7 +85,7 @@ from backend.app.models.filament_profile_default import FilamentProfileDefault
 from backend.app.models.filament_sku_settings import FilamentSkuSettings
 from backend.app.models.github_backup import GitHubBackupConfig, GitHubBackupLog
 from backend.app.models.group import Group, user_groups
-from backend.app.models.incoming_document import IncomingDocument
+from backend.app.models.incoming_document import IncomingDocument, IncomingDocumentAssignment
 from backend.app.models.kprofile_note import KProfileNote
 from backend.app.models.label_template import LabelTemplate
 from backend.app.models.lexware import LexwareConnection, LexwareResource
@@ -194,6 +196,7 @@ __all__ = [
     "UserOTPCode",
     "UserTOTP",
     "AuthEphemeralToken",
+    "BankTransaction",
     "AuthRateLimitEvent",
     "LongLivedToken",
     "BusinessProfile",
@@ -217,7 +220,9 @@ __all__ = [
     "OfferAcceptance",
     "CommercialDocument",
     "IncomingDocument",
+    "IncomingDocumentAssignment",
     "CommercialDocumentLine",
+    "DocumentDunningNotice",
     "DocumentPayment",
     "DocumentRelation",
     "DocumentSnapshot",

@@ -68,7 +68,7 @@ describe('SystemHealthPanel', () => {
     const link = screen.getByRole('link', { name: /How to fix/i });
     expect(link).toHaveAttribute(
       'href',
-      'https://printops.mysyslab.de/en/wiki/troubleshooting/#wrong-access-code',
+      'https://www.printops.eu/en/wiki/troubleshooting/#wrong-access-code',
     );
   });
 });

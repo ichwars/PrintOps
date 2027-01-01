@@ -12,6 +12,7 @@ from backend.app.services.automatic_drying_state import (
     parked_retry,
     reconcile_pending,
 )
+from backend.app.services.drying_slot_materials import assigned_slot_materials
 from backend.app.services.queue_drying import queue_printer_sets
 
 
@@ -194,7 +195,12 @@ async def check_auto_drying(
             # Most-restrictive of all loaded tray types; falls back to the
             # global threshold when no overrides are configured.
             trays = ams_data.get("tray", []) or []
-            humidity_threshold = self.resolve_humidity_threshold(trays, per_type_thresholds, global_humidity_threshold)
+            # Slots the AMS cannot describe fall back to the inventory assignment,
+            # both for the humidity gate and for the drying plan (#453).
+            slot_materials = await assigned_slot_materials(db, pid, ams_id)
+            humidity_threshold = self.resolve_humidity_threshold(
+                trays, per_type_thresholds, global_humidity_threshold, slot_materials
+            )
 
             dry_time = int(ams_data.get("dry_time") or 0)
 
@@ -263,8 +269,8 @@ async def check_auto_drying(
                 )
                 continue
 
-            # Get conservative drying params for mixed filaments
-            params = self._get_conservative_drying_params(trays, module_type, presets)
+            # Get conservative drying params for mixed filaments.
+            params = self._get_conservative_drying_params(trays, module_type, presets, slot_materials)
             if not params:
                 logger.debug(
                     "Auto-drying: printer %d AMS %d skipped because the loaded material presets give no valid plan",

@@ -29,8 +29,13 @@ from backend.app.schemas.maintenance import (
     PrinterMaintenanceOverview,
     PrinterMaintenanceResponse,
     PrinterMaintenanceUpdate,
+    UncountedPrintsResponse,
 )
-from backend.app.services.maintenance_print_counter import confirmed_prints_count, get_confirmed_prints
+from backend.app.services.maintenance_print_counter import (
+    confirmed_prints_count,
+    get_confirmed_prints,
+    get_uncounted_prints,
+)
 from backend.app.services.notification_service import notification_service
 from backend.app.utils.printer_models import get_rod_type, normalize_printer_model_id
 
@@ -648,6 +653,7 @@ async def _get_printer_maintenance_internal(
     if commit:
         await db.commit()
 
+    uncounted = await get_uncounted_prints(db, printer_id)
     return PrinterMaintenanceOverview(
         printer_id=printer_id,
         printer_name=printer.name,
@@ -656,6 +662,13 @@ async def _get_printer_maintenance_internal(
         maintenance_items=maintenance_items,
         due_count=due_count,
         warning_count=warning_count,
+        prints_uncounted=UncountedPrintsResponse(
+            total=uncounted.total,
+            ended_offline=uncounted.ended_offline,
+            unmeasured_duration=uncounted.unmeasured_duration,
+            unmatched_start=uncounted.unmatched_start,
+            unknown_legacy=uncounted.unknown_legacy,
+        ),
     )
 
 

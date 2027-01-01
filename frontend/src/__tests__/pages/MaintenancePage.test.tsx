@@ -419,4 +419,93 @@ describe('MaintenancePage', () => {
       });
     });
   });
+
+  it('reports the runs the print counter left out, with their reasons (#865)', async () => {
+    server.use(
+      http.get('/api/v1/maintenance/overview', () => HttpResponse.json([
+        {
+          printer_id: 1,
+          printer_name: 'X1 Carbon',
+          due_count: 0,
+          warning_count: 0,
+          total_print_hours: 100,
+          prints_uncounted: {
+            total: 3,
+            ended_offline: 1,
+            unmeasured_duration: 1,
+            unmatched_start: 1,
+            unknown_legacy: 0,
+          },
+          maintenance_items: [
+            {
+              id: 1,
+              maintenance_type_id: 1,
+              printer_name: 'X1 Carbon',
+              enabled: true,
+              maintenance_type_name: 'Clean Nozzle',
+              interval_hours: 50,
+              interval_type: 'prints',
+              prints_since_maintenance: 10,
+              prints_until_due: 40,
+              hours_until_due: 40,
+              is_due: false,
+              is_warning: false,
+            },
+          ],
+        },
+      ])),
+    );
+
+    render(<MaintenancePage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Expand' }));
+
+    const line = await screen.findByText('3 runs not counted');
+    expect(line).toHaveAttribute(
+      'title',
+      expect.stringContaining('without a matched start: 1'),
+    );
+  });
+
+  it('shows no uncounted line when every run was counted (#865)', async () => {
+    server.use(
+      http.get('/api/v1/maintenance/overview', () => HttpResponse.json([
+        {
+          printer_id: 1,
+          printer_name: 'X1 Carbon',
+          due_count: 0,
+          warning_count: 0,
+          total_print_hours: 100,
+          prints_uncounted: {
+            total: 0,
+            ended_offline: 0,
+            unmeasured_duration: 0,
+            unmatched_start: 0,
+            unknown_legacy: 0,
+          },
+          maintenance_items: [
+            {
+              id: 1,
+              maintenance_type_id: 1,
+              printer_name: 'X1 Carbon',
+              enabled: true,
+              maintenance_type_name: 'Clean Nozzle',
+              interval_hours: 50,
+              interval_type: 'prints',
+              prints_since_maintenance: 10,
+              prints_until_due: 40,
+              hours_until_due: 40,
+              is_due: false,
+              is_warning: false,
+            },
+          ],
+        },
+      ])),
+    );
+
+    render(<MaintenancePage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Expand' }));
+
+    expect(await screen.findByText('Clean Nozzle')).toBeInTheDocument();
+    expect(screen.queryByText(/runs not counted/)).not.toBeInTheDocument();
+  });
 });

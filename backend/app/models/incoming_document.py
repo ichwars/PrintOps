@@ -13,6 +13,7 @@ from sqlalchemy import (
     Integer,
     Numeric,
     String,
+    Text,
     UniqueConstraint,
     func,
 )
@@ -66,3 +67,44 @@ class IncomingDocument(Base):
     status: Mapped[str] = mapped_column(String(32), default="imported", index=True)
     imported_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     imported_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class IncomingDocumentAssignment(Base):
+    """Where an incoming document was filed: its supplier and its order.
+
+    A proposal is derived from what the invoice says and never stored, so it
+    cannot drift from the document. Only a confirmed assignment lives here, and
+    each confirmation replaces the row while the history keeps every step. The
+    original stays untouched either way: an assignment files a document, it
+    does not reissue or rewrite it.
+    """
+
+    __tablename__ = "incoming_document_assignments"
+    __table_args__ = (UniqueConstraint("incoming_document_id", name="uq_incoming_document_assignment"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    incoming_document_id: Mapped[int] = mapped_column(
+        ForeignKey("incoming_documents.id", ondelete="CASCADE"),
+        index=True,
+    )
+    supplier_id: Mapped[int | None] = mapped_column(
+        ForeignKey("suppliers.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    purchase_order_id: Mapped[int | None] = mapped_column(
+        ForeignKey("warehouse_purchase_orders.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    assigned_by_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    assigned_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+    )

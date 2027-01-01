@@ -69,6 +69,10 @@ class PrintLogEntry(Base):
     plate_id: Mapped[int | None] = mapped_column(Integer)
     subtask_id: Mapped[str | None] = mapped_column(String(64))
     ended_offline: Mapped[bool | None] = mapped_column(Boolean)
+    # Did this completion close a run whose start the app had recorded (#865)?
+    # Drives the maintenance print counter; NULL means "not known", which is not
+    # the same as "no" — rows written before the column existed stay NULL.
+    start_confirmed: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     status: Mapped[str] = mapped_column(String(20))  # completed, failed, stopped, cancelled, skipped
     started_at: Mapped[datetime | None] = mapped_column(DateTime)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime)

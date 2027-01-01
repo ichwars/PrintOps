@@ -27,6 +27,11 @@ from starlette.requests import ClientDisconnect
 
 from backend.app.api.gcode_preview import gcode_preview_response
 from backend.app.api.queue_validation import require_model_target_scope
+from backend.app.api.routes._slicer_slice_helpers import (
+    guard_slicer_output,
+    plan_slice_filament_map,
+    resolve_nozzle_volume_type,
+)
 from backend.app.api.routes.cloud import resolve_api_key_cloud_owner
 from backend.app.api.routes.library_variants import normalize_model_name, resolve_variant_model
 from backend.app.api.routes.print_queue import create_queue_items
@@ -87,7 +92,13 @@ from backend.app.schemas.library import (
     ZipExtractResult,
 )
 from backend.app.schemas.print_queue import PrintQueueItemCreate
-from backend.app.schemas.slicer import ORCA_ONLY_BED_TYPES, SliceRequest, SliceResponse
+from backend.app.schemas.slicer import (
+    ORCA_ONLY_BED_TYPES,
+    PlacementCheckRequest,
+    PlacementCheckResponse,
+    SliceRequest,
+    SliceResponse,
+)
 from backend.app.services.archive import ThreeMFParser
 from backend.app.services.design_settings import (
     _patch_process_bed_type as _patch_process_bed_type,
@@ -109,7 +120,7 @@ from backend.app.services.slice_formats import (
     is_server_sliceable_filename,
     unsliceable_detail,
 )
-from backend.app.services.slice_output_check import imported_high_flow_profile, slicer_output_error
+from backend.app.services.slice_output_check import imported_high_flow_profile
 from backend.app.services.slicer_3mf_convert import PROJECT_SETTINGS_INHERIT_KEYS
 from backend.app.services.slicer_mixed_recipes import (
     MixedRecipeError,
@@ -2762,6 +2773,130 @@ async def get_library_file_object_instances(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+@router.post("/files/{file_id}/placement-check", response_model=PlacementCheckResponse)
+async def check_library_file_placement(
+    file_id: int,
+    request: PlacementCheckRequest,
+    db: AsyncSession = DB_SESSION,
+    access: OwnershipAccess = Depends(
+        require_ownership_permission(Permission.LIBRARY_READ_ALL, Permission.LIBRARY_READ_OWN, include_api_key=True)
+    ),
+):
+    """Would the slice refuse this placement? Ask before slicing (#838).
+
+    Runs the preflight the slice runs (#3978): the same bed resolution, the same
+    ``validate_model_layout``, the same wording. Nothing is decided here that
+    the slice does not decide — this only asks earlier, so the Slice dialog can
+    say why an object cannot be printed there while the user is still moving it.
+
+    An answer is only ever a hint. Everything the slice path cannot judge is
+    reported as ``checked=false`` rather than as a pass: no printable area, an
+    unresolvable preset, an unreadable model, or a layout the slice is going to
+    arrange itself. The slice still refuses on its own, with the same message.
+    """
+    from backend.app.schemas.slicer import PlacementCheckViolation
+    from backend.app.services.model_layout import (
+        ModelLayoutError,
+        ModelLayoutViolation,
+        validate_model_layout,
+    )
+    from backend.app.services.model_orientation import ObjectRotationError, apply_object_rotations
+    from backend.app.services.printer_bed import bed_bounds_from_3mf
+
+    visibility = await resolve_row_visibility(db, access.user, access.api_key)
+    lib_file = await db.scalar(
+        LibraryFile.active().where(LibraryFile.id == file_id, *library_read_criteria(visibility))
+    )
+    if lib_file is None:
+        raise HTTPException(404, "Library file not found")
+
+    # The edits the slice would really send: auto orient zeroes the angles and
+    # auto arrange zeroes the offsets before the geometry is touched, so a
+    # switch the user has already turned on cannot be read as an edit here.
+    effective = [
+        rotation.model_copy(
+            update={
+                "x": 0.0 if request.auto_orient else rotation.x,
+                "y": 0.0 if request.auto_orient else rotation.y,
+                "z": 0.0 if request.auto_orient else rotation.z,
+                "translate_x_mm": 0.0 if request.auto_arrange else rotation.translate_x_mm,
+                "translate_y_mm": 0.0 if request.auto_arrange else rotation.translate_y_mm,
+            }
+        )
+        for rotation in request.object_rotations
+    ]
+    edits = [edit for edit in effective if edit.x or edit.y or edit.z or edit.translate_x_mm or edit.translate_y_mm]
+    if not edits or not lib_file.filename.lower().endswith(".3mf"):
+        return PlacementCheckResponse(checked=True)
+
+    src_path = Path(app_settings.base_dir) / lib_file.file_path
+    if not src_path.exists():
+        raise HTTPException(status_code=404, detail="Source file missing on disk")
+    model_bytes = await asyncio.to_thread(src_path.read_bytes)
+
+    printer_profile: str | None = None
+    if not request.use_embedded_settings:
+        if request.printer_preset is None:
+            return PlacementCheckResponse(checked=False)
+        from backend.app.services.preset_resolver import resolve_preset_ref
+
+        try:
+            printer_profile = await resolve_preset_ref(db, access.user, request.printer_preset, "printer")
+        except HTTPException:
+            # The slice resolves the same preset and reports the failure in its
+            # own words; a hint that cannot name a bed has nothing to add.
+            return PlacementCheckResponse(checked=False)
+
+    # Arrange would move the objects after this answer is drawn, so there is no
+    # placement to judge; the slice path skips its preflight for the same reason.
+    if await asyncio.to_thread(
+        arrange_owns_placement,
+        model_bytes,
+        printer_preset=printer_profile,
+        embedded_mode=request.use_embedded_settings,
+        auto_arrange=request.auto_arrange,
+        copies=request.copies,
+    ):
+        return PlacementCheckResponse(checked=False)
+
+    try:
+        placed_bytes = await asyncio.to_thread(apply_object_rotations, model_bytes, lib_file.filename, edits)
+    except ObjectRotationError:
+        return PlacementCheckResponse(checked=False)
+
+    bed_bounds = manual_placement_bed(
+        placed_bytes, printer_preset=printer_profile, embedded_mode=request.use_embedded_settings
+    )
+    if bed_bounds is None:
+        return PlacementCheckResponse(checked=False)
+
+    try:
+        await asyncio.to_thread(
+            validate_model_layout,
+            placed_bytes,
+            model_bytes,
+            lib_file.filename,
+            bed_bounds=bed_bounds,
+            plate=request.plate,
+            source_bed_bounds=bed_bounds_from_3mf(model_bytes),
+            edited_instance_indices={edit.instance_index for edit in edits},
+        )
+    except ModelLayoutViolation as exc:
+        return PlacementCheckResponse(
+            checked=True,
+            violation=PlacementCheckViolation(
+                message=str(exc),
+                kind=exc.kind,
+                instance_indices=list(exc.instance_indices),
+            ),
+        )
+    except ModelLayoutError:
+        # Unreadable or degenerate geometry: the placement was not judged, and
+        # saying it passed would be a lie.
+        return PlacementCheckResponse(checked=False)
+    return PlacementCheckResponse(checked=True)
+
+
 @router.get("/files/{file_id}/plate-thumbnail/{plate_index}")
 async def get_library_file_plate_thumbnail(
     file_id: int,
@@ -3141,6 +3276,58 @@ def _slicer_rejection_message(error_text: str) -> str | None:
     return reason
 
 
+def arrange_owns_placement(
+    model_bytes: bytes,
+    *,
+    printer_preset: str | None,
+    embedded_mode: bool,
+    auto_arrange: bool,
+    copies: int,
+) -> bool:
+    """Will the slice reposition the objects itself?
+
+    Arrange owns placement, so the slice skips its manual-placement preflight
+    whenever ``--arrange`` goes out: auto arrange, more than one copy, or a
+    cross-nozzle-class retarget, which forwards the flag on its own (#1493).
+    The dialog's early check has to reach the same conclusion — a verdict for a
+    layout the slicer will rearrange anyway would refuse a slice that the
+    backend accepts (#838).
+    """
+    if auto_arrange or copies > 1:
+        return True
+    if embedded_mode:
+        return False
+    from backend.app.services.slicer_3mf_convert import extract_source_printer_model
+    from backend.app.utils.printer_models import is_dual_nozzle_model
+
+    source_model = extract_source_printer_model(model_bytes)
+    target_model = _printer_model_from_preset(printer_preset) if printer_preset else None
+    if not source_model or not target_model:
+        return False
+    return is_dual_nozzle_model(source_model) != is_dual_nozzle_model(target_model)
+
+
+def manual_placement_bed(
+    placed_bytes: bytes,
+    *,
+    printer_preset: object,
+    embedded_mode: bool,
+) -> tuple[float, float, float, float] | None:
+    """The absolute XY bed a manually placed model must fit (#3978).
+
+    Embedded mode reads the file's own project settings, otherwise the picked
+    printer profile supplies the area. ``None`` means nobody can say what the
+    bed is: no bed is invented, and both the slice preflight and the dialog's
+    check leave the placement unjudged instead of approving it.
+    """
+    from backend.app.services.printer_bed import bed_bounds_from_3mf, bed_bounds_from_profile
+
+    bed_bounds = bed_bounds_from_3mf(placed_bytes) if embedded_mode else None
+    if bed_bounds is None:
+        bed_bounds = bed_bounds_from_profile(printer_preset)
+    return bed_bounds
+
+
 def check_manual_placement_layout(
     placed_bytes: bytes,
     source_bytes: bytes,
@@ -3164,11 +3351,9 @@ def check_manual_placement_layout(
     Raises ``HTTPException(400)`` with the reason the layout cannot be sliced.
     """
     from backend.app.services.model_layout import ModelLayoutError, validate_model_layout
-    from backend.app.services.printer_bed import bed_bounds_from_3mf, bed_bounds_from_profile
+    from backend.app.services.printer_bed import bed_bounds_from_3mf
 
-    bed_bounds = bed_bounds_from_3mf(placed_bytes) if embedded_mode else None
-    if bed_bounds is None:
-        bed_bounds = bed_bounds_from_profile(printer_preset)
+    bed_bounds = manual_placement_bed(placed_bytes, printer_preset=printer_preset, embedded_mode=embedded_mode)
     if bed_bounds is None:
         logger.debug("Manual placement left unchecked: %s carries no printable area", model_filename)
         return
@@ -3455,56 +3640,33 @@ async def _run_slicer_with_fallback(
         except PlateCopiesError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    # #4074/#729: one planned filament map for the slice, or none at all.
-    # Two printers need it for two different reasons — the H2C's nozzle rack
-    # takes the side the spool is loaded on, every other dual-nozzle printer
-    # the side whose nozzle has the profile's size — and ``plan_filament_map``
-    # decides once which one applies. It reads printer telemetry, so only
-    # printers in the caller's scope and, when named, only the target printer.
-    # A Bambu Studio plate the user mapped by hand keeps that map: a planned
-    # one would overwrite it. A slice of all plates has no plate of its own,
-    # so any Manual plate map in the file blocks one map for all of them.
+    # The two inputs read from printer telemetry: the one planned filament map
+    # (#4074/#729) and the nozzle flow per extruder (#438). Both live in
+    # ``_slicer_slice_helpers`` and stay ``None`` when nothing is known.
+    filament_map = await plan_slice_filament_map(
+        db,
+        request=request,
+        primary_bytes=primary_bytes,
+        presets=presets,
+        filament_jsons=filament_jsons,
+        embedded=embedded_mode,
+        is_3mf=is_3mf,
+        printer_scope=printer_scope,
+        target_printer_id=target_printer_id,
+    )
+    nozzle_volume_type = await resolve_nozzle_volume_type(
+        db,
+        request=request,
+        printer_json=presets.get("printer", ""),
+        embedded=embedded_mode,
+        printer_scope=printer_scope,
+        target_printer_id=target_printer_id,
+    )
+
     def _allows(printer_id: int) -> bool:
         if target_printer_id is not None and printer_id != target_printer_id:
             return False
         return printer_scope is None or printer_id in printer_scope
-
-    filament_map: list[int] | None = None
-    if not embedded_mode and filament_jsons:
-        from backend.app.services.filament_map import plan_filament_map
-
-        used_slots: set[int] | None = None
-        manual_plate_map = False
-        if is_3mf:
-            from backend.app.services.slicer_3mf_convert import (
-                has_manual_plate_filament_map,
-                plate_filament_slots,
-            )
-
-            manual_plate_map = has_manual_plate_filament_map(primary_bytes, request.plate or 0)
-            if request.plate and not manual_plate_map:
-                # Only the sliced plate's own slots count. For slice-all the
-                # slots stay ``None``: a map narrowed to one plate's single
-                # filament would force that choice onto every other plate.
-                used_slots = (
-                    plate_filament_slots(
-                        primary_bytes,
-                        request.plate or 1,
-                        process_profile_json=presets.get("process"),
-                    )
-                    or None
-                )
-        # An empty scope means the caller may not read printer telemetry at
-        # all, so not even a printer lookup is started for the map.
-        if not manual_plate_map and (printer_scope is None or printer_scope):
-            filament_map = await plan_filament_map(
-                db,
-                target_model=_printer_model_from_preset(presets["printer"]),
-                printer_json=presets["printer"],
-                filament_jsons=filament_jsons,
-                allows=_allows,
-                used_slots=used_slots,
-            )
 
     hotend_rack = None
     if not embedded_mode and preferred == "bambu_studio" and (printer_scope is None or printer_scope):
@@ -3589,6 +3751,7 @@ async def _run_slicer_with_fallback(
                             on_progress=plate_cb,
                             filament_map=filament_map,
                             hotend_rack=hotend_rack,
+                            nozzle_volume_type=nozzle_volume_type,
                         )
                     per_plate_results.append((plate_num, per_plate))
 
@@ -3649,6 +3812,7 @@ async def _run_slicer_with_fallback(
                     on_progress=progress_callback,
                     filament_map=filament_map,
                     hotend_rack=hotend_rack,
+                    nozzle_volume_type=nozzle_volume_type,
                 )
         except SlicerApiServerError as exc:
             rejection = _slicer_rejection_message(str(exc))
@@ -3716,7 +3880,14 @@ async def _run_slicer_with_fallback(
     finally:
         await service.close()
 
-    _raise_for_unsafe_slicer_output(result.content, request, used_embedded_settings, require_high_flow=high_flow)
+    guard_slicer_output(
+        result.content,
+        request,
+        used_embedded_settings,
+        high_flow_profile=high_flow,
+        nozzle_volume_type=nozzle_volume_type,
+        printer_json=presets.get("printer"),
+    )
     if expected_recipes is not None:
         try:
             await asyncio.to_thread(verify_mixed_recipe_slice, result.content, expected_recipes)
@@ -3736,28 +3907,6 @@ async def _run_slicer_with_fallback(
             content=await asyncio.to_thread(record_process_changes, result.content, process_changes)
         )
     return result, used_embedded_settings
-
-
-def _raise_for_unsafe_slicer_output(
-    content: bytes, request: SliceRequest, embedded: bool, *, require_high_flow: bool = False
-) -> None:
-    """Validate the result before the library or archive sink saves it.
-
-    Bundled preset checks apply only while the selected profiles are in use.
-    """
-    printer = None if embedded else request.printer_preset
-    output_error = slicer_output_error(
-        content,
-        export_3mf=bool(request.export_3mf),
-        printer_preset_name=printer.id if printer is not None and printer.source == "standard" else None,
-        filament_preset_names=[]
-        if embedded
-        else [ref.id if ref.source == "standard" else None for ref in request.filament_presets],
-        require_high_flow=require_high_flow,
-    )
-    if output_error:
-        logger.error("Refusing unsafe slicer output: %s", output_error)
-        raise HTTPException(status_code=502, detail=output_error)
 
 
 def _printer_model_from_preset(printer_json: str) -> str | None:

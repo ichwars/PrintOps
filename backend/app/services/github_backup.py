@@ -903,6 +903,7 @@ class GitHubBackupService:
                 "tray_uuid": s.tray_uuid,
                 "data_origin": s.data_origin,
                 "tag_type": s.tag_type,
+                "gtin": s.gtin,
                 "archived_at": str(s.archived_at) if s.archived_at else None,
                 "last_used": s.last_used.isoformat() if s.last_used else None,
                 "last_dried_at": s.last_dried_at.isoformat() if s.last_dried_at else None,
@@ -936,6 +937,7 @@ class GitHubBackupService:
                         "percent_used": u.percent_used,
                         "status": u.status,
                         "cost": u.cost,
+                        "extruder": u.extruder,
                         "created_at": str(u.created_at) if u.created_at else None,
                     }
                 )

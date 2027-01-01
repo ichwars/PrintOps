@@ -808,6 +808,7 @@ function NewSpoolTouchForm({ currencySymbol, onCreated, selectedSpool, spoolmanM
       nozzle_temp_min: null,
       nozzle_temp_max: null,
       note: formData.note || null,
+      gtin: formData.gtin.trim() || null,
       cost_per_kg: formData.cost_per_kg,
       added_full: null,
       last_used: null,
