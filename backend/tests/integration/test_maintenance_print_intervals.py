@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 import pytest
 from sqlalchemy import select
 
-from backend.app.models.print_log import RUN_OPEN, PrintLogEntry
+from backend.app.models.print_log import INCLUDE_OPEN_RUNS, RUN_OPEN, PrintLogEntry
 from backend.app.services.maintenance_print_counter import get_confirmed_prints
 from backend.app.services.print_log import write_log_entry
 
@@ -178,3 +178,73 @@ async def test_removing_a_printer_removes_its_counter_without_touching_another_p
     assert removed.status_code == 200
     assert await get_confirmed_prints(db_session, printer.id) == 0
     assert await get_confirmed_prints(db_session, other.id) == 1
+
+
+async def test_a_run_opened_before_a_restart_still_counts_once(
+    async_client, db_session, printer_factory, archive_factory
+):
+    """The in-memory run id is gone after a restart; the durable open row is not.
+
+    The completion then arrives without a run id and has to be credited through
+    the archive/start it shares with that open row (#474).
+    """
+    printer = await printer_factory(runtime_seconds=7200)
+    archive = await archive_factory(printer.id, started_at=START)
+    _, item_id = await maintenance_type_and_item(async_client, printer.id)
+
+    opened = await write_log_entry(
+        db_session,
+        archive_id=archive.id,
+        printer_id=printer.id,
+        started_at=START,
+        status=RUN_OPEN,
+    )
+    await db_session.commit()
+
+    await write_log_entry(
+        db_session,
+        archive_id=archive.id,
+        printer_id=printer.id,
+        started_at=START,
+        status="completed",
+        completed_at=START + timedelta(minutes=30),
+    )
+    await db_session.commit()
+
+    assert (await overview(async_client, printer.id, item_id))["prints_since_maintenance"] == 1
+    rows = (
+        (
+            await db_session.execute(
+                select(PrintLogEntry)
+                .where(
+                    PrintLogEntry.archive_id == archive.id,
+                    PrintLogEntry.printer_id == printer.id,
+                )
+                .execution_options(**{INCLUDE_OPEN_RUNS: True})
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert [(row.id, row.status) for row in rows] == [(opened.id, "completed")]
+
+
+async def test_a_completion_without_any_open_run_does_not_count(
+    async_client, db_session, printer_factory, archive_factory
+):
+    """No durable start means no counted print, not a guessed one (#474)."""
+    printer = await printer_factory(runtime_seconds=7200)
+    archive = await archive_factory(printer.id, started_at=START)
+    _, item_id = await maintenance_type_and_item(async_client, printer.id)
+
+    await write_log_entry(
+        db_session,
+        archive_id=archive.id,
+        printer_id=printer.id,
+        started_at=START,
+        status="completed",
+        completed_at=START + timedelta(minutes=30),
+    )
+    await db_session.commit()
+
+    assert (await overview(async_client, printer.id, item_id))["prints_since_maintenance"] == 0

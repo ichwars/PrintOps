@@ -103,7 +103,7 @@ async def write_log_entry(
 
     archive = await db.get(PrintArchive, archive_id) if archive_id is not None else None
     item = await db.get(PrintQueueItem, queue_item_id) if queue_item_id is not None else None
-    from backend.app.services.print_log_run import merge_run_entry
+    from backend.app.services.print_log_run import entry_of_run, merge_run_entry
 
     archive_is_this_run = (
         archive is not None
@@ -156,13 +156,19 @@ async def write_log_entry(
     }
     has_confirmed_start = False
     if (
-        run_id is not None
-        and status == "completed"
+        status == "completed"
         and archive is not None
         and completed_at is not None
         and not (reconciled or duration_unmeasured or ended_offline)
     ):
-        previous = await db.get(PrintLogEntry, run_id, execution_options={INCLUDE_OPEN_RUNS: True})
+        # The run that counts is the one merge_run_entry will close: an explicit
+        # id, or — after a restart took the in-memory id away — the durable open
+        # row for this archive and start (#474).
+        previous = (
+            await db.get(PrintLogEntry, run_id, execution_options={INCLUDE_OPEN_RUNS: True})
+            if run_id is not None
+            else await entry_of_run(db, fields["archive_id"], fields["printer_id"], fields["started_at"])
+        )
         has_confirmed_start = previous is not None and previous.status == RUN_OPEN
 
     entry = await merge_run_entry(db, fields, run_id=run_id)
