@@ -47,15 +47,18 @@ export function SliceObjectPlacement({
     setSelected(null);
     let cancelled = false;
     setEditable(null);
-    api.getLibraryFileObjectInstances(fileId, plate)
-      .then((instances) => {
-        if (!cancelled) setEditable(instances.map((instance) => instance.instance_index));
-      })
-      .catch(() => {
+    const readInstances = async () => {
+      try {
+        const instances = await api.getLibraryFileObjectInstances(fileId, plate);
+        if (cancelled) return;
+        setEditable(instances.map((instance) => instance.instance_index));
+      } catch {
         // An unreadable list must not lock the view: falling back to every
         // build item is what the preview did before this cut.
         if (!cancelled) setEditable(null);
-      });
+      }
+    };
+    void readInstances();
     return () => {
       cancelled = true;
     };
