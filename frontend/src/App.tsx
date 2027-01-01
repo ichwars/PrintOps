@@ -39,6 +39,7 @@ const SuppliersPage = lazyPage(() => import('./pages/SuppliersPage').then(({ Sup
 const OrdersPage = lazyPage(() => import('./pages/OrdersPage').then(({ OrdersPage }) => ({ default: OrdersPage })));
 const OrdersOverviewPage = lazyPage(() => import('./pages/OrdersOverviewPage').then(({ OrdersOverviewPage }) => ({ default: OrdersOverviewPage })));
 const OffersPage = lazyPage(() => import('./pages/OffersPage').then(({ OffersPage }) => ({ default: OffersPage })));
+const ReceivablesPage = lazyPage(() => import('./pages/ReceivablesPage').then(({ ReceivablesPage }) => ({ default: ReceivablesPage })));
 const OrderDetailPage = lazyPage(() => import('./pages/OrderDetailPage').then(({ OrderDetailPage }) => ({ default: OrderDetailPage })));
 const OrdersCustomersPage = lazyPage(() => import('./pages/OrdersCustomersPage').then(({ OrdersCustomersPage }) => ({ default: OrdersCustomersPage })));
 const CalculationsPage = lazyPage(() => import('./pages/CalculationsPage').then(({ CalculationsPage }) => ({ default: CalculationsPage })));
@@ -290,6 +291,7 @@ function App() {
                   <Route path="orders/customers" element={<OrdersCustomersPage />} />
                   <Route path="orders/calculation" element={<CalculationsPage />} />
                   <Route path="orders/offers" element={<OffersPage />} />
+                  <Route path="orders/receivables" element={<PermissionRoute permission="payments:read"><ReceivablesPage /></PermissionRoute>} />
                   <Route path="orders/invoices" element={<OrdersPage />} />
                   <Route path="orders/lexware" element={<PermissionRoute permission="commercial_documents:read"><LexwareDocumentsPage /></PermissionRoute>} />
                   <Route path="files" element={<FileManagerPage />} />
