@@ -26,6 +26,7 @@ from datetime import datetime, timedelta, timezone
 from email.header import decode_header, make_header
 from email.message import Message
 from email.utils import parsedate_to_datetime
+from typing import Literal, cast
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -40,8 +41,9 @@ from backend.app.services.secret_fields import decrypt_setting_value
 logger = logging.getLogger(__name__)
 
 SETTING_PREFIX = "incoming_mail_"
-SECURITY_MODES = ("ssl", "starttls", "none")
-DEFAULT_PORT = {"ssl": 993, "starttls": 143, "none": 143}
+MailSecurity = Literal["ssl", "starttls", "none"]
+SECURITY_MODES: tuple[MailSecurity, ...] = ("ssl", "starttls", "none")
+DEFAULT_PORT: dict[MailSecurity, int] = {"ssl": 993, "starttls": 143, "none": 143}
 IMAP_TIMEOUT_SECONDS = 30
 
 # A run is bounded in every direction: an overflowing mailbox must not turn one
@@ -81,7 +83,7 @@ class MailboxSettings:
     enabled: bool
     host: str
     port: int
-    security: str
+    security: MailSecurity
     username: str
     password: str
     folder: str
@@ -155,9 +157,8 @@ async def read_settings(db: AsyncSession) -> MailboxSettings:
     """
     rows = await db.execute(select(Settings.key, Settings.value).where(Settings.key.startswith(SETTING_PREFIX)))
     stored = {key: decrypt_setting_value(key, value) for key, value in rows.tuples().all()}
-    security = (stored.get("incoming_mail_security") or "ssl").strip()
-    if security not in SECURITY_MODES:
-        security = "ssl"
+    requested = (stored.get("incoming_mail_security") or "ssl").strip()
+    security = cast(MailSecurity, requested if requested in SECURITY_MODES else "ssl")
     return MailboxSettings(
         enabled=(stored.get("incoming_mail_enabled") or "").strip().lower() == "true",
         host=(stored.get("incoming_mail_host") or "").strip(),
@@ -203,19 +204,19 @@ def _logout(client: imaplib.IMAP4) -> None:
         logger.debug("Mailbox logout failed; the connection is dropped anyway")
 
 
-def _search_unseen(client: imaplib.IMAP4) -> list[bytes]:
-    status, data = client.uid("search", None, "UNSEEN")
+def _search_unseen(client: imaplib.IMAP4) -> list[str]:
+    status, data = client.uid("search", "UNSEEN")
     if status != "OK":
         raise IncomingMailError("INCOMING_MAIL_SEARCH_FAILED", "The mailbox refused the search")
     tokens = data[0].split() if data and isinstance(data[0], (bytes, bytearray)) else []
-    return [token for token in tokens if token][:MAX_MESSAGES_PER_RUN]
+    return [token.decode("ascii", "replace") for token in tokens if token][:MAX_MESSAGES_PER_RUN]
 
 
-def _fetch_raw(client: imaplib.IMAP4, uid: bytes) -> bytes | None:
+def _fetch_raw(client: imaplib.IMAP4, uid: str) -> bytes | None:
     """Read one message without flagging it, so a failed run can retry it."""
     status, data = client.uid("fetch", uid, "(BODY.PEEK[])")
     if status != "OK":
-        raise IncomingMailError("INCOMING_MAIL_FETCH_FAILED", f"Message {uid!r} cannot be read")
+        raise IncomingMailError("INCOMING_MAIL_FETCH_FAILED", f"Message {uid} cannot be read")
     for item in data or ():
         if isinstance(item, tuple) and len(item) >= 2 and isinstance(item[1], (bytes, bytearray)):
             return bytes(item[1])
@@ -286,7 +287,8 @@ def _parts(message: Message) -> tuple[list[MailAttachment], list[dict]]:
                 }
             )
             continue
-        payload = part.get_payload(decode=True) or b""
+        decoded = part.get_payload(decode=True)
+        payload = bytes(decoded) if isinstance(decoded, (bytes, bytearray)) else b""
         if len(payload) > MAX_CONTAINER_BYTES:
             refused.append(
                 {
@@ -301,11 +303,11 @@ def _parts(message: Message) -> tuple[list[MailAttachment], list[dict]]:
     return accepted, refused
 
 
-def _read_message(client: imaplib.IMAP4, uid: bytes) -> FetchedMessage | None:
+def _read_message(client: imaplib.IMAP4, uid: str) -> FetchedMessage | None:
     raw = _fetch_raw(client, uid)
     if raw is None:
         return None
-    decoded_uid = uid.decode("ascii", "replace")
+    decoded_uid = uid
     if len(raw) > MAX_MESSAGE_BYTES:
         return FetchedMessage(
             uid=decoded_uid,

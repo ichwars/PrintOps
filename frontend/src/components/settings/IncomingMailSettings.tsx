@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, CheckCircle, Inbox, Loader2, Save, Send } from 'lucide-react';
@@ -66,13 +66,16 @@ export function IncomingMailSettings() {
   // never overwrite a secret the user did not retype.
   const [password, setPassword] = useState<string | null>(null);
   const [tested, setTested] = useState<string | null>(null);
+  const initialized = useRef(false);
 
   const settingsQuery = useQuery({ queryKey: ['settings'], queryFn: () => api.getSettings() });
   const statusQuery = useQuery({ queryKey: ['incoming-mail', 'status'], queryFn: incomingMailApi.status });
 
   useEffect(() => {
     const loaded = settingsQuery.data;
-    if (!loaded) return;
+    // Seed the form once: a later refetch must not overwrite what the user typed.
+    if (!loaded || initialized.current) return;
+    initialized.current = true;
     setForm({
       enabled: loaded.incoming_mail_enabled ?? false,
       host: loaded.incoming_mail_host ?? '',

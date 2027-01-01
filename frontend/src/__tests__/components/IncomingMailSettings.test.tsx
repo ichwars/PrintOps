@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { IncomingMailSettings } from '../../components/settings/IncomingMailSettings';
@@ -75,8 +75,7 @@ describe('IncomingMailSettings', () => {
 
     render(<IncomingMailSettings />);
     const folder = await screen.findByDisplayValue('INBOX');
-    await userEvent.clear(folder);
-    await userEvent.type(folder, 'Belege');
+    fireEvent.change(folder, { target: { value: 'Belege' } });
     await userEvent.click(screen.getByRole('button', { name: /save mailbox/i }));
 
     await waitFor(() => expect(saved).toHaveLength(1));
