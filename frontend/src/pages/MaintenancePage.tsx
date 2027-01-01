@@ -41,7 +41,14 @@ import {
   Hash,
 } from 'lucide-react';
 import { api } from '../api/client';
-import type { MaintenanceIntervalType, MaintenanceStatus, PrinterMaintenanceOverview, MaintenanceType, Permission } from '../api/client';
+import type {
+  MaintenanceIntervalType,
+  MaintenanceStatus,
+  PrinterMaintenanceOverview,
+  MaintenanceType,
+  Permission,
+  UncountedPrints,
+} from '../api/client';
 import { getMaintenanceWikiUrl } from '../utils/maintenanceWikiUrls';
 import { formatMaintenanceDuration, formatMaintenanceInterval, maintenanceStatusLabel, maintenanceTypeLabel } from '../utils/maintenanceFormatting';
 import { downloadBlob } from '../utils/clipboard';
@@ -104,11 +111,13 @@ function maintenanceIntervalOptions(t: TFunction) {
 // Maintenance item card
 function MaintenanceCard({
   item,
+  printsUncounted,
   onPerform,
   onToggle,
   hasPermission,
 }: {
   item: MaintenanceStatus;
+  printsUncounted?: UncountedPrints;
   onPerform: (item: MaintenanceStatus) => void;
   onToggle: (id: number, enabled: boolean) => void;
   hasPermission: (permission: Permission) => boolean;
@@ -230,6 +239,20 @@ function MaintenanceCard({
             {!item.is_due && !item.is_warning && item.enabled && <Check className="w-3 h-3" />}
             {getStatusText()}
           </div>
+          {/* Runs the counter deliberately left out, so the number can be checked (#865). */}
+          {intervalType === 'prints' && printsUncounted && printsUncounted.total > 0 && (
+            <div
+              className="text-xs text-bambu-gray mt-1"
+              title={t('maintenance.uncountedPrintsReasons', {
+                offline: printsUncounted.ended_offline,
+                unmeasured: printsUncounted.unmeasured_duration,
+                unmatched: printsUncounted.unmatched_start,
+                legacy: printsUncounted.unknown_legacy,
+              })}
+            >
+              {t('maintenance.uncountedPrints', { count: printsUncounted.total })}
+            </div>
+          )}
         </div>
 
         {/* Actions */}
@@ -461,6 +484,7 @@ function PrinterSection({
               <MaintenanceCard
                 key={item.id}
                 item={item}
+                printsUncounted={overview.prints_uncounted}
                 onPerform={onPerform}
                 onToggle={onToggle}
                 hasPermission={hasPermission}

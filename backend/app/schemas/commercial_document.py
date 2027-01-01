@@ -240,6 +240,9 @@ class RecordPaymentCommand(BaseModel):
 
     amount: Decimal = Field(gt=0)
     paid_at: date
+    # An early-payment discount settles part of the open amount without money
+    # arriving, so it is declared next to the payment instead of reducing it.
+    discount_amount: Decimal = Field(default=Decimal("0.00"), ge=0)
     method: Literal["bank_transfer", "cash", "card", "paypal", "other"] = "bank_transfer"
     reference: str | None = Field(default=None, max_length=255)
     note: str | None = Field(default=None, max_length=2000)
@@ -308,6 +311,7 @@ class DocumentPaymentRead(BaseModel):
     id: int
     document_id: int
     amount: Decimal
+    discount_amount: Decimal = Decimal("0.00")
     currency: str
     paid_at: date
     method: Literal["bank_transfer", "cash", "card", "paypal", "other"]
@@ -332,6 +336,7 @@ class CommercialDocumentRead(BaseModel):
     technical_status: str
     business_status: str
     payment_status: str
+    dunning_level: int | None = None
     issue_date: date | None
     service_date: date | None
     due_date: date | None
@@ -368,3 +373,182 @@ class DocumentAuditEventRead(BaseModel):
     after: dict[str, Any] | None
     correlation_id: str
     created_at: datetime
+
+
+class OpenItemDiscountRead(BaseModel):
+    """The early-payment discount that may still be granted on an open item."""
+
+    model_config = ConfigDict(frozen=True)
+
+    percent: Decimal
+    days: int
+    deadline: date
+    amount: Decimal
+    expired: bool
+
+
+class OpenItemRead(BaseModel):
+    """One unpaid or partially paid document, seen as an open item."""
+
+    model_config = ConfigDict(frozen=True)
+
+    document_id: int
+    document_number: str | None
+    document_type: str
+    business_profile_id: int
+    customer_id: int | None
+    customer_name: str | None
+    issue_date: date | None
+    due_date: date | None
+    currency: str
+    total_amount: Decimal
+    paid_amount: Decimal
+    discount_total: Decimal
+    open_amount: Decimal
+    payment_status: str
+    overdue_days: int
+    discount: OpenItemDiscountRead | None = None
+
+
+class CustomerOpenItemsRead(BaseModel):
+    """The open items of one customer, summarised per currency."""
+
+    model_config = ConfigDict(frozen=True)
+
+    customer_id: int | None
+    customer_name: str | None
+    currency: str
+    item_count: int
+    overdue_count: int
+    open_amount: Decimal
+    overdue_amount: Decimal
+
+
+class OpenItemsTotals(BaseModel):
+    """Open-item totals of one currency; mixed currencies stay separate."""
+
+    model_config = ConfigDict(frozen=True)
+
+    currency: str
+    item_count: int
+    overdue_count: int
+    open_amount: Decimal
+    overdue_amount: Decimal
+
+
+class OpenItemsResponse(BaseModel):
+    """Open items together with the totals a customer file or clerk needs."""
+
+    model_config = ConfigDict(frozen=True)
+
+    as_of: date
+    item_count: int
+    totals: list[OpenItemsTotals] = Field(default_factory=list)
+    items: list[OpenItemRead] = Field(default_factory=list)
+
+
+class LiquidityBucketRead(BaseModel):
+    """One week of the forecast: the money expected to arrive inside it."""
+
+    model_config = ConfigDict(frozen=True)
+
+    index: int
+    start_date: date
+    end_date: date
+    item_count: int
+    open_amount: Decimal
+    overdue_amount: Decimal
+
+
+class LiquidityPaymentShareRead(BaseModel):
+    """What was already paid on the open items of one currency."""
+
+    model_config = ConfigDict(frozen=True)
+
+    paid_amount: Decimal
+    discount_total: Decimal
+
+
+class LiquidityCurrencyForecast(BaseModel):
+    """The expected payment curve of one currency; currencies never mix."""
+
+    model_config = ConfigDict(frozen=True)
+
+    currency: str
+    item_count: int
+    open_total: Decimal
+    overdue_total: Decimal
+    overdue_item_count: int
+    expected_within_horizon: Decimal
+    expected_beyond_horizon: Decimal
+    no_due_date_total: Decimal
+    no_due_date_count: int
+    payments: LiquidityPaymentShareRead | None = None
+    buckets: list[LiquidityBucketRead] = Field(default_factory=list)
+
+
+class LiquidityForecastResponse(BaseModel):
+    """The cash that may still arrive from every currency's open items."""
+
+    model_config = ConfigDict(frozen=True)
+
+    as_of: date
+    horizon_days: int
+    bucket_days: int
+    payments_included: bool
+    item_count: int
+    currencies: list[LiquidityCurrencyForecast] = Field(default_factory=list)
+
+
+class DunningStageRead(BaseModel):
+    """One configured dunning stage: its deadline, fee and interest rule."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    level: int
+    wait_days: int
+    fee: Decimal
+    charge_interest: bool
+    new_due_days: int
+    escalation_hint: str | None = None
+
+
+class DunningStatusRead(BaseModel):
+    """Where a document stands in the dunning ladder, and what comes next."""
+
+    model_config = ConfigDict(frozen=True)
+
+    document_id: int
+    payment_status: str
+    open_amount: Decimal
+    due_date: date | None
+    overdue_days: int
+    current_level: int
+    next_level: int | None = None
+    next_kind: str | None = None
+    next_stage: DunningStageRead | None = None
+    due_now: bool = False
+    blocked_reason: str | None = None
+    stages: list[DunningStageRead] = Field(default_factory=list)
+
+
+class PrepareDunningNoticeCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=True)
+
+    reason: str | None = Field(default=None, max_length=500)
+    run_on: date | None = None
+
+
+class DocumentDunningNoticeRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    document_id: int
+    notice_document_id: int | None
+    level: int
+    kind: str
+    wait_days: int
+    fee: Decimal
+    interest: Decimal
+    new_due_date: date | None
+    raised_on: date

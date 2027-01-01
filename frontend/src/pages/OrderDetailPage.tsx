@@ -1,13 +1,13 @@
 import { useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Boxes, CircleX, PackageCheck, PackageSearch, Scale } from 'lucide-react';
+import { Boxes, CircleX, PackageCheck, PackageSearch, Scale } from 'lucide-react';
 import { Link, useParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
 
 import { ordersApi, type CustomerOrder, type OrderDetail } from '../api/offers';
 import { DocumentAmounts } from '../components/orders/DocumentAmounts';
 import { MaterialDemandDialog } from '../components/orders/MaterialDemandDialog';
-import { Button, NumberField } from '../components/ui';
+import { BackLink, Button, NumberField } from '../components/ui';
 import { useAuth } from '../contexts/AuthContext';
 import { OrderHeader, OrderStatus, orderActionClass, orderPageClass, orderPanelClass } from '../components/orders/OrderLayout';
 import { dashboardStyles } from '../components/dashboardStyles';
@@ -88,10 +88,7 @@ export function OrderDetailPage() {
 
   return (
     <div className={orderPageClass}>
-      <Link to="/orders/offers" className={`${orderActionClass} -ml-2.5`}>
-        <ArrowLeft aria-hidden="true" className="h-4 w-4" />
-        {text('back')}
-      </Link>
+      <BackLink to="/orders/offers" label={text('back')} />
       <OrderHeader icon={Boxes} title={order.number} description={text('subtitle')}>
         <Link to={`/projects/${order.project_id}`} className={`${orderActionClass} bg-bambu-dark-tertiary`}>
           {text('openProject')}

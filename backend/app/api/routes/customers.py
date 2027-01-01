@@ -4,8 +4,9 @@ from collections import deque
 from collections.abc import Awaitable
 from datetime import date
 from typing import NoReturn, TypeVar
+from uuid import uuid4
 
-from fastapi import APIRouter, HTTPException, Query, Response, status
+from fastapi import APIRouter, HTTPException, Query, Request, Response, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -33,7 +34,25 @@ from backend.app.schemas.customer import (
     TaxDecisionResponse,
     TaxOverrideRequest,
 )
-from backend.app.services import customer as customer_service
+from backend.app.schemas.customer_file import (
+    BatchInvoiceCreate,
+    BatchInvoiceDraftResponse,
+    BatchInvoicePreviewResponse,
+    CustomerHistoryResponse,
+    CustomerTaskCreate,
+    CustomerTaskKind,
+    CustomerTaskListResponse,
+    CustomerTaskResponse,
+    CustomerTaskSortKey,
+    CustomerTaskStatus,
+    CustomerTaskUpdate,
+)
+from backend.app.services import (
+    batch_invoice as batch_invoice_service,
+    customer as customer_service,
+    customer_file as customer_file_service,
+)
+from backend.app.services.document_audit import append_audit
 from backend.app.services.order_errors import (
     DuplicateBusinessKeyError,
     OrderDomainError,
@@ -64,6 +83,17 @@ _CUSTOMER_UNIQUE_CONSTRAINTS = {
     "uq_customer_tag_name_key",
 }
 _T = TypeVar("_T")
+
+
+def _actor_id(actor: User | None) -> int | None:
+    return actor.id if actor is not None else None
+
+
+def _correlation_id(request: Request) -> str:
+    existing = getattr(request.state, "correlation_id", None) or request.headers.get("X-Correlation-ID")
+    if existing and 1 <= len(str(existing)) <= 128:
+        return str(existing)
+    return str(uuid4())
 
 
 def _raise_http_error(error: OrderDomainError) -> NoReturn:
@@ -330,6 +360,218 @@ async def create_tax_override(
         TaxOverrideActor(user_id=user.id if user is not None else 0, can_override=True),
     )
     return TaxDecisionResponse.model_validate(overridden)
+
+
+@router.get("/tasks", response_model=CustomerTaskListResponse)
+async def list_tasks(
+    customer_id: int | None = Query(default=None, gt=0),
+    task_status: CustomerTaskStatus | None = Query(default=None, alias="status"),
+    task_kind: CustomerTaskKind | None = Query(default=None, alias="kind"),
+    search: str | None = Query(default=None),
+    due_before: date | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    sort: CustomerTaskSortKey = "due_date",
+    direction: CustomerSortDirection = "asc",
+    db: AsyncSession = DB_SESSION,
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.CUSTOMERS_READ),
+) -> CustomerTaskListResponse:
+    """Open tasks and follow-ups across customers, for the follow-up surface."""
+
+    try:
+        return await customer_file_service.list_customer_tasks(
+            db,
+            customer_id=customer_id,
+            status=task_status,
+            kind=task_kind,
+            search=search,
+            due_before=due_before,
+            sort=sort,
+            descending=direction == "desc",
+            limit=limit,
+            offset=offset,
+        )
+    except OrderDomainError as exc:
+        _raise_http_error(exc)
+
+
+@router.get("/{customer_id}/history", response_model=CustomerHistoryResponse)
+async def get_customer_history(
+    customer_id: int,
+    search: str | None = Query(default=None),
+    kinds: str | None = Query(default=None, description="Comma separated: document, order, print_run"),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    db: AsyncSession = DB_SESSION,
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.CUSTOMERS_READ),
+) -> CustomerHistoryResponse:
+    """Documents, orders and print runs of one customer, newest first."""
+
+    try:
+        wanted = customer_file_service.parse_history_kinds(kinds)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"code": "unknown_history_kind", "message": str(exc)},
+        ) from exc
+
+    try:
+        return await customer_file_service.list_customer_history(
+            db,
+            customer_id,
+            search=search,
+            kinds=wanted,
+            limit=limit,
+            offset=offset,
+        )
+    except OrderDomainError as exc:
+        _raise_http_error(exc)
+
+
+@router.get("/{customer_id}/tasks", response_model=CustomerTaskListResponse)
+async def list_customer_tasks(
+    customer_id: int,
+    task_status: CustomerTaskStatus | None = Query(default=None, alias="status"),
+    task_kind: CustomerTaskKind | None = Query(default=None, alias="kind"),
+    search: str | None = Query(default=None),
+    due_before: date | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    sort: CustomerTaskSortKey = "due_date",
+    direction: CustomerSortDirection = "asc",
+    db: AsyncSession = DB_SESSION,
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.CUSTOMERS_READ),
+) -> CustomerTaskListResponse:
+    try:
+        return await customer_file_service.list_customer_tasks(
+            db,
+            customer_id=customer_id,
+            status=task_status,
+            kind=task_kind,
+            search=search,
+            due_before=due_before,
+            sort=sort,
+            descending=direction == "desc",
+            limit=limit,
+            offset=offset,
+        )
+    except OrderDomainError as exc:
+        _raise_http_error(exc)
+
+
+@router.post("/{customer_id}/tasks", response_model=CustomerTaskResponse, status_code=status.HTTP_201_CREATED)
+async def create_customer_task(
+    customer_id: int,
+    data: CustomerTaskCreate,
+    db: AsyncSession = DB_SESSION,
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.CUSTOMERS_MANAGE),
+) -> CustomerTaskResponse:
+    try:
+        task = await _commit_write(
+            db,
+            customer_file_service.create_task(db, customer_id, data),
+            operation_kind="task",
+        )
+    except OrderDomainError as exc:
+        _raise_http_error(exc)
+    return CustomerTaskResponse.model_validate(task)
+
+
+@router.put("/{customer_id}/tasks/{task_id}", response_model=CustomerTaskResponse)
+async def update_customer_task(
+    customer_id: int,
+    task_id: int,
+    data: CustomerTaskUpdate,
+    db: AsyncSession = DB_SESSION,
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.CUSTOMERS_MANAGE),
+) -> CustomerTaskResponse:
+    try:
+        task = await _commit_write(
+            db,
+            customer_file_service.update_task(db, customer_id, task_id, data),
+            operation_kind="task",
+        )
+    except OrderDomainError as exc:
+        _raise_http_error(exc)
+    return CustomerTaskResponse.model_validate(task)
+
+
+@router.delete("/{customer_id}/tasks/{task_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_customer_task(
+    customer_id: int,
+    task_id: int,
+    db: AsyncSession = DB_SESSION,
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.CUSTOMERS_MANAGE),
+) -> Response:
+    try:
+        await _commit_write(
+            db,
+            customer_file_service.delete_task(db, customer_id, task_id),
+            operation_kind="task",
+        )
+    except OrderDomainError as exc:
+        _raise_http_error(exc)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/{customer_id}/batch-invoice", response_model=BatchInvoicePreviewResponse)
+async def preview_batch_invoice(
+    customer_id: int,
+    db: AsyncSession = DB_SESSION,
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.CUSTOMERS_READ),
+) -> BatchInvoicePreviewResponse:
+    """The customer's orders and what each of them would add to one invoice."""
+
+    try:
+        return await batch_invoice_service.preview_batch_invoice(db, customer_id)
+    except OrderDomainError as exc:
+        _raise_http_error(exc)
+
+
+@router.post(
+    "/{customer_id}/batch-invoice",
+    response_model=BatchInvoiceDraftResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_batch_invoice(
+    customer_id: int,
+    data: BatchInvoiceCreate,
+    request: Request,
+    db: AsyncSession = DB_SESSION,
+    actor: User | None = RequirePermissionIfAuthEnabled(Permission.COMMERCIAL_DOCUMENTS_DRAFT),
+) -> BatchInvoiceDraftResponse:
+    """Create one draft invoice out of several orders of this customer.
+
+    Drafting a document is the existing document write, so it is guarded by the
+    existing document permission rather than a new one.
+    """
+
+    try:
+        draft = await batch_invoice_service.create_batch_invoice(db, customer_id, data, actor_id=_actor_id(actor))
+        await append_audit(
+            db,
+            action="create",
+            object_type="commercial_document",
+            object_id=draft.document_id,
+            actor_id=_actor_id(actor),
+            reason=None,
+            before=None,
+            after={
+                "technical_status": "draft",
+                "origin": "batch_invoice",
+                "customer_id": customer_id,
+                "order_ids": draft.order_ids,
+            },
+            correlation_id=_correlation_id(request),
+        )
+        await db.commit()
+    except OrderDomainError as exc:
+        await db.rollback()
+        _raise_http_error(exc)
+    except Exception:
+        await db.rollback()
+        raise
+    return draft
 
 
 @router.get("/{customer_id}", response_model=CustomerDetailResponse)

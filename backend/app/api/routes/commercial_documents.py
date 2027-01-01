@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import asdict
+from datetime import date
 from hashlib import sha256
 from typing import NoReturn
 from uuid import uuid4
@@ -28,11 +29,17 @@ from backend.app.schemas.commercial_document import (
     CommercialDocumentDraft,
     CommercialDocumentLineRead,
     CommercialDocumentRead,
+    CustomerOpenItemsRead,
     DocumentAuditEventRead,
+    DocumentDunningNoticeRead,
     DocumentPaymentRead,
     DocumentRelationRead,
+    DunningStatusRead,
     EInvoiceArtifactCommand,
     IssueDocumentCommand,
+    LiquidityForecastResponse,
+    OpenItemsResponse,
+    PrepareDunningNoticeCommand,
     ReasonedDocumentCommand,
     RecordPaymentCommand,
     SuccessorDocumentCommand,
@@ -60,9 +67,17 @@ from backend.app.services.document_audit import append_audit
 from backend.app.services.document_catalog import DOCUMENT_CAPABILITIES
 from backend.app.services.document_recipients import document_recipient, resolve_recipient_names
 from backend.app.services.document_snapshot import IssuedPdfError
+from backend.app.services.dunning import dunning_status, prepare_dunning_notice
 from backend.app.services.einvoice.artifacts import EInvoiceArtifactError
 from backend.app.services.einvoice.production import produce_artifact
 from backend.app.services.einvoice.validator import pinned_rule_versions
+from backend.app.services.liquidity_forecast import (
+    DEFAULT_HORIZON_DAYS,
+    MAX_HORIZON_DAYS,
+    MIN_HORIZON_DAYS,
+    build_liquidity_forecast,
+)
+from backend.app.services.open_items import collect_open_items, customer_open_items
 from backend.app.services.order_errors import (
     OrderDomainError,
     ResourceNotFoundError,
@@ -150,6 +165,7 @@ def _read(
         tax_amount=document.tax_amount,
         total_amount=document.total_amount,
         open_amount=document.open_amount,
+        dunning_level=document.dunning_level,
         content_options=dict(document.content_options or {}),
         tax_decision=dict(document.tax_decision or {}),
         lock_version=document.lock_version,
@@ -354,6 +370,76 @@ async def list_documents(
     return [_read(row, include_payments=include_payments, customer_display_name=names[row.id]) for row in rows]
 
 
+@router.get("/open-items", response_model=OpenItemsResponse)
+async def list_open_items(
+    business_profile_id: int | None = Query(default=None, gt=0),
+    customer_id: int | None = Query(default=None, gt=0),
+    currency: str | None = Query(default=None, min_length=3, max_length=3),
+    overdue_only: bool = False,
+    as_of: date | None = None,
+    db: AsyncSession = DB_SESSION,
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.COMMERCIAL_DOCUMENTS_READ, Permission.PAYMENTS_READ),
+) -> OpenItemsResponse:
+    """Every unpaid or partially paid document with its totals.
+
+    The figures are money a customer owes, so this surface needs the payment
+    permission on top of reading documents.
+    """
+    return await collect_open_items(
+        db,
+        as_of=as_of,
+        business_profile_id=business_profile_id,
+        customer_id=customer_id,
+        currency=currency,
+        overdue_only=overdue_only,
+    )
+
+
+@router.get("/open-items/by-customer", response_model=list[CustomerOpenItemsRead])
+async def list_open_items_by_customer(
+    business_profile_id: int | None = Query(default=None, gt=0),
+    customer_id: int | None = Query(default=None, gt=0),
+    currency: str | None = Query(default=None, min_length=3, max_length=3),
+    overdue_only: bool = False,
+    as_of: date | None = None,
+    db: AsyncSession = DB_SESSION,
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.COMMERCIAL_DOCUMENTS_READ, Permission.PAYMENTS_READ),
+) -> list[CustomerOpenItemsRead]:
+    """The same open items, added up per customer and currency."""
+    return await customer_open_items(
+        db,
+        as_of=as_of,
+        business_profile_id=business_profile_id,
+        customer_id=customer_id,
+        currency=currency,
+        overdue_only=overdue_only,
+    )
+
+
+@router.get("/liquidity-forecast", response_model=LiquidityForecastResponse)
+async def liquidity_forecast(
+    horizon_days: int = Query(default=DEFAULT_HORIZON_DAYS, ge=MIN_HORIZON_DAYS, le=MAX_HORIZON_DAYS),
+    business_profile_id: int | None = Query(default=None, gt=0),
+    currency: str | None = Query(default=None, min_length=3, max_length=3),
+    as_of: date | None = None,
+    db: AsyncSession = DB_SESSION,
+    current_user: User | None = RequirePermissionIfAuthEnabled(Permission.COMMERCIAL_DOCUMENTS_READ),
+) -> LiquidityForecastResponse:
+    """When the money behind the open items is expected to arrive.
+
+    Reading documents is enough here: a clerk without the payment permission
+    still gets the curve, only the payment shares are left out.
+    """
+    return await build_liquidity_forecast(
+        db,
+        horizon_days=horizon_days,
+        business_profile_id=business_profile_id,
+        currency=currency,
+        as_of=as_of,
+        include_payments=_can_read_payments(current_user),
+    )
+
+
 @router.post("", response_model=CommercialDocumentRead, status_code=status.HTTP_201_CREATED)
 async def create_document(
     command: CommercialDocumentDraft,
@@ -429,6 +515,74 @@ async def get_document(
         await _raise_domain_error(request, error)
 
 
+@router.get("/{document_id}/dunning", response_model=DunningStatusRead)
+async def get_document_dunning(
+    document_id: int,
+    request: Request,
+    run_on: date | None = None,
+    db: AsyncSession = DB_SESSION,
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.COMMERCIAL_DOCUMENTS_READ, Permission.PAYMENTS_READ),
+) -> DunningStatusRead:
+    """Where the document stands in the dunning ladder, and what comes next."""
+    try:
+        return await dunning_status(db, document_id, run_on=run_on)
+    except Exception as error:
+        await _raise_domain_error(request, error)
+
+
+@router.post(
+    "/{document_id}/dunning-notices",
+    response_model=DocumentDunningNoticeRead,
+    status_code=status.HTTP_201_CREATED,
+)
+async def prepare_document_dunning_notice(
+    document_id: int,
+    command: PrepareDunningNoticeCommand,
+    request: Request,
+    response: Response,
+    db: AsyncSession = DB_SESSION,
+    actor: User | None = RequirePermissionIfAuthEnabled(Permission.PAYMENTS_MANAGE),
+) -> DocumentDunningNoticeRead:
+    """Raise the next stage once; a repeated run answers with the recorded step.
+
+    The reminder document that carries the stage is created as a draft
+    successor, so issuing it stays the ordinary issuance command.
+    """
+    try:
+        notice, notice_document_id, created = await prepare_dunning_notice(
+            db,
+            document_id,
+            command,
+            actor_id=_actor_id(actor),
+        )
+        if not created:
+            response.status_code = status.HTTP_200_OK
+            return notice
+        await append_audit(
+            db,
+            action="prepare_dunning_notice",
+            object_type="commercial_document",
+            object_id=document_id,
+            actor_id=_actor_id(actor),
+            reason=command.reason,
+            before=None,
+            after={
+                "level": notice.level,
+                "kind": notice.kind,
+                "notice_document_id": notice_document_id,
+                "fee": str(notice.fee),
+                "interest": str(notice.interest),
+                "new_due_date": notice.new_due_date.isoformat() if notice.new_due_date else None,
+            },
+            correlation_id=_correlation_id(request),
+        )
+        await db.commit()
+        return notice
+    except Exception as error:
+        await db.rollback()
+        await _raise_domain_error(request, error)
+
+
 @router.get("/{document_id}/payments", response_model=list[DocumentPaymentRead])
 async def list_document_payments(
     document_id: int,
@@ -476,6 +630,7 @@ async def record_document_payment(
                 "payment_status": document.payment_status,
                 "open_amount": str(document.open_amount),
                 "amount": str(command.amount),
+                "discount_amount": str(command.discount_amount),
                 "paid_at": command.paid_at.isoformat(),
                 "method": command.method,
                 "reference": command.reference,

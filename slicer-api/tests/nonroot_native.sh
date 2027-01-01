@@ -7,7 +7,7 @@ evidence=${SMOKE_EVIDENCE_DIR:-/tmp/printops-native-smoke-evidence}
 mkdir -p "$evidence"
 evidence=$(cd "$evidence" && pwd)
 port=${SIDECAR_SMOKE_PORT:-3003}
-image=printops-orca-native:2.4.2
+image=printops-orca-native:2.5.3
 project="printops-native-smoke-$$"
 scratch=$(mktemp -d)
 compose=(docker compose -p "$project" -f "$repo/slicer-api/docker-compose.yml"

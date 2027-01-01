@@ -422,6 +422,31 @@ export interface ObjectRotation {
   translate_y_mm: number;
 }
 
+export interface PlacementCheckRequest {
+  plate?: number | null;
+  object_rotations: ObjectRotation[];
+  printer_preset?: PresetRef | null;
+  use_embedded_settings?: boolean;
+  /** The layout switches of the slice this verdict is for; the slice zeroes
+   *  the matching edits and lets arrange own placement, so the answer has to
+   *  judge the same geometry the slice would send (#838). */
+  auto_orient?: boolean;
+  auto_arrange?: boolean;
+  copies?: number;
+}
+
+export interface PlacementCheckViolation {
+  message: string;
+  /** `outside_bed` or `overlap`; the message stays the authority. */
+  kind: string;
+  instance_indices: number[];
+}
+
+export interface PlacementCheckResponse {
+  checked: boolean;
+  violation: PlacementCheckViolation | null;
+}
+
 export interface SliceRequest {
   printer_preset_id?: number;
   process_preset_id?: number;
@@ -468,6 +493,9 @@ export interface SliceRequest {
   // instead of one multi-plate 3MF. Empty plates are skipped; a failing
   // plate names itself in the error.
   one_file_per_plate?: boolean;
+  // The nozzle flow per slicer extruder (#438). Omitted, the backend reads it
+  // from the printers and slices for Standard when none says.
+  nozzle_volume_type?: ('Standard' | 'High Flow' | 'E3D High Flow')[];
 }
 
 // GET /api/v1/slicer/presets — unified listing across cloud / local / standard.
@@ -861,6 +889,14 @@ export interface LoadedSpoolTray {
   saved_preset: LoadedSpoolPreset | null;
 }
 
+export interface LoadedSpoolNozzle {
+  extruder_id: number;
+  diameter: string | null;
+  // Standard, High Flow or E3D High Flow; null when the model reports a
+  // material instead (X1 / P1) or nothing.
+  flow: string | null;
+}
+
 export interface LoadedSpoolPrinter {
   id: number;
   name: string;
@@ -868,6 +904,7 @@ export interface LoadedSpoolPrinter {
   ams: { id: number; trays: LoadedSpoolTray[] }[];
   external: LoadedSpoolTray[];
   external_holders: number;
+  nozzles: LoadedSpoolNozzle[];
 }
 
 export interface LoadedSpoolsResponse {

@@ -1100,6 +1100,7 @@ class QueueFilamentMapping:
                 unmatched_on=lambda pid: self._unmatched_on(db, item, pid),
                 is_short=is_short,
                 nozzle_diameter=candidates[0].nozzle_diameter,
+                nozzle_flow=candidates[0].nozzle_flow,
                 failed_printers=failed,
             )
             # Every idle printer short comes back as the first of them.

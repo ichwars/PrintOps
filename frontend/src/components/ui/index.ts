@@ -1,3 +1,4 @@
+export { BackLink, backLinkClass } from './BackLink';
 export { Button } from './Button';
 export type { ButtonProps } from './Button';
 export { Calendar } from './Calendar';

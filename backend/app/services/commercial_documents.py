@@ -605,9 +605,12 @@ def _initial_payment_status(document_type: DocumentType) -> str:
     return "unpaid" if document_type in _PAYMENT_RECORDABLE_TYPES else "not_applicable"
 
 
-def _payment_status(total: Decimal, paid: Decimal) -> tuple[str, Decimal]:
-    open_amount = total - paid
-    if paid <= 0:
+def _payment_status(total: Decimal, paid: Decimal, discount: Decimal = Decimal("0.00")) -> tuple[str, Decimal]:
+    # A granted discount settles the same way a payment does; only the money
+    # that actually arrived stays in ``paid``.
+    settled = paid + discount
+    open_amount = total - settled
+    if settled <= 0:
         return "unpaid", total
     if open_amount > 0:
         return "partially_paid", open_amount
@@ -634,9 +637,13 @@ async def record_payment(
         document.currency = document.currency.upper()
 
     amount = command.amount.quantize(Decimal("0.01"))
+    discount = command.discount_amount.quantize(Decimal("0.01"))
+    if discount > document.open_amount:
+        raise ValueError(f"The granted discount of {discount} exceeds the open amount of {document.open_amount}")
     payment = DocumentPayment(
         document_id=document.id,
         amount=amount,
+        discount_amount=discount,
         currency=document.currency,
         paid_at=command.paid_at,
         method=command.method,
@@ -646,7 +653,12 @@ async def record_payment(
     )
     document.payments.append(payment)
     total_paid = sum((entry.amount for entry in document.payments), Decimal("0.00"))
-    document.payment_status, document.open_amount = _payment_status(document.total_amount, total_paid)
+    total_discount = sum((entry.discount_amount or Decimal("0.00") for entry in document.payments), Decimal("0.00"))
+    document.payment_status, document.open_amount = _payment_status(
+        document.total_amount,
+        total_paid,
+        total_discount,
+    )
     document.lock_version += 1
     await session.flush()
     return document

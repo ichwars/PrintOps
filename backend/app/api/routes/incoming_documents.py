@@ -13,7 +13,13 @@ from backend.app.core.database import DB_SESSION
 from backend.app.core.permissions import Permission
 from backend.app.models.incoming_document import IncomingDocument
 from backend.app.models.user import User
-from backend.app.schemas.incoming_document import IncomingDocumentRead
+from backend.app.schemas.incoming_document import (
+    IncomingAssignmentCommand,
+    IncomingDocumentDetailRead,
+    IncomingDocumentRead,
+    IncomingHistoryEntryRead,
+)
+from backend.app.services.incoming_assignments import assign, history, propose, read_assignment
 from backend.app.services.incoming_documents import (
     MAX_CONTAINER_BYTES,
     IncomingDocumentError,
@@ -40,6 +46,9 @@ _STATUS_CODES = {
     "INCOMING_DOCUMENT_ORIGINAL_UNAVAILABLE": status.HTTP_409_CONFLICT,
     "INCOMING_DOCUMENT_INTEGRITY_FAILED": status.HTTP_409_CONFLICT,
     "INCOMING_DOCUMENT_CONFLICT": status.HTTP_409_CONFLICT,
+    "INCOMING_ASSIGNMENT_UNKNOWN_SUPPLIER": status.HTTP_404_NOT_FOUND,
+    "INCOMING_ASSIGNMENT_UNKNOWN_PURCHASE_ORDER": status.HTTP_404_NOT_FOUND,
+    "INCOMING_ASSIGNMENT_SUPPLIER_MISMATCH": status.HTTP_409_CONFLICT,
 }
 
 
@@ -66,6 +75,27 @@ def _raise_incoming_error(error: IncomingDocumentError) -> HTTPException:
     return HTTPException(
         status_code=_STATUS_CODES.get(error.code, status.HTTP_422_UNPROCESSABLE_ENTITY),
         detail=detail,
+    )
+
+
+async def _load_document(db: AsyncSession, document_id: int) -> IncomingDocument:
+    document = await db.get(IncomingDocument, document_id)
+    if document is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "incoming_document_not_found", "message": "The incoming document was not found"},
+        )
+    return document
+
+
+async def _detail(db: AsyncSession, document: IncomingDocument) -> IncomingDocumentDetailRead:
+    """Read a document with what it probably belongs to and where it was filed."""
+    supplier_proposal, order_proposal = await propose(db, document)
+    return IncomingDocumentDetailRead(
+        **IncomingDocumentRead.model_validate(document).model_dump(),
+        assignment=await read_assignment(db, document),
+        supplier_proposal=supplier_proposal,
+        purchase_order_proposal=order_proposal,
     )
 
 
@@ -116,19 +146,59 @@ async def list_incoming_documents(
     return [IncomingDocumentRead.model_validate(row) for row in rows]
 
 
-@router.get("/{document_id}", response_model=IncomingDocumentRead)
+@router.get("/{document_id}", response_model=IncomingDocumentDetailRead)
 async def get_incoming_document(
     document_id: int,
     db: AsyncSession = DB_SESSION,
     _: User | None = RequirePermissionIfAuthEnabled(Permission.INCOMING_DOCUMENTS_READ),
-) -> IncomingDocumentRead:
-    document = await db.get(IncomingDocument, document_id)
-    if document is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail={"code": "incoming_document_not_found", "message": "The incoming document was not found"},
+) -> IncomingDocumentDetailRead:
+    """One document with what it probably belongs to and where it was filed."""
+    document = await _load_document(db, document_id)
+    return await _detail(db, document)
+
+
+@router.post("/{document_id}/assignment", response_model=IncomingDocumentDetailRead)
+async def assign_incoming_document(
+    document_id: int,
+    command: IncomingAssignmentCommand,
+    request: Request,
+    db: AsyncSession = DB_SESSION,
+    actor: User | None = RequirePermissionIfAuthEnabled(Permission.INCOMING_DOCUMENTS_IMPORT),
+) -> IncomingDocumentDetailRead:
+    """File an incoming document under a supplier and, if known, an order.
+
+    This is the confirmation step: the proposals never file themselves, and
+    confirming again replaces the assignment while the history keeps both.
+    """
+    document = await _load_document(db, document_id)
+    try:
+        await assign(
+            db,
+            document,
+            command,
+            actor_id=actor.id if actor is not None else None,
+            correlation_id=_correlation_id(request),
         )
-    return IncomingDocumentRead.model_validate(document)
+        await db.commit()
+    except IncomingDocumentError as error:
+        await db.rollback()
+        raise _raise_incoming_error(error) from error
+    except Exception:
+        await db.rollback()
+        raise
+    await db.refresh(document)
+    return await _detail(db, document)
+
+
+@router.get("/{document_id}/history", response_model=list[IncomingHistoryEntryRead])
+async def incoming_document_history(
+    document_id: int,
+    db: AsyncSession = DB_SESSION,
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.INCOMING_DOCUMENTS_READ),
+) -> list[IncomingHistoryEntryRead]:
+    """Every recorded step of a document: imported, validated, assigned, and by whom."""
+    await _load_document(db, document_id)
+    return await history(db, document_id)
 
 
 @router.get("/{document_id}/original")
@@ -137,12 +207,7 @@ async def download_incoming_original(
     db: AsyncSession = DB_SESSION,
     _: User | None = RequirePermissionIfAuthEnabled(Permission.INCOMING_DOCUMENTS_READ),
 ) -> Response:
-    document = await db.get(IncomingDocument, document_id)
-    if document is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail={"code": "incoming_document_not_found", "message": "The incoming document was not found"},
-        )
+    document = await _load_document(db, document_id)
     try:
         content = original_bytes(document)
     except IncomingDocumentError as error:

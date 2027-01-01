@@ -28,6 +28,16 @@ const FORMAT_LABELS: Record<EInvoiceFormat, string> = {
   'zugferd-en16931': 'ZUGFeRD · EN 16931',
 };
 
+/** The refusal codes `backend/app/services/dunning.py::_status` can report. */
+const BLOCKED_REASONS = [
+  'deadline_not_reached',
+  'nothing_open',
+  'document_not_dunnable',
+  'final_stage_reached',
+  'no_due_date',
+  'no_dunning_stages',
+];
+
 export function CommercialDocumentDialog({ id, onClose }: { id: number; onClose: () => void }) {
   const { t, i18n } = useTranslation();
   const { hasPermission } = useAuth();
@@ -51,6 +61,21 @@ export function CommercialDocumentDialog({ id, onClose }: { id: number; onClose:
     queryFn: () => documentManagementApi.getDocument(currentId),
     enabled: canRead,
   });
+  const canManagePayments = hasPermission('payments:manage');
+  const dunning = useQuery({
+    queryKey: ['commercial-documents', 'dunning', currentId],
+    queryFn: () => documentManagementApi.getDunningStatus(currentId),
+    // The section is gated on the same permission, so the request follows it.
+    enabled: canRead && canReadPayments,
+  });
+  const prepareDunning = useMutation({
+    // The document is the variable, so a reported notice can be checked against
+    // the document that is on screen after following a chain link.
+    mutationFn: (documentId: number) => documentManagementApi.prepareDunningNotice(documentId, {}),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['commercial-documents'] });
+    },
+  });
   const catalog = useQuery({
     queryKey: ['document-catalog'],
     queryFn: () => documentManagementApi.getCatalog(),
@@ -66,6 +91,9 @@ export function CommercialDocumentDialog({ id, onClose }: { id: number; onClose:
       previous => (previous ? { ...updated, customer_display_name: previous.customer_display_name } : updated),
     );
     setActionError(null);
+    // Dunning counts from `technical_status` and the due date, so a document
+    // that just became issued needs a fresh ladder instead of the cached one.
+    void queryClient.invalidateQueries({ queryKey: ['commercial-documents', 'dunning', updated.id] });
     void queryClient.invalidateQueries({ queryKey: ['lexware-documents'] });
   };
   const fail = (error: unknown) => {
@@ -122,6 +150,11 @@ export function CommercialDocumentDialog({ id, onClose }: { id: number; onClose:
     : isInvoice ? 'orders.documentDetails.invoicePositions' : 'orders.documentDetails.positions');
   const money = (value: string, currency = document?.currency ?? 'EUR') => formatMoney(value, i18n.language, currency);
   const labels = (key: string) => t(`orders.runtimeDomain.lexwareDocuments.${key}`);
+  const dtext = (key: string) => t(`orders.runtimeDomain.dunning.${key}`);
+  // The backend names why a stage is not preparable as a machine code; the
+  // sentence belongs to the locale, and an unknown code stays readable.
+  const blockedText = (reason: string) =>
+    BLOCKED_REASONS.includes(reason) ? dtext(`blocked_${reason}`) : reason;
   const catalogItem = catalog.data?.document_types.find(item => item.key === document?.document_type);
   const allowedSuccessors = catalogItem?.allowed_successors ?? [];
   const relations: DocumentRelation[] = document?.relations ?? [];
@@ -235,6 +268,51 @@ export function CommercialDocumentDialog({ id, onClose }: { id: number; onClose:
               </ul>
             )}
           </section>}
+          {canReadPayments && dunning.data && dunning.data.stages.length > 0 && (
+            <section className="space-y-2" aria-label={dtext('title')}>
+              <h3 className="font-semibold text-white">{dtext('title')}</h3>
+              <p>
+                {dtext('currentLevel')} <strong className="text-white">{dunning.data.current_level}</strong>
+                {dunning.data.next_stage && (
+                  <span className="text-table-secondary">
+                    {' · '}
+                    {dtext('nextLevel')} {dunning.data.next_stage.level} ({dunning.data.next_stage.wait_days}{' '}
+                    {dtext('waitDays')})
+                  </span>
+                )}
+                {dunning.data.overdue_days > 0 && (
+                  <span className="text-table-secondary"> · {dunning.data.overdue_days} {t('orders.runtimeDomain.openItems.daysOverdue')}</span>
+                )}
+              </p>
+              {dunning.data.blocked_reason && (
+                <p className="text-table-secondary">
+                  {dtext('blocked')}: {blockedText(dunning.data.blocked_reason)}
+                </p>
+              )}
+              {canManagePayments && dunning.data.next_level !== null && dunning.data.due_now && (
+                <Button
+                  variant="secondary"
+                  loading={prepareDunning.isPending && prepareDunning.variables === currentId}
+                  onClick={() => prepareDunning.mutate(currentId)}
+                >
+                  {dtext('prepare')} {dunning.data.next_level}
+                </Button>
+              )}
+              {prepareDunning.isError && prepareDunning.variables === currentId && (
+                <p role="alert" className="text-red-700 dark:text-red-300">{dtext('prepareFailed')}</p>
+              )}
+              {prepareDunning.data && prepareDunning.data.document_id === currentId && (
+                <p role="status" className="text-table-secondary">
+                  {dtext('prepared')}: {dtext('currentLevel')} {prepareDunning.data.level} ·{' '}
+                  {money(prepareDunning.data.fee)} {dtext('fee')} · {money(prepareDunning.data.interest)}{' '}
+                  {dtext('interest')}
+                  {prepareDunning.data.new_due_date && (
+                    <> · {dtext('newDue')} {prepareDunning.data.new_due_date}</>
+                  )}
+                </p>
+              )}
+            </section>
+          )}
           {canExport && <section className="space-y-2">
             <h3 className="font-semibold text-white">{t('common.download')}</h3>
             {canProduceArtifact && (

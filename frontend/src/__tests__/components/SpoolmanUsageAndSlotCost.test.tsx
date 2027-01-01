@@ -43,4 +43,22 @@ describe('Spoolman usage and slot pricing', () => {
     />);
     expect(await screen.findByText('$4.00')).toBeInTheDocument();
   });
+
+  it('names the nozzle a usage row came from, and only when it is known', async () => {
+    server.use(http.get('/api/v1/inventory/spools/7/usage', () => HttpResponse.json([
+      {
+        id: 1, spool_id: 7, weight_used: 21, percent_used: 2, status: 'completed',
+        print_name: 'Known nozzle', extruder: 1, created_at: '2026-11-05T00:00:00Z',
+      },
+      {
+        id: 2, spool_id: 7, weight_used: 4, percent_used: 1, status: 'completed',
+        print_name: 'Unknown nozzle', extruder: null, created_at: '2026-11-04T00:00:00Z',
+      },
+    ])));
+    render(<SpoolUsageHistory spoolId={7} />);
+
+    expect(await screen.findByText('Known nozzle')).toBeInTheDocument();
+    expect(screen.getAllByText(/^Nozzle \d+$/)).toHaveLength(1);
+    expect(screen.getByText('Nozzle 2')).toBeInTheDocument();
+  });
 });

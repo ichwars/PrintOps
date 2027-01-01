@@ -25,6 +25,7 @@ async def migrate_print_run_columns(conn, safe_execute):
     await safe_execute(conn, "ALTER TABLE print_log_entries ADD COLUMN queue_label VARCHAR(100)")
     await safe_execute(conn, "ALTER TABLE print_log_entries ADD COLUMN subtask_id VARCHAR(64)")
     await safe_execute(conn, "ALTER TABLE print_log_entries ADD COLUMN ended_offline BOOLEAN")
+    await safe_execute(conn, "ALTER TABLE print_log_entries ADD COLUMN start_confirmed BOOLEAN")
     await safe_execute(conn, "ALTER TABLE print_log_entries ADD COLUMN timelapse_path VARCHAR(500)")
     await safe_execute(conn, "ALTER TABLE print_archives ADD COLUMN layer_timelapse_path VARCHAR(500)")
     await safe_execute(conn, "ALTER TABLE print_log_entries ADD COLUMN layer_timelapse_path VARCHAR(500)")
