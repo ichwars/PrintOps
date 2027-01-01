@@ -131,18 +131,18 @@ describe('Incoming documents page', () => {
     expect(posts).toEqual([]);
   });
 
-  it('imports a file and reports a rejection instead of a record', async () => {
-    const uploads: string[] = [];
+  it('uploads the chosen file and names what the backend accepted', async () => {
+    const sizes: number[] = [];
     server.use(
       listHandler([]),
       optionsHandlers()[0],
       optionsHandlers()[1],
       http.post('*/incoming-documents', async ({ request }) => {
         const body = await request.formData();
-        // jsdom hands the entry back as a Blob-like object, not a File of this
-        // realm, so the name is read from the entry itself.
-        const file = body.get('file') as { name?: string } | null;
-        uploads.push(file?.name ?? 'missing');
+        // jsdom hands the entry back as a Blob-like object without the name the
+        // browser would send, so the test checks that the file itself arrived.
+        const file = body.get('file') as { size?: number } | null;
+        sizes.push(file?.size ?? 0);
         return HttpResponse.json(document, { status: 201 });
       }),
     );
@@ -152,7 +152,8 @@ describe('Incoming documents page', () => {
     const input = await screen.findByLabelText('Import');
     await userEvent.upload(input, new File(['<xml/>'], 'rechnung.xml', { type: 'application/xml' }));
 
-    await waitFor(() => expect(uploads).toEqual(['rechnung.xml']));
+    await waitFor(() => expect(sizes).toHaveLength(1));
+    expect(sizes[0]).toBeGreaterThan(0);
     expect(await screen.findByText(/Imported: LR-2026-0042/)).toBeInTheDocument();
   });
 
