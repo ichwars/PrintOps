@@ -25,7 +25,7 @@ from backend.app.models.settings import Settings
 from backend.app.models.smart_plug import SmartPlug
 from backend.app.models.spool_assignment import SpoolAssignment
 from backend.app.models.spoolman_slot_assignment import SpoolmanSlotAssignment
-from backend.app.services import plate_clear
+from backend.app.services import plate_clear, queue_nozzle_flow
 from backend.app.services.archive_plate_estimates import archive_run_estimate
 from backend.app.services.archive_plate_metadata import refresh_archive_plate_metadata
 from backend.app.services.automatic_drying_dispatch import check_auto_drying
@@ -42,7 +42,6 @@ from backend.app.services.bambu_ftp import (
     upload_file_async,
     with_ftp_retry,
 )
-from backend.app.services import queue_nozzle_flow
 from backend.app.services.bambu_print_identity import print_start_rejection
 from backend.app.services.batch_sequence import batch_dispatch_candidates
 from backend.app.services.drying_ownership import claim_queue_item, reserved_printers
@@ -109,6 +108,7 @@ from backend.app.services.queue_model_candidates import (
     scoped_model_printer_query,
 )
 from backend.app.services.queue_model_compat import sliced_model_conflict
+from backend.app.services.queue_print_attribution import QueuePrintAttribution
 from backend.app.services.queue_printer_power import power_on_and_wait
 from backend.app.services.queue_source_metadata import effective_dispatch_plate_id
 from backend.app.services.queue_spool_selection import (

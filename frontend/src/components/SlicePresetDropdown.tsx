@@ -1,12 +1,17 @@
-import { Cloud, Search, X } from 'lucide-react';
+import { Search, X } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { type PresetRef, type UnifiedPreset, type UnifiedPresetsResponse } from '../api/client';
+import {
+  type PresetRef,
+  type UnifiedPreset,
+  type UnifiedPresetsBySlot,
+  type UnifiedPresetsResponse,
+} from '../api/client';
 import { EMPTY_COMPATIBILITY_INDEX, presetCompatibility, type PrinterCompatibilityIndex } from '../utils/slicerPrinterMatch';
 import { listedPresetRef, type Slot } from '../utils/slicePresetPicker';
 import { colourInputValue, fromRefValue, hasFilamentColour, toRefValue } from '../utils/slicePresetRefs';
-import { ColorInput, LegacySelect } from './ui';
+import { ColorInput, LegacySelect, TextField } from './ui';
 
 export interface PresetDropdownProps {
   label: string;
