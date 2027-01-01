@@ -1039,6 +1039,7 @@ describe('SettingsPage', () => {
       'orders-offers',
       'orders-calculation',
       'orders-customers',
+      'orders-receivables',
       'orders-invoice',
       'orders-lexware',
       'notifications',

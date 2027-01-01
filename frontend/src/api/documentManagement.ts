@@ -369,6 +369,17 @@ export interface OpenItemsResponse {
   items: OpenItem[];
 }
 
+/** The open items of one customer, added up per currency (#640). */
+export interface CustomerOpenItems {
+  customer_id: number | null;
+  customer_name: string | null;
+  currency: string;
+  item_count: number;
+  overdue_count: number;
+  open_amount: string;
+  overdue_amount: string;
+}
+
 export interface RecordPaymentInput {
   amount: string;
   paid_at: string;
@@ -523,6 +534,15 @@ export const documentManagementApi = {
     if (params.currency) search.set('currency', params.currency);
     const query = search.toString();
     return request<OpenItemsResponse>(`/commercial-documents/open-items${query ? `?${query}` : ''}`);
+  },
+  listOpenItemsByCustomer: (params: { overdueOnly?: boolean; currency?: string } = {}) => {
+    const search = new URLSearchParams();
+    if (params.overdueOnly) search.set('overdue_only', 'true');
+    if (params.currency) search.set('currency', params.currency);
+    const query = search.toString();
+    return request<CustomerOpenItems[]>(
+      `/commercial-documents/open-items/by-customer${query ? `?${query}` : ''}`,
+    );
   },
   getDocument: (documentId: number) => request<CommercialDocument>(`/commercial-documents/${documentId}`),
   // The chain actions (#638). Every command carries the version the caller
