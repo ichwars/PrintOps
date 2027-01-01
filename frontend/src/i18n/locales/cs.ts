@@ -8435,6 +8435,7 @@ export default {
     gtin: 'GTIN (čárový kód)',
     gtinPlaceholder: 'EAN, UPC nebo GTIN',
     gtinHint: 'Číslo artiklu z krabice, vytištěné pod čárovým kódem. Zůstane uložené u cívky.',
+    nozzle: 'Tryska {{n}}',
     category: 'Kategorie',
     categoryPlaceholder: 'např. Výroba, Prototyp, Klient A',
     categoryNone: 'Bez kategorie',

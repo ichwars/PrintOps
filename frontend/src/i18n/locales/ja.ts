@@ -7996,6 +7996,7 @@ useEmbedded: 'ファイル内蔵設定を使用',
     gtin: 'GTIN（バーコード）',
     gtinPlaceholder: 'EAN、UPC、GTIN',
     gtinHint: '箱のバーコードの下にある品番です。スプールと一緒に保存されます。',
+    nozzle: 'ノズル{{n}}',
     // Per-spool category + low-stock threshold override (#729)
     category: 'カテゴリ',
     categoryPlaceholder: '例：本番、試作、クライアントA',

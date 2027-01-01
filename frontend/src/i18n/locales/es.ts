@@ -8005,6 +8005,7 @@ useEmbedded: 'Usar los ajustes integrados del archivo',
     gtin: 'GTIN (código de barras)',
     gtinPlaceholder: 'EAN, UPC o GTIN',
     gtinHint: 'El número de artículo de la caja, impreso bajo el código de barras. Queda guardado en la bobina.',
+    nozzle: 'Boquilla {{n}}',
     // Per-spool category + low-stock threshold override (#729)
     category: 'Categoría',
     categoryPlaceholder: 'p. ej. Producción, Prototipo, Cliente A',
