@@ -420,6 +420,7 @@ export default {
           no_accepted_variant: '수락된 주문에 선호 변형이 없습니다',
           no_lines: '수락된 변형에 항목이 없습니다',
           missing_unit_price: '항목에 단가가 없습니다',
+          description_too_long: '항목 설명이 전표 행에 너무 깁니다',
           different_business_profile: '주문이 다른 사업 프로필에 속합니다',
           different_currency: '주문이 다른 통화를 사용합니다',
         },

@@ -422,6 +422,7 @@ export default {
           no_accepted_variant: 'kabul edilen siparişin tercih edilen varyantı yok',
           no_lines: 'kabul edilen varyantın hiç kalemi yok',
           missing_unit_price: 'bir kalemde birim fiyat yok',
+          description_too_long: 'bir kalem açıklaması belge satırı için çok uzun',
           different_business_profile: 'sipariş başka bir işletme profiline ait',
           different_currency: 'sipariş başka bir para birimi kullanıyor',
         },

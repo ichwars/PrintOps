@@ -429,6 +429,7 @@ export default {
           no_accepted_variant: 'el pedido aceptado no tiene variante preferida',
           no_lines: 'la variante aceptada no tiene ninguna posición',
           missing_unit_price: 'a una posición le falta el precio unitario',
+          description_too_long: 'la descripción de una posición es demasiado larga para una línea del documento',
           different_business_profile: 'el pedido pertenece a otro perfil de empresa',
           different_currency: 'el pedido usa otra moneda',
         },

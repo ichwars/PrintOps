@@ -423,6 +423,7 @@ export default {
           no_accepted_variant: '已接受的訂單沒有偏好變體',
           no_lines: '已接受的變體沒有明細',
           missing_unit_price: '某個明細缺少單價',
+          description_too_long: '某個明細的說明超出單據列的長度限制',
           different_business_profile: '訂單屬於另一個企業設定',
           different_currency: '訂單使用另一種貨幣',
         },

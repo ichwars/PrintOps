@@ -423,6 +423,7 @@ export default {
           no_accepted_variant: '已接受的订单没有首选变体',
           no_lines: '已接受的变体没有明细',
           missing_unit_price: '某条明细缺少单价',
+          description_too_long: '某条明细的说明超出单据行的长度限制',
           different_business_profile: '订单属于另一个企业配置',
           different_currency: '订单使用另一种货币',
         },

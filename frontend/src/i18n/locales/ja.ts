@@ -423,6 +423,7 @@ export default {
           no_accepted_variant: '受注した注文に優先バリアントがありません',
           no_lines: '受注したバリアントに明細がありません',
           missing_unit_price: '明細に単価がありません',
+          description_too_long: '明細の説明が伝票の行には長すぎます',
           different_business_profile: '注文が別の事業プロファイルに属しています',
           different_currency: '注文が別の通貨を使用しています',
         },

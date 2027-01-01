@@ -459,6 +459,7 @@ export default {
           no_accepted_variant: 'der angenommene Auftrag hat keine bevorzugte Variante',
           no_lines: 'die angenommene Variante hat keine Position',
           missing_unit_price: 'einer Position fehlt der Einzelpreis',
+          description_too_long: 'eine Positionsbeschreibung ist für eine Belegzeile zu lang',
           different_business_profile: 'der Auftrag gehört zu einem anderen Geschäftsprofil',
           different_currency: 'der Auftrag verwendet eine andere Währung',
         },

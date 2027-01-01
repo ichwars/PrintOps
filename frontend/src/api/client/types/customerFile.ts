@@ -87,6 +87,7 @@ export type BatchInvoiceSkipReason =
   | 'no_accepted_variant'
   | 'no_lines'
   | 'missing_unit_price'
+  | 'description_too_long'
   | 'different_business_profile'
   | 'different_currency';
 

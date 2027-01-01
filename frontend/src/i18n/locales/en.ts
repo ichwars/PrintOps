@@ -459,6 +459,7 @@ export default {
           no_accepted_variant: 'the accepted order has no preferred variant',
           no_lines: 'the accepted variant has no position',
           missing_unit_price: 'a position has no unit price',
+          description_too_long: 'a position description is too long for a document line',
           different_business_profile: 'the order belongs to another business profile',
           different_currency: 'the order uses another currency',
         },

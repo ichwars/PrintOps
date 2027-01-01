@@ -39,11 +39,17 @@ def _snapshot(
     currency: str = "EUR",
     tax_rate: str | None = None,
     preferred: bool = True,
+    selling_price: str | None = None,
 ) -> dict:
-    """The shape ``calculation._snapshot`` writes and ``accept_offer`` stores."""
+    """The shape ``calculation._snapshot`` writes and ``accept_offer`` stores.
+
+    ``offers.create_offer`` adds the ``revision`` block with the accepted net
+    price of the whole variant; ``selling_price=None`` builds the older shape
+    without it.
+    """
 
     overrides: dict[str, str] = {} if tax_rate is None else {"tax_rate": tax_rate}
-    return {
+    snapshot: dict = {
         "calculation": {
             "id": 1,
             "title": "Namensschild",
@@ -64,6 +70,15 @@ def _snapshot(
         ],
         "warning_reasons": {},
     }
+    if selling_price is not None:
+        snapshot["revision"] = {
+            "id": 1,
+            "revision_number": 1,
+            "production_cost": "40.00",
+            "selling_price": selling_price,
+            "currency": currency,
+        }
+    return snapshot
 
 
 async def _profile_with_tax(async_client: AsyncClient, rate: str = "19.00") -> dict:
@@ -281,6 +296,166 @@ async def test_preview_names_why_an_order_cannot_be_billed(async_client: AsyncCl
     assert refused.status_code == 409, refused.text
     assert refused.json()["detail"]["code"] == "resource_in_use"
     assert "missing_unit_price" in refused.json()["detail"]["message"]
+
+
+@pytest.mark.asyncio
+async def test_items_are_priced_at_the_accepted_selling_price(async_client: AsyncClient, db_session):
+    """The variant's lines itemise the work; the revision carries its price."""
+
+    profile = await _profile_with_tax(async_client)
+    customer = await _create_customer(async_client, profile["id"])
+    order = await _order(
+        db_session,
+        customer_id=customer["id"],
+        profile_id=profile["id"],
+        number="AUF-2026-00060",
+        # The lines add up to 60.00, the customer accepted 118.75 for the work.
+        snapshot=_snapshot(
+            [_line("Namensschild 120 mm", "2", "25.00"), _line("Verpackung", "1", "10.00")],
+            selling_price="118.75",
+        ),
+    )
+
+    preview = await async_client.get(f"{BASE_URL}/{customer['id']}/batch-invoice")
+
+    assert preview.status_code == 200, preview.text
+    candidate = {item["order_id"]: item for item in preview.json()["candidates"]}[order.id]
+    assert candidate["billable"] is True
+    assert candidate["net_amount"] == "118.75"
+    assert [line["net_amount"] for line in candidate["lines"]] == ["98.96", "19.79"]
+    assert sum(Decimal(line["net_amount"]) for line in candidate["lines"]) == Decimal("118.75")
+
+    created = await async_client.post(
+        f"{BASE_URL}/{customer['id']}/batch-invoice",
+        json={"order_ids": [order.id]},
+    )
+
+    assert created.status_code == 201, created.text
+    draft = created.json()
+    assert draft["net_amount"] == "118.75"
+    assert draft["tax_amount"] == "22.56"
+    lines = await _document_lines(db_session, draft["document_id"])
+    assert [line.description for line in lines] == ["Namensschild 120 mm", "Verpackung"]
+    assert sum((line.net_amount for line in lines), Decimal("0.00")) == Decimal("118.75")
+    assert [line.tax_category_code for line in lines] == ["S", "S"]
+
+
+@pytest.mark.asyncio
+async def test_exempt_profile_bills_with_the_exempt_tax_category(async_client: AsyncClient, db_session):
+    payload = profile_payload()
+    payload.update(tax_mode="exempt", default_tax_rate="19.00")
+    response = await async_client.post(PROFILES_URL + "/", json=payload)
+    assert response.status_code == 201, response.text
+    profile = response.json()
+    customer = await _create_customer(async_client, profile["id"])
+    order = await _order(
+        db_session,
+        customer_id=customer["id"],
+        profile_id=profile["id"],
+        number="AUF-2026-00061",
+        snapshot=_snapshot([_line("Namensschild", "1", "30.00")]),
+    )
+
+    created = await async_client.post(
+        f"{BASE_URL}/{customer['id']}/batch-invoice",
+        json={"order_ids": [order.id]},
+    )
+
+    assert created.status_code == 201, created.text
+    assert created.json()["tax_amount"] == "0.00"
+    lines = await _document_lines(db_session, created.json()["document_id"])
+    # An exempt order stays exempt; it is not turned into a zero-rated one.
+    assert [line.tax_category_code for line in lines] == ["E"]
+    assert [line.tax_rate for line in lines] == [Decimal("0")]
+
+
+@pytest.mark.asyncio
+async def test_a_description_that_cannot_fit_a_document_line_is_reported(async_client: AsyncClient, db_session):
+    profile = await _profile_with_tax(async_client)
+    customer = await _create_customer(async_client, profile["id"])
+    order = await _order(
+        db_session,
+        customer_id=customer["id"],
+        profile_id=profile["id"],
+        number="AUF-2026-00062",
+        # Calculation lines allow 10000 characters, a document line 2000.
+        snapshot=_snapshot([_line("B" * 2001, "1", "10.00")]),
+    )
+
+    preview = await async_client.get(f"{BASE_URL}/{customer['id']}/batch-invoice")
+
+    assert preview.status_code == 200, preview.text
+    candidate = {item["order_id"]: item for item in preview.json()["candidates"]}[order.id]
+    assert candidate["billable"] is False
+    assert candidate["reason"] == "description_too_long"
+
+    refused = await async_client.post(
+        f"{BASE_URL}/{customer['id']}/batch-invoice",
+        json={"order_ids": [order.id]},
+    )
+
+    assert refused.status_code == 409, refused.text
+    assert "description_too_long" in refused.json()["detail"]["message"]
+
+
+@pytest.mark.asyncio
+async def test_order_from_the_real_offer_flow_is_billed_at_its_accepted_price(async_client: AsyncClient, db_session):
+    """An order the approve → offer → accept flow produced, not a hand-built one."""
+
+    profile = await _profile_with_tax(async_client, rate="7.00")
+    customer = await _create_customer(async_client, profile["id"])
+    calculation = Calculation(
+        business_profile_id=profile["id"],
+        customer_id=customer["id"],
+        title="Montagesatz",
+        status="approved",
+    )
+    calculation.variants.append(CalculationVariant(name="Standard", is_preferred=True, sort_order=0))
+    db_session.add(calculation)
+    await db_session.flush()
+    revision = CalculationRevision(
+        calculation_id=calculation.id,
+        revision_number=1,
+        snapshot=_snapshot([_line("Montagesatz", "2", "25.00")], tax_rate="0.07"),
+        production_cost=Decimal("15.00"),
+        selling_price=Decimal("118.75"),
+        currency="EUR",
+    )
+    db_session.add(revision)
+    await db_session.commit()
+
+    offer = await async_client.post("/api/v1/offers", json={"calculation_revision_id": revision.id})
+    assert offer.status_code == 201, offer.text
+    sent = await async_client.post(
+        f"/api/v1/offers/{offer.json()['id']}/send",
+        json={"expected_version": offer.json()["version"]},
+    )
+    assert sent.status_code == 200, sent.text
+    accepted = await async_client.post(
+        f"/api/v1/offers/{offer.json()['id']}/accept",
+        json={"expected_version": sent.json()["version"], "idempotency_key": "batch-invoice-accept-1"},
+    )
+    assert accepted.status_code == 200, accepted.text
+    order_id = accepted.json()["order"]["id"]
+
+    stored = await db_session.scalar(select(CustomerOrder).where(CustomerOrder.id == order_id))
+    assert stored is not None
+    assert stored.accepted_snapshot["revision"]["selling_price"] == "118.75"
+
+    preview = await async_client.get(f"{BASE_URL}/{customer['id']}/batch-invoice")
+
+    assert preview.status_code == 200, preview.text
+    candidate = {item["order_id"]: item for item in preview.json()["candidates"]}[order_id]
+    assert candidate["billable"] is True
+    assert candidate["net_amount"] == "118.75"
+
+    created = await async_client.post(
+        f"{BASE_URL}/{customer['id']}/batch-invoice",
+        json={"order_ids": [order_id]},
+    )
+
+    assert created.status_code == 201, created.text
+    assert created.json()["net_amount"] == "118.75"
 
 
 @pytest.mark.asyncio

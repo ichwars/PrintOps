@@ -461,6 +461,7 @@ export default {
           no_accepted_variant: 'de aangenomen opdracht heeft geen voorkeursvariant',
           no_lines: 'de aangenomen variant heeft geen positie',
           missing_unit_price: 'een positie mist de stukprijs',
+          description_too_long: 'een positiebeschrijving is te lang voor een documentregel',
           different_business_profile: 'de opdracht hoort bij een ander bedrijfsprofiel',
           different_currency: 'de opdracht gebruikt een andere valuta',
         },

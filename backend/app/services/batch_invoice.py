@@ -44,8 +44,15 @@ CANDIDATE_CAP = 200
 
 _BILLABLE_ORDER_STATUS = "active"
 _MAX_RATE = Decimal("100")
+# ``CommercialDocumentLineDraft.description`` tops out at 2000 characters while
+# a calculation line allows 10000; a position that does not fit is reported
+# instead of raising on the way into the document.
+_MAX_DESCRIPTION = 2000
+_PRICE_STEP = Decimal("0.000001")
+# UNTDID 5305 the way ``offers.create_offer`` already writes it: a charged rate
+# is standard rated, no charged rate is exempt rather than zero rated.
 _STANDARD_TAX_CATEGORY = "S"
-_ZERO_TAX_CATEGORY = "Z"
+_EXEMPT_TAX_CATEGORY = "E"
 _FALLBACK_UNIT = "C62"
 _FALLBACK_LANGUAGE = "en"
 _FALLBACK_CURRENCY = "EUR"
@@ -183,6 +190,48 @@ def _currency(
     return _FALLBACK_CURRENCY
 
 
+def _accepted_total(snapshot: dict) -> Decimal | None:
+    """The net amount the customer actually accepted for this order.
+
+    ``offers.create_offer`` freezes ``CalculationRevision.selling_price`` into
+    the snapshot's ``revision`` block, and that single figure is the accepted
+    price of the whole variant: production cost, margin and discount are all
+    already inside it. The variant's own lines are the itemisation, not the
+    price, so they have to add up to this amount. A snapshot without the block
+    predates that flow and offers no such figure.
+    """
+
+    revision = snapshot.get("revision")
+    if not isinstance(revision, dict):
+        return None
+    total = _decimal(revision.get("selling_price"))
+    if total is None or total <= 0:
+        return None
+    return round_money(total)
+
+
+def _allocate(total: Decimal, weights: list[Decimal]) -> list[Decimal]:
+    """Split ``total`` over the positions by weight, exact to the cent.
+
+    The last position absorbs the rounding remainder, so the positions always
+    add up to the accepted amount instead of drifting a cent away from it.
+    """
+
+    summed = sum(weights, Decimal("0"))
+    if summed <= 0:
+        return [Decimal("0.00")] * len(weights)
+    amounts: list[Decimal] = []
+    remaining = total
+    for index, weight in enumerate(weights):
+        if index == len(weights) - 1:
+            amount = remaining
+        else:
+            amount = round_money(total * weight / summed)
+        remaining -= amount
+        amounts.append(amount)
+    return amounts
+
+
 def _project_lines(
     snapshot: dict,
     *,
@@ -203,30 +252,48 @@ def _project_lines(
     if not entries:
         return (), "no_lines"
 
-    category = _STANDARD_TAX_CATEGORY if tax_rate > 0 else _ZERO_TAX_CATEGORY
-    projected: list[BatchInvoiceLine] = []
-    for position, entry in enumerate(entries, start=1):
+    descriptions: list[str] = []
+    quantities: list[Decimal] = []
+    prices: list[Decimal] = []
+    unit_codes: list[str] = []
+    for entry in entries:
+        description = entry.get("description")
+        if not isinstance(description, str) or not description.strip():
+            return (), "no_lines"
+        if len(description.strip()) > _MAX_DESCRIPTION:
+            return (), "description_too_long"
         unit_price = _decimal(entry.get("unit_price"))
         quantity = _decimal(entry.get("quantity"))
         if unit_price is None or quantity is None:
             # An unpriced line cannot be billed, and billing it at zero would
             # quietly hand the work away.
             return (), "missing_unit_price"
-        description = entry.get("description")
-        if not isinstance(description, str) or not description.strip():
-            return (), "no_lines"
         unit_code = entry.get("unit_code")
+        descriptions.append(description.strip())
+        quantities.append(quantity)
+        prices.append(unit_price)
+        unit_codes.append(unit_code.strip() if isinstance(unit_code, str) and unit_code.strip() else _FALLBACK_UNIT)
+
+    amounts = [round_money(quantity * price) for quantity, price in zip(quantities, prices, strict=True)]
+    accepted = _accepted_total(snapshot)
+    if accepted is not None and accepted != sum(amounts, Decimal("0.00")):
+        # Keep the itemisation, but price it at what the customer accepted.
+        amounts = _allocate(accepted, amounts)
+
+    category = _STANDARD_TAX_CATEGORY if tax_rate > 0 else _EXEMPT_TAX_CATEGORY
+    projected: list[BatchInvoiceLine] = []
+    for position, (description, quantity, unit_code, amount) in enumerate(
+        zip(descriptions, quantities, unit_codes, amounts, strict=True),
+        start=1,
+    ):
         projected.append(
             BatchInvoiceLine(
                 position=position,
-                description=description.strip(),
+                description=description,
                 quantity=quantity,
-                unit_code=unit_code.strip() if isinstance(unit_code, str) and unit_code.strip() else _FALLBACK_UNIT,
-                # The price keeps its precision; only the line amount is money.
-                # Rounding the price first would make quantity × price disagree
-                # with the amount the document books.
-                unit_price=unit_price,
-                net_amount=round_money(quantity * unit_price),
+                unit_code=unit_code,
+                unit_price=(amount / quantity).quantize(_PRICE_STEP) if quantity > 0 else Decimal("0.00"),
+                net_amount=amount,
                 tax_category_code=category,
                 tax_rate=tax_rate,
                 order_id=order.id,

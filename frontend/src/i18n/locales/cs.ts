@@ -646,6 +646,7 @@ export default {
           no_accepted_variant: 'přijatá zakázka nemá preferovanou variantu',
           no_lines: 'přijatá varianta nemá žádnou položku',
           missing_unit_price: 'u položky chybí jednotková cena',
+          description_too_long: 'popis položky je pro řádek dokladu příliš dlouhý',
           different_business_profile: 'zakázka patří jinému obchodnímu profilu',
           different_currency: 'zakázka používá jinou měnu',
         },

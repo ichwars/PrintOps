@@ -423,6 +423,7 @@ export default {
           no_accepted_variant: 'la commande acceptée n’a pas de variante préférée',
           no_lines: 'la variante acceptée ne contient aucune position',
           missing_unit_price: 'une position n’a pas de prix unitaire',
+          description_too_long: 'la description d’une position est trop longue pour une ligne de document',
           different_business_profile: 'la commande relève d’un autre profil d’entreprise',
           different_currency: 'la commande utilise une autre devise',
         },
