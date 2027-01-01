@@ -3,6 +3,7 @@ from datetime import datetime
 from pydantic import BaseModel, Field, field_validator
 
 from backend.app.schemas.not_null import IgnoresNullForRequiredColumns
+from backend.app.services.gtin import is_valid_gtin, normalize_gtin
 from backend.app.utils.local_time import to_naive_utc
 
 # Visual variant applied to a spool's swatch — purely cosmetic, does not
@@ -132,8 +133,30 @@ class SpoolBase(BaseModel):
     location_id: int | None = Field(default=None, gt=0)
 
 
+def checked_gtin(value: str | None) -> str | None:
+    """Normalise a GTIN and refuse one whose check digit does not fit.
+
+    A barcode is typed from a box or scanned from a phone, so separators are
+    dropped. The remaining digits have to be the right length and carry a
+    correct check digit, otherwise a mistyped number would silently find no
+    article later.
+    """
+    digits = normalize_gtin(value)
+    if digits is None:
+        return None
+    if not is_valid_gtin(digits):
+        raise ValueError("A GTIN has 8, 12, 13 or 14 digits and a correct check digit")
+    return digits
+
+
 class SpoolCreate(SpoolBase):
     weight_used: float = Field(default=0, ge=0)
+    gtin: str | None = None
+
+    @field_validator("gtin")
+    @classmethod
+    def _validate_gtin(cls, v: str | None) -> str | None:
+        return checked_gtin(v)
 
 
 class SpoolBulkCreate(BaseModel):
@@ -190,6 +213,12 @@ class SpoolUpdate(IgnoresNullForRequiredColumns):
     low_stock_threshold_pct: int | None = Field(default=None, ge=1, le=99)
     storage_location: str | None = Field(default=None, max_length=255)
     location_id: int | None = Field(default=None, gt=0)
+    gtin: str | None = None
+
+    @field_validator("gtin")
+    @classmethod
+    def _validate_gtin(cls, value: str | None) -> str | None:
+        return checked_gtin(value)
 
 
 class SpoolKProfileBase(BaseModel):
@@ -216,6 +245,10 @@ class SpoolResponse(SpoolBase):
     spool_number: str | None = None
     material_number: str | None = None
     id: int
+    # Unconstrained on the response side like `rgba`: a legacy or imported row
+    # may carry a value the write paths would refuse, and one such row must
+    # not break the inventory list.
+    gtin: str | None = None
     # rgba is intentionally unconstrained on the response side: the write paths
     # (SpoolCreate, SpoolUpdate) enforce the 8-char hex pattern, but legacy rows
     # or data sourced from AMS firmware / backups may carry malformed values.

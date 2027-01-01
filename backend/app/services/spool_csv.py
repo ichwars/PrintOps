@@ -64,6 +64,7 @@ CSV_COLUMNS = [
     "tag_uid",
     "tray_uuid",
     "tag_type",
+    "gtin",
     "core_weight",
     "slicer_filament",
     "slicer_filament_name",

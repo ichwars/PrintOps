@@ -76,6 +76,10 @@ class Spool(Base):
     tray_uuid: Mapped[str | None] = mapped_column(String(32))  # Bambu Lab spool UUID (32 hex chars)
     data_origin: Mapped[str | None] = mapped_column(String(20))  # How data was populated: manual, rfid_auto, nfc_link
     tag_type: Mapped[str | None] = mapped_column(String(20))  # Tag vendor: bambulab, generic, etc.
+    # The article's GTIN (EAN-8/12/13 or GTIN-14). It identifies the filament,
+    # not this spool, so several spools may share it — which is what makes a
+    # scanned barcode find the right article.
+    gtin: Mapped[str | None] = mapped_column(String(14), index=True)
     archived_at: Mapped[datetime | None] = mapped_column(DateTime)  # NULL = active
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
