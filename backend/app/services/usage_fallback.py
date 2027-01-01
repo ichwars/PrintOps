@@ -23,15 +23,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.models.spool import Spool
 from backend.app.models.spool_usage_history import SpoolUsageHistory
-from backend.app.services import spool_swaps
+from backend.app.services import spool_swaps, usage_tracker
 from backend.app.services.nozzle_attribution import live_slot_extruder
 from backend.app.services.print_usage_lifecycle import read_remain_delta
 from backend.app.services.usage_tracker import (
     EXTERNAL_AMS_ID,
     PrintSession,
-    _charge_spool,
     _global_tray_to_assignment_key,
-    _resolve_spool_id_for_tray,
     _spool_color_to_hex,
 )
 from backend.app.utils.tray_ids import external_slot_index
@@ -173,7 +171,7 @@ async def apply_remain_fallback(
                 logger.warning("[UsageTracker] %s: spool swapped, remain%% delta not charged", tray_label)
                 continue
 
-            spool_id = await _resolve_spool_id_for_tray(
+            spool_id = await usage_tracker._resolve_spool_id_for_tray(
                 printer_id=printer_id,
                 ams_id=assign_ams_id,
                 tray_id=assign_tray_id,
@@ -224,7 +222,7 @@ async def apply_remain_fallback(
                 percent_used = delta_pct
 
             # Update spool
-            if not await _charge_spool(db, spool, weight_grams):
+            if not await usage_tracker._charge_spool(db, spool, weight_grams):
                 continue
 
             # Calculate cost for this usage
