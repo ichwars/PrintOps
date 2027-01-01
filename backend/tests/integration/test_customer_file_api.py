@@ -98,7 +98,9 @@ async def _order_with_batch(db_session, *, customer_id: int, profile_id: int) ->
         project_id=project.id,
         number="AUF-2026-00001",
         status="active",
-        accepted_snapshot={"positions": [{"description": "Nameplate 120 mm"}]},
+        # The shape accept_offer stores: the offer's calculation snapshot with
+        # the title nested under "calculation".
+        accepted_snapshot={"calculation": {"id": calculation.id, "title": "Nameplate 120 mm"}},
         created_at=datetime(2026, 4, 20, 8, 0),
     )
     db_session.add(order)
@@ -374,3 +376,23 @@ async def test_reading_tasks_needs_the_customer_read_permission(async_client: As
     assert anonymous.status_code in (401, 403)
     assert allowed.status_code == 200, allowed.text
     assert forbidden_write.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_deleting_a_customer_takes_its_tasks_with_it(async_client: AsyncClient, db_session):
+    profile = await create_profile(async_client)
+    customer = await _create_customer(async_client, profile["id"])
+    created = await async_client.post(
+        f"{BASE_URL}/{customer['id']}/tasks",
+        json={"title": "Wiedervorlage", "kind": "follow_up"},
+    )
+    assert created.status_code == 201, created.text
+    task_id = created.json()["id"]
+
+    deleted = await async_client.delete(f"{BASE_URL}/{customer['id']}")
+    assert deleted.status_code == 204, deleted.text
+
+    # SQLite runs without foreign-key enforcement, so the column cascade alone
+    # would leave the row behind for a reused customer id.
+    stored = (await db_session.execute(select(CustomerTask.id).where(CustomerTask.id == task_id))).scalar_one_or_none()
+    assert stored is None

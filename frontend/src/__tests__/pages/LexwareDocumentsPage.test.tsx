@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import LexwareDocumentsPage from '../../pages/LexwareDocumentsPage';
 import { lexwareDocumentsApi } from '../../api/client/lexware-documents';
+import { documentManagementApi } from '../../api/documentManagement';
 import * as clipboard from '../../utils/clipboard';
 import { setAuthToken } from '../../api/client/core';
 import { render } from '../utils';
@@ -41,7 +42,10 @@ beforeEach(async () => {
   );
 });
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  window.history.pushState({}, '', '/');
+});
 
 describe('Lexware documents', () => {
   it('shows missing payment data as unknown and keeps the local-link action explicit', async () => {
@@ -178,6 +182,14 @@ describe('Lexware documents', () => {
     await user.click(screen.getByRole('button', { name: 'Payments' }));
     expect(await screen.findByText('The export could not be downloaded.')).toBeInTheDocument();
     expect(saveFile).not.toHaveBeenCalled();
+  });
+
+  it('opens the local document a customer-file link names', async () => {
+    const getDocument = vi.spyOn(documentManagementApi, 'getDocument').mockRejectedValue(new Error('unavailable'));
+    window.history.pushState({}, '', '/orders/lexware?document=6');
+    render(<LexwareDocumentsPage />);
+    await waitFor(() => expect(getDocument).toHaveBeenCalledWith(6));
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
   });
 });
 

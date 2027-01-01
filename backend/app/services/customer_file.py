@@ -104,7 +104,12 @@ async def _document_slice(session: AsyncSession, customer_id: int, search: str |
                 func.lower(CommercialDocument.business_status).like(pattern),
             )
         )
-    statement = statement.order_by(CommercialDocument.created_at.desc(), CommercialDocument.id.desc())
+    # The cap has to keep the newest entries of the timeline, and the timeline
+    # is dated by the issue date, so the capped query orders by that same
+    # effective date; ordering by creation time would drop a recently issued
+    # older document while keeping a freshly imported backdated one.
+    effective_date = func.coalesce(CommercialDocument.issue_date, func.date(CommercialDocument.created_at))
+    statement = statement.order_by(effective_date.desc(), CommercialDocument.id.desc())
     rows = (await session.execute(statement.limit(SOURCE_CAP + 1))).all()
     truncated = len(rows) > SOURCE_CAP
     entries = [
@@ -161,11 +166,17 @@ async def _order_slice(session: AsyncSession, customer_id: int, search: str | No
 def _order_label(snapshot: object) -> str:
     """Name the order by its accepted content, not by its number.
 
-    ``accepted_snapshot`` carries the offer lines the customer agreed to; the
-    first line's description is the closest thing to a title an order has.
+    ``accepted_snapshot`` is the calculation snapshot an offer carried, so the
+    title sits under ``calculation``; the flat shapes below cover older and
+    hand-built snapshots rather than being the normal case.
     """
     if not isinstance(snapshot, dict):
         return ""
+    calculation = snapshot.get("calculation")
+    if isinstance(calculation, dict):
+        value = calculation.get("title")
+        if isinstance(value, str) and value.strip():
+            return value.strip()
     for key in ("title", "summary"):
         value = snapshot.get(key)
         if isinstance(value, str) and value.strip():
