@@ -937,6 +937,7 @@ class GitHubBackupService:
                         "percent_used": u.percent_used,
                         "status": u.status,
                         "cost": u.cost,
+                        "extruder": u.extruder,
                         "created_at": str(u.created_at) if u.created_at else None,
                     }
                 )

@@ -7985,6 +7985,7 @@ useEmbeddedHint: 'Découpe comme le concepteur l\'a configuré (parois, rempliss
     gtin: 'GTIN (code-barres)',
     gtinPlaceholder: 'EAN, UPC ou GTIN',
     gtinHint: 'Numéro d’article de la boîte, imprimé sous le code-barres. Reste enregistré sur la bobine.',
+    nozzle: 'Buse {{n}}',
     // Per-spool category + low-stock threshold override (#729)
     category: 'Catégorie',
     categoryPlaceholder: 'ex. Production, Prototype, Client A',

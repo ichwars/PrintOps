@@ -788,6 +788,7 @@ async def run_migrations(conn):
     await conn.exec_driver_sql(
         "CREATE INDEX IF NOT EXISTS ix_spool_usage_history_spoolman_spool_id ON spool_usage_history (spoolman_spool_id)"
     )
+    await _safe_execute(conn, "ALTER TABLE spool_usage_history ADD COLUMN extruder INTEGER")
 
     # Migration: Add parent_run_id column to pipeline_runs (#1425 PR C).
     # Links a retry-failed run back to its parent so the dashboard can show

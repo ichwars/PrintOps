@@ -8068,6 +8068,7 @@ export default {
     gtin: 'GTIN (barcode)',
     gtinPlaceholder: 'EAN, UPC or GTIN',
     gtinHint: 'The article number from the box, printed under the barcode. Stays with the spool.',
+    nozzle: 'Nozzle {{n}}',
     // Per-spool category + low-stock threshold override (#729)
     category: 'Category',
     categoryPlaceholder: 'e.g. Production, Prototype, Client A',

@@ -1391,6 +1391,7 @@ class GitHubRestoreService:
                 percent_used=percent or 0,
                 status=entry.get("status") or "completed",
                 cost=cost,
+                extruder=entry.get("extruder") if isinstance(entry.get("extruder"), int) else None,
             )
             if created_at is not None:
                 row.created_at = created_at

@@ -7985,6 +7985,7 @@ useEmbeddedHint: 'Yukarıdaki profiller yerine tasarımcının ayarlarıyla (duv
     gtin: 'GTIN (barkod)',
     gtinPlaceholder: 'EAN, UPC veya GTIN',
     gtinHint: 'Kutudaki, barkodun altında yazan ürün numarası. Makarayla birlikte saklanır.',
+    nozzle: 'Nozul {{n}}',
     category: 'Kategori',
     categoryPlaceholder: 'örn. Üretim, Prototip, Müşteri A',
     categoryNone: 'Kategorisiz',

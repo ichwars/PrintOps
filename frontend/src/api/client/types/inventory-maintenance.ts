@@ -195,6 +195,7 @@ export interface SpoolUsageRecord {
   percent_used: number;
   status: string;
   cost: number | null;
+  extruder?: number | null;
   created_at: string;
 }
 

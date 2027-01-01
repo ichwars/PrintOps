@@ -21,4 +21,8 @@ class SpoolUsageHistory(Base):
     percent_used: Mapped[int] = mapped_column(Integer, default=0)
     status: Mapped[str] = mapped_column(String(20), default="completed")  # completed/failed/aborted
     cost: Mapped[float | None] = mapped_column(Float)  # Calculated cost for this usage event
+    # Which nozzle the tray fed (#474): 0 = left/main, 1 = right. NULL when the
+    # printer's AMS wiring was unknown at completion — single-nozzle machine, a
+    # Filament Track Switch, or no live MQTT state.
+    extruder: Mapped[int | None] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())

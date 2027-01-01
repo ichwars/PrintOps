@@ -8070,6 +8070,7 @@ export default {
     gtin: 'GTIN (streepjescode)',
     gtinPlaceholder: 'EAN, UPC of GTIN',
     gtinHint: 'Het artikelnummer van de doos, staat onder de streepjescode. Blijft bij de spoel opgeslagen.',
+    nozzle: 'Mondstuk {{n}}',
     // Per-spool category + low-stock threshold override (#729)
     category: "Categorie",
     categoryPlaceholder: "bijv. Productie, Prototype, Klant A",

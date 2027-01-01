@@ -8033,6 +8033,7 @@ useEmbedded: 'Datei-eigene Einstellungen verwenden',
     gtin: 'GTIN (Barcode)',
     gtinPlaceholder: 'EAN, UPC oder GTIN',
     gtinHint: 'Die Artikelnummer von der Packung, steht unter dem Barcode. Bleibt an der Spule gespeichert.',
+    nozzle: 'Düse {{n}}',
     // Per-spool category + low-stock threshold override (#729)
     category: 'Kategorie',
     categoryPlaceholder: 'z. B. Produktion, Prototyp, Kunde A',

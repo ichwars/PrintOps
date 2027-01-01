@@ -20,6 +20,7 @@ from backend.app.models.spool import Spool
 from backend.app.models.spool_assignment import SpoolAssignment
 from backend.app.models.spool_usage_history import SpoolUsageHistory
 from backend.app.services import spool_swaps
+from backend.app.services.nozzle_attribution import live_slot_extruder
 from backend.app.services.print_usage_lifecycle import read_remain_delta
 from backend.app.utils.printer_models import has_ams3h, usage_progress
 from backend.app.utils.threemf_tools import fed_filament_slot_ids
@@ -1085,6 +1086,7 @@ async def on_print_complete(
                     status=status,
                     cost=cost,
                     archive_id=archive_id,
+                    extruder=live_slot_extruder(printer_id, assign_ams_id, assign_tray_id),
                 )
                 db.add(history)
 
@@ -1960,6 +1962,7 @@ async def _book_spool_usage(
     percent = round(grams / (spool.label_weight or 1000) * 100)
     rate = spool.cost_per_kg if spool.cost_per_kg is not None else default_filament_cost
     cost = round(grams / 1000.0 * rate, 2) if rate >= 0 else None
+    extruder = live_slot_extruder(printer_id, ams_id, tray_id)
     db.add(
         SpoolUsageHistory(
             spool_id=spool.id,
@@ -1970,6 +1973,7 @@ async def _book_spool_usage(
             status=status,
             cost=cost,
             archive_id=archive_id,
+            extruder=extruder,
         )
     )
     return {
@@ -1978,6 +1982,7 @@ async def _book_spool_usage(
         "percent_used": percent,
         "ams_id": ams_id,
         "tray_id": tray_id,
+        "extruder": extruder,
         "material": spool.material,
         "cost": cost,
         "slot_id": slot_id,

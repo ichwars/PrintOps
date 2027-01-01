@@ -7984,6 +7984,7 @@ useEmbedded: '使用檔案內建設定',
     gtin: 'GTIN（條碼）',
     gtinPlaceholder: 'EAN、UPC 或 GTIN',
     gtinHint: '包裝盒上條碼下方的貨號，會隨耗材一起保存。',
+    nozzle: '噴嘴 {{n}}',
     // Per-spool category + low-stock threshold override (#729)
     category: '類別',
     categoryPlaceholder: '例如：生產、原型、客戶A',
