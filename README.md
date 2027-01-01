@@ -27,9 +27,9 @@
   <a href="#where-printops-is-going">Direction</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#release-integrity">Release integrity</a> ·
-  <a href="https://printops.mysyslab.de/en/">Website</a> ·
-  <a href="https://printops.mysyslab.de/en/wiki/">Wiki (EN)</a> ·
-  <a href="https://printops.mysyslab.de/de/wiki/">Wiki (DE)</a>
+  <a href="https://www.printops.eu/en/">Website</a> ·
+  <a href="https://www.printops.eu/en/wiki/">Wiki (EN)</a> ·
+  <a href="https://www.printops.eu/de/wiki/">Wiki (DE)</a>
 </p>
 
 PrintOps brings the operational work around 3D printing into one place. It
@@ -162,8 +162,8 @@ powershell -ExecutionPolicy Bypass -Command "iwr -useb https://raw.githubusercon
 
 Open `http://localhost:8000` after installation. Docker Desktop cannot provide
 LAN printer auto-discovery, so Windows and macOS users may need to add printers
-by IP. The [installation guide](https://printops.mysyslab.de/en/wiki/installation/) covers Docker and
-native installs, including the [Windows x64 setup wizard](https://printops.mysyslab.de/en/wiki/installation/#windows).
+by IP. The [installation guide](https://www.printops.eu/en/wiki/installation/) covers Docker and
+native installs, including the [Windows x64 setup wizard](https://www.printops.eu/en/wiki/installation/#windows).
 
 On first launch, open the setup page and read `.setup-code` in the server's
 PrintOps data directory. With the default Docker Compose service, run
@@ -259,9 +259,9 @@ list changes in each published version.
 
 ## Documentation and contributing
 
-- [Website (English)](https://printops.mysyslab.de/en/) · [Website (Deutsch)](https://printops.mysyslab.de/de/)
-- [Wiki (English)](https://printops.mysyslab.de/en/wiki/) · [Wiki (Deutsch)](https://printops.mysyslab.de/de/wiki/)
-- [Installation](https://printops.mysyslab.de/en/wiki/installation/) · [Windows setup](https://printops.mysyslab.de/en/wiki/installation/#windows) · [Updating PrintOps](https://printops.mysyslab.de/en/wiki/reference/updating/)
+- [Website (English)](https://www.printops.eu/en/) · [Website (Deutsch)](https://www.printops.eu/de/)
+- [Wiki (English)](https://www.printops.eu/en/wiki/) · [Wiki (Deutsch)](https://www.printops.eu/de/wiki/)
+- [Installation](https://www.printops.eu/en/wiki/installation/) · [Windows setup](https://www.printops.eu/en/wiki/installation/#windows) · [Updating PrintOps](https://www.printops.eu/en/wiki/reference/updating/)
 - [Repository documentation](docs/README.md)
 - [Contributing guide](CONTRIBUTING.md)
 - [Code of Conduct](CODE_OF_CONDUCT.md)

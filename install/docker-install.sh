@@ -547,7 +547,7 @@ main() {
     echo ""
     echo -e "  ${BOLD}Data location:${NC}  Docker volumes (printops_data, printops_logs)"
     echo ""
-    echo -e "  ${BOLD}Documentation:${NC}  ${CYAN}https://printops.mysyslab.de/en/wiki/${NC}"
+    echo -e "  ${BOLD}Documentation:${NC}  ${CYAN}https://www.printops.eu/en/wiki/${NC}"
     echo ""
 
     # Warn about iptables persistence

@@ -57,8 +57,8 @@ generic and coordinate details through the process in [SECURITY.md](SECURITY.md)
 
 ## Documentation Requirements
 
-The PrintOps website hosts the user wiki in [English](https://printops.mysyslab.de/en/wiki/)
-and [German](https://printops.mysyslab.de/de/wiki/). Maintain instructions,
+The PrintOps website hosts the user wiki in [English](https://www.printops.eu/en/wiki/)
+and [German](https://www.printops.eu/de/wiki/). Maintain instructions,
 screenshots, and user-facing references in the website wiki.
 
 - Describe the affected wiki page in the issue or code PR when a change affects
@@ -547,7 +547,7 @@ Use the [Feature Request template](https://github.com/ichwars/PrintOps/issues/ne
 
 ## Questions?
 
-- Check the [Documentation](https://printops.mysyslab.de/en/wiki/)
+- Check the [Documentation](https://www.printops.eu/en/wiki/)
 - Open a [Discussion](https://github.com/ichwars/PrintOps/discussions)
 - Review existing [Issues](https://github.com/ichwars/PrintOps/issues)
 
