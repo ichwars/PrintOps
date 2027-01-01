@@ -388,7 +388,12 @@ function IncomingDocumentDialog({
                   {history.data.map((entry) => (
                     <li key={entry.id} className="flex items-center justify-between gap-4 py-2">
                       <span>{actionLabel(entry.action)}</span>
-                      <span className="whitespace-nowrap text-xs tabular-nums">{entry.at}</span>
+                      {/* The acceptance asks for the time and the person, so the
+                          recorded actor is shown next to the timestamp. */}
+                      <span className="whitespace-nowrap text-xs tabular-nums">
+                        {entry.actor_username ? `${entry.actor_username} · ` : ''}
+                        {entry.at}
+                      </span>
                     </li>
                   ))}
                 </ul>

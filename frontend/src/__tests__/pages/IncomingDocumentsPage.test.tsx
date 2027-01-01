@@ -102,9 +102,10 @@ describe('Incoming documents page', () => {
 
     const proposal = await screen.findByRole('region', { name: 'Probably belongs to' });
     expect(within(proposal).getByText('Lieferant Nord GmbH')).toBeInTheDocument();
-    // The history names the step instead of printing its code.
+    // The history names the step and who took it, instead of printing its code.
     const history = await screen.findByRole('region', { name: 'History' });
     expect(await within(history).findByText('Imported')).toBeInTheDocument();
+    expect(within(history).getByText(/ichwars · 2026-12-21T09:00:00Z/)).toBeInTheDocument();
   });
 
   it('files nothing until the confirmation names a target', async () => {
