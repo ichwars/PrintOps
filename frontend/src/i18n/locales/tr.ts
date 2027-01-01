@@ -7462,6 +7462,13 @@ export default {
 
   // Dilimle (SliceModal ile slicer-API entegrasyonu)
   slice: {
+    resultPreview: {
+      action: 'Sonucu gör',
+      title: 'Nasıl basılacak',
+      hint: 'Dilimleyici bunu bir kez hesaplar — birkaç saniye sürebilir.',
+      loading: 'Dilimleniyor…',
+      failed: 'Önizleme hesaplanamadı: {{message}}',
+    },
     objects: {
       title: 'Plakadaki nesneler',
       hint: 'Tek bir nesneyi döndürün veya taşıyın. Açılar derece (X, sonra Y, sonra Z), kaydırmalar milimetre. Otomatik yerleştirme kaydırmaları geçersiz kılar.',

@@ -7544,6 +7544,13 @@ export default {
 
   // Slice (slicer-API integration via SliceModal)
   slice: {
+    resultPreview: {
+      action: 'Preview result',
+      title: 'What will be printed',
+      hint: 'The slicer computes this once — it can take a few seconds.',
+      loading: 'Slicing…',
+      failed: 'The preview could not be computed: {{message}}',
+    },
     objects: {
       title: 'Objects on the plate',
       hint: 'Rotate or move a single object. Angles in degrees (X, then Y, then Z), offsets in millimetres. Auto arrange overrides the offsets.',

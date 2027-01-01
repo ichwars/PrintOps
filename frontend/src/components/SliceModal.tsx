@@ -21,6 +21,7 @@ import { printerPresetModel, sameModel } from '../utils/sliceLoadedSpools';
 import { SliceLoadedSpoolSelect } from './SliceLoadedSpoolSelect';
 import { SliceFilamentSettings } from './SliceFilamentSettings';
 import { SliceObjectPlacement } from './SliceObjectPlacement';
+import { SliceResultPreview } from './SliceResultPreview';
 import { activeObjectRotations, type ObjectRotationMap } from '../utils/sliceObjectRotation';
 import { SliceMixedRecipes } from './SliceMixedRecipes';
 import { mixedRecipeEdits } from '../utils/sliceMixedRecipes';
@@ -1187,6 +1188,17 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
 
         {/* Footer */}
         <div className="flex-shrink-0 flex justify-end gap-2 px-4 py-3 border-t border-bambu-dark-tertiary/40">
+          {/* What the slicer would produce, on request — never on an edit: one
+              preview is a full slicer run (#835). Library files only; an
+              archive has no such endpoint. */}
+          {source.kind === 'libraryFile' && (
+            <SliceResultPreview
+              disabled={!isReady || isEnqueuing || sliceAllPlates}
+              requestPreview={(signal) =>
+                api.previewLibraryFileGeometry(source.id, buildSliceBody(selectedPlate), signal)
+              }
+            />
+          )}
           <button
             type="button"
             onClick={onClose}

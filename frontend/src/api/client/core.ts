@@ -252,10 +252,47 @@ export async function request<T>(
   return await response.json();
 }
 
+/**
+ * A binary answer from a JSON request body.
+ *
+ * `request<T>()` parses JSON, so a model package needs its own path. The error
+ * shape is the same one `ApiError` describes, which is what lets the caller
+ * read a refusal (`503` with `Retry-After` when too many previews are pending)
+ * instead of guessing why nothing came back.
+ */
+export async function requestBlob(endpoint: string, options: RequestInit = {}): Promise<Blob> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...options.headers as Record<string, string>,
+  };
+  if (authToken) {
+    headers['Authorization'] = `Bearer ${authToken}`;
+  }
+
+  const response = await fetch(`${API_BASE}${endpoint}`, {
+    ...options,
+    cache: 'no-store',
+    credentials: 'include',
+    headers,
+  });
+
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    const detail: unknown = error?.detail;
+    let message = `HTTP ${response.status}`;
+    if (typeof detail === 'string') {
+      message = detail;
+    } else if (detail && typeof detail === 'object' && 'message' in detail && typeof detail.message === 'string') {
+      message = detail.message;
+    }
+    throw new ApiError(message, response.status);
+  }
+  return response.blob();
+}
+
 /** Upload a CSV to the spool import endpoint (#1576). Multipart, so it bypasses
  *  `request<T>()` (which sends JSON): the browser must set the form-data
- *  boundary itself. `dryRun` toggles preview-only vs. real import. */
-export async function uploadSpoolsCsv<T>(file: File, dryRun: boolean): Promise<T> {
+ *  boundary itself. `dryRun` toggles preview-only vs. real import. */export async function uploadSpoolsCsv<T>(file: File, dryRun: boolean): Promise<T> {
   const form = new FormData();
   form.append('file', file);
   const headers: Record<string, string> = {};

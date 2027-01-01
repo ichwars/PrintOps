@@ -7510,6 +7510,13 @@ export default {
 
   // Slice (slicer-API integration via SliceModal)
   slice: {
+    resultPreview: {
+      action: 'Ergebnis ansehen',
+      title: 'So wird gedruckt',
+      hint: 'Der Slicer rechnet das einmal durch — das kann ein paar Sekunden dauern.',
+      loading: 'Slicer rechnet…',
+      failed: 'Die Vorschau konnte nicht berechnet werden: {{message}}',
+    },
     objects: {
       title: 'Objekte auf der Platte',
       hint: 'Drehe oder verschiebe ein einzelnes Objekt. Winkel in Grad (X, dann Y, dann Z), Verschiebungen in Millimetern. Automatisch anordnen überschreibt die Verschiebungen.',

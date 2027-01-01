@@ -7462,6 +7462,13 @@ export default {
 
   // Slice (slicer-API integration via SliceModal)
   slice: {
+    resultPreview: {
+      action: 'Voir le résultat',
+      title: 'Ce qui sera imprimé',
+      hint: 'Le slicer calcule une fois — cela peut prendre quelques secondes.',
+      loading: 'Calcul en cours…',
+      failed: 'Impossible de calculer l’aperçu : {{message}}',
+    },
     objects: {
       title: 'Objets sur la plaque',
       hint: "Faites pivoter ou déplacez un seul objet. Angles en degrés (X, puis Y, puis Z), décalages en millimètres. La disposition automatique annule les décalages.",
