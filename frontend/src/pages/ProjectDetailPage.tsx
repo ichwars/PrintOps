@@ -3,9 +3,8 @@ import DOMPurify from 'dompurify';
 import { useParams, useNavigate, Link } from 'react-router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { NumberField, parseDateKey, TextField } from '../components/ui';
+import { BackLink, NumberField, parseDateKey, TextField } from '../components/ui';
 import {
-  ArrowLeft,
   Edit3,
   Loader2,
   Package,
@@ -490,12 +489,7 @@ export function ProjectDetailPage() {
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-center gap-4">
-          <button
-            onClick={() => navigate('/projects')}
-            className="p-2 rounded-lg bg-bambu-card hover:bg-bambu-dark-tertiary transition-colors"
-          >
-            <ArrowLeft className="w-5 h-5 text-bambu-gray" />
-          </button>
+          <BackLink to="/projects" label={t('projects.backToProjects')} />
           <div className="flex items-center gap-3">
             <div
               className="w-4 h-4 rounded-full shrink-0"
