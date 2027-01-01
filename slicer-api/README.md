@@ -290,7 +290,7 @@ the pinned application source and engine unchanged:
 
 | File | SHA256 |
 |---|---|
-| `package.json` | `65be8c51edc05dfcdfcbb21c2fd091f8655a53b308c873d7b658324302748d06` |
+| `package.json` | `f4d62e9ddd9b95001519e4b809ad6962c1ab3ece2aee4d7798727c9f24b8302d` |
 | `package-lock.json` | `d08d30b4a1be4863fb04026154a5b753d7829e199bcfe81a53396b8055e87054` |
 
 The development overlay uses exact `fix-esm-import-path` 1.10.3 in place of
