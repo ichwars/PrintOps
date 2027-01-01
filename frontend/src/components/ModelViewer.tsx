@@ -16,6 +16,7 @@ import { isZeroRotation, ZERO_ROTATION, type ObjectRotationMap } from '../utils/
 import {
   draggedPlacement,
   millimetersPerPixel,
+  type PlacementGround,
   type PlacementMode,
   type PlacementValues,
 } from '../utils/objectPlacement';

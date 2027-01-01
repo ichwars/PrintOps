@@ -2790,7 +2790,11 @@ async def check_library_file_placement(
     own, with the same message.
     """
     from backend.app.schemas.slicer import PlacementCheckViolation
-    from backend.app.services.model_layout import ModelLayoutViolation, validate_model_layout
+    from backend.app.services.model_layout import (
+        ModelLayoutError,
+        ModelLayoutViolation,
+        validate_model_layout,
+    )
     from backend.app.services.model_orientation import ObjectRotationError, apply_object_rotations
     from backend.app.services.printer_bed import bed_bounds_from_3mf
 
@@ -3290,6 +3294,7 @@ def check_manual_placement_layout(
     Raises ``HTTPException(400)`` with the reason the layout cannot be sliced.
     """
     from backend.app.services.model_layout import ModelLayoutError, validate_model_layout
+    from backend.app.services.printer_bed import bed_bounds_from_3mf
 
     bed_bounds = manual_placement_bed(
         placed_bytes, printer_preset=printer_preset, embedded_mode=embedded_mode

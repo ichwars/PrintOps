@@ -1954,7 +1954,9 @@ describe('SliceModal placement feedback (#838)', () => {
     // The preflight answers once the hand rests, and says it in its own words
     // — both at the object (short reason) and in the panel (the sentence).
     expect(await screen.findByRole('alert', undefined, { timeout: 3000 })).toHaveTextContent(refusal);
-    expect(screen.getByText('Outside the bed')).toBeInTheDocument();
+    // The short reason sits on the object in the 3D window and again under the
+    // fields, so it reads in a small viewport and where the numbers are typed.
+    await waitFor(() => expect(screen.getAllByText('Outside the bed')).toHaveLength(2));
 
     fireEvent.click(screen.getByRole('button', { name: /^Slice$/ }));
     // The slice is not sent with a layout the preflight already refused; the
