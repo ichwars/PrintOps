@@ -42,6 +42,7 @@ from backend.app.services.bambu_ftp import (
     upload_file_async,
     with_ftp_retry,
 )
+from backend.app.services import queue_nozzle_flow
 from backend.app.services.bambu_print_identity import print_start_rejection
 from backend.app.services.batch_sequence import batch_dispatch_candidates
 from backend.app.services.drying_ownership import claim_queue_item, reserved_printers
@@ -108,13 +109,6 @@ from backend.app.services.queue_model_candidates import (
     scoped_model_printer_query,
 )
 from backend.app.services.queue_model_compat import sliced_model_conflict
-from backend.app.services.queue_nozzle_flow import (
-    nozzle_mismatch_reason,
-    order_printers_by_nozzle,
-    pinned_nozzle_flow_hold,
-    printer_nozzle_mismatch,
-)
-from backend.app.services.queue_print_attribution import QueuePrintAttribution
 from backend.app.services.queue_printer_power import power_on_and_wait
 from backend.app.services.queue_source_metadata import effective_dispatch_plate_id
 from backend.app.services.queue_spool_selection import (
@@ -1221,7 +1215,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
             if item.target_location:
                 query = query.where(Printer.location == item.target_location)
             printers = sorted((await db.scalars(query)).all(), key=_wear_order)
-            printers = order_printers_by_nozzle(
+            printers = queue_nozzle_flow.order_printers_by_nozzle(
                 printers, candidate.nozzle_diameter, candidate.nozzle_flow, model, printer_manager.get_status
             )
             for printer in printers:
@@ -1428,7 +1422,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
             return True
 
         for printer in printers:
-            if printer_nozzle_mismatch(
+            if queue_nozzle_flow.printer_nozzle_mismatch(
                 printer.id, nozzle_diameter, nozzle_flow, normalized_model, printer_manager.get_status
             ):
                 wrong_nozzle.append(printer.name)
@@ -1615,7 +1609,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
             reasons.append(f"Offline: {', '.join(printers_offline)}")
 
         if not reasons and wrong_nozzle and (nozzle_diameter is not None or nozzle_flow is not None):
-            return None, nozzle_mismatch_reason(
+            return None, queue_nozzle_flow.nozzle_mismatch_reason(
                 normalized_model, location_suffix, nozzle_diameter, nozzle_flow, wrong_nozzle
             )
         return None, " | ".join(reasons) if reasons else f"No available {model} printers{location_suffix}"
@@ -3003,7 +2997,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
             if not await edited_since_loaded(db, item):
                 await self._fail_dispatch(db, item, nozzle_error)
             return
-        if await pinned_nozzle_flow_hold(db, item, printer_manager):
+        if await queue_nozzle_flow.pinned_nozzle_flow_hold(db, item, printer_manager):
             return
         if await preflight_print_material(db, item, printer_manager):
             return
