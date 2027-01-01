@@ -59,7 +59,7 @@ async def _document(
         total_amount=Decimal(total),
     )
     db_session.add(document)
-    await db_session.flush()
+    await db_session.commit()
     return document
 
 
@@ -112,7 +112,7 @@ async def _order_with_batch(db_session, *, customer_id: int, profile_id: int) ->
         completed_at=datetime(2026, 5, 4, 9, 30),
     )
     db_session.add(batch)
-    await db_session.flush()
+    await db_session.commit()
     return order, batch
 
 
