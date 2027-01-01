@@ -64,17 +64,17 @@ const detail = {
 };
 
 function listHandler(rows: unknown[] = [document]) {
-  return http.get('*/incoming-documents', () => HttpResponse.json(rows));
+  return http.get('/api/v1/incoming-documents', () => HttpResponse.json(rows));
 }
 
 function detailHandler() {
-  return http.get('*/incoming-documents/7', () => HttpResponse.json(detail));
+  return http.get('/api/v1/incoming-documents/7', () => HttpResponse.json(detail));
 }
 
 function historyHandler(rows: unknown[] = [
   { id: 1, action: 'incoming_document_imported', at: '2026-12-21T09:00:00Z', actor_id: 1, actor_username: 'ichwars', reason: null },
 ]) {
-  return http.get('*/incoming-documents/7/history', () => HttpResponse.json(rows));
+  return http.get('/api/v1/incoming-documents/7/history', () => HttpResponse.json(rows));
 }
 
 function optionsHandlers() {
@@ -87,7 +87,7 @@ function optionsHandlers() {
 describe('Incoming documents page', () => {
   beforeEach(async () => {
     await i18n.changeLanguage('en');
-    auth.permissions = new Set(['incoming_documents:read', 'incoming_documents:import']);
+    auth.permissions = new Set(['incoming_documents:read', 'incoming_documents:import', 'inventory:read']);
   });
 
   it('shows what arrived and what it probably belongs to', async () => {
@@ -114,7 +114,7 @@ describe('Incoming documents page', () => {
       detailHandler(),
       historyHandler(),
       ...optionsHandlers(),
-      http.post('*/incoming-documents/7/assignment', async ({ request }) => {
+      http.post('/api/v1/incoming-documents/7/assignment', async ({ request }) => {
         posts.push(await request.json());
         return HttpResponse.json({ ...detail, status: 'assigned' });
       }),
@@ -137,13 +137,23 @@ describe('Incoming documents page', () => {
       listHandler([]),
       optionsHandlers()[0],
       optionsHandlers()[1],
-      http.post('*/incoming-documents', async ({ request }) => {
+      http.post('/api/v1/incoming-documents', async ({ request }) => {
         const body = await request.formData();
         // jsdom hands the entry back as a Blob-like object without the name the
         // browser would send, so the test checks that the file itself arrived.
         const file = body.get('file') as { size?: number } | null;
         sizes.push(file?.size ?? 0);
-        return HttpResponse.json(document, { status: 201 });
+        return HttpResponse.json(
+          {
+            ...document,
+            validation_report: {
+              findings: [
+                { rule_id: 'BR-DE-17', severity: 'warning', message: 'Leitweg-ID is missing', field_path: 'BT-10' },
+              ],
+            },
+          },
+          { status: 201 },
+        );
       }),
     );
 
@@ -155,6 +165,30 @@ describe('Incoming documents page', () => {
     await waitFor(() => expect(sizes).toHaveLength(1));
     expect(sizes[0]).toBeGreaterThan(0);
     expect(await screen.findByText(/Imported: LR-2026-0042/)).toBeInTheDocument();
+    // An accepted invoice can still warn; the status alone would hide it.
+    expect(screen.getByText(/Warnings: 1/)).toBeInTheDocument();
+  });
+
+  it('names the missing inventory permission instead of an empty picker', async () => {
+    auth.permissions = new Set(['incoming_documents:read', 'incoming_documents:import']);
+    let supplierReads = 0;
+    server.use(
+      listHandler(),
+      detailHandler(),
+      historyHandler(),
+      http.get('/api/v1/suppliers*', () => {
+        supplierReads += 1;
+        return HttpResponse.json({ items: [], total: 0, limit: 200, offset: 0 });
+      }),
+    );
+
+    render(<IncomingDocumentsPage />);
+
+    await screen.findByText('LR-2026-0042');
+    await userEvent.click(screen.getByRole('button', { name: 'LR-2026-0042' }));
+
+    expect(await screen.findByText(/requires inventory read permission/)).toBeInTheDocument();
+    expect(supplierReads).toBe(0);
   });
 
   it('keeps a rejected document without a record', async () => {
@@ -162,7 +196,7 @@ describe('Incoming documents page', () => {
       listHandler([]),
       optionsHandlers()[0],
       optionsHandlers()[1],
-      http.post('*/incoming-documents', () =>
+      http.post('/api/v1/incoming-documents', () =>
         HttpResponse.json(
           { detail: { code: 'INCOMING_DOCUMENT_INVALID', message: 'The invoice failed the rules' } },
           { status: 422 },

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Inbox, RefreshCw } from 'lucide-react';
@@ -7,6 +7,7 @@ import {
   incomingDocumentsApi,
   type IncomingDocument,
   type IncomingDocumentDetail,
+  type IncomingValidationReport,
 } from '../api/incomingDocuments';
 import { suppliersApi, warehousePurchaseOrdersApi } from '../api/procurement';
 import { Button } from '../components/Button';
@@ -23,6 +24,19 @@ import { FileInput, Modal, Select, TextField } from '../components/ui';
 import { tableBodyCellClass, tableHeaderClass, tableHeaderRowClass, tableIdentifierClass } from '../components/ui/tableStyles';
 import { useAuth } from '../contexts/AuthContext';
 import { downloadBlob } from '../utils/clipboard';
+
+/**
+ * An accepted document can still carry warnings, and the backend records every
+ * accepted import as `valid`, so the findings are counted instead of trusted
+ * from the status.
+ */
+function warningCount(document: { validation_report?: IncomingValidationReport | null }): number {
+  return (document.validation_report?.findings ?? []).filter((finding) => finding.severity === 'warning').length;
+}
+
+function warningFindings(document: { validation_report?: IncomingValidationReport | null }) {
+  return (document.validation_report?.findings ?? []).filter((finding) => finding.severity === 'warning');
+}
 
 /**
  * Incoming e-invoices (#639): what arrived, what it probably belongs to, and
@@ -97,7 +111,7 @@ export function IncomingDocumentsPage() {
           {imported && (
             <p role="status" className="text-table-secondary">
               {text('imported')} {imported.document_number ?? `#${imported.id}`}
-              {imported.validation_status !== 'valid' && ` · ${text('validationFailed')}`}
+              {warningCount(imported) > 0 && ` · ${text('validationWarnings')} ${warningCount(imported)}`}
             </p>
           )}
         </section>
@@ -179,6 +193,7 @@ function IncomingDocumentDialog({
   onOpenOriginal: (id: number) => Promise<void>;
 }) {
   const { t } = useTranslation();
+  const { hasPermission } = useAuth();
   const queryClient = useQueryClient();
   const text = (key: string) => t(`orders.runtimeDomain.incomingDocuments.${key}`);
   /** An action the catalog does not name yet stays readable as its code. */
@@ -190,11 +205,15 @@ function IncomingDocumentDialog({
   const [supplierId, setSupplierId] = useState('');
   const [orderId, setOrderId] = useState('');
   const [note, setNote] = useState('');
+  const [formReady, setFormReady] = useState(false);
 
   const detail = useQuery({
     queryKey: ['incoming-documents', 'detail', id],
     queryFn: () => incomingDocumentsApi.detail(id),
   });
+  // The suppliers and orders come from the inventory API, so choosing a target
+  // needs that permission on top of importing.
+  const canPickTargets = hasPermission('inventory:read');
   const history = useQuery({
     queryKey: ['incoming-documents', 'history', id],
     queryFn: () => incomingDocumentsApi.history(id),
@@ -202,13 +221,23 @@ function IncomingDocumentDialog({
   const suppliers = useQuery({
     queryKey: ['suppliers', 'options'],
     queryFn: () => suppliersApi.list({ limit: 200 }),
-    enabled: canImport,
+    enabled: canImport && canPickTargets,
   });
   const orders = useQuery({
     queryKey: ['warehouse-purchase-orders'],
     queryFn: () => warehousePurchaseOrdersApi.list(),
-    enabled: canImport,
+    enabled: canImport && canPickTargets,
   });
+  // The backend replaces the whole assignment, so an omitted field would clear
+  // what is already filed. The form therefore starts from what is saved.
+  useEffect(() => {
+    if (formReady || !detail.data) return;
+    const assignment = detail.data.assignment;
+    setSupplierId(assignment?.supplier_id === null || assignment?.supplier_id === undefined ? '' : String(assignment.supplier_id));
+    setOrderId(assignment?.purchase_order_id === null || assignment?.purchase_order_id === undefined ? '' : String(assignment.purchase_order_id));
+    setNote(assignment?.note ?? '');
+    setFormReady(true);
+  }, [detail.data, formReady]);
   const assign = useMutation({
     mutationFn: (input: { supplier_id?: number; purchase_order_id?: number; note?: string }) =>
       incomingDocumentsApi.assign(id, input),
@@ -289,7 +318,7 @@ function IncomingDocumentDialog({
                   </span>
                 </p>
               )}
-              {canImport ? (
+              {canImport && canPickTargets ? (
                 <>
                   <div className="flex flex-wrap items-end gap-2">
                     <Select
@@ -297,7 +326,6 @@ function IncomingDocumentDialog({
                       label={text('supplier')}
                       ariaLabel={text('supplier')}
                       value={supplierId}
-                      placeholder={text('chooseSupplier')}
                       options={supplierOptions}
                       onValueChange={setSupplierId}
                     />
@@ -306,7 +334,6 @@ function IncomingDocumentDialog({
                       label={text('order')}
                       ariaLabel={text('order')}
                       value={orderId}
-                      placeholder={text('chooseOrder')}
                       options={orderOptions}
                       onValueChange={setOrderId}
                     />
@@ -335,9 +362,24 @@ function IncomingDocumentDialog({
                   )}
                 </>
               ) : (
-                <p>{text('assignmentDenied')}</p>
+                <p>{text(canImport ? 'targetsDenied' : 'assignmentDenied')}</p>
               )}
             </section>
+
+            {warningFindings(document).length > 0 && (
+              <section className="space-y-2" aria-label={text('validationWarnings')}>
+                <h3 className="font-semibold text-white">
+                  {text('validationWarnings')} {warningFindings(document).length}
+                </h3>
+                <ul className="list-inside list-disc space-y-1">
+                  {warningFindings(document).map((finding) => (
+                    <li key={`${finding.rule_id}-${finding.field_path}`}>
+                      {finding.rule_id}: {finding.message}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
 
             <section className="space-y-2" aria-label={text('history')}>
               <h3 className="font-semibold text-white">{text('history')}</h3>

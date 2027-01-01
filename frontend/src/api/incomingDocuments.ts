@@ -8,7 +8,24 @@
 
 import { ApiError, getAuthToken, request } from './client';
 
-const BASE = '/api/v1/incoming-documents';
+// `request()` prepends the API prefix itself; a raw fetch needs the full path.
+const PATH = '/incoming-documents';
+const FULL = `/api/v1${PATH}`;
+
+/** One rule the validator reported, kept next to the document it judged. */
+export interface IncomingValidationFinding {
+  rule_id: string;
+  severity: 'error' | 'warning' | string;
+  message: string;
+  field_path: string;
+}
+
+/** An accepted document can still carry warnings, so they are read, not assumed. */
+export interface IncomingValidationReport {
+  findings?: IncomingValidationFinding[];
+  processing_error?: string | null;
+  rule_versions?: Record<string, string>;
+}
 
 export interface IncomingDocument {
   id: number;
@@ -37,6 +54,7 @@ export interface IncomingDocument {
   grand_total: string | null;
   payable_amount: string | null;
   validation_status: string;
+  validation_report: IncomingValidationReport | null;
   rule_versions: Record<string, unknown>;
   status: string;
   imported_by_id: number | null;
@@ -112,11 +130,11 @@ async function parseIncomingError(response: Response): Promise<ApiError> {
 }
 
 export const incomingDocumentsApi = {
-  list: (limit = 50) => request<IncomingDocument[]>(`${BASE}?limit=${limit}`),
-  detail: (documentId: number) => request<IncomingDocumentDetail>(`${BASE}/${documentId}`),
-  history: (documentId: number) => request<IncomingHistoryEntry[]>(`${BASE}/${documentId}/history`),
+  list: (limit = 50) => request<IncomingDocument[]>(`${PATH}?limit=${limit}`),
+  detail: (documentId: number) => request<IncomingDocumentDetail>(`${PATH}/${documentId}`),
+  history: (documentId: number) => request<IncomingHistoryEntry[]>(`${PATH}/${documentId}/history`),
   assign: (documentId: number, input: IncomingAssignmentInput) =>
-    request<IncomingDocumentDetail>(`${BASE}/${documentId}/assignment`, {
+    request<IncomingDocumentDetail>(`${PATH}/${documentId}/assignment`, {
       method: 'POST',
       body: JSON.stringify(input),
     }),
@@ -128,7 +146,7 @@ export const incomingDocumentsApi = {
   importFile: async (file: File): Promise<{ document: IncomingDocument; created: boolean }> => {
     const form = new FormData();
     form.append('file', file, file.name);
-    const response = await fetch(`${BASE}`, {
+    const response = await fetch(FULL, {
       method: 'POST',
       body: form,
       headers: authHeaders(),
@@ -139,7 +157,7 @@ export const incomingDocumentsApi = {
     return { document: (await response.json()) as IncomingDocument, created: response.status === 201 };
   },
   downloadOriginal: async (documentId: number): Promise<{ blob: Blob; filename: string }> => {
-    const response = await fetch(`${BASE}/${documentId}/original`, {
+    const response = await fetch(`${FULL}/${documentId}/original`, {
       headers: authHeaders(),
       cache: 'no-store',
       credentials: 'include',
