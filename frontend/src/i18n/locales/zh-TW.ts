@@ -392,6 +392,24 @@ export default {
     },
     customerEditor: { title: 'Customer editor', loading: '正在載入客戶編輯器', loadError: 'Unable to load the customer editor.', createTitle: 'Add customer', editTitle: 'Edit customer', kind: 'Customer kind', company: 'Company', person: 'Person', identity: 'Identity', displayName: 'Display name', companyName: 'Company name', firstName: 'First name', lastName: 'Last name', accounts: 'Profile accounts', addAccount: 'Add account', removeAccount: 'Remove account {{number}}', accountProfile: 'Account profile', customerNumber: 'Customer number', currency: 'Currency', paymentDays: 'Payment days', deliveryTerms: 'Delivery terms', discount: 'Discount', activeAccount: 'Active account', contacts: 'Contacts', addContact: 'Add contact', removeContact: 'Remove contact {{number}}', salutation: 'Salutation', contactFirstName: 'Contact first name', contactLastName: 'Contact last name', contactRole: 'Contact role', contactEmail: 'Contact email', contactPhone: 'Contact phone', primaryContact: 'Primary contact', includeContact: 'Include contact', onDocuments: 'on documents', includeDocuments: 'Include on documents', addresses: 'Addresses', addAddress: 'Add address', removeAddress: 'Remove address {{number}}', addressKindLabel: 'Address kind', addressKind: { billing: 'Billing', delivery: 'Delivery', other: 'Other' }, addressLabel: 'Address label', additional: 'Additional', street: 'Street', street2: 'Street 2', postalCode: 'Postal code', city: 'City', region: 'Region', country: 'Country', defaultAddress: 'Default address', taxIdentifiers: 'Tax identifiers', addTax: 'Add tax identifier', removeTax: 'Remove tax identifier {{number}}', taxKind: 'Tax identifier kind', taxValue: 'Tax identifier value', taxCountry: 'Tax country', validationStatus: 'Validation status', preferences: 'Preferences', locale: 'Locale', tags: 'Tags', notes: 'Notes', required: 'Required', reload: 'Reload current data', save: 'Save customer' },
     customerDetails: { title: 'Customer details', loading: '正在載入客戶詳細資料', loadError: 'Unable to load customer details.', paymentDays: '{{count}} payment days', created: 'Created {{date}}', updated: 'Updated {{date}}' },
+    customerFile: {
+      title: '客戶檔案', subtitle: '把這位客戶的所有往來集中在一處',
+      open: '開啟客戶檔案', account: '客戶編號', contact: '主要聯絡人', city: '城市',
+      tabs: { history: '歷史', tasks: '任務與追蹤' },
+      kinds: { document: '單據', order: '訂單', print_run: '列印批次' },
+      history: {
+        search: '搜尋歷史', legend: '單據、訂單與列印批次，最新在前',
+        kind: '類型', reference: '編號', amount: '金額',
+        truncated: '某來源的列數超過時間軸顯示上限，請縮小搜尋範圍。',
+        empty: '此客戶尚無紀錄。',
+      },
+      tasks: {
+        add: '新增任務', titleField: '任務', details: '備註', dueDate: '到期', kind: '類別',
+        empty: '此檢視沒有任務。', done: '完成', reopen: '重新開啟',
+        kinds: { task: '任務', follow_up: '追蹤' },
+        statuses: { open: '未完成', done: '已完成', cancelled: '已取消' },
+      },
+    },
     status: { active: 'Active', inactive: 'Inactive', blocked: 'Blocked' },
 
     // Runtime commerce text. Older locales inherit the previously shipped English UI.

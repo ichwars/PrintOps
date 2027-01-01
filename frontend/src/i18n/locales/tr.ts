@@ -391,6 +391,24 @@ export default {
     },
     customerEditor: { title: 'Customer editor', loading: 'Müşteri düzenleyicisi yükleniyor', loadError: 'Unable to load the customer editor.', createTitle: 'Add customer', editTitle: 'Edit customer', kind: 'Customer kind', company: 'Company', person: 'Person', identity: 'Identity', displayName: 'Display name', companyName: 'Company name', firstName: 'First name', lastName: 'Last name', accounts: 'Profile accounts', addAccount: 'Add account', removeAccount: 'Remove account {{number}}', accountProfile: 'Account profile', customerNumber: 'Customer number', currency: 'Currency', paymentDays: 'Payment days', deliveryTerms: 'Delivery terms', discount: 'Discount', activeAccount: 'Active account', contacts: 'Contacts', addContact: 'Add contact', removeContact: 'Remove contact {{number}}', salutation: 'Salutation', contactFirstName: 'Contact first name', contactLastName: 'Contact last name', contactRole: 'Contact role', contactEmail: 'Contact email', contactPhone: 'Contact phone', primaryContact: 'Primary contact', includeContact: 'Include contact', onDocuments: 'on documents', includeDocuments: 'Include on documents', addresses: 'Addresses', addAddress: 'Add address', removeAddress: 'Remove address {{number}}', addressKindLabel: 'Address kind', addressKind: { billing: 'Billing', delivery: 'Delivery', other: 'Other' }, addressLabel: 'Address label', additional: 'Additional', street: 'Street', street2: 'Street 2', postalCode: 'Postal code', city: 'City', region: 'Region', country: 'Country', defaultAddress: 'Default address', taxIdentifiers: 'Tax identifiers', addTax: 'Add tax identifier', removeTax: 'Remove tax identifier {{number}}', taxKind: 'Tax identifier kind', taxValue: 'Tax identifier value', taxCountry: 'Tax country', validationStatus: 'Validation status', preferences: 'Preferences', locale: 'Locale', tags: 'Tags', notes: 'Notes', required: 'Required', reload: 'Reload current data', save: 'Save customer' },
     customerDetails: { title: 'Customer details', loading: 'Müşteri ayrıntıları yükleniyor', loadError: 'Unable to load customer details.', paymentDays: '{{count}} payment days', created: 'Created {{date}}', updated: 'Updated {{date}}' },
+    customerFile: {
+      title: 'Müşteri dosyası', subtitle: 'Bu müşteriyle olan her şey tek yerde',
+      open: 'Müşteri dosyasını aç', account: 'Müşteri numarası', contact: 'Ana ilgili', city: 'Şehir',
+      tabs: { history: 'Geçmiş', tasks: 'Görevler ve takipler' },
+      kinds: { document: 'Belge', order: 'Sipariş', print_run: 'Baskı partisi' },
+      history: {
+        search: 'Geçmişte ara', legend: 'Belgeler, siparişler ve baskı partileri, en yenisi önce',
+        kind: 'Tür', reference: 'Referans', amount: 'Tutar',
+        truncated: 'Bir kaynakta zaman çizelgesinin gösterdiğinden fazla satır var; aramayı daraltın.',
+        empty: 'Bu müşteri için henüz kayıt yok.',
+      },
+      tasks: {
+        add: 'Görev ekle', titleField: 'Görev', details: 'Notlar', dueDate: 'Vade', kind: 'Çeşit',
+        empty: 'Bu görünümde görev yok.', done: 'Tamamlandı', reopen: 'Yeniden aç',
+        kinds: { task: 'Görev', follow_up: 'Takip' },
+        statuses: { open: 'Açık', done: 'Tamam', cancelled: 'İptal' },
+      },
+    },
     status: { active: 'Active', inactive: 'Inactive', blocked: 'Blocked' },
 
     // Runtime commerce text. Older locales inherit the previously shipped English UI.

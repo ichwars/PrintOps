@@ -428,6 +428,24 @@ export default {
       preferences: 'Preferences', locale: 'Locale', tags: 'Tags', notes: 'Notes', required: 'Required', reload: 'Reload current data', save: 'Save customer',
     },
     customerDetails: { title: 'Customer details', loading: 'Loading customer details', loadError: 'Unable to load customer details.', paymentDays: '{{count}} payment days', created: 'Created {{date}}', updated: 'Updated {{date}}' },
+    customerFile: {
+      title: 'Customer file', subtitle: 'Everything that happened with this customer in one place',
+      open: 'Open customer file', account: 'Customer number', contact: 'Primary contact', city: 'City',
+      tabs: { history: 'History', tasks: 'Tasks and follow-ups' },
+      kinds: { document: 'Document', order: 'Order', print_run: 'Print run' },
+      history: {
+        search: 'Search history', legend: 'Documents, orders and print runs, newest first',
+        kind: 'Type', reference: 'Reference', amount: 'Amount',
+        truncated: 'One source held more rows than the timeline shows; narrow the search to see the rest.',
+        empty: 'Nothing recorded for this customer yet.',
+      },
+      tasks: {
+        add: 'Add task', titleField: 'Task', details: 'Notes', dueDate: 'Due', kind: 'Kind',
+        empty: 'No tasks in this view.', done: 'Done', reopen: 'Reopen',
+        kinds: { task: 'Task', follow_up: 'Follow-up' },
+        statuses: { open: 'Open', done: 'Done', cancelled: 'Cancelled' },
+      },
+    },
     status: { active: 'Active', inactive: 'Inactive', blocked: 'Blocked' },
 
     // Runtime commerce text. Older locales inherit the previously shipped English UI.

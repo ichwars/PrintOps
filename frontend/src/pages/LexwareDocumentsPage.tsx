@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { OrderSortHeader } from '../components/orders/OrderSortHeader';
 import { nextOrderSort, type OrderSort } from '../utils/orderSorting';
 import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { Download, Eye, FileText, Landmark, Receipt, RefreshCw } from 'lucide-react';
 import { api } from '../api/client';
@@ -41,7 +42,19 @@ export default function LexwareDocumentsPage() {
   const [offset, setOffset] = useState(0);
   const [pageSize, setPageSize] = useState(25);
   const [selected, setSelected] = useState<number | null>(null);
-  const [localDocument, setLocalDocument] = useState<number | null>(null);
+  // The customer file links a document by its local id (?document=), so the
+  // dialog has to open from the URL and the URL has to clear when it closes.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const linkedDocument = Number(searchParams.get('document'));
+  const [localDocument, setLocalDocument] = useState<number | null>(
+    Number.isInteger(linkedDocument) && linkedDocument > 0 ? linkedDocument : null,
+  );
+  const closeLocalDocument = () => {
+    setLocalDocument(null);
+    if (!searchParams.has('document')) return;
+    searchParams.delete('document');
+    setSearchParams(searchParams, { replace: true });
+  };
   const [downloadError, setDownloadError] = useState(false);
   const [bankStatement, setBankStatement] = useState(false);
   const [downloading, setDownloading] = useState<number | null>(null);
@@ -229,7 +242,7 @@ export default function LexwareDocumentsPage() {
       </OrderTable>
     )}
     {bankStatement && <BankStatementDialog onClose={() => setBankStatement(false)} />}
-    {localDocument !== null && <CommercialDocumentDialog key={localDocument} id={localDocument} onClose={() => setLocalDocument(null)} />}
+    {localDocument !== null && <CommercialDocumentDialog key={localDocument} id={localDocument} onClose={closeLocalDocument} />}
     {selected !== null && detail.isLoading && <p role="status">{labels.loading}</p>}
     {selected !== null && detail.isError && <p role="alert">{labels.error} <Button variant="ghost" onClick={() => void detail.refetch()}>{labels.retry}</Button></p>}
     {selected !== null && detail.data && <LexwareDocumentDetail key={detail.data.id} document={detail.data} canFinance={canFinance} canLink={canLink} onClose={() => setSelected(null)} />}

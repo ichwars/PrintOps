@@ -34,6 +34,7 @@ import { settingsCloudPlugsMethods } from './client/settings-cloud-plugs';
 import { queueProfilesNotificationsMethods } from './client/queue-profiles-notifications';
 import { inventoryMaintenanceMethods } from './client/inventory-maintenance';
 import { businessProjectsMethods } from './client/business-projects';
+import { customerFileMethods } from './client/customer-file';
 import { historyLibraryMethods } from './client/history-library';
 import { backupsSlicerMethods } from './client/backups-slicer';
 
@@ -46,6 +47,7 @@ export const api = {
   ...queueProfilesNotificationsMethods,
   ...inventoryMaintenanceMethods,
   ...businessProjectsMethods,
+  ...customerFileMethods,
   ...historyLibraryMethods,
   ...backupsSlicerMethods,
 };

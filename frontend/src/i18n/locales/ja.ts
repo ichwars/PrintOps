@@ -392,6 +392,24 @@ export default {
     },
     customerEditor: { title: 'Customer editor', loading: '顧客エディターを読み込んでいます', loadError: 'Unable to load the customer editor.', createTitle: 'Add customer', editTitle: 'Edit customer', kind: 'Customer kind', company: 'Company', person: 'Person', identity: 'Identity', displayName: 'Display name', companyName: 'Company name', firstName: 'First name', lastName: 'Last name', accounts: 'Profile accounts', addAccount: 'Add account', removeAccount: 'Remove account {{number}}', accountProfile: 'Account profile', customerNumber: 'Customer number', currency: 'Currency', paymentDays: 'Payment days', deliveryTerms: 'Delivery terms', discount: 'Discount', activeAccount: 'Active account', contacts: 'Contacts', addContact: 'Add contact', removeContact: 'Remove contact {{number}}', salutation: 'Salutation', contactFirstName: 'Contact first name', contactLastName: 'Contact last name', contactRole: 'Contact role', contactEmail: 'Contact email', contactPhone: 'Contact phone', primaryContact: 'Primary contact', includeContact: 'Include contact', onDocuments: 'on documents', includeDocuments: 'Include on documents', addresses: 'Addresses', addAddress: 'Add address', removeAddress: 'Remove address {{number}}', addressKindLabel: 'Address kind', addressKind: { billing: 'Billing', delivery: 'Delivery', other: 'Other' }, addressLabel: 'Address label', additional: 'Additional', street: 'Street', street2: 'Street 2', postalCode: 'Postal code', city: 'City', region: 'Region', country: 'Country', defaultAddress: 'Default address', taxIdentifiers: 'Tax identifiers', addTax: 'Add tax identifier', removeTax: 'Remove tax identifier {{number}}', taxKind: 'Tax identifier kind', taxValue: 'Tax identifier value', taxCountry: 'Tax country', validationStatus: 'Validation status', preferences: 'Preferences', locale: 'Locale', tags: 'Tags', notes: 'Notes', required: 'Required', reload: 'Reload current data', save: 'Save customer' },
     customerDetails: { title: 'Customer details', loading: '顧客の詳細を読み込んでいます', loadError: 'Unable to load customer details.', paymentDays: '{{count}} payment days', created: 'Created {{date}}', updated: 'Updated {{date}}' },
+    customerFile: {
+      title: '顧客ファイル', subtitle: 'この顧客の出来事を一か所にまとめます',
+      open: '顧客ファイルを開く', account: '顧客番号', contact: '主な担当者', city: '市区町村',
+      tabs: { history: '履歴', tasks: 'タスクと再確認' },
+      kinds: { document: '書類', order: '注文', print_run: '印刷実行' },
+      history: {
+        search: '履歴を検索', legend: '書類・注文・印刷実行を新しい順に表示',
+        kind: '種類', reference: '参照', amount: '金額',
+        truncated: '一部の情報が時系列の表示上限を超えています。検索で絞り込んでください。',
+        empty: 'この顧客の記録はまだありません。',
+      },
+      tasks: {
+        add: 'タスクを追加', titleField: 'タスク', details: 'メモ', dueDate: '期限', kind: '種別',
+        empty: 'この表示にタスクはありません。', done: '完了', reopen: '再開',
+        kinds: { task: 'タスク', follow_up: '再確認' },
+        statuses: { open: '未完了', done: '完了済み', cancelled: '取消済み' },
+      },
+    },
     status: { active: 'Active', inactive: 'Inactive', blocked: 'Blocked' },
 
     // Runtime commerce text. Older locales inherit the previously shipped English UI.

@@ -4,7 +4,7 @@ import { OrderSortHeader } from '../components/orders/OrderSortHeader';
 import { nextOrderSort, type OrderSort } from '../utils/orderSorting';
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Eye, FileText, Pencil, Plus, Receipt, Search, Trash2, Users } from 'lucide-react';
+import { AlertTriangle, ClipboardList, Eye, FileText, Pencil, Plus, Receipt, Search, Trash2, Users } from 'lucide-react';
 import { Link, useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { ApiError, api, type CustomerCreate, type CustomerDetail, type CustomerKind, type CustomerListItem, type CustomerSortKey, type CustomerStatus, type CustomerUpdate } from '../api/client';
@@ -185,6 +185,11 @@ export function OrdersCustomersPage() {
   function rowActions(customer: CustomerListItem): TableAction[] {
     const filter = `customer=${customer.id}&profile=${customer.business_profile_id}`;
     return [
+      {
+        icon: ClipboardList,
+        label: t('orders.customerFile.open'),
+        onSelect: () => navigate(`/orders/customers/${customer.id}`),
+      },
       { icon: Eye, label: t('orders.customers.view'), onSelect: () => openDetails(customer.id) },
       ...(canManage ? [{ icon: Pencil, label: t('orders.customers.editCustomer'), onSelect: () => openEditor(customer.id) }] : []),
       ...(canReadDocuments ? [

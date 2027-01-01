@@ -6,3 +6,4 @@ export type * from './notifications-backups';
 export type * from './inventory-maintenance';
 export type * from './business';
 export type * from './auth';
+export type * from './customerFile';

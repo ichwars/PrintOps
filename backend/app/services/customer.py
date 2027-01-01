@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import date
 from uuid import uuid4
 
-from sqlalchemy import exists, func, or_, select, update
+from sqlalchemy import delete, exists, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -21,6 +21,7 @@ from backend.app.models.customer import (
     CustomerAddress,
     CustomerContact,
     CustomerTag,
+    CustomerTask,
     CustomerTaxIdentifier,
     customer_tag_links,
 )
@@ -545,5 +546,9 @@ async def delete_customer(session: AsyncSession, customer_id: int) -> None:
     if await session.scalar(select(LexwareResource.id).where(LexwareResource.customer_id == customer_id).limit(1)):
         raise ResourceInUseError("The customer is linked to Lexware; archive it instead of deleting it")
     _assert_customer_deletable(customer)
+    # SQLite runs without foreign-key enforcement for legacy tables, so the
+    # task cascade on the column does not fire there; deleting them here keeps
+    # a reused customer id from inheriting the old file's tasks.
+    await session.execute(delete(CustomerTask).where(CustomerTask.customer_id == customer_id))
     await session.delete(customer)
     await session.flush()
