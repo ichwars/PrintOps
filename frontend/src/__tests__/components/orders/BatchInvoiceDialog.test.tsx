@@ -132,7 +132,9 @@ describe('batch invoice dialog', () => {
 
     render(<BatchInvoiceDialog customerId={11} onClose={() => {}} />);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Create draft' }));
+    // The button stays disabled until the preview has selected the orders.
+    await screen.findByText(/AUF-2026-00001/);
+    fireEvent.click(screen.getByRole('button', { name: 'Create draft' }));
 
     await waitFor(() => expect(bodies).toHaveLength(1));
     expect(bodies[0]).toEqual({ order_ids: [41, 42] });
@@ -167,7 +169,8 @@ describe('batch invoice dialog', () => {
 
     render(<BatchInvoiceDialog customerId={11} onClose={() => {}} />);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Create draft' }));
+    await screen.findByText(/AUF-2026-00001/);
+    fireEvent.click(screen.getByRole('button', { name: 'Create draft' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/could not be created/i);
     expect(screen.queryByRole('link', { name: 'Open draft' })).not.toBeInTheDocument();
