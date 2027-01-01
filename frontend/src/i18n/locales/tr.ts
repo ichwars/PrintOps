@@ -7479,6 +7479,11 @@ export default {
       placementSelected: 'Nesne {{index}} seçildi — düzenlemek için sürükleyin.',
       placementMove: 'Taşı',
       placementRotate: 'Döndür',
+      blockedTitle: 'Yerleşim denetimi bu konumu reddediyor',
+      blockedHint: 'Değerler düzenlenebilir kalır. Nesneyi geri taşıyın veya otomatik yerleştirmeyi açın.',
+      violationOutsideBed: 'Tablanın dışında',
+      violationOverlap: 'Komşusuyla çakışıyor',
+      violationPlacement: 'Burada yazdırılamaz',
     },
     mixedRecipes: {
       title: "Karışım tarifleri",

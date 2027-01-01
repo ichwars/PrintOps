@@ -21,6 +21,13 @@ interface SliceObjectOrientationProps {
   rotations: ObjectRotationMap;
   disabled?: boolean;
   onChange: (next: ObjectRotationMap) => void;
+  /**
+   * Why the layout preflight refuses an object's placement (#838), by build
+   * index. Shown next to the numbers so the reason is readable where the
+   * values are typed, not only in the 3D window. Nothing is disabled: the
+   * user can still correct the numbers.
+   */
+  violations?: Record<number, string>;
 }
 
 const FIELDS = ['x', 'y', 'z', 'translate_x_mm', 'translate_y_mm'] as const;
@@ -41,6 +48,7 @@ export function SliceObjectOrientation({
   rotations,
   disabled = false,
   onChange,
+  violations,
 }: SliceObjectOrientationProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -175,6 +183,11 @@ export function SliceObjectOrientation({
                           </div>
                         ))}
                       </div>
+                      {violations?.[instance.instance_index] ? (
+                        <p className="text-[11px] leading-snug text-red-400">
+                          {violations[instance.instance_index]}
+                        </p>
+                      ) : null}
                     </div>
                   );
                 })}

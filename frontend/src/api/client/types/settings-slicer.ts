@@ -422,6 +422,25 @@ export interface ObjectRotation {
   translate_y_mm: number;
 }
 
+export interface PlacementCheckRequest {
+  plate?: number | null;
+  object_rotations: ObjectRotation[];
+  printer_preset?: PresetRef | null;
+  use_embedded_settings?: boolean;
+}
+
+export interface PlacementCheckViolation {
+  message: string;
+  /** `outside_bed` or `overlap`; the message stays the authority. */
+  kind: string;
+  instance_indices: number[];
+}
+
+export interface PlacementCheckResponse {
+  checked: boolean;
+  violation: PlacementCheckViolation | null;
+}
+
 export interface SliceRequest {
   printer_preset_id?: number;
   process_preset_id?: number;

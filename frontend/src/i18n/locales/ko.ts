@@ -7282,6 +7282,11 @@ export default {
       placementSelected: '오브젝트 {{index}} 선택됨 — 드래그하여 편집하세요.',
       placementMove: '이동',
       placementRotate: '회전',
+      blockedTitle: '레이아웃 검사가 이 배치를 거부합니다',
+      blockedHint: '값은 계속 편집할 수 있습니다. 오브젝트를 되돌리거나 자동 배치를 켜세요.',
+      violationOutsideBed: '플레이트 밖',
+      violationOverlap: '이웃과 겹칩니다',
+      violationPlacement: '여기서 인쇄할 수 없음',
     },
     mixedRecipes: {
       title: "혼합 레시피",

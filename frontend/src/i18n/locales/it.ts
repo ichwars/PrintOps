@@ -7478,6 +7478,11 @@ export default {
       placementSelected: 'Oggetto {{index}} selezionato: trascina per modificarlo.',
       placementMove: 'Sposta',
       placementRotate: 'Ruota',
+      blockedTitle: 'Il controllo del layout rifiuta questo posizionamento',
+      blockedHint: 'I valori restano modificabili. Correggi la posizione o attiva la disposizione automatica.',
+      violationOutsideBed: 'Fuori dal piano',
+      violationOverlap: 'Si sovrappone a un vicino',
+      violationPlacement: 'Non stampabile qui',
     },
     mixedRecipes: {
       title: "Ricette di miscelazione",

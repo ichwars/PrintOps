@@ -34,6 +34,8 @@ vi.mock('../../api/client', () => ({
     getArchiveFilamentRequirements: vi.fn(),
     getArchiveCapabilities: vi.fn(),
     getLibraryFileObjectInstances: vi.fn(),
+    // The layout preflight's answer for the placement on screen (#838).
+    checkLibraryFilePlacement: vi.fn().mockResolvedValue({ checked: true, violation: null }),
     // The placement handles (#838) build the 3MF preview URL from this one.
     getLibraryFileDownloadUrl: vi.fn((id: number) => `/api/v1/library/files/${id}/download`),
     getSettings: vi.fn().mockResolvedValue({}),
@@ -58,6 +60,7 @@ const mockApi = api as unknown as {
   getArchiveFilamentRequirements: ReturnType<typeof vi.fn>;
   getArchiveCapabilities: ReturnType<typeof vi.fn>;
   getLibraryFileObjectInstances: ReturnType<typeof vi.fn>;
+  checkLibraryFilePlacement: ReturnType<typeof vi.fn>;
   listSlicerPipelines: ReturnType<typeof vi.fn>;
   createSlicerPipeline: ReturnType<typeof vi.fn>;
 };
@@ -1912,5 +1915,51 @@ describe('SliceModal object editor (#760)', () => {
     expect(body.object_rotations).toEqual([
       { instance_index: 1, x: 0, y: 90, z: 0, translate_x_mm: -5, translate_y_mm: 0 },
     ]);
+  });
+});
+
+describe('SliceModal placement feedback (#838)', () => {
+  it('does not send a placement the layout preflight already refused', async () => {
+    mockApi.getSlicerPresets.mockResolvedValue(fullThreeTier);
+    mockApi.getLibraryFilePlates.mockResolvedValue({
+      file_id: 100,
+      filename: 'Cube.3mf',
+      plates: [],
+      is_multi_plate: false,
+    });
+    mockApi.getLibraryFileFilamentRequirements.mockResolvedValue({
+      file_id: 100,
+      filename: 'Cube.3mf',
+      plate_id: 1,
+      filaments: [],
+    });
+    mockApi.listSlicerPipelines.mockResolvedValue({ pipelines: [] });
+    mockApi.getLibraryFileObjectInstances.mockResolvedValue([
+      { instance_index: 0, plate_id: 1, min_x: 0, min_y: 0, min_z: 0, max_x: 20, max_y: 20, max_z: 20 },
+    ]);
+    const refusal = 'Plate 1: object #1 is outside the selected-printer bed. Move it inside the bed.';
+    mockApi.checkLibraryFilePlacement.mockResolvedValue({
+      checked: true,
+      violation: { message: refusal, kind: 'outside_bed', instance_indices: [0] },
+    });
+    mockApi.sliceLibraryFile.mockResolvedValue({ job_id: 42 });
+    renderWithTracker({ source: { kind: 'libraryFile', id: 100, filename: 'Cube.3mf' }, onClose: vi.fn() });
+
+    await waitForPrinterSelection('Imported X1C 0.4');
+    fireEvent.click(screen.getByRole('button', { name: 'Objects on the plate' }));
+    fireEvent.change(await screen.findByRole('spinbutton', { name: 'X mm Object 1' }), {
+      target: { value: '-90' },
+    });
+
+    // The preflight answers once the hand rests, and says it in its own words
+    // — both at the object (short reason) and in the panel (the sentence).
+    expect(await screen.findByRole('alert', undefined, { timeout: 3000 })).toHaveTextContent(refusal);
+    expect(screen.getByText('Outside the bed')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /^Slice$/ }));
+    // The slice is not sent with a layout the preflight already refused; the
+    // dialog's own error line repeats the same reason.
+    await waitFor(() => expect(screen.getAllByText(refusal).length).toBeGreaterThan(1));
+    expect(mockApi.sliceLibraryFile).not.toHaveBeenCalled();
   });
 });

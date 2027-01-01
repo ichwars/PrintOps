@@ -266,6 +266,10 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
   // Per-object manual orientation and placement (#760), keyed by the build
   // item's index. Empty means every object keeps the source's transform.
   const [objectRotations, setObjectRotations] = useState<ObjectRotationMap>({});
+  // The layout preflight's refusal of the placement on screen (#838). Shown by
+  // the editor and honoured here: a slice does not leave with a layout the
+  // preflight already refused.
+  const [placementViolation, setPlacementViolation] = useState<string | null>(null);
   // Copies of the plate on one bed (#680), 3MF only: the backend repeats the
   // plate's objects and has the slicer arrange them, so arrange is on — and
   // shown as on — whenever there is more than one copy. Kept as typed, so the
@@ -1050,6 +1054,10 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
                   rotations={objectRotations}
                   onChange={setObjectRotations}
                   disabled={isEnqueuing}
+                  printerPreset={printerPreset}
+                  useEmbeddedSettings={useEmbedded && canUseEmbedded}
+                  checkLayout={!autoArrange && !copiesActive}
+                  onViolationChange={setPlacementViolation}
                 />
               )}
               {/* Filament reqs may need a server-side preview-slice for
@@ -1206,6 +1214,12 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
             type="button"
             onClick={() => {
               setErrorMessage(null);
+              // The preflight already refused this placement (#838). Sending it
+              // would only make the backend refuse it again, in the same words.
+              if (placementViolation) {
+                setErrorMessage(placementViolation);
+                return;
+              }
               // ``plate=0`` is the sidecar's "all plates" sentinel — passes
               // ``--slice 0`` to the BS CLI which produces a single 3MF
               // with one ``Metadata/plate_N.gcode`` entry per plate.

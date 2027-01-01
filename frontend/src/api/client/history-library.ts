@@ -28,6 +28,7 @@ import type {
   ZipExtractResponse,
 } from './specialized';
 import type { LibraryFilePlatesResponse, LibraryObjectInstance } from '../../types/plates';
+import type { PlacementCheckRequest, PlacementCheckResponse } from './types';
 
 import {
   API_BASE,
@@ -412,6 +413,15 @@ export const historyLibraryMethods = {
     request<LibraryObjectInstance[]>(
       `/library/files/${fileId}/object-instances${plate != null ? `?plate=${plate}` : ''}`,
     ),
+
+  // The layout preflight's verdict for a placement that has not been sliced
+  // yet (#838). Same bed, same rule, same wording as the slice's own refusal;
+  // `checked: false` means nothing could be judged, not that it passed.
+  checkLibraryFilePlacement: (fileId: number, body: PlacementCheckRequest) =>
+    request<PlacementCheckResponse>(`/library/files/${fileId}/placement-check`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
 
   getLibraryFileFilamentRequirements: (
     fileId: number,

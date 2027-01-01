@@ -7527,6 +7527,11 @@ export default {
       placementSelected: 'Objekt {{index}} ausgewählt – ziehen zum Bearbeiten.',
       placementMove: 'Verschieben',
       placementRotate: 'Drehen',
+      blockedTitle: 'Die Layout-Prüfung lehnt diese Platzierung ab',
+      blockedHint: 'Die Werte bleiben editierbar. Schiebe das Objekt zurück oder aktiviere Automatisch anordnen.',
+      violationOutsideBed: 'Außerhalb des Betts',
+      violationOverlap: 'Überlappt einen Nachbarn',
+      violationPlacement: 'Hier nicht druckbar',
     },
     mixedRecipes: {
       title: "Mischrezepte",

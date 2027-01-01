@@ -7561,6 +7561,11 @@ export default {
       placementSelected: 'Object {{index}} selected — drag to edit it.',
       placementMove: 'Move',
       placementRotate: 'Rotate',
+      blockedTitle: 'The layout check refuses this placement',
+      blockedHint: 'The values stay editable. Move the object back, or enable Auto arrange.',
+      violationOutsideBed: 'Outside the bed',
+      violationOverlap: 'Overlaps a neighbour',
+      violationPlacement: 'Cannot be printed here',
     },
     mixedRecipes: {
       title: "Mixing recipes",

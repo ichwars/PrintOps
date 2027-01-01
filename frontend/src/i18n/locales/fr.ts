@@ -7479,6 +7479,11 @@ export default {
       placementSelected: 'Objet {{index}} sélectionné, glissez pour le modifier.',
       placementMove: 'Déplacer',
       placementRotate: 'Pivoter',
+      blockedTitle: 'Le contrôle de mise en page refuse ce placement',
+      blockedHint: 'Les valeurs restent modifiables. Rétablissez la position ou activez la disposition automatique.',
+      violationOutsideBed: 'Hors du plateau',
+      violationOverlap: 'Chevauche un voisin',
+      violationPlacement: 'Impression impossible ici',
     },
     mixedRecipes: {
       title: "Recettes de mélange",
