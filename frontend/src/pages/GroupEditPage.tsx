@@ -10,7 +10,7 @@ import { Card } from '../components/Card';
 import { dashboardStyles } from '../components/dashboardStyles';
 import { useToast } from '../contexts/ToastContext';
 import { useIsSidebarCompact } from '../hooks/useIsSidebarCompact';
-import { Checkbox, ScrollArea, Switch, TextField } from '../components/ui';
+import { BackLink, Checkbox, ScrollArea, Switch, TextField } from '../components/ui';
 
 export function GroupEditPage() {
   const { id } = useParams<{ id: string }>();
