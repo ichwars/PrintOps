@@ -1920,6 +1920,10 @@ describe('SliceModal object editor (#760)', () => {
 
 describe('SliceModal placement feedback (#838)', () => {
   it('does not send a placement the layout preflight already refused', async () => {
+    // This suite stands outside the main SliceModal describe, so it clears the
+    // call history itself — otherwise a slice sent by an earlier test would be
+    // read as this one's.
+    vi.clearAllMocks();
     mockApi.getSlicerPresets.mockResolvedValue(fullThreeTier);
     mockApi.getLibraryFilePlates.mockResolvedValue({
       file_id: 100,

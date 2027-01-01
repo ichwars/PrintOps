@@ -2832,9 +2832,7 @@ async def check_library_file_placement(
             return PlacementCheckResponse(checked=False)
 
     try:
-        placed_bytes = await asyncio.to_thread(
-            apply_object_rotations, model_bytes, lib_file.filename, edits
-        )
+        placed_bytes = await asyncio.to_thread(apply_object_rotations, model_bytes, lib_file.filename, edits)
     except ObjectRotationError:
         return PlacementCheckResponse(checked=False)
 
@@ -3296,9 +3294,7 @@ def check_manual_placement_layout(
     from backend.app.services.model_layout import ModelLayoutError, validate_model_layout
     from backend.app.services.printer_bed import bed_bounds_from_3mf
 
-    bed_bounds = manual_placement_bed(
-        placed_bytes, printer_preset=printer_preset, embedded_mode=embedded_mode
-    )
+    bed_bounds = manual_placement_bed(placed_bytes, printer_preset=printer_preset, embedded_mode=embedded_mode)
     if bed_bounds is None:
         logger.debug("Manual placement left unchecked: %s carries no printable area", model_filename)
         return
