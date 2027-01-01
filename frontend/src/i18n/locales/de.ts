@@ -1238,6 +1238,13 @@ export default {
         "conflict": "Der Beleg wurde geändert. Vor einem neuen Versuch neu laden.",
         "financeDenied": "Finanzdetails und Originaldateien erfordern Leserechte für Zahlungen.",
         "archived": "Archiviert",
+        "exportTitle": "Buchhaltungs-Export",
+        "exportNote": "Belege und Zahlungen eines Zeitraums als CSV, für die Buchhaltung.",
+        "exportFrom": "Von",
+        "exportTo": "Bis",
+        "exportDocuments": "Belege",
+        "exportPayments": "Zahlungen",
+        "exportFailed": "Der Export konnte nicht geladen werden.",
         "refresh": "Datenstand neu laden"
       },
       "lexwareConnection": {

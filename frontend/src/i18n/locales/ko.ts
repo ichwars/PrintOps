@@ -1199,6 +1199,13 @@ export default {
         "conflict": "The document changed. Reload it before retrying.",
         "financeDenied": "Financial details and original files require payment read permission.",
         "archived": "Archived",
+        "exportTitle": "회계 내보내기",
+        "exportNote": "기간의 증빙과 입금 내역을 CSV로 내보냅니다(회계용).",
+        "exportFrom": "시작",
+        "exportTo": "종료",
+        "exportDocuments": "증빙",
+        "exportPayments": "입금",
+        "exportFailed": "내보내기를 내려받지 못했습니다.",
         "refresh": "Reload snapshots"
       },
       "lexwareConnection": {

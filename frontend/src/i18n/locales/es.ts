@@ -1208,6 +1208,13 @@ export default {
         "conflict": "The document changed. Reload it before retrying.",
         "financeDenied": "Financial details and original files require payment read permission.",
         "archived": "Archived",
+        "exportTitle": "Exportación contable",
+        "exportNote": "Documentos y pagos de un periodo como CSV, para la contabilidad.",
+        "exportFrom": "Desde",
+        "exportTo": "Hasta",
+        "exportDocuments": "Documentos",
+        "exportPayments": "Pagos",
+        "exportFailed": "No se pudo descargar la exportación.",
         "refresh": "Reload snapshots"
       },
       "lexwareConnection": {

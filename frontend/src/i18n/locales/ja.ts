@@ -1202,6 +1202,13 @@ export default {
         "conflict": "The document changed. Reload it before retrying.",
         "financeDenied": "Financial details and original files require payment read permission.",
         "archived": "Archived",
+        "exportTitle": "会計エクスポート",
+        "exportNote": "期間内の証憑と入金をCSVで出力します（経理向け）。",
+        "exportFrom": "開始",
+        "exportTo": "終了",
+        "exportDocuments": "証憑",
+        "exportPayments": "入金",
+        "exportFailed": "エクスポートをダウンロードできませんでした。",
         "refresh": "Reload snapshots"
       },
       "lexwareConnection": {

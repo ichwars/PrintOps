@@ -1202,6 +1202,13 @@ export default {
         "conflict": "The document changed. Reload it before retrying.",
         "financeDenied": "Financial details and original files require payment read permission.",
         "archived": "Archived",
+        "exportTitle": "會計匯出",
+        "exportNote": "依期間匯出憑證與收款為 CSV，供會計使用。",
+        "exportFrom": "開始",
+        "exportTo": "結束",
+        "exportDocuments": "憑證",
+        "exportPayments": "收款",
+        "exportFailed": "無法下載匯出檔案。",
         "refresh": "Reload snapshots"
       },
       "lexwareConnection": {

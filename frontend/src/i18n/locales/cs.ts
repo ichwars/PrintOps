@@ -1421,6 +1421,13 @@ export default {
         conflict: 'Doklad se změnil. Před dalším pokusem jej znovu načtěte.',
         financeDenied: 'Finanční podrobnosti a původní soubory vyžadují oprávnění číst platby.',
         archived: 'Archivováno',
+        exportTitle: 'Export do účetnictví',
+        exportNote: 'Doklady a platby za období jako CSV pro účetnictví.',
+        exportFrom: 'Od',
+        exportTo: 'Do',
+        exportDocuments: 'Doklady',
+        exportPayments: 'Platby',
+        exportFailed: 'Export se nepodařilo stáhnout.',
         refresh: 'Znovu načíst snímky',
       },
       lexwareConnection: {
