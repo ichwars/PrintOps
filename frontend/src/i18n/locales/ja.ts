@@ -4351,6 +4351,8 @@ export default {
     overdueBy: '{{duration}}超過',
     dueIn: 'あと{{duration}}',
     timeLeft: '残り{{duration}}',
+    uncountedPrints: '{{count}} 件は集計されていません',
+    uncountedPrintsReasons: 'オフライン: {{offline}} · 実測時間なし: {{unmeasured}} · 開始が特定できず: {{unmatched}} · この確認より前の記録: {{legacy}}',
     // Duration formats
     day: '1日',
     days: '{{count}} 日',

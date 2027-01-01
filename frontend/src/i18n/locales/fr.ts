@@ -4352,6 +4352,8 @@ export default {
     overdueBy: 'Retard de {{duration}}',
     dueIn: 'Dans {{duration}}',
     timeLeft: '{{duration}} restant',
+    uncountedPrints: '{{count}} exécutions non comptées',
+    uncountedPrintsReasons: 'Hors ligne : {{offline}} · sans durée mesurée : {{unmeasured}} · sans début associé : {{unmatched}} · antérieures à ce contrôle : {{legacy}}',
     // Duration formats
     day: '1 jour',
     days: '{{count}} jours',

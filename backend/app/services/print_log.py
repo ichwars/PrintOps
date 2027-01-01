@@ -138,6 +138,8 @@ async def write_log_entry(
         "duration_seconds": duration,
         "duration_unmeasured": True if duration_unmeasured else None,
         "ended_offline": True if ended_offline else None,
+        # Filled in below, once the run that this completion closes is known.
+        "start_confirmed": None,
         "filament_type": filament_type,
         "filament_color": filament_color,
         "filament_used_grams": filament_used_grams,
@@ -155,15 +157,19 @@ async def write_log_entry(
         "created_by_username": created_by_username,
     }
     has_confirmed_start = False
-    if (
-        run_id is not None
-        and status == "completed"
-        and archive is not None
-        and completed_at is not None
-        and not (reconciled or duration_unmeasured or ended_offline)
-    ):
-        previous = await db.get(PrintLogEntry, run_id, execution_options={INCLUDE_OPEN_RUNS: True})
-        has_confirmed_start = previous is not None and previous.status == RUN_OPEN
+    if status == "completed":
+        # A completed run the counter leaves out is recorded as such, so the
+        # reason survives independently of the deletable log (#865).
+        fields["start_confirmed"] = False
+        if (
+            run_id is not None
+            and archive is not None
+            and completed_at is not None
+            and not (reconciled or duration_unmeasured or ended_offline)
+        ):
+            previous = await db.get(PrintLogEntry, run_id, execution_options={INCLUDE_OPEN_RUNS: True})
+            has_confirmed_start = previous is not None and previous.status == RUN_OPEN
+            fields["start_confirmed"] = has_confirmed_start
 
     entry = await merge_run_entry(db, fields, run_id=run_id)
     await db.flush()

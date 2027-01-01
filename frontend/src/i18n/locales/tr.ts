@@ -4353,6 +4353,8 @@ export default {
     overdueBy: '{{duration}} gecikmiş',
     dueIn: '{{duration}} içinde',
     timeLeft: '{{duration}} kaldı',
+    uncountedPrints: '{{count}} çalıştırma sayılmadı',
+    uncountedPrintsReasons: 'Çevrimdışı: {{offline}} · ölçülen süre yok: {{unmeasured}} · eşleşen başlangıç yok: {{unmatched}} · bu denetimden önce kayıtlı: {{legacy}}',
     // Süre formatları
     day: '1 gün',
     days: '{{count}} gün',

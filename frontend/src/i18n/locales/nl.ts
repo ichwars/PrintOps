@@ -4408,6 +4408,8 @@ export default {
     overdueBy: "{{duration}} te laat",
     dueIn: "Over {{duration}} te doen",
     timeLeft: "{{duration}} resterend",
+    uncountedPrints: '{{count}} runs niet geteld',
+    uncountedPrintsReasons: 'Offline: {{offline}} · zonder gemeten duur: {{unmeasured}} · zonder toegewezen start: {{unmatched}} · van vóór deze controle: {{legacy}}',
     // Duration formats
     day: "1 dag",
     days: "{{count}} dagen",
