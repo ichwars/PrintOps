@@ -80,7 +80,7 @@ describe('ReceivablesPage', () => {
     render(<ReceivablesPage />);
 
     expect(await screen.findByText('RE-2027-0007')).toBeInTheDocument();
-    expect(screen.getByText('100.00 EUR')).toBeInTheDocument();
+    expect(screen.getAllByText('100.00 EUR').length).toBe(2);
     expect(screen.getAllByText('220.00 EUR').length).toBeGreaterThan(0);
     expect(screen.getByText('30 days overdue')).toBeInTheDocument();
     // The customer roll-up names the same money once per customer.
