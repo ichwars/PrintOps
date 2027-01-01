@@ -53,3 +53,13 @@ it('surfaces the refusal when the preview queue is full', async () => {
     'Too many previews are queued. Try again in a moment.',
   );
 });
+
+it('hangs up when the caller aborts, so the queue slot is released', async () => {
+  server.use(http.post(PREVIEW, () => new HttpResponse(new Uint8Array([1]))));
+  const controller = new AbortController();
+  controller.abort();
+
+  await expect(
+    backupsSlicerMethods.previewLibraryFileGeometry(7, { plate: 1 }, controller.signal),
+  ).rejects.toThrow();
+});

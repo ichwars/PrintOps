@@ -57,4 +57,22 @@ describe('SliceResultPreview (#835)', () => {
 
     expect(screen.getByRole('button', { name: 'Preview result' })).toBeDisabled();
   });
+
+  it('cancels a run nobody is waiting for any more', () => {
+    // A preview holds one of the backend's sixteen queue slots until its
+    // caller hangs up, so closing the dialog has to abort, not just ignore.
+    let signal: AbortSignal | undefined;
+    const requestPreview = vi.fn((given: AbortSignal) => {
+      signal = given;
+      return new Promise<Blob>(() => {});
+    });
+    const { unmount } = render(<SliceResultPreview requestPreview={requestPreview} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Preview result' }));
+    expect(signal?.aborted).toBe(false);
+
+    unmount();
+
+    expect(signal?.aborted).toBe(true);
+  });
 });

@@ -1194,8 +1194,8 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
           {source.kind === 'libraryFile' && (
             <SliceResultPreview
               disabled={!isReady || isEnqueuing || sliceAllPlates}
-              requestPreview={() =>
-                api.previewLibraryFileGeometry(source.id, buildSliceBody(selectedPlate))
+              requestPreview={(signal) =>
+                api.previewLibraryFileGeometry(source.id, buildSliceBody(selectedPlate), signal)
               }
             />
           )}

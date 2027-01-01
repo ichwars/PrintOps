@@ -150,10 +150,11 @@ export const backupsSlicerMethods = {
    * `503` when too many distinct previews are pending — so it is asked for on
    * purpose, never while a hand is moving.
    */
-  previewLibraryFileGeometry: (fileId: number, body: SliceRequest) =>
+  previewLibraryFileGeometry: (fileId: number, body: SliceRequest, signal?: AbortSignal) =>
     requestBlob(`/library/files/${fileId}/geometry-preview`, {
       method: 'POST',
       body: JSON.stringify(body),
+      signal,
     }),
 
   getSliceJob: (jobId: number) =>

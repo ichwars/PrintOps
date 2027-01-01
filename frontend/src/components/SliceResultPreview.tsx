@@ -12,9 +12,11 @@ interface SliceResultPreviewProps {
    * One slicer run for the settings on screen.
    *
    * The dialog owns the request body — it is the same one the Slice button
-   * would send — so it owns the call, and the button only decides when.
+   * would send — so it owns the call, and the button only decides when. The
+   * signal is how an abandoned run is cancelled: a preview holds one of the
+   * backend's sixteen queue slots until its caller hangs up.
    */
-  requestPreview: () => Promise<Blob>;
+  requestPreview: (signal: AbortSignal) => Promise<Blob>;
 }
 
 /**
@@ -35,6 +37,10 @@ export function SliceResultPreview({ disabled = false, requestPreview }: SliceRe
   // tracked by hand: replaced on every run, revoked when the dialog closes.
   const urlRef = useRef<string | null>(null);
   const mountedRef = useRef(true);
+  // The run in flight. Closing the dialog does not stop the slicer by itself —
+  // the backend releases the queue slot when the caller disconnects — so the
+  // abort is what keeps an abandoned preview from holding a slot.
+  const runRef = useRef<AbortController | null>(null);
 
   const releaseUrl = () => {
     if (urlRef.current) {
@@ -47,24 +53,33 @@ export function SliceResultPreview({ disabled = false, requestPreview }: SliceRe
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      runRef.current?.abort();
+      runRef.current = null;
       releaseUrl();
     };
   }, []);
 
   const show = async () => {
+    runRef.current?.abort();
+    const run = new AbortController();
+    runRef.current = run;
     setLoading(true);
     setError(null);
     try {
-      const blob = await requestPreview();
-      if (!mountedRef.current) return;
+      const blob = await requestPreview(run.signal);
+      if (!mountedRef.current || run.signal.aborted) return;
       releaseUrl();
       const next = URL.createObjectURL(blob);
       urlRef.current = next;
       setUrl(next);
     } catch (err) {
-      if (mountedRef.current) setError(err instanceof Error ? err.message : String(err));
+      // An abandoned run is not a failure; it has nothing to report.
+      if (!run.signal.aborted && mountedRef.current) {
+        setError(err instanceof Error ? err.message : String(err));
+      }
     } finally {
-      if (mountedRef.current) setLoading(false);
+      if (mountedRef.current && !run.signal.aborted) setLoading(false);
+      if (runRef.current === run) runRef.current = null;
     }
   };
 
