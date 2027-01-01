@@ -124,8 +124,8 @@ All printers require **Developer Mode** enabled for LAN access.
 
 ## Links
 
-- **Website:** [printops.mysyslab.de](https://printops.mysyslab.de/)
-- **Documentation:** [PrintOps wiki](https://printops.mysyslab.de/en/wiki/)
+- **Website:** [www.printops.eu](https://www.printops.eu/)
+- **Documentation:** [PrintOps wiki](https://www.printops.eu/en/wiki/)
 - **GitHub:** [github.com/ichwars/PrintOps](https://github.com/ichwars/PrintOps)
 - **Discord:** [discord.gg/aFS3ZfScHM](https://discord.gg/aFS3ZfScHM)
 - **Issues:** [GitHub Issues](https://github.com/ichwars/PrintOps/issues)
