@@ -290,8 +290,8 @@ the pinned application source and engine unchanged:
 
 | File | SHA256 |
 |---|---|
-| `package.json` | `f18da55b072068d0a19d9a53daabaea77c0ec99791cec5c9e650fc60716fc55c` |
-| `package-lock.json` | `2eddf9d275446e1080113ee04c92493ec966645a289a983f05ce13044d673c82` |
+| `package.json` | `f4d62e9ddd9b95001519e4b809ad6962c1ab3ece2aee4d7798727c9f24b8302d` |
+| `package-lock.json` | `d08d30b4a1be4863fb04026154a5b753d7829e199bcfe81a53396b8055e87054` |
 
 The development overlay uses exact `fix-esm-import-path` 1.10.3 in place of
 `tsc-esm-fix` and its unpatched glob/parser dependency chain. Vitest 4.1.12
@@ -300,7 +300,7 @@ the explicit Vite 7 dependency retains the existing test toolchain. The build
 compiles the upstream TypeScript and fixes its relative ESM imports. ESLint
 resolves cross-spawn 7.1.2 in both the frontend and native wrapper.
 Production dependencies use unzipper 0.12.5 for opening profile bundles and
-3MF archives, and glob 14.0.6 for profile ZIP creation, as well as
+3MF archives, and glob 15.0.21 for profile ZIP creation, as well as
 Multer 2.5.0, body-parser 2.4.0 and qs 6.17.1,
 including their required decoder updates. They retain the previous fixes in
 brace-expansion 2.1.7, lodash 4.18.1, path-to-regexp 8.4.2 and proxy-addr 2.0.8.
