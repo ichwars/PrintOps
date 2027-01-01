@@ -85,7 +85,7 @@ describe('ReceivablesPage', () => {
     expect(screen.getByText('30 days overdue')).toBeInTheDocument();
     // The customer roll-up names the same money once per customer.
     expect(screen.getAllByText('Kunde Nord').length).toBeGreaterThan(0);
-    expect(screen.getByText('Partially paid')).toBeInTheDocument();
+    expect(screen.getAllByText('Partially paid').length).toBe(2);
   });
 
   it('asks the backend for the overdue items only', async () => {
