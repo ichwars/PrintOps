@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../api/client';
+import type { PlacementFeedback } from '../utils/placementFeedback';
 import type { PlacementMode } from '../utils/objectPlacement';
 import type { ObjectRotationMap } from '../utils/sliceObjectRotation';
 import { Button } from './Button';
-import { ModelViewer } from './ModelViewer';
+import { ModelViewer, type PlacementIssue } from './ModelViewer';
 import { SliceObjectOrientation } from './SliceObjectOrientation';
 
 interface SliceObjectPlacementProps {
@@ -14,6 +15,11 @@ interface SliceObjectPlacementProps {
   rotations: ObjectRotationMap;
   disabled?: boolean;
   onChange: (next: ObjectRotationMap) => void;
+  /**
+   * The layout preflight's refusal of this placement (#838), asked for by the
+   * dialog that also refuses to slice on it. Shown here, never decided here.
+   */
+  feedback?: PlacementFeedback | null;
 }
 
 /**
@@ -22,8 +28,10 @@ interface SliceObjectPlacementProps {
  * The 3D view and the number fields below it are two faces of the same map: a
  * drag writes the build item's index the backend keys `object_rotations` by, a
  * typed number writes that same index, and neither keeps a copy of its own.
- * The caller mounts this only where a 3MF can be read back — a library file on
- * one plate — because build items are the only thing the map can name.
+ *
+ * A refused placement is marked on the object and next to the numbers. Nothing
+ * is disabled: the values stay editable, and the reason comes from the layout
+ * preflight (#834) rather than from a guess made here.
  */
 export function SliceObjectPlacement({
   fileId,
@@ -31,6 +39,7 @@ export function SliceObjectPlacement({
   rotations,
   disabled = false,
   onChange,
+  feedback,
 }: SliceObjectPlacementProps) {
   const { t } = useTranslation();
   const [mode, setMode] = useState<PlacementMode>('move');
@@ -64,6 +73,21 @@ export function SliceObjectPlacement({
     };
   }, [fileId, plate]);
 
+  const reason = feedback
+    ? feedback.kind === 'overlap'
+      ? t('slice.objects.violationOverlap')
+      : feedback.kind === 'outside_bed'
+        ? t('slice.objects.violationOutsideBed')
+        : t('slice.objects.violationPlacement')
+    : null;
+  const issues: PlacementIssue[] | undefined =
+    feedback && reason
+      ? feedback.instances.map((instanceIndex) => ({ instanceIndex, label: reason }))
+      : undefined;
+  const violations = issues
+    ? Object.fromEntries(issues.map((issue) => [issue.instanceIndex, issue.label]))
+    : undefined;
+
   return (
     <div className="space-y-2">
       <div className="rounded border border-bambu-dark-tertiary/60">
@@ -91,6 +115,18 @@ export function SliceObjectPlacement({
           </div>
         </div>
         <div className="px-3 pb-3 space-y-2">
+          {feedback ? (
+            <div
+              className="rounded border border-red-500/50 bg-red-950/40 px-2 py-1.5 space-y-0.5"
+              role="alert"
+            >
+              <p className="text-xs font-medium text-red-200">{t('slice.objects.blockedTitle')}</p>
+              {/* The preflight's own sentence, the same one the slice refuses
+                  with — the backend owns that wording, not this dialog. */}
+              <p className="text-[11px] leading-snug text-red-200/90">{feedback.message}</p>
+              <p className="text-[11px] text-bambu-gray">{t('slice.objects.blockedHint')}</p>
+            </div>
+          ) : null}
           <p className="text-xs text-bambu-gray">
             {selected == null
               ? t('slice.objects.placementHint')
@@ -107,6 +143,7 @@ export function SliceObjectPlacement({
             onSelectObject={setSelected}
             onObjectRotationsChange={disabled ? undefined : onChange}
             editableObjectIndices={editable ?? undefined}
+            objectIssues={issues}
           />
         </div>
       </div>
@@ -116,6 +153,7 @@ export function SliceObjectPlacement({
         rotations={rotations}
         onChange={onChange}
         disabled={disabled}
+        violations={violations}
       />
     </div>
   );

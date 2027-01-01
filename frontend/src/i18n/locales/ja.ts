@@ -7490,6 +7490,11 @@ export default {
       placementSelected: 'オブジェクト {{index}} を選択中 — ドラッグして編集します。',
       placementMove: '移動',
       placementRotate: '回転',
+      blockedTitle: 'レイアウト検査がこの配置を拒否しました',
+      blockedHint: '値は編集できます。オブジェクトを戻すか、自動配置を有効にしてください。',
+      violationOutsideBed: 'プレートの外',
+      violationOverlap: '隣と重なっています',
+      violationPlacement: 'ここでは印刷できません',
     },
     mixedRecipes: {
       title: "混合レシピ",

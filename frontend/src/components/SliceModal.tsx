@@ -16,6 +16,7 @@ import {
 import { useSliceJobTracker } from '../contexts/SliceJobTrackerContext';
 import { useToast } from '../contexts/ToastContext';
 import { useSliceLoadedSpools } from '../hooks/useSliceLoadedSpools';
+import { usePlacementFeedback } from '../hooks/usePlacementFeedback';
 import { printerPresetModel, sameModel } from '../utils/sliceLoadedSpools';
 import { SliceLoadedSpoolSelect } from './SliceLoadedSpoolSelect';
 import { SliceFilamentSettings } from './SliceFilamentSettings';
@@ -604,6 +605,28 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
   // config drives the slice — the same reason auto orient does (#760).
   const manualRotations = activeObjectRotations(objectRotations);
 
+  // The layout preflight's verdict for the placement on screen (#838). It
+  // decides whether a slice may leave, so the dialog owns it rather than the
+  // editor that draws it.
+  const placementFeedback = usePlacementFeedback({
+    fileId: source.kind === 'libraryFile' ? source.id : null,
+    plate: selectedPlate,
+    rotations: objectRotations,
+    printerPreset,
+    useEmbeddedSettings: useEmbedded && canUseEmbedded,
+    // The same switches the slice body carries: orient and arrange change what
+    // the slice sends, so the verdict has to be asked for that geometry.
+    autoOrient,
+    autoArrange,
+    copies,
+    enabled:
+      source.kind === 'libraryFile' &&
+      source.filename.toLowerCase().endsWith('.3mf') &&
+      !sliceAllPlates &&
+      !autoArrange &&
+      !copiesActive,
+  });
+
   const enqueueMutation = useMutation({
     mutationFn: async (plate: number | null) => {
       const body = buildSliceBody(plate);
@@ -1050,6 +1073,7 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
                   rotations={objectRotations}
                   onChange={setObjectRotations}
                   disabled={isEnqueuing}
+                  feedback={placementFeedback}
                 />
               )}
               {/* Filament reqs may need a server-side preview-slice for
@@ -1206,6 +1230,12 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
             type="button"
             onClick={() => {
               setErrorMessage(null);
+              // The preflight already refused this placement (#838). Sending it
+              // would only make the backend refuse it again, in the same words.
+              if (placementFeedback) {
+                setErrorMessage(placementFeedback.message);
+                return;
+              }
               // ``plate=0`` is the sidecar's "all plates" sentinel — passes
               // ``--slice 0`` to the BS CLI which produces a single 3MF
               // with one ``Metadata/plate_N.gcode`` entry per plate.

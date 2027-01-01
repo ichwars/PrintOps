@@ -7563,6 +7563,11 @@ export default {
       placementSelected: 'Object {{index}} geselecteerd — sleep om het te bewerken.',
       placementMove: 'Verplaatsen',
       placementRotate: 'Draaien',
+      blockedTitle: 'De layoutcontrole weigert deze plaatsing',
+      blockedHint: 'De waarden blijven bewerkbaar. Zet het object terug of schakel automatisch schikken in.',
+      violationOutsideBed: 'Buiten het bed',
+      violationOverlap: 'Overlapt een buur',
+      violationPlacement: 'Hier niet printbaar',
     },
     mixedRecipes: {
       title: "Mengrecepten",

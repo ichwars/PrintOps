@@ -7938,6 +7938,11 @@ export default {
       placementSelected: 'Objekt {{index}} vybrán – tažením jej upravíte.',
       placementMove: 'Přesunout',
       placementRotate: 'Otočit',
+      blockedTitle: 'Kontrola rozvržení tuto polohu odmítá',
+      blockedHint: 'Hodnoty zůstávají upravitelné. Vraťte objekt zpět nebo zapněte automatické uspořádání.',
+      violationOutsideBed: 'Mimo podložku',
+      violationOverlap: 'Překrývá souseda',
+      violationPlacement: 'Zde nelze tisknout',
     },
     mixedRecipes: {
       title: 'Recepty míchání',

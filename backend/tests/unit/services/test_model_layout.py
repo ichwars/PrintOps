@@ -13,6 +13,7 @@ import backend.app.services.model_layout as model_layout
 from backend.app.schemas.slicer import ObjectRotation
 from backend.app.services.model_layout import (
     ModelLayoutError,
+    ModelLayoutViolation,
     _InstanceBounds,
     _three_mf_instances,
     _validate_plate,
@@ -447,6 +448,32 @@ def test_validation_still_checks_edited_objects_against_their_neighbours_and_bed
     )
     with pytest.raises(ModelLayoutError, match="object #1 is outside"):
         validate_model_layout(outside, source, "objects.3mf", bed_bounds=_BED, plate=None)
+
+
+def test_a_refusal_names_the_build_items_the_dialog_has_to_mark():
+    # The Slice dialog shows the reason at the object itself (#838), so the
+    # refusal carries the build items behind it instead of only naming them in
+    # a sentence. The slice path keeps seeing a ModelLayoutError and its 400.
+    source = _two_shared_items(_translation(10, 20))
+    overlapping = apply_object_rotations(
+        source,
+        "objects.3mf",
+        [ObjectRotation(instance_index=1, translate_x_mm=-10, translate_y_mm=-20)],
+    )
+    with pytest.raises(ModelLayoutViolation) as overlap:
+        validate_model_layout(overlapping, source, "objects.3mf", bed_bounds=_BED, plate=None)
+    assert overlap.value.instance_indices == (0, 1)
+    assert "objects #1 and #2" in str(overlap.value)
+
+    outside = apply_object_rotations(
+        source,
+        "objects.3mf",
+        [ObjectRotation(instance_index=0, translate_x_mm=-1)],
+    )
+    with pytest.raises(ModelLayoutViolation) as bed:
+        validate_model_layout(outside, source, "objects.3mf", bed_bounds=_BED, plate=None)
+    assert bed.value.instance_indices == (0,)
+    assert "object #1 is outside" in str(bed.value)
 
 
 def test_edited_plate_preserves_an_overlap_that_already_existed_in_the_source():

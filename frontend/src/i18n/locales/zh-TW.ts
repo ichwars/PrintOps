@@ -7478,6 +7478,11 @@ export default {
       placementSelected: '已選取物件 {{index}}，拖曳即可編輯。',
       placementMove: '移動',
       placementRotate: '旋轉',
+      blockedTitle: '排版檢查拒絕目前擺放',
+      blockedHint: '數值仍可編輯。請移回物件或啟用自動擺放。',
+      violationOutsideBed: '超出列印板',
+      violationOverlap: '與相鄰物件重疊',
+      violationPlacement: '此處無法列印',
     },
     mixedRecipes: {
       title: "混合配方",
