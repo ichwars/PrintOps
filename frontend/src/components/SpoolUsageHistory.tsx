@@ -90,6 +90,11 @@ export function SpoolUsageHistory({ spoolId, spoolmanMode = false }: SpoolUsageH
               )}
             </div>
             <div className="flex items-center gap-2 flex-shrink-0 ml-2">
+              {record.extruder != null && (
+                <span className="text-bambu-gray">
+                  {t('inventory.nozzle', { n: record.extruder + 1 })}
+                </span>
+              )}
               <span className="text-white font-medium">{record.weight_used.toFixed(1)}g</span>
               <span className="text-bambu-gray">({record.percent_used}%)</span>
               <span className={STATUS_COLORS[record.status] || 'text-bambu-gray'}>

@@ -97,6 +97,15 @@ def _line_word(sub_brand: str | None, material: str | None) -> str:
     return ""
 
 
+def product_line(sub_brand: str | None, material: str | None) -> str:
+    """The product line the roll reports, without its base material: "PLA Matte" -> "matte".
+
+    Empty when the sub-brand names no line of its own — ABS, ASA and PLA-CF
+    carry their line in the material, so there is nothing to tell apart.
+    """
+    return _line_word(sub_brand, material)
+
+
 def product_line_rank(
     filament_name: str | None,
     color_name: str | None,

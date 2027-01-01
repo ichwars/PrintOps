@@ -33,6 +33,11 @@ vi.mock('../../api/client', () => ({
     getLibraryFileFilamentRequirements: vi.fn(),
     getArchiveFilamentRequirements: vi.fn(),
     getArchiveCapabilities: vi.fn(),
+    getLibraryFileObjectInstances: vi.fn(),
+    // The layout preflight's answer for the placement on screen (#838).
+    checkLibraryFilePlacement: vi.fn().mockResolvedValue({ checked: true, violation: null }),
+    // The placement handles (#838) build the 3MF preview URL from this one.
+    getLibraryFileDownloadUrl: vi.fn((id: number) => `/api/v1/library/files/${id}/download`),
     getSettings: vi.fn().mockResolvedValue({}),
     getUiFlags: vi.fn().mockResolvedValue({}),
     updateSettings: vi.fn().mockResolvedValue({}),
@@ -54,6 +59,8 @@ const mockApi = api as unknown as {
   getLibraryFileFilamentRequirements: ReturnType<typeof vi.fn>;
   getArchiveFilamentRequirements: ReturnType<typeof vi.fn>;
   getArchiveCapabilities: ReturnType<typeof vi.fn>;
+  getLibraryFileObjectInstances: ReturnType<typeof vi.fn>;
+  checkLibraryFilePlacement: ReturnType<typeof vi.fn>;
   listSlicerPipelines: ReturnType<typeof vi.fn>;
   createSlicerPipeline: ReturnType<typeof vi.fn>;
 };
@@ -1869,5 +1876,97 @@ describe('pickFilamentForSlot — long-form printer tag (#2628)', () => {
     );
 
     expect(pick).toEqual({ source: 'cloud', id: 'sunlu-tpu-h2d' });
+  });
+});
+
+describe('SliceModal object editor (#760)', () => {
+  it('sends an edited object and leaves untouched objects out', async () => {
+    mockApi.getSlicerPresets.mockResolvedValue(fullThreeTier);
+    mockApi.getLibraryFilePlates.mockResolvedValue({
+      file_id: 100,
+      filename: 'Cube.3mf',
+      plates: [],
+      is_multi_plate: false,
+    });
+    mockApi.getLibraryFileFilamentRequirements.mockResolvedValue({
+      file_id: 100,
+      filename: 'Cube.3mf',
+      plate_id: 1,
+      filaments: [],
+    });
+    mockApi.listSlicerPipelines.mockResolvedValue({ pipelines: [] });
+    mockApi.getLibraryFileObjectInstances.mockResolvedValue([
+      { instance_index: 0, plate_id: 1, min_x: 0, min_y: 0, min_z: 0, max_x: 20, max_y: 20, max_z: 20 },
+      { instance_index: 1, plate_id: 1, min_x: 40, min_y: 0, min_z: 0, max_x: 60, max_y: 20, max_z: 20 },
+    ]);
+    mockApi.sliceLibraryFile.mockResolvedValue({ job_id: 42 });
+    renderWithTracker({ source: { kind: 'libraryFile', id: 100, filename: 'Cube.3mf' }, onClose: vi.fn() });
+
+    await waitForPrinterSelection('Imported X1C 0.4');
+    fireEvent.click(screen.getByRole('button', { name: 'Objects on the plate' }));
+    const angle = await screen.findByRole('spinbutton', { name: 'Y° Object 2' });
+    fireEvent.change(angle, { target: { value: '90' } });
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'X mm Object 2' }), { target: { value: '-5' } });
+
+    fireEvent.click(screen.getByRole('button', { name: /^Slice$/ }));
+
+    await waitFor(() => expect(mockApi.sliceLibraryFile).toHaveBeenCalled());
+    const body = mockApi.sliceLibraryFile.mock.calls[0][1];
+    // Object 1 was never touched, so the source's own transform survives it.
+    expect(body.object_rotations).toEqual([
+      { instance_index: 1, x: 0, y: 90, z: 0, translate_x_mm: -5, translate_y_mm: 0 },
+    ]);
+  });
+});
+
+describe('SliceModal placement feedback (#838)', () => {
+  it('does not send a placement the layout preflight already refused', async () => {
+    // This suite stands outside the main SliceModal describe, so it clears the
+    // call history itself — otherwise a slice sent by an earlier test would be
+    // read as this one's.
+    vi.clearAllMocks();
+    mockApi.getSlicerPresets.mockResolvedValue(fullThreeTier);
+    mockApi.getLibraryFilePlates.mockResolvedValue({
+      file_id: 100,
+      filename: 'Cube.3mf',
+      plates: [],
+      is_multi_plate: false,
+    });
+    mockApi.getLibraryFileFilamentRequirements.mockResolvedValue({
+      file_id: 100,
+      filename: 'Cube.3mf',
+      plate_id: 1,
+      filaments: [],
+    });
+    mockApi.listSlicerPipelines.mockResolvedValue({ pipelines: [] });
+    mockApi.getLibraryFileObjectInstances.mockResolvedValue([
+      { instance_index: 0, plate_id: 1, min_x: 0, min_y: 0, min_z: 0, max_x: 20, max_y: 20, max_z: 20 },
+    ]);
+    const refusal = 'Plate 1: object #1 is outside the selected-printer bed. Move it inside the bed.';
+    mockApi.checkLibraryFilePlacement.mockResolvedValue({
+      checked: true,
+      violation: { message: refusal, kind: 'outside_bed', instance_indices: [0] },
+    });
+    mockApi.sliceLibraryFile.mockResolvedValue({ job_id: 42 });
+    renderWithTracker({ source: { kind: 'libraryFile', id: 100, filename: 'Cube.3mf' }, onClose: vi.fn() });
+
+    await waitForPrinterSelection('Imported X1C 0.4');
+    fireEvent.click(screen.getByRole('button', { name: 'Objects on the plate' }));
+    fireEvent.change(await screen.findByRole('spinbutton', { name: 'X mm Object 1' }), {
+      target: { value: '-90' },
+    });
+
+    // The preflight answers once the hand rests, and says it in its own words
+    // — both at the object (short reason) and in the panel (the sentence).
+    expect(await screen.findByRole('alert', undefined, { timeout: 3000 })).toHaveTextContent(refusal);
+    // The short reason sits on the object in the 3D window and again under the
+    // fields, so it reads in a small viewport and where the numbers are typed.
+    await waitFor(() => expect(screen.getAllByText('Outside the bed')).toHaveLength(2));
+
+    fireEvent.click(screen.getByRole('button', { name: /^Slice$/ }));
+    // The slice is not sent with a layout the preflight already refused; the
+    // dialog's own error line repeats the same reason.
+    await waitFor(() => expect(screen.getAllByText(refusal).length).toBeGreaterThan(1));
+    expect(mockApi.sliceLibraryFile).not.toHaveBeenCalled();
   });
 });

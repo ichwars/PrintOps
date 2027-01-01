@@ -171,16 +171,6 @@ class TestARunoutToTheExternalHolder:
         assert (255, 0) in trays, f"the holder the print ended on is not booked: {results}"
         assert (0, 0) in trays or (0, 1) in trays, f"the trays that fed before it are not booked: {results}"
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason=(
-            "recorded gap: the split books the trays the log names, the holder that "
-            "only reports tray_now 254 stays unclaimed, and the remain fallback then "
-            "adds its drop (693.6 g for 293.6 g). Closing it means capping the "
-            "reading against the slicer estimate, which touches every fallback path "
-            "- see #627."
-        ),
-    )
     async def test_the_holder_is_not_charged_twice_when_the_log_never_names_it(self):
         """The holder reports the runout, but no change entry points at it."""
         status = _status()

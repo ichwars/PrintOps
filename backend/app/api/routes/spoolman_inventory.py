@@ -601,7 +601,8 @@ async def _persist_created_spool_extras(
         async with _translate_spoolman_errors():
             for key in extra:
                 await client.ensure_extra_field(key)
-            return await client.merge_spool_extra(spool["id"], extra)
+            # None means the spool was claimed by a concurrent write; keep ours.
+            return await client.merge_spool_extra(spool["id"], extra) or spool
     except HTTPException:
         # The spool already exists. Keep the existing best-effort behavior.
         logger.warning("Failed to persist slicer_filament/color_name for spool %s", spool.get("id"))
@@ -964,7 +965,7 @@ async def update_spool(
 
                 await ensure_spoolman_drying_fields(client)
                 new_extra.update(spoolman_drying_fields(to_naive_utc(data.last_dried_at)))
-            updated = await client.merge_spool_extra(spool_id, new_extra)
+            updated = await client.merge_spool_extra(spool_id, new_extra) or await client.get_spool(spool_id)
 
     result = _map_spoolman_spool(updated)
     await ensure_sku(db, result)

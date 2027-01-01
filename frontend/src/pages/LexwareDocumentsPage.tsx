@@ -1,5 +1,6 @@
 import { TablePagination } from '../components/ui/TablePagination';
 import { TableActionHeader, TableRowActions, type TableAction } from '../components/ui/TableRowActions';
+import { BankStatementDialog } from '../components/orders/BankStatementDialog';
 import { CommercialDocumentDialog } from '../components/orders/CommercialDocumentDialog';
 import { downloadBlob } from '../utils/clipboard';
 import { useTranslation } from 'react-i18next';
@@ -7,7 +8,7 @@ import { OrderSortHeader } from '../components/orders/OrderSortHeader';
 import { nextOrderSort, type OrderSort } from '../utils/orderSorting';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Download, Eye, FileText, Receipt, RefreshCw } from 'lucide-react';
+import { Download, Eye, FileText, Landmark, Receipt, RefreshCw } from 'lucide-react';
 import { api } from '../api/client';
 import { lexwareDocumentsApi, type LexwareDocument, type LexwareDocumentSortKey } from '../api/client/lexware-documents';
 import { Button } from '../components/Button';
@@ -16,7 +17,8 @@ import { OrderHeader, OrderStatus, OrderTable, OrderTableRow, orderControlClass,
 import { tableBodyCellClass, tableHeaderClass, tableHeaderRowClass, tableIdentifierClass } from '../components/ui/tableStyles';
 import { LexwareDocumentDetail } from '../components/lexware-documents/LexwareDocumentDetail';
 import { displayMoney, documentCodeLabel, useLexwareDocumentLabels } from '../components/lexware-documents/labels';
-import { Select } from '../components/ui';
+import { LegacyDatePicker, Select } from '../components/ui';
+import { documentManagementApi, type AccountingExportKind } from '../api/documentManagement';
 import { WarehouseToolbar } from '../components/warehouse/WarehouseLayout';
 import { useAuth } from '../contexts/AuthContext';
 
@@ -29,6 +31,8 @@ export default function LexwareDocumentsPage() {
   const canRead = hasPermission('commercial_documents:read');
   const canFinance = hasPermission('payments:read');
   const canLink = canFinance && hasPermission('commercial_documents:draft');
+  // Importing a statement prepares payments, so it needs the managing permission (#640).
+  const canManagePayments = hasPermission('payments:manage');
   const [search, setSearch] = useState('');
   const [voucherType, setVoucherType] = useState('');
   const [profile, setProfile] = useState('');
@@ -39,7 +43,14 @@ export default function LexwareDocumentsPage() {
   const [selected, setSelected] = useState<number | null>(null);
   const [localDocument, setLocalDocument] = useState<number | null>(null);
   const [downloadError, setDownloadError] = useState(false);
+  const [bankStatement, setBankStatement] = useState(false);
   const [downloading, setDownloading] = useState<number | null>(null);
+  // The accounting export is a period of the books, not the filtered list on
+  // screen: its own dates, the profile filter shared with the list.
+  const [exportFrom, setExportFrom] = useState('');
+  const [exportTo, setExportTo] = useState('');
+  const [exporting, setExporting] = useState<AccountingExportKind | null>(null);
+  const [exportFailed, setExportFailed] = useState(false);
   const filters = { search, voucher_type: voucherType, business_profile_id: profile ? Number(profile) : undefined, offset, limit: pageSize, sort: activeSort.key, direction: activeSort.direction };
   const profiles = useQuery({ queryKey: ['business-profile-options'], queryFn: () => api.getBusinessProfileOptions(), enabled: canRead });
   const documentFilters = [search, voucherType, profile, canFinance] as const;
@@ -77,6 +88,23 @@ export default function LexwareDocumentsPage() {
       setDownloading(null);
     }
   }
+  async function runExport(kind: AccountingExportKind) {
+    if (exporting !== null) return;
+    setExporting(kind);
+    setExportFailed(false);
+    try {
+      const file = await documentManagementApi.downloadAccountingExport(kind, {
+        fromDate: exportFrom || undefined,
+        toDate: exportTo || undefined,
+        businessProfileId: filters.business_profile_id,
+      });
+      downloadBlob(file.blob, file.filename);
+    } catch {
+      setExportFailed(true);
+    } finally {
+      setExporting(null);
+    }
+  }
 
   function rowActions(document: LexwareDocument): TableAction[] {
     const files = document.files?.filter(file => file.cached || document.connection_enabled) ?? [];
@@ -94,6 +122,7 @@ export default function LexwareDocumentsPage() {
   if (!canRead) return <p className="p-6">{labels.denied}</p>;
   return <div className={orderPageClass}>
     <OrderHeader icon={Receipt} title={labels.title} description={labels.description}>
+      {canManagePayments && <Button variant="secondary" onClick={() => setBankStatement(true)}><Landmark aria-hidden="true" size={16} />{t('orders.runtimeDomain.bankStatement.open')}</Button>}
       <Button variant="secondary" className="max-[768px]:min-h-[44px]!" onClick={() => void reload()} loading={listing.isFetching}><RefreshCw aria-hidden="true" size={16} />{labels.refresh}</Button>
     </OrderHeader>
     <Select
@@ -120,6 +149,21 @@ export default function LexwareDocumentsPage() {
         <p className="text-sm text-table-secondary">{labels.credits}</p>
         {finance.data.stale_connection_count > 0 && <p className="text-amber-800 dark:text-amber-300" role="status">{labels.stale}</p>}
       </>}
+    </section>}
+    {canFinance && <section className={`${orderPanelClass} space-y-3`} aria-label={labels.exportTitle}>
+      <h2 className={dashboardStyles.cardTitle}>{labels.exportTitle}</h2>
+      <p className="text-sm text-table-secondary">{labels.exportNote}</p>
+      <div className="flex flex-wrap items-end gap-2">
+        <LegacyDatePicker label={labels.exportFrom} value={exportFrom} onChange={event => setExportFrom(event.target.value)} />
+        <LegacyDatePicker label={labels.exportTo} value={exportTo} onChange={event => setExportTo(event.target.value)} />
+        <Button variant="secondary" disabled={exporting !== null} loading={exporting === 'documents'} onClick={() => void runExport('documents')}>
+          <Download aria-hidden="true" size={16} />{labels.exportDocuments}
+        </Button>
+        <Button variant="secondary" disabled={exporting !== null} loading={exporting === 'payments'} onClick={() => void runExport('payments')}>
+          <Download aria-hidden="true" size={16} />{labels.exportPayments}
+        </Button>
+      </div>
+      {exportFailed && <p role="alert" className="text-red-700 dark:text-red-300">{labels.exportFailed}</p>}
     </section>}
     <WarehouseToolbar searchLabel={labels.search} value={search} onSearch={value => resetFilter(() => setSearch(value))}>
       <Select
@@ -184,6 +228,7 @@ export default function LexwareDocumentsPage() {
         </table>
       </OrderTable>
     )}
+    {bankStatement && <BankStatementDialog onClose={() => setBankStatement(false)} />}
     {localDocument !== null && <CommercialDocumentDialog key={localDocument} id={localDocument} onClose={() => setLocalDocument(null)} />}
     {selected !== null && detail.isLoading && <p role="status">{labels.loading}</p>}
     {selected !== null && detail.isError && <p role="alert">{labels.error} <Button variant="ghost" onClick={() => void detail.refetch()}>{labels.retry}</Button></p>}

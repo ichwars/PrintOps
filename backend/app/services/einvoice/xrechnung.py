@@ -40,6 +40,20 @@ def _money(value: Decimal) -> str:
     return format(value.quantize(Decimal("0.01")), "f")
 
 
+def _price(value: Decimal) -> str:
+    """A line price keeps up to six decimals so quantity × price reconciles.
+
+    Money is cents, but a price per unit is not: 24 hours at 45.00 plus 1.00
+    material is 45.041667 per hour, and rounding that to 45.04 would make the
+    exported line total disagree with the quantity it bills.
+    """
+
+    text = format(value.quantize(Decimal("0.000001")), "f")
+    whole, _, fraction = text.partition(".")
+    digits = fraction.rstrip("0")
+    return f"{whole}.{digits.ljust(2, chr(48)) if len(digits) < 2 else digits}"
+
+
 def _party(parent: etree._Element, local_name: str, party: CanonicalParty) -> None:
     wrapper = _element(parent, CAC, local_name)
     node = _element(wrapper, CAC, "Party")
@@ -211,7 +225,7 @@ def _render_ubl(invoice: CanonicalInvoice) -> bytes:
         scheme = _element(tax_category, CAC, "TaxScheme")
         _element(scheme, CBC, "ID", "VAT")
         price = _element(line_node, CAC, "Price")
-        _element(price, CBC, "PriceAmount", _money(line.unit_price), currencyID=invoice.currency)
+        _element(price, CBC, "PriceAmount", _price(line.unit_price), currencyID=invoice.currency)
         _element(price, CBC, "BaseQuantity", "1", unitCode=line.unit_code)
 
     return etree.tostring(

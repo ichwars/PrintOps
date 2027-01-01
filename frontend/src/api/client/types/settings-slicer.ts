@@ -408,6 +408,45 @@ export type MixedRecipeEdit =
   | { slot_id: number; ratios: number[] }
   | { slot_id: number; gradient_range: [number, number] };
 
+// One build item's manual edit (#760). `instance_index` is the item's position
+// in the 3MF's <build> list, which is what keeps copies sharing one mesh apart.
+// Angles are degrees in printer order (X, then Y, then Z); the translations
+// are millimetres relative to the object's current centre, and Z is left to
+// the bed, which the slicer already repairs.
+export interface ObjectRotation {
+  instance_index: number;
+  x: number;
+  y: number;
+  z: number;
+  translate_x_mm: number;
+  translate_y_mm: number;
+}
+
+export interface PlacementCheckRequest {
+  plate?: number | null;
+  object_rotations: ObjectRotation[];
+  printer_preset?: PresetRef | null;
+  use_embedded_settings?: boolean;
+  /** The layout switches of the slice this verdict is for; the slice zeroes
+   *  the matching edits and lets arrange own placement, so the answer has to
+   *  judge the same geometry the slice would send (#838). */
+  auto_orient?: boolean;
+  auto_arrange?: boolean;
+  copies?: number;
+}
+
+export interface PlacementCheckViolation {
+  message: string;
+  /** `outside_bed` or `overlap`; the message stays the authority. */
+  kind: string;
+  instance_indices: number[];
+}
+
+export interface PlacementCheckResponse {
+  checked: boolean;
+  violation: PlacementCheckViolation | null;
+}
+
 export interface SliceRequest {
   printer_preset_id?: number;
   process_preset_id?: number;
@@ -444,6 +483,9 @@ export interface SliceRequest {
   // model's deliberate orientation and layout.
   auto_orient?: boolean;
   auto_arrange?: boolean;
+  // Manual orientation and placement for individual build items (#760).
+  // Omitted means every object keeps the source's own transform.
+  object_rotations?: ObjectRotation[];
   // 3MF only (#680): copies of the plate on one bed. Above 1 the backend
   // repeats the plate's objects and slices with arrange on. One plate only.
   copies?: number;

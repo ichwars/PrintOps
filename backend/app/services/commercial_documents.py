@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from hashlib import sha256
-from typing import Literal
+from typing import Any, Literal
 
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
@@ -22,13 +22,18 @@ from backend.app.models.commercial_document import (
     DocumentRelation,
 )
 from backend.app.models.customer import Customer, CustomerAccount
-from backend.app.models.document_configuration import DocumentConfiguration
+from backend.app.models.document_configuration import DocumentConfiguration, EInvoicePolicy
+from backend.app.models.warehouse_article import WarehouseArticle
 from backend.app.schemas.commercial_document import (
     CommercialDocumentDraft,
     CommercialDocumentLineDraft,
     IssuedDocumentSnapshot,
     RecordPaymentCommand,
     SnapshotLine,
+    normalize_line_kind,
+    print_service_cost,
+    print_service_net,
+    print_service_unit_price,
 )
 from backend.app.services.document_audit import append_audit
 from backend.app.services.document_catalog import DOCUMENT_CAPABILITIES, DocumentType
@@ -36,15 +41,13 @@ from backend.app.services.document_configuration import activate_due_configurati
 from backend.app.services.document_numbering import reserve_document_number
 from backend.app.services.document_readiness import check_issuance_readiness
 from backend.app.services.document_snapshot import attach_issued_snapshot, render_issued_pdf
-from backend.app.services.document_tax import tax_total
+from backend.app.services.document_tax import round_money, tax_total
 from backend.app.services.einvoice.artifacts import store_artifact
-from backend.app.services.einvoice.canonical import from_snapshot, validate_math
-from backend.app.services.einvoice.validator import (
-    EInvoiceValidationReport,
-    validate_xml,
+from backend.app.services.einvoice.rendering import (
+    EInvoiceValidationFailed,
+    GeneratedArtifact,
+    render_e_invoice,
 )
-from backend.app.services.einvoice.xrechnung import render_xrechnung
-from backend.app.services.einvoice.zugferd import render_zugferd
 from backend.app.services.order_errors import ResourceInUseError, ResourceNotFoundError, VersionConflictError
 
 
@@ -58,33 +61,8 @@ class DocumentValidationFailed(ResourceInUseError):
         self.findings = findings
 
 
-class EInvoiceValidationFailed(ResourceInUseError):
-    failure_code = "einvoice_invalid"
-
-
 class IssuanceConflict(ResourceInUseError):
     pass
-
-
-@dataclass(frozen=True, slots=True)
-class GeneratedArtifact:
-    kind: str
-    content_type: str
-    content: bytes
-    sha256: str
-    report: EInvoiceValidationReport
-
-    @property
-    def validation_status(self) -> str:
-        return "valid" if self.report.valid else "invalid"
-
-    @property
-    def validation_report(self) -> dict:
-        return self.report.to_dict()
-
-    @property
-    def rule_versions(self) -> dict:
-        return dict(self.report.rule_versions)
 
 
 async def generate_required_artifact(
@@ -97,58 +75,11 @@ async def generate_required_artifact(
     policy = dict(snapshot.metadata.get("einvoice") or {})
     if document.customer_id is None or not policy.get("required"):
         return None
-
-    standard = str(policy.get("standard") or "xrechnung").lower()
-    syntax = str(policy.get("syntax") or "ubl_2_1").lower()
-    profile = str(policy.get("profile") or "xrechnung").lower()
-    try:
-        invoice = from_snapshot(snapshot)
-        math_findings = validate_math(invoice)
-        if math_findings:
-            details = ", ".join(f"{item.code} ({item.path})" for item in math_findings)
-            raise EInvoiceValidationFailed(f"E-invoice totals are inconsistent: {details}")
-
-        if standard == "xrechnung":
-            if syntax in {"ubl", "ubl_2_1", "ubl-2.1"}:
-                renderer_syntax = "ubl"
-            elif syntax in {"cii", "cii_d16b", "cii-d16b"}:
-                renderer_syntax = "cii"
-            else:
-                raise ValueError(f"Unsupported XRechnung syntax {syntax!r}")
-            normalized_syntax = "ubl-2.1" if renderer_syntax == "ubl" else "cii-d16b"
-            xml = render_xrechnung(invoice, renderer_syntax)
-            kind = "xrechnung_xml"
-            profile = "xrechnung"
-        elif standard == "zugferd":
-            if profile not in {"en16931", "xrechnung"}:
-                raise ValueError(f"Unsupported ZUGFeRD profile {profile!r}")
-            xml = render_zugferd(invoice, profile)
-            normalized_syntax = "cii-d22b"
-            kind = "zugferd_xml"
-        else:
-            raise ValueError(f"Unsupported E-invoice standard {standard!r}")
-    except EInvoiceValidationFailed:
-        raise
-    except (TypeError, ValueError) as exc:
-        raise EInvoiceValidationFailed(f"E-invoice source data is incomplete: {exc}") from exc
-
-    report = validate_xml(
-        xml,
-        standard=standard,
-        syntax=normalized_syntax,
-        profile=profile,
-    )
-    if not report.valid:
-        detail = report.processing_error or "; ".join(
-            f"{item.rule_id} {item.field_path}: {item.message}" for item in report.blockers[:10]
-        )
-        raise EInvoiceValidationFailed(f"Generated electronic invoice is invalid: {detail}")
-    return GeneratedArtifact(
-        kind=kind,
-        content_type="application/xml",
-        content=xml,
-        sha256=sha256(xml).hexdigest(),
-        report=report,
+    return render_e_invoice(
+        snapshot,
+        standard=str(policy.get("standard") or "xrechnung"),
+        syntax=str(policy.get("syntax") or "ubl_2_1"),
+        profile=str(policy.get("profile") or "xrechnung"),
     )
 
 
@@ -172,8 +103,10 @@ TECHNICAL_TRANSITIONS = {
 
 _LOAD_OPTIONS = (
     selectinload(CommercialDocument.lines),
-    selectinload(CommercialDocument.incoming_relations),
-    selectinload(CommercialDocument.outgoing_relations),
+    # The read model names both ends of the chain, so the other document comes
+    # along with its type and number instead of a lazy load per relation.
+    selectinload(CommercialDocument.incoming_relations).selectinload(DocumentRelation.source_document),
+    selectinload(CommercialDocument.outgoing_relations).selectinload(DocumentRelation.target_document),
     selectinload(CommercialDocument.snapshot),
     selectinload(CommercialDocument.artifacts),
     selectinload(CommercialDocument.payments),
@@ -224,6 +157,96 @@ def _deduction_findings(draft: CommercialDocumentDraft) -> list[DocumentFinding]
     return findings
 
 
+def _print_service_findings(draft: CommercialDocumentDraft) -> list[DocumentFinding]:
+    """A print-service line bills hours × machine rate plus its material share."""
+
+    findings: list[DocumentFinding] = []
+    for line in draft.lines:
+        if line.line_kind != "print_service":
+            continue
+        expected = print_service_net(line)
+        path = f"lines[{line.position}]"
+        if expected is None:
+            findings.append(
+                _finding(
+                    "print_service_cost_missing",
+                    f"{path}.internal_calculation.print_service",
+                    "A print-service line needs an hourly rate and a material share",
+                )
+            )
+            continue
+        cost = print_service_cost(line)
+        price = print_service_unit_price(line)
+        assert cost is not None and price is not None
+        if line.unit_price != price:
+            findings.append(
+                _finding(
+                    "print_service_rate_mismatch",
+                    f"{path}.unit_price",
+                    f"A print-service line carries {price} per unit for its hours and material share",
+                )
+            )
+        if line.net_amount != expected:
+            findings.append(
+                _finding(
+                    "print_service_amount_mismatch",
+                    f"{path}.net_amount",
+                    f"A print-service line bills {expected} for its hours and material share",
+                )
+            )
+    return findings
+
+
+def _eu_invoice_findings(draft: CommercialDocumentDraft) -> list[DocumentFinding]:
+    """An EU invoice bills across a border, so it carries its own evidence.
+
+    The tax decision names the treatment (intra-community supply of goods or a
+    reverse-charged service), and every line has to bill the matching zero-rated
+    category — a 19 % line on an EU invoice would tax a supply that leaves the
+    country untaxed on purpose.
+    """
+
+    expected_categories = {"intra_community_supply": "K", "eu_reverse_charge": "AE"}
+    decision = draft.tax_decision or {}
+    treatment = decision.get("treatment")
+    if treatment not in expected_categories:
+        return [
+            _finding(
+                "eu_invoice_treatment_missing",
+                "tax_decision.treatment",
+                "An EU invoice needs the intra-community supply or reverse-charge treatment",
+            )
+        ]
+    category = expected_categories[str(treatment)]
+    findings: list[DocumentFinding] = []
+    if not decision.get("buyer_vat_id"):
+        findings.append(
+            _finding(
+                "eu_invoice_buyer_vat_missing",
+                "tax_decision.buyer_vat_id",
+                "An EU invoice needs the buyer's VAT identifier",
+            )
+        )
+    if not decision.get("legal_reason_text"):
+        findings.append(
+            _finding(
+                "eu_invoice_reason_missing",
+                "tax_decision.legal_reason_text",
+                "An EU invoice needs the legal reason printed on it",
+            )
+        )
+    for line in draft.lines:
+        if line.tax_rate != 0 or line.tax_category_code != category:
+            findings.append(
+                _finding(
+                    "eu_invoice_tax_category_invalid",
+                    f"lines[{line.position}].tax_category_code",
+                    f"An EU invoice bills tax category {category} at 0 %",
+                )
+            )
+    return findings
+
+
 def validate_document(draft: CommercialDocumentDraft) -> tuple[DocumentFinding, ...]:
     findings: list[DocumentFinding] = []
     try:
@@ -256,6 +279,10 @@ def validate_document(draft: CommercialDocumentDraft) -> tuple[DocumentFinding, 
         )
     if document_type == DocumentType.FINAL_INVOICE:
         findings.extend(_deduction_findings(draft))
+    if document_type == DocumentType.EU_INVOICE:
+        findings.extend(_eu_invoice_findings(draft))
+
+    findings.extend(_print_service_findings(draft))
 
     if document_type in {DocumentType.PAYMENT_REMINDER, DocumentType.DUNNING_NOTICE}:
         if not options.get("invoice_document_id"):
@@ -297,13 +324,19 @@ def validate_document(draft: CommercialDocumentDraft) -> tuple[DocumentFinding, 
         DocumentType.CANCELLATION_INVOICE,
         DocumentType.INVOICE_CORRECTION,
         DocumentType.COMMERCIAL_CREDIT_NOTE,
+        # A Teil- or Schlussrechnung is only meaningful inside a chain: it
+        # deducts what the earlier invoices billed, so it has to name the
+        # document it continues.
+        DocumentType.ADVANCE_INVOICE,
+        DocumentType.PROGRESS_INVOICE,
+        DocumentType.FINAL_INVOICE,
     }
     if document_type in relation_required and not options.get("original_document_id"):
         findings.append(
             _finding(
                 "original_document_reference_missing",
                 "content_options.original_document_id",
-                "The corrective document must reference its original document",
+                f"A {document_type.value} must reference the document it continues or corrects",
             )
         )
 
@@ -314,6 +347,121 @@ def validate_document(draft: CommercialDocumentDraft) -> tuple[DocumentFinding, 
 
 def _line_from_draft(line: CommercialDocumentLineDraft) -> CommercialDocumentLine:
     return CommercialDocumentLine(**line.model_dump())
+
+
+async def _resolve_warehouse_lines(
+    session: AsyncSession,
+    lines: tuple[CommercialDocumentLineDraft, ...],
+) -> tuple[CommercialDocumentLineDraft, ...]:
+    """Freeze the article behind every warehouse line.
+
+    The document stores the article's number, name, sale price and tax rate as a
+    snapshot in ``source_data`` and keeps only a reference next to it, so a later
+    price change cannot rewrite a document that is already out. Booking the
+    movement is deliberately *not* done here: a quote, an invoice and its
+    cancellation must leave the shelf exactly as they found it.
+    """
+
+    referenced = {line.warehouse_article_id for line in lines if line.warehouse_article_id is not None}
+    if not referenced:
+        return lines
+    articles = (await session.scalars(select(WarehouseArticle).where(WarehouseArticle.id.in_(referenced)))).all()
+    by_id = {article.id: article for article in articles}
+    missing = sorted(article_id for article_id in referenced if article_id not in by_id)
+    if missing:
+        raise ValueError(f"Warehouse article {missing[0]} was not found")
+    inactive = sorted(article.id for article in articles if not article.is_active)
+    if inactive:
+        raise ValueError(f"Warehouse article {inactive[0]} is not active")
+    resolved: list[CommercialDocumentLineDraft] = []
+    for line in lines:
+        article = by_id.get(line.warehouse_article_id or 0)
+        if article is None:
+            resolved.append(line)
+            continue
+        snapshot = dict(line.source_data or {})
+        snapshot["warehouse_article"] = {
+            "id": article.id,
+            "sku": article.sku,
+            "name": article.name,
+            "unit_code": article.unit_code,
+            # Fixed scale, because the article's own decimal columns come back
+            # with or without trailing zeros depending on the database driver.
+            "sale_price": str(Decimal(article.sale_price).quantize(Decimal("0.0001"))),
+            "tax_rate": str(Decimal(article.tax_rate).quantize(Decimal("0.0001"))),
+            "version": article.version,
+        }
+        updates: dict[str, object] = {"source_data": snapshot}
+        # An E-invoice line expects the article number as its product
+        # identifier, so the SKU fills the gap when the caller left it empty.
+        if not line.product_identifier:
+            updates["product_identifier"] = article.sku
+        resolved.append(line.model_copy(update=updates))
+    return tuple(resolved)
+
+
+def _apply_print_service_amounts(
+    lines: tuple[CommercialDocumentLineDraft, ...],
+) -> tuple[CommercialDocumentLineDraft, ...]:
+    """Derive a print-service line's money from its hours and material share.
+
+    This is the one line kind whose amount is computed instead of typed, so the
+    caller cannot bill a number that disagrees with the run behind it. The line
+    price is the effective price per unit — the material share is spread over
+    the units so an E-invoice line reconciles quantity × price against its total
+    — and the rate, the share and the run behind it are frozen into
+    ``source_data`` next to the amount they produced.
+    """
+
+    resolved: list[CommercialDocumentLineDraft] = []
+    for line in lines:
+        cost = print_service_cost(line)
+        expected = print_service_net(line)
+        price = print_service_unit_price(line)
+        if cost is None or expected is None or price is None:
+            resolved.append(line)
+            continue
+        material = cost.material_share if line.quantity >= 0 else -cost.material_share
+        snapshot = dict(line.source_data or {})
+        snapshot["print_service"] = {
+            "hourly_rate": str(cost.hourly_rate),
+            "material_share": str(material),
+            "quantity": str(line.quantity),
+            "printer_id": cost.printer_id,
+            "print_run_id": cost.print_run_id,
+        }
+        resolved.append(
+            line.model_copy(
+                update={
+                    "unit_price": price,
+                    "net_amount": expected,
+                    "source_data": snapshot,
+                }
+            )
+        )
+    return tuple(resolved)
+
+
+def _reverse_print_service_snapshot(line: CommercialDocumentLine) -> None:
+    """Make a print-service snapshot follow a reversal.
+
+    ``cancel_document`` negates quantity and amount of every copied line, and a
+    print-service line has its hours and its material share frozen next to them.
+    Leaving those positive would record a cancellation that still claims the
+    material was consumed.
+    """
+
+    payload = (line.source_data or {}).get("print_service")
+    if not isinstance(payload, dict):
+        return
+    reversed_payload = dict(payload)
+    for key in ("material_share", "quantity"):
+        value = reversed_payload.get(key)
+        if value is not None:
+            reversed_payload[key] = str(-Decimal(str(value)))
+    snapshot = dict(line.source_data or {})
+    snapshot["print_service"] = reversed_payload
+    line.source_data = snapshot
 
 
 def _amounts(lines: tuple[CommercialDocumentLineDraft, ...]) -> tuple[Decimal, Decimal, Decimal]:
@@ -361,6 +509,8 @@ def _to_draft(document: CommercialDocument) -> CommercialDocumentDraft:
                 tax_category_code=line.tax_category_code,
                 tax_rate=line.tax_rate,
                 product_identifier=line.product_identifier,
+                line_kind=normalize_line_kind(line.line_kind),
+                warehouse_article_id=line.warehouse_article_id,
                 source_data=line.source_data or {},
                 internal_calculation=line.internal_calculation or {},
             )
@@ -375,7 +525,8 @@ async def create_draft(
     *,
     actor_id: int | None,
 ) -> CommercialDocument:
-    subtotal, tax, total = _amounts(data.lines)
+    lines = _apply_print_service_amounts(await _resolve_warehouse_lines(session, data.lines))
+    subtotal, tax, total = _amounts(lines)
     document = CommercialDocument(
         **data.model_dump(exclude={"lines"}),
         technical_status="draft",
@@ -386,7 +537,7 @@ async def create_draft(
         open_amount=total,
         created_by_id=actor_id,
     )
-    document.lines = [_line_from_draft(line) for line in data.lines]
+    document.lines = [_line_from_draft(line) for line in lines]
     session.add(document)
     await session.flush()
     return document
@@ -408,19 +559,20 @@ async def update_draft(
 
     for field, value in data.model_dump(exclude={"lines", "business_profile_id"}).items():
         setattr(document, field, value)
+    lines = _apply_print_service_amounts(await _resolve_warehouse_lines(session, data.lines))
     existing_lines = {line.position: line for line in document.lines}
-    requested_positions = {line.position for line in data.lines}
+    requested_positions = {line.position for line in lines}
     for line in list(document.lines):
         if line.position not in requested_positions:
             document.lines.remove(line)
-    for line_data in data.lines:
+    for line_data in lines:
         line = existing_lines.get(line_data.position)
         if line is None:
             document.lines.append(_line_from_draft(line_data))
             continue
         for field, value in line_data.model_dump().items():
             setattr(line, field, value)
-    subtotal, tax, total = _amounts(data.lines)
+    subtotal, tax, total = _amounts(lines)
     document.subtotal_amount = subtotal
     document.tax_amount = tax
     document.total_amount = total
@@ -443,6 +595,7 @@ _PAYMENT_RECORDABLE_TYPES = frozenset(
         DocumentType.ADVANCE_INVOICE,
         DocumentType.PROGRESS_INVOICE,
         DocumentType.FINAL_INVOICE,
+        DocumentType.EU_INVOICE,
         DocumentType.INVOICE,
     }
 )
@@ -452,9 +605,12 @@ def _initial_payment_status(document_type: DocumentType) -> str:
     return "unpaid" if document_type in _PAYMENT_RECORDABLE_TYPES else "not_applicable"
 
 
-def _payment_status(total: Decimal, paid: Decimal) -> tuple[str, Decimal]:
-    open_amount = total - paid
-    if paid <= 0:
+def _payment_status(total: Decimal, paid: Decimal, discount: Decimal = Decimal("0.00")) -> tuple[str, Decimal]:
+    # A granted discount settles the same way a payment does; only the money
+    # that actually arrived stays in ``paid``.
+    settled = paid + discount
+    open_amount = total - settled
+    if settled <= 0:
         return "unpaid", total
     if open_amount > 0:
         return "partially_paid", open_amount
@@ -481,9 +637,13 @@ async def record_payment(
         document.currency = document.currency.upper()
 
     amount = command.amount.quantize(Decimal("0.01"))
+    discount = command.discount_amount.quantize(Decimal("0.01"))
+    if discount > document.open_amount:
+        raise ValueError(f"The granted discount of {discount} exceeds the open amount of {document.open_amount}")
     payment = DocumentPayment(
         document_id=document.id,
         amount=amount,
+        discount_amount=discount,
         currency=document.currency,
         paid_at=command.paid_at,
         method=command.method,
@@ -493,7 +653,12 @@ async def record_payment(
     )
     document.payments.append(payment)
     total_paid = sum((entry.amount for entry in document.payments), Decimal("0.00"))
-    document.payment_status, document.open_amount = _payment_status(document.total_amount, total_paid)
+    total_discount = sum((entry.discount_amount or Decimal("0.00") for entry in document.payments), Decimal("0.00"))
+    document.payment_status, document.open_amount = _payment_status(
+        document.total_amount,
+        total_paid,
+        total_discount,
+    )
     document.lock_version += 1
     await session.flush()
     return document
@@ -531,6 +696,76 @@ async def mark_ready(
     return await transition_document(session, document, "ready")
 
 
+_DEDUCTION_DOCUMENT_TYPES = (DocumentType.ADVANCE_INVOICE, DocumentType.PROGRESS_INVOICE)
+# A document that was cancelled or corrected no longer bills what it billed, so
+# the invoice that follows it must not deduct that amount again.
+_REVERSED_DOCUMENT_STATUSES = frozenset({"cancelled", "corrected"})
+
+
+def _gross_by_tax_group(document: CommercialDocument) -> dict[tuple[str, Decimal], Decimal]:
+    """Gross amount per tax category and rate, rounded the way EN 16931 wants it."""
+    net_by_group: dict[tuple[str, Decimal], Decimal] = {}
+    for line in document.lines:
+        key = (line.tax_category_code, line.tax_rate)
+        net_by_group[key] = net_by_group.get(key, Decimal("0.00")) + line.net_amount
+    gross_by_group: dict[tuple[str, Decimal], Decimal] = {}
+    for key, net in net_by_group.items():
+        tax = round_money(net * key[1] / Decimal("100"))
+        gross_by_group[key] = round_money(net + tax)
+    return gross_by_group
+
+
+async def _deductions_to_carry(session: AsyncSession, source: CommercialDocument) -> list[dict]:
+    """The advance and progress invoices a Teil- or Schlussrechnung has to deduct.
+
+    Walks the whole chain backwards from ``source`` through the ``successor``
+    links it was created with, so a final invoice that follows a progress
+    invoice still deducts the advance payments behind it. Every document is
+    visited once, so a cycle cannot loop and a long chain cannot drop its oldest
+    invoice. A predecessor that was cancelled or corrected afterwards drops out:
+    its amount is no longer billed.
+    """
+
+    documents: list[CommercialDocument] = (
+        [source] if DocumentType(source.document_type) in _DEDUCTION_DOCUMENT_TYPES else []
+    )
+    seen = {source.id}
+    frontier = {relation.source_document_id for relation in source.incoming_relations}
+    while frontier:
+        pending = frontier - seen
+        if not pending:
+            break
+        statement = (
+            select(CommercialDocument)
+            .where(CommercialDocument.id.in_(pending))
+            .options(selectinload(CommercialDocument.lines), selectinload(CommercialDocument.incoming_relations))
+        )
+        earlier = list(await session.scalars(statement))
+        seen.update(document.id for document in earlier)
+        frontier = {relation.source_document_id for document in earlier for relation in document.incoming_relations}
+        documents.extend(
+            document
+            for document in earlier
+            if DocumentType(document.document_type) in _DEDUCTION_DOCUMENT_TYPES
+            and document.technical_status not in _REVERSED_DOCUMENT_STATUSES
+        )
+
+    documents.sort(key=lambda document: document.id)
+    entries: list[dict] = []
+    for document in documents:
+        for (tax_category_code, tax_rate), gross in _gross_by_tax_group(document).items():
+            entries.append(
+                {
+                    "document_id": document.id,
+                    "document_number": document.number,
+                    "tax_category_code": tax_category_code,
+                    "tax_rate": str(tax_rate),
+                    "gross": str(gross),
+                }
+            )
+    return entries
+
+
 async def create_successor(
     session: AsyncSession,
     source_document_id: int,
@@ -550,9 +785,17 @@ async def create_successor(
     if source.technical_status != "issued":
         raise InvalidDocumentTransition("Only issued documents can create successors")
 
-    content_options = {"original_document_id": source.id}
+    content_options: dict[str, Any] = {"original_document_id": source.id}
     if target_type == DocumentType.SELF_BILLING:
         content_options["issuer_role"] = "buyer"
+    if target_type in (DocumentType.PROGRESS_INVOICE, DocumentType.FINAL_INVOICE):
+        # A Teil- or Schlussrechnung carries what the earlier invoices of the
+        # chain already billed, so the deduction rule has something to check
+        # against instead of failing on a hand-written content_options dict.
+        prior = await _deductions_to_carry(session, source)
+        if prior:
+            content_options["prior_invoices"] = prior
+            content_options["prior_payment_deductions"] = [dict(entry) for entry in prior]
     successor = CommercialDocument(
         document_type=target_type.value,
         business_profile_id=source.business_profile_id,
@@ -582,6 +825,8 @@ async def create_successor(
             tax_category_code=line.tax_category_code,
             tax_rate=line.tax_rate,
             product_identifier=line.product_identifier,
+            line_kind=normalize_line_kind(line.line_kind),
+            warehouse_article_id=line.warehouse_article_id,
             source_data=dict(line.source_data or {}),
             internal_calculation=dict(line.internal_calculation or {}),
         )
@@ -617,6 +862,7 @@ async def cancel_document(
     for line in cancellation.lines:
         line.quantity = -line.quantity
         line.net_amount = -line.net_amount
+        _reverse_print_service_snapshot(line)
     cancellation.subtotal_amount = -original.subtotal_amount
     cancellation.tax_amount = -original.tax_amount
     cancellation.total_amount = -original.total_amount
@@ -944,6 +1190,42 @@ async def _lock_ready_document(
     return document
 
 
+def _tax_decision_metadata(document: CommercialDocument) -> dict:
+    """The tax decision as the snapshot carries it, plus the rendered exemption.
+
+    The E-invoice renderers read the exemption from ``tax_exemption_code`` and
+    ``tax_exemption_reason``, so the legal reason a tax decision carries is
+    mapped onto them instead of being lost on the way into the XML.
+    """
+
+    decision = dict(document.tax_decision or {})
+    return {
+        "tax_decision": decision,
+        "tax_exemption_code": decision.get("legal_reason_code"),
+        "tax_exemption_reason": decision.get("legal_reason_text"),
+    }
+
+
+def _einvoice_metadata(
+    policy: EInvoicePolicy | None,
+    required: bool,
+    standard: str,
+    syntax: str,
+    profile_name: str,
+) -> dict:
+    """The E-invoice policy as the snapshot carries it, pinned for the renderers."""
+
+    return {
+        "required": required,
+        "standard": standard,
+        "syntax": syntax,
+        "profile": profile_name,
+        "en16931_version": policy.en16931_version if policy is not None else None,
+        "cius_name": policy.cius_name if policy is not None else None,
+        "cius_version": policy.cius_version if policy is not None else None,
+    }
+
+
 async def _snapshot_payload(
     session: AsyncSession,
     document: CommercialDocument,
@@ -1230,16 +1512,8 @@ async def _snapshot_payload(
                 if configuration.basic_policy is not None
                 else None
             ),
-            "tax_decision": dict(document.tax_decision or {}),
-            "einvoice": {
-                "required": einvoice_required,
-                "standard": standard,
-                "syntax": syntax,
-                "profile": profile_name,
-                "en16931_version": (einvoice_policy.en16931_version if einvoice_policy is not None else None),
-                "cius_name": einvoice_policy.cius_name if einvoice_policy is not None else None,
-                "cius_version": (einvoice_policy.cius_version if einvoice_policy is not None else None),
-            },
+            **_tax_decision_metadata(document),
+            "einvoice": _einvoice_metadata(einvoice_policy, einvoice_required, standard, syntax, profile_name),
         },
     )
 

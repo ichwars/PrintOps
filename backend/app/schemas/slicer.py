@@ -85,6 +85,76 @@ class MixedRecipeEdit(BaseModel):
         return self
 
 
+class ObjectRotation(BaseModel):
+    """Additional rotation and placement for one build-plate object instance.
+
+    ``instance_index`` is the zero-based position of the instance in the
+    3MF's ``3D/3dmodel.model`` ``<build>`` list. That distinguishes copies
+    which share an ``objectid`` and its mesh. STL has exactly one instance,
+    at index 0. Printer XYZ angles are in degrees and follow the same X, Y,
+    then Z order as the Slice dialog's numeric controls.
+    """
+
+    instance_index: int = Field(ge=0)
+    x: float = Field(default=0, allow_inf_nan=False)
+    y: float = Field(default=0, allow_inf_nan=False)
+    z: float = Field(default=0, allow_inf_nan=False)
+    # Optional additive translations in millimetres, relative to the source
+    # instance's current centre. Z is deliberately not movable: print objects
+    # keep their existing relationship to the bed and its minimum-Z repair.
+    translate_x_mm: float = Field(default=0, allow_inf_nan=False)
+    translate_y_mm: float = Field(default=0, allow_inf_nan=False)
+
+
+class PlacementCheckRequest(BaseModel):
+    """Body for `POST /library/files/{file_id}/placement-check` (#838).
+
+    The same edits a slice would carry, asked for a verdict *before* the slice:
+    the Slice dialog wants to show why an object cannot be printed there while
+    the user is still moving it.
+    """
+
+    plate: int | None = Field(default=None, ge=1)
+    object_rotations: list[ObjectRotation] = Field(default_factory=list)
+    # The printer whose bed decides. Omitted in embedded mode, where the file's
+    # own project settings carry the printable area.
+    printer_preset: PresetRef | None = None
+    use_embedded_settings: bool = False
+    # The layout switches of the slice this verdict is for. The slice zeroes the
+    # angles under auto orient, zeroes the offsets under auto arrange, and skips
+    # the preflight entirely while arrange owns placement, so the answer has to
+    # know them: a verdict for edits the slice will not send would refuse a
+    # slice the backend accepts.
+    auto_orient: bool = False
+    auto_arrange: bool = False
+    copies: int = Field(default=1, ge=1)
+
+
+class PlacementCheckViolation(BaseModel):
+    """Why a placement cannot be sliced, in the preflight's own words."""
+
+    message: str
+    # The part of the reason a client may say in its own language:
+    # ``outside_bed`` or ``overlap``. The message stays the authority.
+    kind: str = ""
+    # Build-item indices the message names, so the dialog can mark the objects
+    # rather than only printing a sentence.
+    instance_indices: list[int] = Field(default_factory=list)
+
+
+class PlacementCheckResponse(BaseModel):
+    """The preflight's verdict for one placement.
+
+    `checked` is false when nothing could be judged — no printable area, an
+    unreadable model, an unresolvable preset. That is not a violation: the
+    slice path skips the same cases rather than inventing a bed, so the dialog
+    stays quiet instead of warning about a layout nobody examined.
+    """
+
+    checked: bool
+    violation: PlacementCheckViolation | None = None
+
+
 class SliceRequest(BaseModel):
     """Body for `POST /library/files/{file_id}/slice`.
 
@@ -270,6 +340,21 @@ class SliceRequest(BaseModel):
         ),
     )
 
+    object_rotations: list[ObjectRotation] = Field(
+        default_factory=list,
+        max_length=1000,
+        description=(
+            "Additional printer XYZ rotations, in degrees, and X/Y translations, "
+            "in millimetres, for individual build-plate object instances (#3978). "
+            "Applied to a copy of the model before either slicer runs, including "
+            "the embedded-settings and fallback paths. ``instance_index`` "
+            "identifies a 3MF build item, not its shared mesh object id. With "
+            "auto_orient the slicer's automatic orientation takes precedence over "
+            "the angles; with auto_arrange its automatic placement takes "
+            "precedence over the translations. Empty leaves the geometry as it is."
+        ),
+    )
+
     @property
     def has_filament_overrides(self) -> bool:
         return (
@@ -317,6 +402,9 @@ class SliceRequest(BaseModel):
             raise ValueError(
                 "one_file_per_plate needs the all-plates slice: send plate=0, or slice the single plate it is asked for"
             )
+        instance_indexes = [rotation.instance_index for rotation in self.object_rotations]
+        if len(set(instance_indexes)) != len(instance_indexes):
+            raise ValueError("object_rotations must contain at most one entry per object instance")
         for slot, ref_attr, legacy_attr in (
             ("printer", "printer_preset", "printer_preset_id"),
             ("process", "process_preset", "process_preset_id"),

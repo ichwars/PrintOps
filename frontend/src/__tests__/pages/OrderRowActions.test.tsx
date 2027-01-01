@@ -166,7 +166,7 @@ describe('Order table row actions', () => {
           unit_price: '11.125', net_amount: '22.25', tax_category_code: 'S', tax_rate: '7', product_identifier: 'BR-1',
         }, {
           id: 2, position: 2, description: 'Hardware', quantity: '0.5', unit_code: 'KGM',
-          unit_price: '5.50', net_amount: '2.75', tax_category_code: 'S', tax_rate: '7', product_identifier: null,
+          unit_price: '5.50', net_amount: '2.75', tax_category_code: 'S', tax_rate: '7', product_identifier: null, line_kind: 'text', warehouse_article_id: null,
         }],
       },
     });

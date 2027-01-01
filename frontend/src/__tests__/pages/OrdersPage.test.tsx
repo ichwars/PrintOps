@@ -127,10 +127,10 @@ it('shows invoice positions and totals alongside the payment journal and documen
       unit_price: '24.125', net_amount: '48.25', tax_category_code: 'S', tax_rate: '19', product_identifier: 'BR-1',
     }, {
       id: 2, position: 2, description: 'Hardware', quantity: '0.5', unit_code: 'KGM',
-      unit_price: '103.50', net_amount: '51.75', tax_category_code: 'S', tax_rate: '19', product_identifier: null,
+      unit_price: '103.50', net_amount: '51.75', tax_category_code: 'S', tax_rate: '19', product_identifier: null, line_kind: 'text', warehouse_article_id: null,
     }],
     payments: [{
-      id: 31, document_id: invoice.id, amount: '20.00', currency: 'EUR', paid_at: '2026-08-05',
+      id: 31, document_id: invoice.id, amount: '20.00', discount_amount: '0.00', currency: 'EUR', paid_at: '2026-08-05',
       method: 'bank_transfer', reference: 'REF-31', note: null, recorded_by_id: null, created_at: '2026-08-05',
     }],
     artifacts: [{

@@ -130,6 +130,7 @@ def observe_ams_drying(client, explicit_units, merged_units) -> None:
             continue
         previous = client._previous_dry_times.get(ams_id, 0)
         client._previous_dry_times[ams_id] = current
+        _observe_device_stop(telemetry, ams_id, unit)
         if current > 0:
             cycle = telemetry.cycles.get(ams_id)
             request = client._drying_targets.get(ams_id)
@@ -155,6 +156,7 @@ def observe_ams_drying(client, explicit_units, merged_units) -> None:
             if (
                 client.on_drying_complete
                 and not cycle.stop_requested
+                and not cycle.device_stop_seen
                 and previous <= max(0, elapsed) / 60 + RAN_TO_TERM_MINUTES
             ):
                 client.on_drying_complete(ams_id)
@@ -163,6 +165,39 @@ def observe_ams_drying(client, explicit_units, merged_units) -> None:
                 record = completed_cycle(ams_id, cycle, previous, rack=rack)
                 if record is not None:
                     client.on_drying_cycle_end(record)
+
+
+def _drying_phase(source: dict) -> int | None:
+    """The firmware drying phase, from the explicit field or the ``info`` bits."""
+    phase = source.get("dry_status")
+    if type(phase) is int:
+        return phase
+    info = source.get("info")
+    if info is None:
+        return None
+    try:
+        return (int(str(info), 16) >> 4) & 0xF
+    except (TypeError, ValueError):
+        return None
+
+
+def _observe_device_stop(telemetry: DryingTelemetry, ams_id: int, explicit: dict) -> None:
+    """Mark a cycle stopped on the printer or in Bambu Handy as stopped (#454).
+
+    PrintOps' own stop marks the cycle directly. The same stop pressed on the
+    device reaches us as phase 4 (Stopping) — without it, a stop in the final
+    five minutes looks exactly like a cycle that ran out, and the completion
+    notice would be sent for a cycle the user cancelled.
+
+    Only this push's own phase counts: the merged AMS cache still carries the
+    ``info`` of the cycle that was stopped, and a new cycle receiving
+    countdown-only partials would otherwise inherit that stop.
+    """
+    cycle = telemetry.cycles.get(ams_id)
+    if cycle is None or cycle.device_stop_seen:
+        return
+    if _drying_phase(explicit) == 4:
+        cycle.device_stop_seen = True
 
 
 def _observe_countdown(telemetry: DryingTelemetry, ams_id: int, remaining: int | None, explicit: dict) -> None:

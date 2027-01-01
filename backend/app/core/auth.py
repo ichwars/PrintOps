@@ -228,10 +228,12 @@ _APIKEY_SCOPE_BY_PERMISSION: dict[Permission, str | tuple[str, ...]] = {
     Permission.COMMERCIAL_DOCUMENTS_READ: "can_render_documents",
     Permission.COMMERCIAL_DOCUMENTS_EXPORT: "can_render_documents",
     Permission.ORDER_AUDIT_READ: "can_render_documents",
+    # Incoming documents are read-only evidence for a machine client; importing
+    # them writes new evidence, which stays with a human reviewer.
+    Permission.INCOMING_DOCUMENTS_READ: "can_render_documents",
     # can_access_cloud — narrow opt-in scope, gated by the router-level
     # ``_cloud_api_key_gate`` and additionally enforced here so the route-
     # level ``cloud_caller(Permission.CLOUD_AUTH)`` dep also fails closed
-    # when the flag is off (defence-in-depth).
     Permission.CLOUD_AUTH: "can_access_cloud",
     # ORCA_CLOUD_AUTH folds into the same ``can_access_cloud`` scope: same
     # trust dimension (third-party cloud access for profile sync), so an
@@ -269,6 +271,7 @@ _APIKEY_DENIED_PERMISSIONS: frozenset[Permission] = frozenset(
         Permission.GITHUB_BACKUP,
         Permission.GITHUB_RESTORE,
         Permission.FIRMWARE_UPDATE,
+        Permission.INCOMING_DOCUMENTS_IMPORT,
         # Resource administration (printer/project/filament/maintenance/k-profile/etc CRUD).
         # API keys with the operational scopes can read these resources via
         # *_READ permissions but cannot mutate the catalog/registry itself.

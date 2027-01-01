@@ -83,6 +83,8 @@ class CommercialDocument(Base):
     tax_amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), default=Decimal("0.00"))
     total_amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), default=Decimal("0.00"))
     open_amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), default=Decimal("0.00"))
+    # The dunning stage this reminder carries; empty on every other document.
+    dunning_level: Mapped[int | None] = mapped_column(Integer, nullable=True)
     content_options: Mapped[dict] = mapped_column(JSON, default=dict)
     tax_decision: Mapped[dict] = mapped_column(JSON, default=dict)
     lock_version: Mapped[int] = mapped_column(Integer, default=1)
@@ -167,10 +169,30 @@ class CommercialDocumentLine(Base):
     tax_category_code: Mapped[str] = mapped_column(String(8))
     tax_rate: Mapped[Decimal] = mapped_column(Numeric(7, 4))
     product_identifier: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # ``line_kind`` says what the line was written from. A ``warehouse_article``
+    # line keeps a snapshot of the article in ``source_data`` and only points at
+    # it here, so re-pricing an article later cannot rewrite an issued document.
+    line_kind: Mapped[str] = mapped_column(String(24), default="text", server_default="text")
+    warehouse_article_id: Mapped[int | None] = mapped_column(
+        ForeignKey("warehouse_articles.id", ondelete="SET NULL"),
+        nullable=True,
+    )
     source_data: Mapped[dict] = mapped_column(JSON, default=dict)
     internal_calculation: Mapped[dict] = mapped_column(JSON, default=dict)
 
     document: Mapped[CommercialDocument] = relationship(back_populates="lines")
+
+    @property
+    def print_service(self) -> dict | None:
+        """The rate and material share a print-service line was written from.
+
+        The read model exposes these so a client can reload such a draft and
+        edit it; without them the mandatory inputs would be lost and every
+        update would be rejected.
+        """
+
+        payload = (self.internal_calculation or {}).get("print_service")
+        return payload if isinstance(payload, dict) else None
 
 
 class DocumentPayment(Base):
@@ -188,6 +210,9 @@ class DocumentPayment(Base):
         index=True,
     )
     amount: Mapped[Decimal] = mapped_column(Numeric(18, 2))
+    # A granted early-payment discount settles part of the open amount without
+    # a bank movement, so it is kept beside the amount instead of folded into it.
+    discount_amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), default=Decimal("0.00"), server_default="0")
     currency: Mapped[str] = mapped_column(String(3))
     paid_at: Mapped[date] = mapped_column(Date)
     method: Mapped[str] = mapped_column(String(24), default="bank_transfer")
@@ -359,3 +384,42 @@ event.listen(DocumentSnapshot, "before_update", _reject_evidence_change)
 event.listen(DocumentSnapshot, "before_delete", _reject_evidence_change)
 event.listen(DocumentArtifact, "before_update", _reject_evidence_change)
 event.listen(DocumentArtifact, "before_delete", _reject_evidence_change)
+
+
+class DocumentDunningNotice(Base):
+    """One reminder or dunning step raised against an invoice.
+
+    The pair of document and level is unique: a level can be sent once, and a
+    repeated run reads the existing step instead of raising a second reminder.
+    """
+
+    __tablename__ = "document_dunning_notices"
+    __table_args__ = (
+        UniqueConstraint("document_id", "level", name="uq_document_dunning_notice_level"),
+        CheckConstraint(
+            "kind IN ('payment_reminder','dunning_notice')",
+            name="ck_document_dunning_notice_kind",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    document_id: Mapped[int] = mapped_column(
+        ForeignKey("commercial_documents.id", ondelete="CASCADE"),
+        index=True,
+    )
+    notice_document_id: Mapped[int | None] = mapped_column(
+        ForeignKey("commercial_documents.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    level: Mapped[int] = mapped_column(Integer)
+    kind: Mapped[str] = mapped_column(String(32))
+    wait_days: Mapped[int] = mapped_column(Integer, default=0)
+    fee: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0.00"))
+    interest: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0.00"))
+    new_due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    raised_on: Mapped[date] = mapped_column(Date)
+    created_by_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

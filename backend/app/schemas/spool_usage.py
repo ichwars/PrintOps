@@ -13,6 +13,8 @@ class SpoolUsageHistoryResponse(BaseModel):
     percent_used: int
     status: str
     cost: float | None = None
+    # Nozzle the tray fed (#474); null when the printer's wiring was unknown.
+    extruder: int | None = None
     created_at: datetime
 
     class Config:

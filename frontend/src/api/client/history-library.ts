@@ -27,7 +27,9 @@ import type {
   VariantGroup,
   ZipExtractResponse,
 } from './specialized';
-import type { LibraryFilePlatesResponse } from '../../types/plates';
+import type { LibraryFilePlatesResponse, LibraryObjectInstance } from '../../types/plates';
+import type { PlacementCheckRequest, PlacementCheckResponse } from './types';
+
 import {
   API_BASE,
   authToken,
@@ -402,6 +404,24 @@ export const historyLibraryMethods = {
 
   getLibraryFilePlates: (fileId: number, forSlice = false) =>
     request<LibraryFilePlatesResponse>(`/library/files/${fileId}/plates${forSlice ? '?for_slice=true' : ''}`),
+
+  // The Slice dialog's object editor reads a plate's build items before an
+  // edit: the index it sends back in `object_rotations` and the bounds the
+  // slicer places each one at (#760). `plate` is one-based, as the slicer
+  // numbers plates; omitted means plate 1.
+  getLibraryFileObjectInstances: (fileId: number, plate?: number | null) =>
+    request<LibraryObjectInstance[]>(
+      `/library/files/${fileId}/object-instances${plate != null ? `?plate=${plate}` : ''}`,
+    ),
+
+  // The layout preflight's verdict for a placement that has not been sliced
+  // yet (#838). Same bed, same rule, same wording as the slice's own refusal;
+  // `checked: false` means nothing could be judged, not that it passed.
+  checkLibraryFilePlacement: (fileId: number, body: PlacementCheckRequest) =>
+    request<PlacementCheckResponse>(`/library/files/${fileId}/placement-check`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
 
   getLibraryFileFilamentRequirements: (
     fileId: number,

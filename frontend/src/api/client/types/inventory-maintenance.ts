@@ -131,6 +131,7 @@ export interface InventorySpool {
   k_profiles?: SpoolKProfile[];
   storage_location?: string | null;
   location_id?: number | null;
+  gtin?: string | null;
 }
 
 export interface SpoolFilamentPreset {
@@ -194,6 +195,7 @@ export interface SpoolUsageRecord {
   percent_used: number;
   status: string;
   cost: number | null;
+  extruder?: number | null;
   created_at: string;
 }
 
@@ -355,6 +357,14 @@ export interface MaintenanceStatus {
   last_performed_at: string | null;
 }
 
+export interface UncountedPrints {
+  total: number;
+  ended_offline: number;
+  unmeasured_duration: number;
+  unmatched_start: number;
+  unknown_legacy: number;
+}
+
 export interface PrinterMaintenanceOverview {
   printer_id: number;
   printer_name: string;
@@ -363,6 +373,7 @@ export interface PrinterMaintenanceOverview {
   maintenance_items: MaintenanceStatus[];
   due_count: number;
   warning_count: number;
+  prints_uncounted?: UncountedPrints;
 }
 
 export interface MaintenanceHistory {

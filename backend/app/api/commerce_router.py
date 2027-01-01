@@ -3,6 +3,8 @@
 from fastapi import APIRouter
 
 from backend.app.api.routes import (
+    accounting_export,
+    bank_transactions,
     business_profiles,
     calculation_projects,
     calculations,
@@ -13,6 +15,7 @@ from backend.app.api.routes import (
     document_render,
     einvoices,
     equipment,
+    incoming_documents,
     lexware,
     lexware_documents,
     offers,
@@ -24,6 +27,8 @@ from backend.app.api.routes import (
 
 router = APIRouter()
 for module in (
+    accounting_export,
+    bank_transactions,
     business_profiles,
     document_configurations,
     document_layouts,
@@ -37,6 +42,7 @@ for module in (
     customers,
     procurement,
     equipment,
+    incoming_documents,
     small_parts,
     warehouse_articles,
     lexware,

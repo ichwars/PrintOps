@@ -76,3 +76,18 @@ export interface PlateAssignment {
   object_id: string;
   plate_id: number | null;
 }
+
+// One build item of a 3MF plate, as GET /library/files/{id}/object-instances
+// reports it (#760). `instance_index` is the item's position in the model's
+// <build> list — the identity `object_rotations` carries back — and the bounds
+// are where the slicer will place it, in millimetres.
+export interface LibraryObjectInstance {
+  instance_index: number;
+  plate_id: number;
+  min_x: number;
+  min_y: number;
+  min_z: number;
+  max_x: number;
+  max_y: number;
+  max_z: number;
+}

@@ -37,6 +37,8 @@ ORDER_MANAGEMENT_PERMISSIONS = {
     "order_settings:read",
     "order_settings:manage",
     "accounting_integrations:manage",
+    "incoming_documents:read",
+    "incoming_documents:import",
 }
 
 
@@ -83,6 +85,8 @@ async def test_order_permission_backfill_is_additive_and_idempotent(async_client
         "commercial_documents:read",
         "commercial_documents:draft",
         "commercial_documents:approve",
+        "incoming_documents:read",
+        "incoming_documents:import",
         "document_layouts:read",
         "payments:read",
         "order_audit:read",
@@ -92,6 +96,7 @@ async def test_order_permission_backfill_is_additive_and_idempotent(async_client
         "calculations:read",
         "orders:read",
         "commercial_documents:read",
+        "incoming_documents:read",
         "document_layouts:read",
         "payments:read",
         "order_audit:read",

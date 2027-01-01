@@ -116,6 +116,7 @@ def backup_directories() -> list[tuple[str, Path]]:
         ("plate_calibration", settings.plate_calibration_dir),
         ("icons", settings.base_dir / "icons"),
         ("projects", settings.base_dir / "projects"),
+        ("incoming_documents", settings.base_dir / "incoming-documents"),
     ]
 
 

@@ -26,6 +26,7 @@ _TYPE_CODES: dict[str, tuple[str, bool, bool]] = {
     "advance_invoice": ("386", False, False),
     "progress_invoice": ("386", False, False),
     "final_invoice": ("380", False, False),
+    "eu_invoice": ("380", False, False),
     "invoice": ("380", False, False),
     "invoice_correction": ("384", False, False),
     "cancellation_invoice": ("381", True, False),

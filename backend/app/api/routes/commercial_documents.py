@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import asdict
+from datetime import date
 from hashlib import sha256
 from typing import NoReturn
 from uuid import uuid4
@@ -20,7 +21,7 @@ from backend.app.core.auth import (
 from backend.app.core.database import DB_SESSION
 from backend.app.core.paths import resolve_data_dir, safe_join
 from backend.app.core.permissions import Permission
-from backend.app.models.commercial_document import CommercialDocument, DocumentArtifact
+from backend.app.models.commercial_document import CommercialDocument, DocumentArtifact, DocumentRelation
 from backend.app.models.document_audit import DocumentAuditEvent
 from backend.app.models.user import User
 from backend.app.schemas.commercial_document import (
@@ -28,9 +29,16 @@ from backend.app.schemas.commercial_document import (
     CommercialDocumentDraft,
     CommercialDocumentLineRead,
     CommercialDocumentRead,
+    CustomerOpenItemsRead,
     DocumentAuditEventRead,
+    DocumentDunningNoticeRead,
     DocumentPaymentRead,
+    DocumentRelationRead,
+    DunningStatusRead,
+    EInvoiceArtifactCommand,
     IssueDocumentCommand,
+    OpenItemsResponse,
+    PrepareDunningNoticeCommand,
     ReasonedDocumentCommand,
     RecordPaymentCommand,
     SuccessorDocumentCommand,
@@ -38,6 +46,7 @@ from backend.app.schemas.commercial_document import (
     UpdateCommercialDocumentCommand,
     VersionedDocumentCommand,
 )
+from backend.app.schemas.document_configuration import DocumentCatalogItem, DocumentCatalogResponse
 from backend.app.services.commercial_documents import (
     DocumentValidationFailed,
     EInvoiceValidationFailed,
@@ -54,13 +63,20 @@ from backend.app.services.commercial_documents import (
     validate_draft,
 )
 from backend.app.services.document_audit import append_audit
+from backend.app.services.document_catalog import DOCUMENT_CAPABILITIES
 from backend.app.services.document_recipients import document_recipient, resolve_recipient_names
 from backend.app.services.document_snapshot import IssuedPdfError
+from backend.app.services.dunning import dunning_status, prepare_dunning_notice
+from backend.app.services.einvoice.artifacts import EInvoiceArtifactError
+from backend.app.services.einvoice.production import produce_artifact
+from backend.app.services.einvoice.validator import pinned_rule_versions
+from backend.app.services.open_items import collect_open_items, customer_open_items
 from backend.app.services.order_errors import (
     OrderDomainError,
     ResourceNotFoundError,
     VersionConflictError,
 )
+from backend.app.services.tax_decision import TAX_RULES_2026_1
 
 router = APIRouter(prefix="/commercial-documents", tags=["commercial-documents"])
 
@@ -69,6 +85,10 @@ _LOAD_OPTIONS = (
     selectinload(CommercialDocument.artifacts),
     selectinload(CommercialDocument.snapshot),
     selectinload(CommercialDocument.payments),
+    # The chain is part of the read model, so both ends come along — including
+    # the other document, whose type and number name the link.
+    selectinload(CommercialDocument.incoming_relations).selectinload(DocumentRelation.source_document),
+    selectinload(CommercialDocument.outgoing_relations).selectinload(DocumentRelation.target_document),
 )
 
 
@@ -85,6 +105,29 @@ def _correlation_id(request: Request) -> str:
 
 def _can_read_payments(user: User | None) -> bool:
     return user is None or user.has_all_permissions(Permission.PAYMENTS_READ.value)
+
+
+def _relation_read(relation: DocumentRelation, *, direction: str) -> DocumentRelationRead:
+    other = relation.source_document if direction == "predecessor" else relation.target_document
+    return DocumentRelationRead(
+        id=relation.id,
+        direction="predecessor" if direction == "predecessor" else "successor",
+        relation_type=relation.relation_type,
+        document_id=other.id,
+        document_type=other.document_type,
+        number=other.number,
+        relation_data=dict(relation.relation_data or {}),
+    )
+
+
+def _relations(document: CommercialDocument) -> list[DocumentRelationRead]:
+    """Both ends of the chain, oldest link first."""
+    predecessors = [_relation_read(relation, direction="predecessor") for relation in document.incoming_relations]
+    successors = [_relation_read(relation, direction="successor") for relation in document.outgoing_relations]
+    return sorted(
+        predecessors + successors,
+        key=lambda item: (item.direction != "predecessor", item.id),
+    )
 
 
 def _read(
@@ -115,6 +158,7 @@ def _read(
         tax_amount=document.tax_amount,
         total_amount=document.total_amount,
         open_amount=document.open_amount,
+        dunning_level=document.dunning_level,
         content_options=dict(document.content_options or {}),
         tax_decision=dict(document.tax_decision or {}),
         lock_version=document.lock_version,
@@ -123,6 +167,7 @@ def _read(
         lines=[CommercialDocumentLineRead.model_validate(item) for item in document.lines],
         artifacts=[_artifact_read(item) for item in document.artifacts],
         payments=[DocumentPaymentRead.model_validate(item) for item in document.payments] if include_payments else [],
+        relations=_relations(document),
         snapshot_sha256=document.snapshot.sha256 if document.snapshot is not None else None,
     )
 
@@ -242,6 +287,14 @@ async def _raise_domain_error(
             message=str(error),
             correction="Correct the E-invoice master data and validate again",
         )
+    if isinstance(error, EInvoiceArtifactError):
+        _error(
+            request,
+            status_code=status.HTTP_409_CONFLICT,
+            code=error.code,
+            message="The E-invoice artifact cannot be produced for this document",
+            correction="Issue the document first and check its buyer and type",
+        )
     if isinstance(error, IssuedPdfError):
         status_code = status.HTTP_424_FAILED_DEPENDENCY
         if error.code == "RENDER_TIMEOUT":
@@ -310,6 +363,52 @@ async def list_documents(
     return [_read(row, include_payments=include_payments, customer_display_name=names[row.id]) for row in rows]
 
 
+@router.get("/open-items", response_model=OpenItemsResponse)
+async def list_open_items(
+    business_profile_id: int | None = Query(default=None, gt=0),
+    customer_id: int | None = Query(default=None, gt=0),
+    currency: str | None = Query(default=None, min_length=3, max_length=3),
+    overdue_only: bool = False,
+    as_of: date | None = None,
+    db: AsyncSession = DB_SESSION,
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.COMMERCIAL_DOCUMENTS_READ, Permission.PAYMENTS_READ),
+) -> OpenItemsResponse:
+    """Every unpaid or partially paid document with its totals.
+
+    The figures are money a customer owes, so this surface needs the payment
+    permission on top of reading documents.
+    """
+    return await collect_open_items(
+        db,
+        as_of=as_of,
+        business_profile_id=business_profile_id,
+        customer_id=customer_id,
+        currency=currency,
+        overdue_only=overdue_only,
+    )
+
+
+@router.get("/open-items/by-customer", response_model=list[CustomerOpenItemsRead])
+async def list_open_items_by_customer(
+    business_profile_id: int | None = Query(default=None, gt=0),
+    customer_id: int | None = Query(default=None, gt=0),
+    currency: str | None = Query(default=None, min_length=3, max_length=3),
+    overdue_only: bool = False,
+    as_of: date | None = None,
+    db: AsyncSession = DB_SESSION,
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.COMMERCIAL_DOCUMENTS_READ, Permission.PAYMENTS_READ),
+) -> list[CustomerOpenItemsRead]:
+    """The same open items, added up per customer and currency."""
+    return await customer_open_items(
+        db,
+        as_of=as_of,
+        business_profile_id=business_profile_id,
+        customer_id=customer_id,
+        currency=currency,
+        overdue_only=overdue_only,
+    )
+
+
 @router.post("", response_model=CommercialDocumentRead, status_code=status.HTTP_201_CREATED)
 async def create_document(
     command: CommercialDocumentDraft,
@@ -338,6 +437,34 @@ async def create_document(
         await _raise_domain_error(request, error)
 
 
+@router.get("/catalog", response_model=DocumentCatalogResponse)
+async def get_document_catalog(
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.COMMERCIAL_DOCUMENTS_READ),
+) -> DocumentCatalogResponse:
+    """The document types and their allowed successors, for document operators.
+
+    The template catalog carries the same list, but it asks for
+    ``document_templates:read``: a user who may read and chain documents would
+    otherwise be handed an empty successor picker.
+    """
+
+    return DocumentCatalogResponse(
+        tax_rule_version=TAX_RULES_2026_1.version,
+        einvoice_rule_versions=pinned_rule_versions(),
+        document_types=[
+            DocumentCatalogItem(
+                key=document_type.value,
+                einvoice=capability.einvoice,
+                issuer_role=capability.issuer_role,
+                has_payment_terms=capability.has_payment_terms,
+                has_tax=capability.has_tax,
+                allowed_successors=sorted(item.value for item in capability.allowed_successors),
+            )
+            for document_type, capability in DOCUMENT_CAPABILITIES.items()
+        ],
+    )
+
+
 @router.get("/{document_id}", response_model=CommercialDocumentRead)
 async def get_document(
     document_id: int,
@@ -354,6 +481,74 @@ async def get_document(
             customer_display_name=names[document.id],
         )
     except Exception as error:
+        await _raise_domain_error(request, error)
+
+
+@router.get("/{document_id}/dunning", response_model=DunningStatusRead)
+async def get_document_dunning(
+    document_id: int,
+    request: Request,
+    run_on: date | None = None,
+    db: AsyncSession = DB_SESSION,
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.COMMERCIAL_DOCUMENTS_READ, Permission.PAYMENTS_READ),
+) -> DunningStatusRead:
+    """Where the document stands in the dunning ladder, and what comes next."""
+    try:
+        return await dunning_status(db, document_id, run_on=run_on)
+    except Exception as error:
+        await _raise_domain_error(request, error)
+
+
+@router.post(
+    "/{document_id}/dunning-notices",
+    response_model=DocumentDunningNoticeRead,
+    status_code=status.HTTP_201_CREATED,
+)
+async def prepare_document_dunning_notice(
+    document_id: int,
+    command: PrepareDunningNoticeCommand,
+    request: Request,
+    response: Response,
+    db: AsyncSession = DB_SESSION,
+    actor: User | None = RequirePermissionIfAuthEnabled(Permission.PAYMENTS_MANAGE),
+) -> DocumentDunningNoticeRead:
+    """Raise the next stage once; a repeated run answers with the recorded step.
+
+    The reminder document that carries the stage is created as a draft
+    successor, so issuing it stays the ordinary issuance command.
+    """
+    try:
+        notice, notice_document_id, created = await prepare_dunning_notice(
+            db,
+            document_id,
+            command,
+            actor_id=_actor_id(actor),
+        )
+        if not created:
+            response.status_code = status.HTTP_200_OK
+            return notice
+        await append_audit(
+            db,
+            action="prepare_dunning_notice",
+            object_type="commercial_document",
+            object_id=document_id,
+            actor_id=_actor_id(actor),
+            reason=command.reason,
+            before=None,
+            after={
+                "level": notice.level,
+                "kind": notice.kind,
+                "notice_document_id": notice_document_id,
+                "fee": str(notice.fee),
+                "interest": str(notice.interest),
+                "new_due_date": notice.new_due_date.isoformat() if notice.new_due_date else None,
+            },
+            correlation_id=_correlation_id(request),
+        )
+        await db.commit()
+        return notice
+    except Exception as error:
+        await db.rollback()
         await _raise_domain_error(request, error)
 
 
@@ -404,6 +599,7 @@ async def record_document_payment(
                 "payment_status": document.payment_status,
                 "open_amount": str(document.open_amount),
                 "amount": str(command.amount),
+                "discount_amount": str(command.discount_amount),
                 "paid_at": command.paid_at.isoformat(),
                 "method": command.method,
                 "reference": command.reference,
@@ -432,6 +628,36 @@ async def list_document_artifacts(
         document = await _load(db, document_id)
         return [_artifact_read(item) for item in document.artifacts]
     except Exception as error:
+        await _raise_domain_error(request, error)
+
+
+@router.post(
+    "/{document_id}/artifacts",
+    response_model=CommercialDocumentArtifactRead,
+    status_code=status.HTTP_201_CREATED,
+)
+async def produce_document_artifact(
+    document_id: int,
+    command: EInvoiceArtifactCommand,
+    request: Request,
+    db: AsyncSession = DB_SESSION,
+    actor: User | None = RequirePermissionIfAuthEnabled(Permission.COMMERCIAL_DOCUMENTS_EXPORT),
+) -> CommercialDocumentArtifactRead:
+    """Produce a further E-invoice format for an already issued document."""
+    try:
+        artifact = await produce_artifact(
+            db,
+            document_id=document_id,
+            standard=command.standard,
+            syntax=command.syntax,
+            profile=command.profile,
+            actor_id=_actor_id(actor),
+            correlation_id=_correlation_id(request),
+        )
+        await db.commit()
+        return _artifact_read(artifact)
+    except Exception as error:
+        await db.rollback()
         await _raise_domain_error(request, error)
 
 
@@ -685,7 +911,7 @@ async def create_document_successor(
     command: SuccessorDocumentCommand,
     request: Request,
     db: AsyncSession = DB_SESSION,
-    actor: User | None = RequirePermissionIfAuthEnabled(Permission.COMMERCIAL_DOCUMENTS_CORRECT),
+    actor: User | None = RequirePermissionIfAuthEnabled(Permission.COMMERCIAL_DOCUMENTS_DRAFT),
 ) -> CommercialDocumentRead:
     try:
         await _require_version(db, document_id, command.expected_version)

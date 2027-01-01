@@ -483,6 +483,7 @@ export function SpoolFormModal({
           slicer_filament_name: spool.slicer_filament_name ?? null,
           threedfp_filament_id: spool.threedfp_filament_id ?? null,
           note: spool.note || '',
+          gtin: spool.gtin || '',
           cost_per_kg: spool.cost_per_kg ?? null,
           category: spool.category || '',
           low_stock_threshold_pct: spool.low_stock_threshold_pct ?? null,
@@ -968,6 +969,7 @@ export function SpoolFormModal({
         ? { nozzle_temp_min: rangeMin, nozzle_temp_max: rangeMax }
         : {}),
       note: formData.note || null,
+      gtin: formData.gtin.trim() || null,
       cost_per_kg: formData.cost_per_kg,
       category: formData.category.trim() || null,
       low_stock_threshold_pct: formData.low_stock_threshold_pct,

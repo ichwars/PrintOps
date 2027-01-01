@@ -1,10 +1,39 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+
+
+class PrintServiceLine(BaseModel):
+    """The production share of a print-service line.
+
+    ``hourly_rate`` is the machine hour rate, ``material_share`` the material
+    and energy that went into the run (the print run's actual cost minus its
+    machine share), so the line shows both parts instead of one blended price.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=True)
+
+    hourly_rate: Decimal = Field(ge=0)
+    material_share: Decimal = Field(ge=0)
+    printer_id: int | None = Field(default=None, gt=0)
+    print_run_id: int | None = Field(default=None, gt=0)
+
+
+LineKind = Literal["text", "warehouse_article", "print_service"]
+
+
+def normalize_line_kind(value: str | None) -> LineKind:
+    """Map a stored line kind onto the closed set the schema accepts."""
+
+    if value == "warehouse_article":
+        return "warehouse_article"
+    if value == "print_service":
+        return "print_service"
+    return "text"
 
 
 class CommercialDocumentLineDraft(BaseModel):
@@ -19,8 +48,78 @@ class CommercialDocumentLineDraft(BaseModel):
     tax_category_code: str = Field(min_length=1, max_length=8)
     tax_rate: Decimal = Field(ge=0, le=100)
     product_identifier: str | None = Field(default=None, max_length=255)
+    line_kind: LineKind = "text"
+    warehouse_article_id: int | None = Field(default=None, gt=0)
     source_data: dict[str, Any] = Field(default_factory=dict)
     internal_calculation: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def require_article_for_warehouse_line(self) -> CommercialDocumentLineDraft:
+        """A warehouse line without an article would bill an unnamed shelf item."""
+
+        if self.line_kind == "warehouse_article" and self.warehouse_article_id is None:
+            raise ValueError("A warehouse line must reference a warehouse article")
+        if self.line_kind != "warehouse_article" and self.warehouse_article_id is not None:
+            raise ValueError("Only a warehouse line may reference a warehouse article")
+        if self.line_kind == "print_service" and print_service_cost(self) is None:
+            raise ValueError(
+                "A print-service line needs internal_calculation.print_service with a hourly_rate and a material_share"
+            )
+        cost = print_service_cost(self)
+        if cost is not None and self.quantity == 0 and cost.material_share != 0:
+            # Zero units cannot carry the material: quantity × price would be
+            # zero while the line bills the share, which no invoice reconciles.
+            raise ValueError("A print-service line needs billable units for its material share")
+        return self
+
+
+def print_service_cost(line: CommercialDocumentLineDraft) -> PrintServiceLine | None:
+    """Read the production share of a print-service line, or None when it is not one."""
+
+    if line.line_kind != "print_service":
+        return None
+    payload = (line.internal_calculation or {}).get("print_service")
+    if not isinstance(payload, dict):
+        return None
+    try:
+        return PrintServiceLine(**payload)
+    except ValidationError:
+        return None
+
+
+def print_service_net(line: CommercialDocumentLineDraft) -> Decimal | None:
+    """What a print-service line must bill: hours × machine rate plus material.
+
+    Rounded half up to cents, the same way every other money amount on a
+    document is rounded, so the line total and the tax grouped over it agree.
+    A cancellation arrives with a negative quantity, and a reversal has to take
+    the material share with it — otherwise the reversed line would still carry
+    the material it is meant to give back.
+    """
+
+    cost = print_service_cost(line)
+    if cost is None:
+        return None
+    material = cost.material_share if line.quantity >= 0 else -cost.material_share
+    return (line.quantity * cost.hourly_rate + material).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+def print_service_unit_price(line: CommercialDocumentLineDraft) -> Decimal | None:
+    """The price one unit has to carry so quantity × price equals the line total.
+
+    An E-invoice line states one price, so the material share is spread over the
+    units instead of sitting outside the arithmetic: two machine hours at 45.00
+    plus 30.00 material bill as 2 × 60.00. Rates that do not divide evenly are
+    carried to six decimals, the precision the line price column stores.
+    """
+
+    net = print_service_net(line)
+    cost = print_service_cost(line)
+    if net is None or cost is None:
+        return None
+    if line.quantity == 0:
+        return cost.hourly_rate
+    return (net / line.quantity).quantize(Decimal("0.000001"), rounding=ROUND_HALF_UP)
 
 
 class CommercialDocumentDraft(BaseModel):
@@ -126,11 +225,24 @@ class TaxOverrideDocumentCommand(ReasonedDocumentCommand):
     tax_decision: dict[str, Any]
 
 
+class EInvoiceArtifactCommand(BaseModel):
+    """Which E-invoice format to produce from the issued snapshot."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=True)
+
+    standard: Literal["xrechnung", "zugferd"] = "xrechnung"
+    syntax: Literal["ubl_2_1", "cii"] = "ubl_2_1"
+    profile: Literal["xrechnung", "en16931"] = "xrechnung"
+
+
 class RecordPaymentCommand(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=True)
 
     amount: Decimal = Field(gt=0)
     paid_at: date
+    # An early-payment discount settles part of the open amount without money
+    # arriving, so it is declared next to the payment instead of reducing it.
+    discount_amount: Decimal = Field(default=Decimal("0.00"), ge=0)
     method: Literal["bank_transfer", "cash", "card", "paypal", "other"] = "bank_transfer"
     reference: str | None = Field(default=None, max_length=255)
     note: str | None = Field(default=None, max_length=2000)
@@ -149,6 +261,9 @@ class CommercialDocumentLineRead(BaseModel):
     tax_category_code: str
     tax_rate: Decimal
     product_identifier: str | None
+    line_kind: str = "text"
+    warehouse_article_id: int | None = None
+    print_service: PrintServiceLine | None = None
 
 
 class CommercialDocumentArtifactRead(BaseModel):
@@ -170,12 +285,33 @@ class CommercialDocumentArtifactRead(BaseModel):
     created_at: datetime
 
 
+class DocumentRelationRead(BaseModel):
+    """One end of the document chain, as the document itself sees it.
+
+    ``direction`` says which way the link points from the document that is
+    being read: ``predecessor`` is the document this one came from (a quote
+    behind an order confirmation), ``successor`` is one that came after it
+    (an invoice behind a delivery note). ``relation_type`` keeps the reason the
+    chain recorded, and ``number`` is the other document's number once it has
+    one — a draft successor has none yet.
+    """
+
+    id: int
+    direction: Literal["predecessor", "successor"]
+    relation_type: str
+    document_id: int
+    document_type: str | None
+    number: str | None
+    relation_data: dict[str, Any] = Field(default_factory=dict)
+
+
 class DocumentPaymentRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
     document_id: int
     amount: Decimal
+    discount_amount: Decimal = Decimal("0.00")
     currency: str
     paid_at: date
     method: Literal["bank_transfer", "cash", "card", "paypal", "other"]
@@ -200,6 +336,7 @@ class CommercialDocumentRead(BaseModel):
     technical_status: str
     business_status: str
     payment_status: str
+    dunning_level: int | None = None
     issue_date: date | None
     service_date: date | None
     due_date: date | None
@@ -217,6 +354,9 @@ class CommercialDocumentRead(BaseModel):
     lines: list[CommercialDocumentLineRead]
     artifacts: list[CommercialDocumentArtifactRead]
     payments: list[DocumentPaymentRead] = Field(default_factory=list)
+    # The chain this document sits in: what it was made from and what was made
+    # from it. Empty lists mean it stands alone (a plain invoice, a quote).
+    relations: list[DocumentRelationRead] = Field(default_factory=list)
     snapshot_sha256: str | None = None
 
 
@@ -233,3 +373,129 @@ class DocumentAuditEventRead(BaseModel):
     after: dict[str, Any] | None
     correlation_id: str
     created_at: datetime
+
+
+class OpenItemDiscountRead(BaseModel):
+    """The early-payment discount that may still be granted on an open item."""
+
+    model_config = ConfigDict(frozen=True)
+
+    percent: Decimal
+    days: int
+    deadline: date
+    amount: Decimal
+    expired: bool
+
+
+class OpenItemRead(BaseModel):
+    """One unpaid or partially paid document, seen as an open item."""
+
+    model_config = ConfigDict(frozen=True)
+
+    document_id: int
+    document_number: str | None
+    document_type: str
+    business_profile_id: int
+    customer_id: int | None
+    customer_name: str | None
+    issue_date: date | None
+    due_date: date | None
+    currency: str
+    total_amount: Decimal
+    paid_amount: Decimal
+    discount_total: Decimal
+    open_amount: Decimal
+    payment_status: str
+    overdue_days: int
+    discount: OpenItemDiscountRead | None = None
+
+
+class CustomerOpenItemsRead(BaseModel):
+    """The open items of one customer, summarised per currency."""
+
+    model_config = ConfigDict(frozen=True)
+
+    customer_id: int | None
+    customer_name: str | None
+    currency: str
+    item_count: int
+    overdue_count: int
+    open_amount: Decimal
+    overdue_amount: Decimal
+
+
+class OpenItemsTotals(BaseModel):
+    """Open-item totals of one currency; mixed currencies stay separate."""
+
+    model_config = ConfigDict(frozen=True)
+
+    currency: str
+    item_count: int
+    overdue_count: int
+    open_amount: Decimal
+    overdue_amount: Decimal
+
+
+class OpenItemsResponse(BaseModel):
+    """Open items together with the totals a customer file or clerk needs."""
+
+    model_config = ConfigDict(frozen=True)
+
+    as_of: date
+    item_count: int
+    totals: list[OpenItemsTotals] = Field(default_factory=list)
+    items: list[OpenItemRead] = Field(default_factory=list)
+
+
+class DunningStageRead(BaseModel):
+    """One configured dunning stage: its deadline, fee and interest rule."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    level: int
+    wait_days: int
+    fee: Decimal
+    charge_interest: bool
+    new_due_days: int
+    escalation_hint: str | None = None
+
+
+class DunningStatusRead(BaseModel):
+    """Where a document stands in the dunning ladder, and what comes next."""
+
+    model_config = ConfigDict(frozen=True)
+
+    document_id: int
+    payment_status: str
+    open_amount: Decimal
+    due_date: date | None
+    overdue_days: int
+    current_level: int
+    next_level: int | None = None
+    next_kind: str | None = None
+    next_stage: DunningStageRead | None = None
+    due_now: bool = False
+    blocked_reason: str | None = None
+    stages: list[DunningStageRead] = Field(default_factory=list)
+
+
+class PrepareDunningNoticeCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=True)
+
+    reason: str | None = Field(default=None, max_length=500)
+    run_on: date | None = None
+
+
+class DocumentDunningNoticeRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    document_id: int
+    notice_document_id: int | None
+    level: int
+    kind: str
+    wait_days: int
+    fee: Decimal
+    interest: Decimal
+    new_due_date: date | None
+    raised_on: date

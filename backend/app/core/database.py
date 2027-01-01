@@ -263,6 +263,7 @@ def load_all_models():
         api_key,
         archive,
         auth_ephemeral,
+        bank_transaction,
         bug_report,
         business_profile,
         calculation_project,
@@ -779,6 +780,7 @@ async def run_migrations(conn):
     await migrate_document_layout_schema(conn)
     await migrate_number_sequence_monthly_reset_policy(conn, _safe_execute)
     await _migrate_document_payments(conn)
+    await _migrate_spool_gtin(conn)
     await migrate_notification_options(conn, _safe_execute)
     await inventory_migrations.migrate_inventory_fields(conn, _safe_execute)
 
@@ -786,6 +788,7 @@ async def run_migrations(conn):
     await conn.exec_driver_sql(
         "CREATE INDEX IF NOT EXISTS ix_spool_usage_history_spoolman_spool_id ON spool_usage_history (spoolman_spool_id)"
     )
+    await _safe_execute(conn, "ALTER TABLE spool_usage_history ADD COLUMN extruder INTEGER")
 
     # Migration: Add parent_run_id column to pipeline_runs (#1425 PR C).
     # Links a retry-failed run back to its parent so the dashboard can show
@@ -3275,6 +3278,13 @@ async def _migrate_document_configurations(conn) -> None:
     await seed_document_configurations(conn)
 
 
+async def _migrate_spool_gtin(conn) -> None:
+    """Add the article GTIN to spools (#468)."""
+
+    await _safe_execute(conn, "ALTER TABLE spool ADD COLUMN gtin VARCHAR(14)")
+    await _safe_execute(conn, "CREATE INDEX IF NOT EXISTS ix_spool_gtin ON spool (gtin)")
+
+
 async def _migrate_document_payments(conn) -> None:
     """Create the manual payment ledger for commercial documents."""
 
@@ -3286,6 +3296,7 @@ async def _migrate_document_payments(conn) -> None:
                 id INTEGER PRIMARY KEY,
                 document_id INTEGER NOT NULL REFERENCES commercial_documents(id) ON DELETE CASCADE,
                 amount NUMERIC(18, 2) NOT NULL,
+                discount_amount NUMERIC(18, 2) NOT NULL DEFAULT '0',
                 currency VARCHAR(3) NOT NULL,
                 paid_at DATE NOT NULL,
                 method VARCHAR(24) NOT NULL DEFAULT 'bank_transfer',
@@ -3306,6 +3317,7 @@ async def _migrate_document_payments(conn) -> None:
                 id SERIAL PRIMARY KEY,
                 document_id INTEGER NOT NULL REFERENCES commercial_documents(id) ON DELETE CASCADE,
                 amount NUMERIC(18, 2) NOT NULL,
+                discount_amount NUMERIC(18, 2) NOT NULL DEFAULT '0',
                 currency VARCHAR(3) NOT NULL,
                 paid_at DATE NOT NULL,
                 method VARCHAR(24) NOT NULL DEFAULT 'bank_transfer',
@@ -3320,6 +3332,36 @@ async def _migrate_document_payments(conn) -> None:
         )
     await _safe_execute(
         conn, "CREATE INDEX IF NOT EXISTS ix_document_payments_document_id ON document_payments(document_id)"
+    )
+    # Migration: granted early-payment discount on a recorded payment (#640).
+    # The reduction settles part of the open amount without a bank movement, so
+    # an installation that already carries a payment ledger needs the column
+    # spelled out. The default stays a quoted literal on purpose: that is how a
+    # fresh create_all writes it on Postgres, and the upgrade comparison treats
+    # ``0`` and ``'0'::numeric`` as different columns. NOT NULL is safe because
+    # the default covers every existing row.
+    await _safe_execute(
+        conn,
+        "ALTER TABLE document_payments ADD COLUMN discount_amount NUMERIC(18, 2) NOT NULL DEFAULT '0'",
+    )
+
+    # Migration: the dunning stage a reminder carries (#640). Every other
+    # document leaves it empty, so the column stays nullable without a default.
+    await _safe_execute(conn, "ALTER TABLE commercial_documents ADD COLUMN dunning_level INTEGER")
+
+    # Migration: bill warehouse articles on commercial documents (#638). A line
+    # may point at the article it was written from; the price stays a snapshot in
+    # the line, and no document command ever books a warehouse movement. Both
+    # clauses are spelled identically on SQLite and Postgres, and SQLite accepts
+    # a nullable REFERENCES on ADD COLUMN.
+    await _safe_execute(
+        conn,
+        "ALTER TABLE commercial_document_lines ADD COLUMN line_kind VARCHAR(24) DEFAULT 'text'",
+    )
+    await _safe_execute(
+        conn,
+        "ALTER TABLE commercial_document_lines ADD COLUMN warehouse_article_id INTEGER "
+        "REFERENCES warehouse_articles(id) ON DELETE SET NULL",
     )
 
     # Migration: variant grouping for library files (#671 / #2570). The
@@ -3722,6 +3764,8 @@ async def seed_default_groups():
                 "commercial_documents:read",
                 "commercial_documents:draft",
                 "commercial_documents:approve",
+                "incoming_documents:read",
+                "incoming_documents:import",
                 "payments:read",
                 "order_audit:read",
                 "document_layouts:read",
@@ -3731,6 +3775,7 @@ async def seed_default_groups():
                 "calculations:read",
                 "orders:read",
                 "commercial_documents:read",
+                "incoming_documents:read",
                 "payments:read",
                 "order_audit:read",
                 "document_layouts:read",

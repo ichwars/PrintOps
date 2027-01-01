@@ -513,7 +513,7 @@ function bucketEventWeights(
   return weights;
 }
 
-const paymentDocumentTypes = new Set(['advance_invoice', 'progress_invoice', 'final_invoice', 'invoice']);
+const paymentDocumentTypes = new Set(['advance_invoice', 'progress_invoice', 'final_invoice', 'eu_invoice', 'invoice']);
 
 function isPaymentDocument(document: CommercialDocument) {
   return paymentDocumentTypes.has(document.document_type) && document.payment_status !== 'not_applicable';

@@ -178,3 +178,45 @@ async def test_removing_a_printer_removes_its_counter_without_touching_another_p
     assert removed.status_code == 200
     assert await get_confirmed_prints(db_session, printer.id) == 0
     assert await get_confirmed_prints(db_session, other.id) == 1
+
+
+async def test_uncounted_runs_are_reported_with_their_reason(
+    async_client, db_session, printer_factory, archive_factory
+):
+    """The counter's number can be checked against the log instead of trusted (#865)."""
+    printer = await printer_factory(runtime_seconds=7200)
+    # No synthesized run: this test adds every row it counts itself.
+    archive = await archive_factory(printer.id, started_at=START, with_run=False)
+    await maintenance_type_and_item(async_client, printer.id)
+
+    await finish_run(db_session, archive)
+    await finish_run(db_session, archive, when=START + timedelta(minutes=10), confirmed=False)
+    await finish_run(db_session, archive, when=START + timedelta(minutes=20), duration_unmeasured=True)
+    await finish_run(db_session, archive, when=START + timedelta(minutes=30), ended_offline=True)
+    # A run recorded before the column existed: unknown, not a known exclusion.
+    db_session.add(
+        PrintLogEntry(
+            archive_id=archive.id,
+            printer_id=printer.id,
+            status="completed",
+            started_at=START - timedelta(days=3),
+            completed_at=START - timedelta(days=3) + timedelta(minutes=5),
+        )
+    )
+    await db_session.commit()
+
+    body = (await async_client.get(f"/api/v1/maintenance/printers/{printer.id}")).json()
+
+    assert body["prints_uncounted"] == {
+        "total": 4,
+        "ended_offline": 1,
+        "unmeasured_duration": 1,
+        "unmatched_start": 1,
+        "unknown_legacy": 1,
+    }
+    assert (
+        next(item for item in body["maintenance_items"] if item["interval_type"] == "prints")[
+            "prints_since_maintenance"
+        ]
+        == 1
+    )

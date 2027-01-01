@@ -941,6 +941,45 @@ def model_plate_names_and_objects(
     return plate_names, plate_object_ids, object_names_by_id
 
 
+_METADATA_VALUE_LINE = re.compile(rb'^(\s*<metadata key="[^"]*" value=")(.*)("\s*/>\s*)$')
+
+
+def repair_model_settings_xml(data: bytes) -> bytes:
+    """A ``model_settings.config`` with the quotes inside its values escaped.
+
+    The command-line slicer, given settings files, copies the process settings
+    onto every object and writes a list value with its own quotes unescaped:
+    ``value=""Bambu Lab X1C 0.4 nozzle""``. The XML then does not parse, so the
+    slicer refuses the file and our own readers lose the plate and object
+    names. Each such value gets its inner ``"`` written as ``&quot;``, which is
+    what the value means.
+
+    Returns ``data`` unchanged when it parses already, or when the repair would
+    not make it parse.
+    """
+    try:
+        ET.fromstring(data)
+        return data
+    except ET.ParseError:
+        pass
+    lines = data.split(b"\n")
+    repaired_lines = 0
+    for index, line in enumerate(lines):
+        match = _METADATA_VALUE_LINE.match(line)
+        if match and b'"' in match.group(2):
+            lines[index] = match.group(1) + match.group(2).replace(b'"', b"&quot;") + match.group(3)
+            repaired_lines += 1
+    if not repaired_lines:
+        return data
+    repaired = b"\n".join(lines)
+    try:
+        ET.fromstring(repaired)
+    except ET.ParseError:
+        return data
+    logger.info("model_settings.config: escaped the quotes in %d value(s) the slicer wrote unescaped", repaired_lines)
+    return repaired
+
+
 def _model_settings_bed_type(zf: zipfile.ZipFile, plate_id: int) -> str | None:
     member = "Metadata/model_settings.config"
     if member not in zf.namelist():

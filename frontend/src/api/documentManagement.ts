@@ -7,6 +7,7 @@ export type DocumentType =
   | 'advance_invoice'
   | 'progress_invoice'
   | 'final_invoice'
+  | 'eu_invoice'
   | 'invoice'
   | 'cancellation_invoice'
   | 'invoice_correction'
@@ -236,6 +237,16 @@ export interface CommercialDocumentArtifact {
   created_at: string;
 }
 
+export type EInvoiceStandard = 'xrechnung' | 'zugferd';
+export type EInvoiceSyntax = 'ubl_2_1' | 'cii';
+export type EInvoiceProfile = 'xrechnung' | 'en16931';
+
+export interface EInvoiceArtifactInput {
+  standard: EInvoiceStandard;
+  syntax: EInvoiceSyntax;
+  profile: EInvoiceProfile;
+}
+
 export type PaymentStatus = 'not_applicable' | 'unpaid' | 'partially_paid' | 'paid' | 'overpaid' | 'written_off';
 export type PaymentMethod = 'bank_transfer' | 'cash' | 'card' | 'paypal' | 'other';
 
@@ -243,6 +254,8 @@ export interface DocumentPayment {
   id: number;
   document_id: number;
   amount: string;
+  /** Early-payment discount granted with this payment; settles the same way. */
+  discount_amount: string;
   currency: string;
   paid_at: string;
   method: PaymentMethod;
@@ -263,6 +276,18 @@ export interface CommercialDocumentLine {
   tax_category_code: string;
   tax_rate: string;
   product_identifier: string | null;
+  line_kind: string;
+  warehouse_article_id: number | null;
+}
+
+export interface DocumentRelation {
+  id: number;
+  direction: 'predecessor' | 'successor';
+  relation_type: string;
+  document_id: number;
+  document_type: DocumentType | null;
+  number: string | null;
+  relation_data: Record<string, unknown>;
 }
 
 export interface CommercialDocument {
@@ -295,6 +320,10 @@ export interface CommercialDocument {
   lines: CommercialDocumentLine[];
   artifacts: CommercialDocumentArtifact[];
   payments: DocumentPayment[];
+  // Where this document sits in the chain: the one it came from and the ones
+  // made from it (#638). Absent on a server that predates the relation read
+  // model, and empty on a document that stands alone.
+  relations?: DocumentRelation[];
   snapshot_sha256: string | null;
 }
 
@@ -305,12 +334,138 @@ export interface DocumentFilters {
   status?: string;
 }
 
+/** One unpaid or partially paid document, seen as an open item (#640). */
+export interface OpenItem {
+  document_id: number;
+  document_number: string | null;
+  document_type: string;
+  business_profile_id: number;
+  customer_id: number | null;
+  customer_name: string | null;
+  issue_date: string | null;
+  due_date: string | null;
+  currency: string;
+  total_amount: string;
+  paid_amount: string;
+  discount_total: string;
+  open_amount: string;
+  payment_status: PaymentStatus;
+  overdue_days: number;
+  discount: Record<string, unknown> | null;
+}
+
+export interface OpenItemsTotals {
+  currency: string;
+  item_count: number;
+  overdue_count: number;
+  open_amount: string;
+  overdue_amount: string;
+}
+
+export interface OpenItemsResponse {
+  as_of: string;
+  item_count: number;
+  totals: OpenItemsTotals[];
+  items: OpenItem[];
+}
+
+/** The open items of one customer, added up per currency (#640). */
+export interface CustomerOpenItems {
+  customer_id: number | null;
+  customer_name: string | null;
+  currency: string;
+  item_count: number;
+  overdue_count: number;
+  open_amount: string;
+  overdue_amount: string;
+}
+
+/** One configured dunning stage: its deadline, fee and interest rule (#640). */
+export interface DunningStage {
+  level: number;
+  wait_days: number;
+  fee: string;
+  charge_interest: boolean;
+  new_due_days: number;
+  escalation_hint: string | null;
+}
+
+export interface DunningStatus {
+  document_id: number;
+  payment_status: PaymentStatus;
+  open_amount: string;
+  due_date: string | null;
+  overdue_days: number;
+  current_level: number;
+  next_level: number | null;
+  next_kind: string | null;
+  next_stage: DunningStage | null;
+  due_now: boolean;
+  blocked_reason: string | null;
+  stages: DunningStage[];
+}
+
+export interface DunningNotice {
+  id: number;
+  document_id: number;
+  notice_document_id: number | null;
+  level: number;
+  kind: string;
+  wait_days: number;
+  fee: string;
+  interest: string;
+  new_due_date: string | null;
+  raised_on: string;
+}
+
+/** The two files the accounting export offers (#640). */
+export type AccountingExportKind = 'documents' | 'payments';
+
+export interface AccountingExportFilter {
+  fromDate?: string;
+  toDate?: string;
+  businessProfileId?: number;
+}
+
 export interface RecordPaymentInput {
   amount: string;
   paid_at: string;
+  /** Optional early-payment discount that settles part of the open amount. */
+  discount_amount?: string;
   method: PaymentMethod;
   reference?: string | null;
   note?: string | null;
+}
+
+/** One position of a draft, as the create and update commands take it. */
+export interface CommercialDocumentLineInput {
+  position: number;
+  description: string;
+  quantity: string;
+  unit_code: string;
+  unit_price: string;
+  net_amount: string;
+  tax_category_code: string;
+  tax_rate: string;
+  product_identifier?: string | null;
+  source_data?: Record<string, unknown>;
+  internal_calculation?: Record<string, unknown>;
+}
+
+/** Body of `POST /commercial-documents` and, nested, of the update command. */
+export interface CommercialDocumentDraftInput {
+  document_type: DocumentType;
+  business_profile_id: number;
+  customer_id?: number | null;
+  external_issuer_number?: string | null;
+  issue_date?: string | null;
+  service_date?: string | null;
+  due_date?: string | null;
+  language: string;
+  currency: string;
+  content_options?: Record<string, unknown>;
+  tax_decision?: Record<string, unknown>;
+  lines: CommercialDocumentLineInput[];
 }
 
 export interface EInvoiceValidationReport {
@@ -363,7 +518,9 @@ async function parseDownloadError(response: Response): Promise<ApiError> {
 }
 
 export const documentManagementApi = {
-  getCatalog: () => request<DocumentCatalogResponse>('/document-configurations/catalog'),
+  // The document catalog is the one document operators may read: the template
+  // catalog asks for document_templates:read and would empty their picker.
+  getCatalog: () => request<DocumentCatalogResponse>('/commercial-documents/catalog'),
   getPlaceholders: () => request<PlaceholderCatalogResponse>('/document-configurations/placeholders'),
   listConfigurations: (filters: ConfigurationFilters = {}) =>
     request<DocumentConfigurationSummary[]>(`/document-configurations/${queryString(filters)}`),
@@ -416,7 +573,68 @@ export const documentManagementApi = {
     }),
   listDocuments: (filters: DocumentFilters = {}) =>
     request<CommercialDocument[]>(`/commercial-documents${documentQueryString(filters)}`),
+  // The payable documents behind the bank statement picker: only these can take a
+  // payment, and they carry the invoice number the clerk reads off the statement.
+  listOpenItems: (params: { overdueOnly?: boolean; currency?: string } = {}) => {
+    const search = new URLSearchParams();
+    if (params.overdueOnly) search.set('overdue_only', 'true');
+    if (params.currency) search.set('currency', params.currency);
+    const query = search.toString();
+    return request<OpenItemsResponse>(`/commercial-documents/open-items${query ? `?${query}` : ''}`);
+  },
+  listOpenItemsByCustomer: (params: { overdueOnly?: boolean; currency?: string } = {}) => {
+    const search = new URLSearchParams();
+    if (params.overdueOnly) search.set('overdue_only', 'true');
+    if (params.currency) search.set('currency', params.currency);
+    const query = search.toString();
+    return request<CustomerOpenItems[]>(
+      `/commercial-documents/open-items/by-customer${query ? `?${query}` : ''}`,
+    );
+  },
   getDocument: (documentId: number) => request<CommercialDocument>(`/commercial-documents/${documentId}`),
+  // The chain actions (#638). Every command carries the version the caller
+  // read, so two people editing the same document cannot overwrite each other.
+  createDocument: (document: CommercialDocumentDraftInput) =>
+    request<CommercialDocument>('/commercial-documents', {
+      method: 'POST',
+      body: JSON.stringify(document),
+    }),
+  updateDocument: (documentId: number, expectedVersion: number, document: CommercialDocumentDraftInput) =>
+    request<CommercialDocument>(`/commercial-documents/${documentId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ expected_version: expectedVersion, document }),
+    }),
+  markDocumentReady: (documentId: number, expectedVersion: number) =>
+    request<CommercialDocument>(`/commercial-documents/${documentId}/ready`, {
+      method: 'POST',
+      body: JSON.stringify({ expected_version: expectedVersion }),
+    }),
+  issueDocument: (documentId: number, expectedVersion: number, idempotencyKey: string) =>
+    request<CommercialDocument>(`/commercial-documents/${documentId}/issue`, {
+      method: 'POST',
+      body: JSON.stringify({ expected_version: expectedVersion, idempotency_key: idempotencyKey }),
+    }),
+  createDocumentSuccessor: (
+    documentId: number,
+    expectedVersion: number,
+    successorType: DocumentType,
+    relationType = 'successor',
+  ) =>
+    request<CommercialDocument>(`/commercial-documents/${documentId}/successor`, {
+      method: 'POST',
+      body: JSON.stringify({
+        expected_version: expectedVersion,
+        successor_type: successorType,
+        relation_type: relationType,
+      }),
+    }),
+  getDunningStatus: (documentId: number) =>
+    request<DunningStatus>(`/commercial-documents/${documentId}/dunning`),
+  prepareDunningNotice: (documentId: number, command: { reason?: string | null } = {}) =>
+    request<DunningNotice>(`/commercial-documents/${documentId}/dunning-notices`, {
+      method: 'POST',
+      body: JSON.stringify(command),
+    }),
   listPayments: (documentId: number) =>
     request<DocumentPayment[]>(`/commercial-documents/${documentId}/payments`),
   recordPayment: (documentId: number, input: RecordPaymentInput) =>
@@ -435,6 +653,11 @@ export const documentManagementApi = {
     ),
   listDocumentArtifacts: (documentId: number) =>
     request<CommercialDocumentArtifact[]>(`/commercial-documents/${documentId}/artifacts`),
+  produceDocumentArtifact: (documentId: number, input: EInvoiceArtifactInput) =>
+    request<CommercialDocumentArtifact>(`/commercial-documents/${documentId}/artifacts`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
   getDocumentArtifactManifest: (documentId: number, artifactId: number) =>
     request<{ artifact: CommercialDocumentArtifact; export_manifest: Record<string, unknown> }>(
       `/commercial-documents/${documentId}/artifacts/${artifactId}/manifest`,
@@ -467,6 +690,37 @@ export const documentManagementApi = {
     if (!response.ok) throw await parseDownloadError(response);
     const disposition = response.headers.get('Content-Disposition');
     const filename = disposition?.match(/filename="?([^";]+)"?/i)?.[1] ?? `einvoice-${artifactId}.xml`;
+    return { blob: await response.blob(), filename };
+  },
+  /**
+   * The accounting export of a period, as the file the backend names.
+   *
+   * A CSV is not JSON, so it takes the download path: the browser needs the
+   * filename from `Content-Disposition` and the auth token from the store, the
+   * same way the artifact download does.
+   */
+  downloadAccountingExport: async (
+    kind: AccountingExportKind,
+    filter: AccountingExportFilter = {},
+  ): Promise<{ blob: Blob; filename: string }> => {
+    const query = new URLSearchParams();
+    if (filter.fromDate) query.set('from_date', filter.fromDate);
+    if (filter.toDate) query.set('to_date', filter.toDate);
+    if (filter.businessProfileId !== undefined) {
+      query.set('business_profile_id', String(filter.businessProfileId));
+    }
+    const suffix = query.toString() ? `?${query.toString()}` : '';
+    const headers: Record<string, string> = {};
+    const token = getAuthToken();
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const response = await fetch(`/api/v1/accounting-export/${kind}.csv${suffix}`, {
+      headers,
+      cache: 'no-store',
+      credentials: 'include',
+    });
+    if (!response.ok) throw await parseDownloadError(response);
+    const disposition = response.headers.get('Content-Disposition');
+    const filename = disposition?.match(/filename="?([^";]+)"?/i)?.[1] ?? `printops_${kind}.csv`;
     return { blob: await response.blob(), filename };
   },
 };

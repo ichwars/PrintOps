@@ -16,8 +16,8 @@ interface TextBlocksSectionProps {
   onChange: (blocks: TextBlock[]) => void;
 }
 
-const PAYMENT_TYPES = new Set<DocumentType>(['quotation', 'order_confirmation', 'advance_invoice', 'progress_invoice', 'final_invoice', 'invoice', 'cancellation_invoice', 'invoice_correction', 'commercial_credit_note', 'payment_reminder', 'dunning_notice', 'self_billing']);
-const TAX_TYPES = new Set<DocumentType>(['quotation', 'order_confirmation', 'advance_invoice', 'progress_invoice', 'final_invoice', 'invoice', 'cancellation_invoice', 'invoice_correction', 'commercial_credit_note', 'self_billing']);
+const PAYMENT_TYPES = new Set<DocumentType>(['quotation', 'order_confirmation', 'advance_invoice', 'progress_invoice', 'final_invoice', 'eu_invoice', 'invoice', 'cancellation_invoice', 'invoice_correction', 'commercial_credit_note', 'payment_reminder', 'dunning_notice', 'self_billing']);
+const TAX_TYPES = new Set<DocumentType>(['quotation', 'order_confirmation', 'advance_invoice', 'progress_invoice', 'final_invoice', 'eu_invoice', 'invoice', 'cancellation_invoice', 'invoice_correction', 'commercial_credit_note', 'self_billing']);
 
 function allowedPurpose(purpose: string, type: DocumentType): boolean {
   if (['intro', 'closing', 'footer'].includes(purpose)) return true;

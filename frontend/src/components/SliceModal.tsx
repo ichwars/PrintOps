@@ -17,10 +17,14 @@ import { useSliceJobTracker } from '../contexts/SliceJobTrackerContext';
 import { useToast } from '../contexts/ToastContext';
 import { useSliceLoadedSpools } from '../hooks/useSliceLoadedSpools';
 import { useSliceNozzleFlows } from '../hooks/useSliceNozzleFlows';
+import { usePlacementFeedback } from '../hooks/usePlacementFeedback';
 import { printerPresetModel, sameModel } from '../utils/sliceLoadedSpools';
 import { SliceLoadedSpoolSelect } from './SliceLoadedSpoolSelect';
 import { SliceNozzleFlowSelect } from './SliceNozzleFlowSelect';
 import { SliceFilamentSettings } from './SliceFilamentSettings';
+import { SliceObjectPlacement } from './SliceObjectPlacement';
+import { SliceResultPreview } from './SliceResultPreview';
+import { activeObjectRotations, type ObjectRotationMap } from '../utils/sliceObjectRotation';
 import { SliceMixedRecipes } from './SliceMixedRecipes';
 import { mixedRecipeEdits } from '../utils/sliceMixedRecipes';
 import { EMPTY_SLICE_FILAMENT_SETTINGS, isValidSliceFilamentSettings, type SliceFilamentSettingsValues } from '../utils/sliceFilamentSettings';
@@ -263,6 +267,9 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
   // them — these act on the geometry, whichever config drives the slice.
   const [autoOrient, setAutoOrient] = useState(false);
   const [autoArrange, setAutoArrange] = useState(false);
+  // Per-object manual orientation and placement (#760), keyed by the build
+  // item's index. Empty means every object keeps the source's transform.
+  const [objectRotations, setObjectRotations] = useState<ObjectRotationMap>({});
   // Copies of the plate on one bed (#680), 3MF only: the backend repeats the
   // plate's objects and has the slicer arrange them, so arrange is on — and
   // shown as on — whenever there is more than one copy. Kept as typed, so the
@@ -607,6 +614,32 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
       : EMPTY_SLICE_FILAMENT_SETTINGS;
   });
 
+  // Manual object edits act on the geometry, so they ride along whichever
+  // config drives the slice — the same reason auto orient does (#760).
+  const manualRotations = activeObjectRotations(objectRotations);
+
+  // The layout preflight's verdict for the placement on screen (#838). It
+  // decides whether a slice may leave, so the dialog owns it rather than the
+  // editor that draws it.
+  const placementFeedback = usePlacementFeedback({
+    fileId: source.kind === 'libraryFile' ? source.id : null,
+    plate: selectedPlate,
+    rotations: objectRotations,
+    printerPreset,
+    useEmbeddedSettings: useEmbedded && canUseEmbedded,
+    // The same switches the slice body carries: orient and arrange change what
+    // the slice sends, so the verdict has to be asked for that geometry.
+    autoOrient,
+    autoArrange,
+    copies,
+    enabled:
+      source.kind === 'libraryFile' &&
+      source.filename.toLowerCase().endsWith('.3mf') &&
+      !sliceAllPlates &&
+      !autoArrange &&
+      !copiesActive,
+  });
+
   const enqueueMutation = useMutation({
     mutationFn: async (plate: number | null) => {
       const body = buildSliceBody(plate);
@@ -635,6 +668,7 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
         mixed_recipe_edits: recipeEdits,
         ...(plate != null ? { plate } : {}),
         ...(sliceAllPlates && oneFilePerPlate ? { one_file_per_plate: true } : {}),
+        ...(manualRotations.length > 0 ? { object_rotations: manualRotations } : {}),
       };
     }
     if (
@@ -674,6 +708,9 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
       // Slice-all only: one file per plate instead of one multi-plate 3MF.
       ...(sliceAllPlates && oneFilePerPlate ? { one_file_per_plate: true } : {}),
       ...(nozzleFlows.send ? { nozzle_volume_type: nozzleFlows.flows } : {}),
+      // Manual object edits (#760). Untouched objects are left out, so the
+      // source's own transforms survive a slice with the editor closed.
+      ...(manualRotations.length > 0 ? { object_rotations: manualRotations } : {}),
     };
   }
 
@@ -1048,6 +1085,21 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
                   </label>
                 )}
               </div>
+              {/* Manual orientation and placement per object (#760). Build
+                  items only exist in a 3MF, and the read endpoint serves
+                  library files; the 3D handles write the same map (#838). */}
+              {!sliceAllPlates
+                && source.kind === 'libraryFile'
+                && source.filename.toLowerCase().endsWith('.3mf') && (
+                <SliceObjectPlacement
+                  fileId={source.id}
+                  plate={selectedPlate}
+                  rotations={objectRotations}
+                  onChange={setObjectRotations}
+                  disabled={isEnqueuing}
+                  feedback={placementFeedback}
+                />
+              )}
               {/* Filament reqs may need a server-side preview-slice for
                   unsliced project files (single-pass, then cached). Show a
                   scoped spinner so the user sees the printer/process
@@ -1159,6 +1211,17 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
 
         {/* Footer */}
         <div className="flex-shrink-0 flex justify-end gap-2 px-4 py-3 border-t border-bambu-dark-tertiary/40">
+          {/* What the slicer would produce, on request — never on an edit: one
+              preview is a full slicer run (#835). Library files only; an
+              archive has no such endpoint. */}
+          {source.kind === 'libraryFile' && (
+            <SliceResultPreview
+              disabled={!isReady || isEnqueuing || sliceAllPlates}
+              requestPreview={(signal) =>
+                api.previewLibraryFileGeometry(source.id, buildSliceBody(selectedPlate), signal)
+              }
+            />
+          )}
           <button
             type="button"
             onClick={onClose}
@@ -1202,6 +1265,12 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
             type="button"
             onClick={() => {
               setErrorMessage(null);
+              // The preflight already refused this placement (#838). Sending it
+              // would only make the backend refuse it again, in the same words.
+              if (placementFeedback) {
+                setErrorMessage(placementFeedback.message);
+                return;
+              }
               // ``plate=0`` is the sidecar's "all plates" sentinel — passes
               // ``--slice 0`` to the BS CLI which produces a single 3MF
               // with one ``Metadata/plate_N.gcode`` entry per plate.
