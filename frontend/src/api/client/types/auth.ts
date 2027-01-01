@@ -20,6 +20,7 @@ export type Permission =
   | 'document_layouts:read' | 'document_layouts:manage'
   | 'document_templates:read' | 'document_templates:manage'
   | 'payments:read' | 'payments:manage'
+  | 'incoming_documents:read' | 'incoming_documents:import'
   | 'order_audit:read'
   | 'order_settings:read' | 'order_settings:manage'
   | 'accounting_integrations:manage'

@@ -1,0 +1,177 @@
+/**
+ * The incoming invoices page (#639): a proposal is shown, an import keeps what
+ * the backend accepted, and nothing is filed without the confirmation.
+ */
+
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { http, HttpResponse } from 'msw';
+
+import { IncomingDocumentsPage } from '../../pages/IncomingDocumentsPage';
+import i18n from '../../i18n';
+import { server } from '../mocks/server';
+import { render } from '../utils';
+
+const auth = vi.hoisted(() => ({ permissions: new Set<string>() }));
+vi.mock('../../contexts/AuthContext', async () => ({
+  ...await vi.importActual<typeof import('../../contexts/AuthContext')>('../../contexts/AuthContext'),
+  useAuth: () => ({ hasPermission: (permission: string) => auth.permissions.has(permission) }),
+}));
+
+const document = {
+  id: 7,
+  sha256: 'a'.repeat(64),
+  source_kind: 'upload',
+  original_filename: 'rechnung.xml',
+  content_type: 'application/xml',
+  byte_size: 2048,
+  standard: 'xrechnung',
+  syntax: 'ubl',
+  profile: 'xrechnung',
+  document_type_code: '380',
+  document_number: 'LR-2026-0042',
+  issue_date: '2026-12-20',
+  due_date: '2027-01-03',
+  delivery_date: null,
+  currency: 'EUR',
+  seller_name: 'Lieferant Nord GmbH',
+  seller_vat_id: 'DE123456789',
+  buyer_name: 'PrintOps',
+  buyer_vat_id: null,
+  buyer_reference: null,
+  order_reference: null,
+  line_net: '100.00',
+  tax_total: '19.00',
+  grand_total: '119.00',
+  payable_amount: '119.00',
+  validation_status: 'valid',
+  rule_versions: {},
+  status: 'imported',
+  imported_by_id: 1,
+  imported_at: '2026-12-21T09:00:00Z',
+};
+
+const detail = {
+  ...document,
+  assignment: null,
+  supplier_proposal: {
+    supplier_id: 4,
+    name: 'Lieferant Nord GmbH',
+    reason: 'seller_name',
+  },
+  purchase_order_proposal: null,
+};
+
+function listHandler(rows: unknown[] = [document]) {
+  return http.get('*/incoming-documents', () => HttpResponse.json(rows));
+}
+
+function detailHandler() {
+  return http.get('*/incoming-documents/7', () => HttpResponse.json(detail));
+}
+
+function historyHandler(rows: unknown[] = [
+  { id: 1, action: 'incoming_document_imported', at: '2026-12-21T09:00:00Z', actor_id: 1, actor_username: 'ichwars', reason: null },
+]) {
+  return http.get('*/incoming-documents/7/history', () => HttpResponse.json(rows));
+}
+
+function optionsHandlers() {
+  return [
+    http.get('*/suppliers*', () => HttpResponse.json({ items: [{ id: 4, name: 'Lieferant Nord GmbH' }], total: 1, limit: 200, offset: 0 })),
+    http.get('*/warehouse-purchase-orders', () => HttpResponse.json([])),
+  ];
+}
+
+describe('Incoming documents page', () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage('en');
+    auth.permissions = new Set(['incoming_documents:read', 'incoming_documents:import']);
+  });
+
+  it('shows what arrived and what it probably belongs to', async () => {
+    server.use(listHandler(), detailHandler(), historyHandler(), ...optionsHandlers());
+
+    render(<IncomingDocumentsPage />);
+
+    expect(await screen.findByText('LR-2026-0042')).toBeInTheDocument();
+    expect(screen.getByText('Lieferant Nord GmbH')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'LR-2026-0042' }));
+
+    const proposal = await screen.findByRole('region', { name: 'Probably belongs to' });
+    expect(within(proposal).getByText('Lieferant Nord GmbH')).toBeInTheDocument();
+    // The history names the step instead of printing its code.
+    const history = await screen.findByRole('region', { name: 'History' });
+    expect(await within(history).findByText('Imported')).toBeInTheDocument();
+  });
+
+  it('files nothing until the confirmation names a target', async () => {
+    const posts: unknown[] = [];
+    server.use(
+      listHandler(),
+      detailHandler(),
+      historyHandler(),
+      ...optionsHandlers(),
+      http.post('*/incoming-documents/7/assignment', async ({ request }) => {
+        posts.push(await request.json());
+        return HttpResponse.json({ ...detail, status: 'assigned' });
+      }),
+    );
+
+    render(<IncomingDocumentsPage />);
+
+    await screen.findByText('LR-2026-0042');
+    await userEvent.click(screen.getByRole('button', { name: 'LR-2026-0042' }));
+
+    const confirm = await screen.findByRole('button', { name: 'File' });
+    // Nothing chosen yet: the button stays away from a post.
+    expect(confirm).toBeDisabled();
+    expect(posts).toEqual([]);
+  });
+
+  it('imports a file and reports a rejection instead of a record', async () => {
+    const uploads: string[] = [];
+    server.use(
+      listHandler([]),
+      optionsHandlers()[0],
+      optionsHandlers()[1],
+      http.post('*/incoming-documents', async ({ request }) => {
+        const body = await request.formData();
+        const file = body.get('file');
+        uploads.push(file instanceof File ? file.name : 'missing');
+        return HttpResponse.json(document, { status: 201 });
+      }),
+    );
+
+    render(<IncomingDocumentsPage />);
+
+    const input = await screen.findByLabelText('Import');
+    await userEvent.upload(input, new File(['<xml/>'], 'rechnung.xml', { type: 'application/xml' }));
+
+    await waitFor(() => expect(uploads).toEqual(['rechnung.xml']));
+    expect(await screen.findByText(/Imported: LR-2026-0042/)).toBeInTheDocument();
+  });
+
+  it('keeps a rejected document without a record', async () => {
+    server.use(
+      listHandler([]),
+      optionsHandlers()[0],
+      optionsHandlers()[1],
+      http.post('*/incoming-documents', () =>
+        HttpResponse.json(
+          { detail: { code: 'INCOMING_DOCUMENT_INVALID', message: 'The invoice failed the rules' } },
+          { status: 422 },
+        )),
+    );
+
+    render(<IncomingDocumentsPage />);
+
+    const input = await screen.findByLabelText('Import');
+    await userEvent.upload(input, new File(['<xml/>'], 'broken.xml', { type: 'application/xml' }));
+
+    expect(await screen.findByText('The invoice failed the rules')).toBeInTheDocument();
+    expect(screen.queryByText(/Imported:/)).not.toBeInTheDocument();
+  });
+});
