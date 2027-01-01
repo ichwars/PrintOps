@@ -339,7 +339,7 @@ if ($Build) {
     Write-Host "    cd `"$InstallPath`"; $DockerCompose pull; $DockerCompose up -d"
 }
 Write-Host ''
-Write-Host '  Documentation:    https://printops.mysyslab.de/en/wiki/' -ForegroundColor Cyan
+Write-Host '  Documentation:    https://www.printops.eu/en/wiki/' -ForegroundColor Cyan
 Write-Host ''
 Write-Host '  Note: Printer discovery is unavailable on Docker Desktop.' -ForegroundColor Yellow
 Write-Host '        Add your printers manually by IP address in the UI.' -ForegroundColor Yellow

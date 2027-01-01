@@ -1037,7 +1037,7 @@ main() {
         echo -e "    sudo systemctl restart printops"
     fi
     echo ""
-    echo -e "  ${BOLD}Documentation:${NC}  ${CYAN}https://printops.mysyslab.de/en/wiki/${NC}"
+    echo -e "  ${BOLD}Documentation:${NC}  ${CYAN}https://www.printops.eu/en/wiki/${NC}"
     echo ""
 }
 

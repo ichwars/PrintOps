@@ -4,8 +4,8 @@ The website hosts the installation, configuration, and troubleshooting guides.
 
 | Language | Installation | Windows |
 | --- | --- | --- |
-| English | [Installation guide](https://printops.mysyslab.de/en/wiki/installation/) | [Native Windows x64 setup](https://printops.mysyslab.de/en/wiki/installation/#windows) |
-| Deutsch | [Installationsanleitung](https://printops.mysyslab.de/de/wiki/installation/) | [Nativer Windows-x64-Installer](https://printops.mysyslab.de/de/wiki/installation/#windows) |
+| English | [Installation guide](https://www.printops.eu/en/wiki/installation/) | [Native Windows x64 setup](https://www.printops.eu/en/wiki/installation/#windows) |
+| Deutsch | [Installationsanleitung](https://www.printops.eu/de/wiki/installation/) | [Nativer Windows-x64-Installer](https://www.printops.eu/de/wiki/installation/#windows) |
 
 Installer sources in this directory:
 
