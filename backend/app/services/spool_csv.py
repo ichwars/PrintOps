@@ -554,6 +554,7 @@ async def parse_and_validate(raw_bytes: bytes, db: AsyncSession) -> ImportPrevie
             "note",
             "storage_location",
             "category",
+            "gtin",
             "slicer_filament",
             "slicer_filament_name",
             "data_origin",
