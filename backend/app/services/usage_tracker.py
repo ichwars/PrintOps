@@ -21,7 +21,6 @@ from backend.app.models.spool_assignment import SpoolAssignment
 from backend.app.models.spool_usage_history import SpoolUsageHistory
 from backend.app.services import spool_swaps
 from backend.app.services.nozzle_attribution import live_slot_extruder
-from backend.app.services.print_usage_lifecycle import read_remain_delta
 from backend.app.utils.printer_models import has_ams3h, usage_progress
 from backend.app.utils.threemf_tools import fed_filament_slot_ids
 from backend.app.utils.tray_ids import (
@@ -879,7 +878,6 @@ async def on_print_complete(
     """
     from sqlalchemy import select
 
-    from backend.app.models.spool_usage_history import SpoolUsageHistory
     from backend.app.services.print_cost_estimate import default_cost_per_kg
 
     session = claimed_session if session_claimed else await _pop_or_restore_session(db, printer_id)
@@ -924,6 +922,9 @@ async def on_print_complete(
     # from the library or previous archives so we can still track filament usage.
     threemf_path = None if archive_id else await _completion_3mf_path(printer_id, data, session, ams_mapping, db)
 
+    # What the slicer expected for this plate; the remain% fallback is capped by it (#627).
+    plate_estimate: list[float] = []
+
     if archive_id or threemf_path:
         threemf_results = await _track_from_3mf(
             printer_id,
@@ -944,178 +945,29 @@ async def on_print_complete(
             plate_id=session.plate_id if session else None,
             spool_change_log=session.spool_change_log if session else None,
             unassigned_trays=unassigned_trays,
+            estimate_out=plate_estimate,
         )
         results.extend(threemf_results)
 
     # --- Path 2 (FALLBACK): AMS remain% delta (only for trays not handled by 3MF) ---
-    if session is not None and read_remain_delta(session, status, data, ams_mapping):
-        state = printer_manager.get_status(printer_id)
-        if state and state.raw_data:
-            ams_raw = state.raw_data.get("ams", [])
-            ams_data = (
-                ams_raw.get("ams", []) if isinstance(ams_raw, dict) else ams_raw if isinstance(ams_raw, list) else []
-            )
+    # Lives in its own module so the ceiling against the slicer estimate (#627) sits
+    # right next to the booking it caps.
+    from backend.app.services.usage_fallback import apply_remain_fallback
 
-            # Build set of trays actually involved in this print (#1269).
-            # Without this guard, swapping a spool in an UNUSED slot mid-print
-            # makes that slot's remain% drop to 0, which the fallback below
-            # would otherwise charge to the originally-assigned spool.
-            print_used_keys: set[tuple[int, int]] = set()
-            if ams_mapping:
-                for gid in ams_mapping:
-                    if isinstance(gid, int) and gid >= 0:
-                        print_used_keys.add(_global_tray_to_assignment_key(gid))
-            for change in getattr(state, "tray_change_log", None) or []:
-                if isinstance(change, (tuple, list)) and len(change) >= 1:
-                    gid = change[0]
-                    if isinstance(gid, int) and gid >= 0:
-                        print_used_keys.add(_global_tray_to_assignment_key(gid))
-            if session.tray_now_at_start is not None and session.tray_now_at_start >= 0:
-                print_used_keys.add(_global_tray_to_assignment_key(session.tray_now_at_start))
-
-            # Collect all trays to check: AMS trays + VT (external) trays
-            # Each entry: (ams_id_for_assignment, tray_id_for_assignment, current_remain, label)
-            trays_to_check: list[tuple[int, int, int, str]] = []
-
-            for ams_unit in ams_data:
-                ams_id = int(ams_unit.get("id", 0))
-                for tray in ams_unit.get("tray", []):
-                    tray_id = int(tray.get("id", 0))
-                    remain = tray.get("remain", -1)
-                    trays_to_check.append((ams_id, tray_id, remain, f"AMS{ams_id}-T{tray_id}"))
-
-            # VT (external) trays — same remain% delta logic
-            vt_tray_raw = state.raw_data.get("vt_tray") or []
-            if isinstance(vt_tray_raw, dict):
-                vt_tray_raw = [vt_tray_raw]
-            for vt in vt_tray_raw:
-                if not isinstance(vt, dict):
-                    continue
-                vt_id = int(vt.get("id", 254))
-                vt_tray_id = external_slot_index(vt_id)  # 254→0, 255→1, rack 247-253→2-8
-                remain = vt.get("remain", -1)
-                trays_to_check.append((EXTERNAL_AMS_ID, vt_tray_id, remain, f"VT{vt_id}"))
-
-            for assign_ams_id, assign_tray_id, current_remain, tray_label in trays_to_check:
-                key = (assign_ams_id, assign_tray_id)
-
-                if key in handled_trays:
-                    continue  # Already tracked via 3MF
-
-                if key not in session.tray_remain_start:
-                    continue
-
-                # Skip trays the print never touched. Only enforce when we have
-                # evidence of which trays the print used; if print_used_keys is
-                # empty (no mapping, no change log, no tray_now_at_start) keep
-                # the legacy behavior of scanning every tray.
-                if print_used_keys and key not in print_used_keys:
-                    logger.info(
-                        "[UsageTracker] %s: not in print mapping/tray_change_log — skipping fallback for printer %d",
-                        tray_label,
-                        printer_id,
-                    )
-                    continue
-
-                if not isinstance(current_remain, int) or current_remain < 0 or current_remain > 100:
-                    logger.info(
-                        "[UsageTracker] %s: invalid remain%% at completion (%s), skipping fallback for printer %d",
-                        tray_label,
-                        current_remain,
-                        printer_id,
-                    )
-                    continue
-
-                start_remain = session.tray_remain_start[key]
-                delta_pct = start_remain - current_remain
-
-                if delta_pct <= 0:
-                    continue  # No consumption or tray was refilled
-
-                swap_log = (
-                    session.spool_change_log
-                    if session and session.spool_change_log is not None
-                    else getattr(state, "spool_change_log", None)
-                )
-                if spool_swaps.changed_after_start(swap_log, spool_swaps.INVENTORY, assign_ams_id, assign_tray_id):
-                    logger.warning("[UsageTracker] %s: spool swapped, remain%% delta not charged", tray_label)
-                    continue
-
-                spool_id = await _resolve_spool_id_for_tray(
-                    printer_id=printer_id,
-                    ams_id=assign_ams_id,
-                    tray_id=assign_tray_id,
-                    db=db,
-                    spool_assignments_snapshot=session.spool_assignments,
-                    print_started_at=session.started_at,
-                )
-                if spool_id is None:
-                    logger.info(
-                        "[UsageTracker] %s: no spool assigned, skipping fallback for printer %d",
-                        tray_label,
-                        printer_id,
-                    )
-                    continue
-
-                # Load spool
-                spool_result = await db.execute(select(Spool).where(Spool.id == spool_id))
-                spool = spool_result.scalar_one_or_none()
-                if not spool:
-                    continue
-
-                # Compute weight consumed
-                weight_grams = (delta_pct / 100.0) * spool.label_weight
-
-                # Update spool
-                if not await _charge_spool(db, spool, weight_grams):
-                    continue
-
-                # Calculate cost for this usage
-                cost = None
-                cost_per_kg = spool.cost_per_kg if spool.cost_per_kg is not None else default_filament_cost
-                if cost_per_kg >= 0:
-                    cost = round((weight_grams / 1000.0) * cost_per_kg, 2)
-
-                # Insert usage history record
-                history = SpoolUsageHistory(
-                    spool_id=spool.id,
-                    printer_id=printer_id,
-                    print_name=session.print_name,
-                    weight_used=round(weight_grams, 1),
-                    percent_used=delta_pct,
-                    status=status,
-                    cost=cost,
-                    archive_id=archive_id,
-                    extruder=live_slot_extruder(printer_id, assign_ams_id, assign_tray_id),
-                )
-                db.add(history)
-
-                handled_trays.add(key)
-                results.append(
-                    {
-                        "spool_id": spool.id,
-                        "weight_used": round(weight_grams, 1),
-                        "percent_used": delta_pct,
-                        "ams_id": assign_ams_id,
-                        "tray_id": assign_tray_id,
-                        "material": spool.material,
-                        "cost": cost,
-                        # AMS remain%-delta fallback has no 3MF slot — slot_id
-                        # stays None so it is excluded from the colour rewrite.
-                        "slot_id": None,
-                        "color": _spool_color_to_hex(spool.rgba),
-                    }
-                )
-
-                logger.info(
-                    "[UsageTracker] Spool %d consumed %.1fg (%d%%) on printer %d %s (AMS fallback, %s)",
-                    spool.id,
-                    weight_grams,
-                    delta_pct,
-                    printer_id,
-                    tray_label,
-                    status,
-                )
+    await apply_remain_fallback(
+        printer_id=printer_id,
+        status=status,
+        data=data,
+        session=session,
+        ams_mapping=ams_mapping,
+        printer_manager=printer_manager,
+        db=db,
+        archive_id=archive_id,
+        default_filament_cost=default_filament_cost,
+        estimate_grams=plate_estimate[0] if plate_estimate else None,
+        handled_trays=handled_trays,
+        results=results,
+    )
 
     if results:
         await db.commit()
@@ -1471,6 +1323,7 @@ async def _track_from_3mf(
     plate_id: int | None = None,
     unassigned_trays: list[int] | None = None,
     spool_change_log: list[dict] | None = None,
+    estimate_out: list[float] | None = None,
 ) -> list[dict]:
     """Track usage from 3MF per-filament slicer data (primary path).
 
@@ -1498,6 +1351,8 @@ async def _track_from_3mf(
     if source is None:
         return []
     file_path, archive, queue_item, filament_usage, plate_id = source
+    if estimate_out is not None:
+        estimate_out.append(sum(float(entry.get("used_g") or 0) for entry in filament_usage))
     get_model = getattr(printer_manager, "get_model", None)
     reported_model = get_model(printer_id) if callable(get_model) else None
     model = reported_model if isinstance(reported_model, str) else None
