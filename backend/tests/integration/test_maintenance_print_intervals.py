@@ -185,7 +185,8 @@ async def test_uncounted_runs_are_reported_with_their_reason(
 ):
     """The counter's number can be checked against the log instead of trusted (#865)."""
     printer = await printer_factory(runtime_seconds=7200)
-    archive = await archive_factory(printer.id, started_at=START)
+    # No synthesized run: this test adds every row it counts itself.
+    archive = await archive_factory(printer.id, started_at=START, with_run=False)
     await maintenance_type_and_item(async_client, printer.id)
 
     await finish_run(db_session, archive)

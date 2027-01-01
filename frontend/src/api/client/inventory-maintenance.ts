@@ -40,7 +40,6 @@ import type {
   SpoolUsageRecord,
   SpoolmanBulkCreateResult,
   StorageLocation,
-  UncountedPrints,
   UpdateCheckResult,
   UpdateStatus,
   VersionInfo,
