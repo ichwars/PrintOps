@@ -489,7 +489,7 @@ export function ProjectDetailPage() {
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-center gap-4">
-          <BackLink to="/projects" label={t('projects.backToProjects')} />
+          <BackLink to="/projects" label={t('projectDetail.backToProjects')} />
           <div className="flex items-center gap-3">
             <div
               className="w-4 h-4 rounded-full shrink-0"
