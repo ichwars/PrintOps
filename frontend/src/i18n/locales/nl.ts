@@ -7546,6 +7546,13 @@ export default {
 
   // Slice (slicer-API integration via SliceModal)
   slice: {
+    resultPreview: {
+      action: 'Resultaat bekijken',
+      title: 'Zo wordt het geprint',
+      hint: 'De slicer rekent dit één keer door — dat kan een paar seconden duren.',
+      loading: 'Slicer rekent…',
+      failed: 'De voorbeeldweergave kon niet worden berekend: {{message}}',
+    },
     objects: {
       title: 'Objecten op de plaat',
       hint: 'Draai of verplaats één object. Hoeken in graden (X, dan Y, dan Z), verplaatsingen in millimeters. Automatisch schikken overschrijft de verplaatsingen.',

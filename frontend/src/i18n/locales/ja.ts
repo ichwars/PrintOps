@@ -7473,6 +7473,13 @@ export default {
 
   // Slice (slicer-API integration via SliceModal)
   slice: {
+    resultPreview: {
+      action: '結果を表示',
+      title: '印刷される形',
+      hint: 'スライサーが一度計算します。数秒かかることがあります。',
+      loading: 'スライス中…',
+      failed: 'プレビューを計算できませんでした: {{message}}',
+    },
     objects: {
       title: 'プレート上のオブジェクト',
       hint: 'オブジェクトを1つずつ回転・移動します。角度は度（X、Y、Zの順）、移動量はミリメートルです。自動配置を有効にすると移動量は使われません。',

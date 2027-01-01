@@ -7461,6 +7461,13 @@ export default {
 
   // Slice (slicer-API integration via SliceModal)
   slice: {
+    resultPreview: {
+      action: 'Vedi risultato',
+      title: 'Come verrà stampato',
+      hint: 'Lo slicer calcola una volta: può richiedere qualche secondo.',
+      loading: 'Calcolo in corso…',
+      failed: 'Impossibile calcolare l’anteprima: {{message}}',
+    },
     objects: {
       title: 'Oggetti sulla piastra',
       hint: 'Ruota o sposta un singolo oggetto. Angoli in gradi (X, poi Y, poi Z), spostamenti in millimetri. La disposizione automatica annulla gli spostamenti.',

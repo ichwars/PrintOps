@@ -7265,6 +7265,13 @@ export default {
     },
   },
   slice: {
+    resultPreview: {
+      action: '결과 보기',
+      title: '출력될 형상',
+      hint: '슬라이서가 한 번 계산합니다. 몇 초 걸릴 수 있습니다.',
+      loading: '슬라이스 중…',
+      failed: '미리보기를 계산할 수 없습니다: {{message}}',
+    },
     objects: {
       title: '플레이트의 객체',
       hint: '객체를 하나씩 회전하거나 이동합니다. 각도는 도(X, Y, Z 순), 이동량은 밀리미터입니다. 자동 정렬을 켜면 이동량은 사용되지 않습니다.',
