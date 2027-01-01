@@ -1,0 +1,181 @@
+/**
+ * The liquidity forecast (#641): the expected payment curve per currency, the
+ * horizon switch that narrows the request, and the overdue note that keeps an
+ * overdue invoice from being read as a future payment.
+ */
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { http, HttpResponse } from 'msw';
+
+import i18n from '../../i18n';
+import { LiquidityForecastPage } from '../../pages/LiquidityForecastPage';
+import { server } from '../mocks/server';
+import { render } from '../utils';
+
+const euroForecast = {
+  currency: 'EUR',
+  item_count: 3,
+  open_total: '340.00',
+  overdue_total: '120.00',
+  overdue_item_count: 1,
+  expected_within_horizon: '200.00',
+  expected_beyond_horizon: '20.00',
+  no_due_date_total: '0.00',
+  no_due_date_count: 0,
+  payments: { paid_amount: '19.00', discount_total: '0.00' },
+  buckets: [
+    {
+      index: 0,
+      start_date: '2027-01-05',
+      end_date: '2027-01-11',
+      item_count: 2,
+      open_amount: '220.00',
+      overdue_amount: '120.00',
+    },
+    {
+      index: 1,
+      start_date: '2027-01-12',
+      end_date: '2027-01-18',
+      item_count: 1,
+      open_amount: '100.00',
+      overdue_amount: '0.00',
+    },
+  ],
+};
+
+type ForecastOverrides = {
+  horizon_days?: number;
+  payments_included?: boolean;
+  item_count?: number;
+  currencies?: unknown[];
+};
+
+function forecast(overrides: ForecastOverrides = {}) {
+  const currencies = overrides.currencies ?? [euroForecast];
+  return {
+    as_of: '2027-01-05',
+    bucket_days: 7,
+    horizon_days: 90,
+    payments_included: true,
+    item_count: currencies.length,
+    ...overrides,
+    currencies,
+  };
+}
+
+afterEach(() => {
+  server.resetHandlers();
+  vi.restoreAllMocks();
+});
+
+describe('LiquidityForecastPage', () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage('en');
+  });
+
+  it('shows the totals, the weekly buckets and the overdue note', async () => {
+    server.use(
+      http.get('*/commercial-documents/liquidity-forecast', () =>
+        HttpResponse.json(forecast({ item_count: 3 })),
+      ),
+    );
+
+    render(<LiquidityForecastPage />);
+
+    expect(await screen.findByText('340.00 EUR')).toBeInTheDocument();
+    expect(screen.getByText('200.00 EUR')).toBeInTheDocument();
+    expect(screen.getByText('20.00 EUR')).toBeInTheDocument();
+    expect(screen.getByText('05.01 – 11.01')).toBeInTheDocument();
+    expect(screen.getByText('12.01 – 18.01')).toBeInTheDocument();
+    expect(screen.getAllByText('120.00 EUR').length).toBeGreaterThan(0);
+    expect(screen.getByText('1 overdue')).toBeInTheDocument();
+    expect(screen.getByText(/Overdue money is not a future payment/)).toBeInTheDocument();
+    expect(screen.getByText(/Already paid/)).toBeInTheDocument();
+    expect(screen.getByText(/3 documents/)).toBeInTheDocument();
+  });
+
+  it('asks for the shorter horizon when the switch is used', async () => {
+    const horizons: string[] = [];
+    server.use(
+      http.get('*/commercial-documents/liquidity-forecast', ({ request }) => {
+        const horizon = new URL(request.url).searchParams.get('horizon_days') ?? '';
+        horizons.push(horizon);
+        if (horizon === '30') {
+          return HttpResponse.json(
+            forecast({ horizon_days: 30, currencies: [{ ...euroForecast, open_total: '199.00' }] }),
+          );
+        }
+        return HttpResponse.json(forecast());
+      }),
+    );
+
+    render(<LiquidityForecastPage />);
+    await screen.findByText('340.00 EUR');
+
+    await userEvent.click(screen.getByRole('button', { name: '30 days' }));
+
+    expect(await screen.findByText('199.00 EUR')).toBeInTheDocument();
+    await waitFor(() => expect(horizons).toContain('30'));
+    expect(screen.getByRole('button', { name: '30 days' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('keeps two currencies on their own line instead of adding them up', async () => {
+    server.use(
+      http.get('*/commercial-documents/liquidity-forecast', () =>
+        HttpResponse.json(
+          forecast({
+            currencies: [
+              euroForecast,
+              {
+                ...euroForecast,
+                currency: 'USD',
+                open_total: '200.00',
+                expected_within_horizon: '150.00',
+                buckets: [],
+              },
+            ],
+          }),
+        ),
+      ),
+    );
+
+    render(<LiquidityForecastPage />);
+
+    expect(await screen.findByText('340.00 EUR')).toBeInTheDocument();
+    expect(screen.getByText('200.00 USD')).toBeInTheDocument();
+    expect(screen.queryByText('540.00 EUR')).not.toBeInTheDocument();
+  });
+
+  it('names the missing payment permission instead of hiding the curve', async () => {
+    server.use(
+      http.get('*/commercial-documents/liquidity-forecast', () =>
+        HttpResponse.json(
+          forecast({
+            payments_included: false,
+            currencies: [{ ...euroForecast, payments: null }],
+          }),
+        ),
+      ),
+    );
+
+    render(<LiquidityForecastPage />);
+
+    expect(await screen.findByText('340.00 EUR')).toBeInTheDocument();
+    expect(screen.getByText('Payment figures need the payment permission.')).toBeInTheDocument();
+    expect(screen.queryByText(/Already paid/)).not.toBeInTheDocument();
+  });
+
+  it('says so when no open item is left to forecast', async () => {
+    server.use(
+      http.get('*/commercial-documents/liquidity-forecast', () =>
+        HttpResponse.json(forecast({ item_count: 0, currencies: [] })),
+      ),
+    );
+
+    render(<LiquidityForecastPage />);
+
+    expect(await screen.findByText('No open items to forecast.')).toBeInTheDocument();
+  });
+});

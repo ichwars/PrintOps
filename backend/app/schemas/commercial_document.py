@@ -447,6 +447,59 @@ class OpenItemsResponse(BaseModel):
     items: list[OpenItemRead] = Field(default_factory=list)
 
 
+class LiquidityBucketRead(BaseModel):
+    """One week of the forecast: the money expected to arrive inside it."""
+
+    model_config = ConfigDict(frozen=True)
+
+    index: int
+    start_date: date
+    end_date: date
+    item_count: int
+    open_amount: Decimal
+    overdue_amount: Decimal
+
+
+class LiquidityPaymentShareRead(BaseModel):
+    """What was already paid on the open items of one currency."""
+
+    model_config = ConfigDict(frozen=True)
+
+    paid_amount: Decimal
+    discount_total: Decimal
+
+
+class LiquidityCurrencyForecast(BaseModel):
+    """The expected payment curve of one currency; currencies never mix."""
+
+    model_config = ConfigDict(frozen=True)
+
+    currency: str
+    item_count: int
+    open_total: Decimal
+    overdue_total: Decimal
+    overdue_item_count: int
+    expected_within_horizon: Decimal
+    expected_beyond_horizon: Decimal
+    no_due_date_total: Decimal
+    no_due_date_count: int
+    payments: LiquidityPaymentShareRead | None = None
+    buckets: list[LiquidityBucketRead] = Field(default_factory=list)
+
+
+class LiquidityForecastResponse(BaseModel):
+    """The cash that may still arrive from every currency's open items."""
+
+    model_config = ConfigDict(frozen=True)
+
+    as_of: date
+    horizon_days: int
+    bucket_days: int
+    payments_included: bool
+    item_count: int
+    currencies: list[LiquidityCurrencyForecast] = Field(default_factory=list)
+
+
 class DunningStageRead(BaseModel):
     """One configured dunning stage: its deadline, fee and interest rule."""
 

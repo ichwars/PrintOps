@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { HandCoins, RefreshCw } from 'lucide-react';
+import { Link } from 'react-router';
 
 import { documentManagementApi, type OpenItem } from '../api/documentManagement';
 import { Button } from '../components/Button';
@@ -60,6 +61,9 @@ export function ReceivablesPage() {
   return (
     <div className={orderPageClass}>
       <OrderHeader icon={HandCoins} title={text('title')} description={text('description')}>
+        <Link to="/orders/liquidity" className="text-sm text-bambu-green hover:underline">
+          {text('liquidity')}
+        </Link>
         <Button
           variant="secondary"
           onClick={() => void Promise.all([openItems.refetch(), byCustomer.refetch()])}
