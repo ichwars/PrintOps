@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../api/client';
 import type { PlacementFeedback } from '../utils/placementFeedback';
-import type { PlacementMode } from '../utils/objectPlacement';
+import type { PlacementAxis, PlacementMode } from '../utils/objectPlacement';
 import type { ObjectRotationMap } from '../utils/sliceObjectRotation';
 import { Button } from './Button';
 import { ModelViewer, type PlacementIssue } from './ModelViewer';
@@ -43,6 +43,15 @@ export function SliceObjectPlacement({
 }: SliceObjectPlacementProps) {
   const { t } = useTranslation();
   const [mode, setMode] = useState<PlacementMode>('move');
+  // Which single axis a drag edits (#838). Null means "let the drag decide",
+  // which is the old behaviour and still the quickest way to yaw or tip.
+  const [axis, setAxis] = useState<PlacementAxis | null>(null);
+  const axes: PlacementAxis[] = mode === 'rotate' ? ['x', 'y', 'z'] : ['x', 'y'];
+  const chooseMode = (next: PlacementMode) => {
+    setMode(next);
+    // A translation cannot follow Z: the object keeps its height above the bed.
+    setAxis((current) => (next === 'move' && current === 'z' ? null : current));
+  };
   const [selected, setSelected] = useState<number | null>(null);
   // The backend's own instance list for this plate. The preview reads plate
   // membership per object and cannot tell two copies of one object apart, so
@@ -98,7 +107,7 @@ export function SliceObjectPlacement({
               variant={mode === 'move' ? 'primary' : 'secondary'}
               size="sm"
               aria-pressed={mode === 'move'}
-              onClick={() => setMode('move')}
+              onClick={() => chooseMode('move')}
               disabled={disabled}
             >
               {t('slice.objects.placementMove')}
@@ -107,11 +116,33 @@ export function SliceObjectPlacement({
               variant={mode === 'rotate' ? 'primary' : 'secondary'}
               size="sm"
               aria-pressed={mode === 'rotate'}
-              onClick={() => setMode('rotate')}
+              onClick={() => chooseMode('rotate')}
               disabled={disabled}
             >
               {t('slice.objects.placementRotate')}
             </Button>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 border-t border-bambu-dark-tertiary/40 px-3 py-2">
+          {/* The axis lock (#838). A free drag can only guess between yaw and
+              tip, so the third turning axis would stay out of reach of the
+              mouse; every axis the mode allows is one here, and the drag then
+              edits only that one. */}
+          <span className="text-xs text-bambu-gray">{t('slice.objects.placementAxis')}</span>
+          <div className="flex gap-1">
+            {axes.map((candidate) => (
+              <Button
+                key={candidate}
+                variant={axis === candidate ? 'primary' : 'secondary'}
+                size="sm"
+                aria-pressed={axis === candidate}
+                aria-label={t('slice.objects.placementAxisLock', { axis: candidate.toUpperCase() })}
+                onClick={() => setAxis(axis === candidate ? null : candidate)}
+                disabled={disabled}
+              >
+                {candidate.toUpperCase()}
+              </Button>
+            ))}
           </div>
         </div>
         <div className="px-3 pb-3 space-y-2">
@@ -139,6 +170,7 @@ export function SliceObjectPlacement({
             className="h-[400px] rounded overflow-hidden bg-bambu-dark"
             objectRotations={rotations}
             mode={mode}
+            axis={axis}
             selectedObjectIndex={selected}
             onSelectObject={setSelected}
             onObjectRotationsChange={disabled ? undefined : onChange}

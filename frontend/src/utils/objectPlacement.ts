@@ -5,6 +5,14 @@ export type PlacementValues = Omit<ObjectRotation, 'instance_index'>;
 
 export type PlacementMode = 'move' | 'rotate';
 
+/**
+ * One of the object's own axes, in the printer's coordinates.
+ *
+ * A rotation may turn about any of the three; a translation only moves along
+ * X and Y, because the object keeps its relationship to the bed.
+ */
+export type PlacementAxis = 'x' | 'y' | 'z';
+
 export interface PlacementPoint {
   x: number;
   y: number;
@@ -39,6 +47,15 @@ export interface PlacementGround {
 
 export interface PlacementDrag {
   mode: PlacementMode;
+  /**
+   * The axis the hand has locked, if any.
+   *
+   * A drag without a lock has to guess: a horizontal pull yaws, a vertical one
+   * tips. Locking an axis is what puts the other four values within reach of
+   * the mouse alone — the guess can only ever produce two of them, and a
+   * translation is the same drag as a rotation.
+   */
+  axis?: PlacementAxis | null;
   /** Horizontal drag since the gesture started, in screen pixels, right positive. */
   deltaX: number;
   /** Vertical drag since the gesture started, in screen pixels, down positive. */
@@ -139,12 +156,30 @@ export function screenDeltaToDegrees(
 /**
  * The axis a drag turns the object around.
  *
- * A mostly horizontal pull yaws the object (printer Z), a mostly vertical one
- * tips it over (printer X). The tie goes to the yaw, so a small jitter out of a
- * horizontal drag does not flip the axis under the hand.
+ * A locked axis wins, which is how Y becomes reachable: no drag direction
+ * belongs to it on its own. Unlocked, a mostly horizontal pull yaws the object
+ * (printer Z) and a mostly vertical one tips it over (printer X). The tie goes
+ * to the yaw, so a small jitter out of a horizontal drag does not flip the axis
+ * under the hand.
  */
-export function rotationAxisForDrag(deltaX: number, deltaY: number): 'x' | 'z' {
+export function rotationAxisForDrag(
+  deltaX: number,
+  deltaY: number,
+  locked?: PlacementAxis | null,
+): PlacementAxis {
+  if (locked) return locked;
   return Math.abs(deltaX) >= Math.abs(deltaY) ? 'z' : 'x';
+}
+
+/**
+ * The pixel delta that turns the object.
+ *
+ * The pull that is actually happening, whichever way it goes: a locked axis
+ * must never sit dead under the hand because the drag went the other way, and
+ * unlocked the guess picks this same delta's direction anyway.
+ */
+export function rotationDragPixels(deltaX: number, deltaY: number): number {
+  return Math.abs(deltaX) >= Math.abs(deltaY) ? deltaX : deltaY;
 }
 
 /**
@@ -157,6 +192,7 @@ export function rotationAxisForDrag(deltaX: number, deltaY: number): 'x' | 'z' {
  * typed edit would.
  */
 export function draggedPlacement(current: PlacementValues, drag: PlacementDrag): PlacementValues {
+  const locked = drag.axis ?? null;
   if (drag.mode === 'move') {
     const right = drag.ground?.right ?? PLATE_RIGHT;
     const forward = drag.ground?.forward ?? PLATE_FORWARD;
@@ -167,22 +203,21 @@ export function draggedPlacement(current: PlacementValues, drag: PlacementDrag):
       -drag.deltaY,
       drag.ground?.forwardMmPerPixel ?? drag.mmPerPixel,
     );
-    return {
-      ...current,
-      translate_x_mm: roundToThousandth(
-        current.translate_x_mm + rightward * right.x + awayward * forward.x,
-      ),
-      translate_y_mm: roundToThousandth(
-        current.translate_y_mm + rightward * right.y + awayward * forward.y,
-      ),
-    };
+    // The drag projected onto each plate axis. Locked, only the locked one is
+    // written, so the other offset keeps the number it had.
+    const alongX = rightward * right.x + awayward * forward.x;
+    const alongY = rightward * right.y + awayward * forward.y;
+    const onlyX = locked === 'x';
+    const onlyY = locked === 'y';
+    const moved: PlacementValues = { ...current };
+    if (!onlyY) moved.translate_x_mm = roundToThousandth(current.translate_x_mm + alongX);
+    if (!onlyX) moved.translate_y_mm = roundToThousandth(current.translate_y_mm + alongY);
+    return moved;
   }
 
-  const axis = rotationAxisForDrag(drag.deltaX, drag.deltaY);
-  const degrees = axis === 'z'
-    ? screenDeltaToDegrees(drag.deltaX)
-    : screenDeltaToDegrees(drag.deltaY);
-  return axis === 'z'
-    ? { ...current, z: roundToThousandth(current.z + degrees) }
-    : { ...current, x: roundToThousandth(current.x + degrees) };
+  const axis = rotationAxisForDrag(drag.deltaX, drag.deltaY, locked);
+  const degrees = screenDeltaToDegrees(rotationDragPixels(drag.deltaX, drag.deltaY));
+  const turned: PlacementValues = { ...current };
+  turned[axis] = roundToThousandth(current[axis] + degrees);
+  return turned;
 }

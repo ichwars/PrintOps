@@ -7499,6 +7499,8 @@ export default {
       placementSelected: 'Objeto {{index}} seleccionado: arrastra para editarlo.',
       placementMove: 'Mover',
       placementRotate: 'Girar',
+      placementAxis: 'Eje',
+      placementAxisLock: 'Bloquear el eje {{axis}}',
       blockedTitle: 'La comprobación de diseño rechaza esta colocación',
       blockedHint: 'Los valores siguen siendo editables. Devuelve el objeto a su sitio o activa la ordenación automática.',
       violationOutsideBed: 'Fuera de la cama',

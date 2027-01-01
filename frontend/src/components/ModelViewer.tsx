@@ -16,6 +16,7 @@ import { isZeroRotation, ZERO_ROTATION, type ObjectRotationMap } from '../utils/
 import {
   draggedPlacement,
   millimetersPerPixel,
+  type PlacementAxis,
   type PlacementGround,
   type PlacementMode,
   type PlacementValues,
@@ -62,6 +63,12 @@ interface ModelViewerProps {
   objectRotations?: ObjectRotationMap;
   /** What a drag on an object does. Ignored without `onObjectRotationsChange`. */
   mode?: PlacementMode;
+  /**
+   * The single axis a drag edits, if the user locked one (#838). A drag without
+   * a lock guesses between yaw and tip, which reaches two of the object's
+   * five values; the lock is what puts the other three under the mouse.
+   */
+  axis?: PlacementAxis | null;
   selectedObjectIndex?: number | null;
   onSelectObject?: (index: number | null) => void;
   /**
@@ -752,6 +759,7 @@ export function ModelViewer({
   onSnapshot,
   objectRotations,
   mode = 'move',
+  axis = null,
   selectedObjectIndex = null,
   onSelectObject,
   onObjectRotationsChange,
@@ -783,6 +791,7 @@ export function ModelViewer({
   const issueLabelsRef = useRef(new Map<number, HTMLDivElement>());
   const editorRef = useRef({
     mode,
+    axis,
     selectedObjectIndex,
     onSelectObject,
     onObjectRotationsChange,
@@ -793,6 +802,7 @@ export function ModelViewer({
   useEffect(() => {
     editorRef.current = {
       mode,
+      axis,
       selectedObjectIndex,
       onSelectObject,
       onObjectRotationsChange,
@@ -937,6 +947,7 @@ export function ModelViewer({
         drag.index,
         draggedPlacement(drag.values, {
           mode: editor.mode,
+          axis: editor.axis,
           deltaX: event.clientX - drag.startX,
           deltaY: event.clientY - drag.startY,
           mmPerPixel: drag.mmPerPixel,

@@ -7563,6 +7563,8 @@ export default {
       placementSelected: 'Object {{index}} geselecteerd — sleep om het te bewerken.',
       placementMove: 'Verplaatsen',
       placementRotate: 'Draaien',
+      placementAxis: 'As',
+      placementAxisLock: 'As {{axis}} vergrendelen',
       blockedTitle: 'De layoutcontrole weigert deze plaatsing',
       blockedHint: 'De waarden blijven bewerkbaar. Zet het object terug of schakel automatisch schikken in.',
       violationOutsideBed: 'Buiten het bed',

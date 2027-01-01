@@ -6,6 +6,7 @@ import {
   forwardMillimetersPerPixel,
   millimetersPerPixel,
   rotationAxisForDrag,
+  rotationDragPixels,
   roundToThousandth,
   screenDeltaToDegrees,
   screenDeltaToMillimeters,
@@ -178,5 +179,95 @@ describe('objectPlacement', () => {
     // Grazing the plate is clamped instead of jumping across the bed.
     expect(forwardMillimetersPerPixel(0.5, 0)).toBe(5);
     expect(forwardMillimetersPerPixel(Number.NaN, 1)).toBe(0);
+  });
+});
+
+describe('objectPlacement axis lock (#838)', () => {
+  it('lets a locked axis win over the direction the drag points', () => {
+    expect(rotationAxisForDrag(30, 2, 'y')).toBe('y');
+    expect(rotationAxisForDrag(2, 30, 'x')).toBe('x');
+    expect(rotationAxisForDrag(0, 0, 'z')).toBe('z');
+    // Without a lock nothing changed: the drag still decides.
+    expect(rotationAxisForDrag(30, 2, null)).toBe('z');
+  });
+
+  it('turns by the pull that is happening, whichever way it goes', () => {
+    expect(rotationDragPixels(40, 7)).toBe(40);
+    expect(rotationDragPixels(7, 40)).toBe(40);
+    expect(rotationDragPixels(-3, 2)).toBe(-3);
+    // A locked axis must not sit dead under a pull in the other direction.
+    expect(rotationDragPixels(0, -30)).toBe(-30);
+  });
+
+  it('turns about the locked axis and leaves the other two alone', () => {
+    const turned = draggedPlacement(untouched, {
+      mode: 'rotate',
+      axis: 'y',
+      deltaX: 90,
+      deltaY: 90,
+      mmPerPixel: 0.5,
+    });
+    expect(turned.y).toBe(45);
+    expect(turned.x).toBe(0);
+    expect(turned.z).toBe(0);
+
+    // Y is reachable from a purely horizontal pull too — the axis is locked,
+    // not the direction the hand has to move.
+    const fromSide = draggedPlacement(untouched, {
+      mode: 'rotate',
+      axis: 'y',
+      deltaX: -40,
+      deltaY: 0,
+      mmPerPixel: 0.5,
+    });
+    expect(fromSide.y).toBe(-20);
+    expect(fromSide.x).toBe(0);
+  });
+
+  it('moves along the locked plate axis and keeps the other offset', () => {
+    const start = { ...untouched, translate_x_mm: 7.5 };
+    const along = draggedPlacement(start, {
+      mode: 'move',
+      axis: 'x',
+      deltaX: 40,
+      deltaY: -20,
+      mmPerPixel: 0.5,
+    });
+    expect(along.translate_x_mm).toBe(27.5);
+    expect(along.translate_y_mm).toBe(0);
+
+    const sideways = draggedPlacement(start, {
+      mode: 'move',
+      axis: 'y',
+      deltaX: 40,
+      deltaY: -20,
+      mmPerPixel: 0.5,
+    });
+    // The locked offset takes the drag, the other one keeps its number.
+    expect(sideways.translate_x_mm).toBe(7.5);
+    expect(sideways.translate_y_mm).toBe(10);
+  });
+
+  it('reaches all five values without a number field', () => {
+    const drag = (
+      mode: 'move' | 'rotate',
+      axis: 'x' | 'y' | 'z',
+      deltaX: number,
+      deltaY: number,
+    ) => ({ mode, axis, deltaX, deltaY, mmPerPixel: 0.5 });
+    let values: PlacementValues = untouched;
+    values = draggedPlacement(values, drag('rotate', 'z', 40, 0));
+    values = draggedPlacement(values, drag('rotate', 'x', 0, 40));
+    values = draggedPlacement(values, drag('rotate', 'y', 0, -20));
+    values = draggedPlacement(values, drag('move', 'x', 40, 0));
+    values = draggedPlacement(values, drag('move', 'y', 0, -40));
+
+    expect(values).toEqual({
+      x: 20,
+      y: -10,
+      z: 20,
+      translate_x_mm: 20,
+      translate_y_mm: 20,
+    });
   });
 });

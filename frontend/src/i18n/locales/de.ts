@@ -7527,6 +7527,8 @@ export default {
       placementSelected: 'Objekt {{index}} ausgewählt – ziehen zum Bearbeiten.',
       placementMove: 'Verschieben',
       placementRotate: 'Drehen',
+      placementAxis: 'Achse',
+      placementAxisLock: 'Achse {{axis}} sperren',
       blockedTitle: 'Die Layout-Prüfung lehnt diese Platzierung ab',
       blockedHint: 'Die Werte bleiben editierbar. Schiebe das Objekt zurück oder aktiviere Automatisch anordnen.',
       violationOutsideBed: 'Außerhalb des Betts',
