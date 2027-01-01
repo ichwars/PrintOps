@@ -78,7 +78,7 @@ export function IncomingDocumentsPage() {
       </OrderHeader>
 
       {canImport && (
-        <section className={`${orderPanelClass} space-y-2`} aria-label={text('import')}>
+        <section className={`${orderPanelClass} space-y-2`}>
           <h2 className={dashboardStyles.cardTitle}>{text('import')}</h2>
           <p className="text-sm text-table-secondary">{text('importHint')}</p>
           <FileInput
