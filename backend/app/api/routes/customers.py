@@ -4,8 +4,9 @@ from collections import deque
 from collections.abc import Awaitable
 from datetime import date
 from typing import NoReturn, TypeVar
+from uuid import uuid4
 
-from fastapi import APIRouter, HTTPException, Query, Response, status
+from fastapi import APIRouter, HTTPException, Query, Request, Response, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -34,6 +35,9 @@ from backend.app.schemas.customer import (
     TaxOverrideRequest,
 )
 from backend.app.schemas.customer_file import (
+    BatchInvoiceCreate,
+    BatchInvoiceDraftResponse,
+    BatchInvoicePreviewResponse,
     CustomerHistoryResponse,
     CustomerTaskCreate,
     CustomerTaskKind,
@@ -43,7 +47,12 @@ from backend.app.schemas.customer_file import (
     CustomerTaskStatus,
     CustomerTaskUpdate,
 )
-from backend.app.services import customer as customer_service, customer_file as customer_file_service
+from backend.app.services import (
+    batch_invoice as batch_invoice_service,
+    customer as customer_service,
+    customer_file as customer_file_service,
+)
+from backend.app.services.document_audit import append_audit
 from backend.app.services.order_errors import (
     DuplicateBusinessKeyError,
     OrderDomainError,
@@ -74,6 +83,17 @@ _CUSTOMER_UNIQUE_CONSTRAINTS = {
     "uq_customer_tag_name_key",
 }
 _T = TypeVar("_T")
+
+
+def _actor_id(actor: User | None) -> int | None:
+    return actor.id if actor is not None else None
+
+
+def _correlation_id(request: Request) -> str:
+    existing = getattr(request.state, "correlation_id", None) or request.headers.get("X-Correlation-ID")
+    if existing and 1 <= len(str(existing)) <= 128:
+        return str(existing)
+    return str(uuid4())
 
 
 def _raise_http_error(error: OrderDomainError) -> NoReturn:
@@ -492,6 +512,66 @@ async def delete_customer_task(
     except OrderDomainError as exc:
         _raise_http_error(exc)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/{customer_id}/batch-invoice", response_model=BatchInvoicePreviewResponse)
+async def preview_batch_invoice(
+    customer_id: int,
+    db: AsyncSession = DB_SESSION,
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.CUSTOMERS_READ),
+) -> BatchInvoicePreviewResponse:
+    """The customer's orders and what each of them would add to one invoice."""
+
+    try:
+        return await batch_invoice_service.preview_batch_invoice(db, customer_id)
+    except OrderDomainError as exc:
+        _raise_http_error(exc)
+
+
+@router.post(
+    "/{customer_id}/batch-invoice",
+    response_model=BatchInvoiceDraftResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_batch_invoice(
+    customer_id: int,
+    data: BatchInvoiceCreate,
+    request: Request,
+    db: AsyncSession = DB_SESSION,
+    actor: User | None = RequirePermissionIfAuthEnabled(Permission.COMMERCIAL_DOCUMENTS_DRAFT),
+) -> BatchInvoiceDraftResponse:
+    """Create one draft invoice out of several orders of this customer.
+
+    Drafting a document is the existing document write, so it is guarded by the
+    existing document permission rather than a new one.
+    """
+
+    try:
+        draft = await batch_invoice_service.create_batch_invoice(db, customer_id, data, actor_id=_actor_id(actor))
+        await append_audit(
+            db,
+            action="create",
+            object_type="commercial_document",
+            object_id=draft.document_id,
+            actor_id=_actor_id(actor),
+            reason=None,
+            before=None,
+            after={
+                "technical_status": "draft",
+                "origin": "batch_invoice",
+                "customer_id": customer_id,
+                "order_ids": draft.order_ids,
+            },
+            correlation_id=_correlation_id(request),
+        )
+        await db.commit()
+    except OrderDomainError as exc:
+        await db.rollback()
+        _raise_http_error(exc)
+    except Exception:
+        await db.rollback()
+        raise
+    return draft
 
 
 @router.get("/{customer_id}", response_model=CustomerDetailResponse)

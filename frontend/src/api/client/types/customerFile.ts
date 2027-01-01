@@ -81,3 +81,64 @@ export interface CustomerTaskListParams {
   limit?: number;
   offset?: number;
 }
+
+export type BatchInvoiceSkipReason =
+  | 'cancelled_order'
+  | 'no_accepted_variant'
+  | 'no_lines'
+  | 'missing_unit_price'
+  | 'different_business_profile'
+  | 'different_currency';
+
+export interface BatchInvoiceLine {
+  position: number;
+  description: string;
+  quantity: string;
+  unit_code: string;
+  unit_price: string;
+  net_amount: string;
+  tax_category_code: string;
+  tax_rate: string;
+  order_id: number;
+  order_number: string;
+}
+
+export interface BatchInvoiceCandidate {
+  order_id: number;
+  order_number: string;
+  ordered_on: string;
+  net_amount: string;
+  currency: string;
+  billable: boolean;
+  reason: BatchInvoiceSkipReason | null;
+  lines: BatchInvoiceLine[];
+}
+
+export interface BatchInvoicePreview {
+  customer_id: number;
+  business_profile_id: number | null;
+  currency: string | null;
+  net_total: string;
+  billable_count: number;
+  truncated: boolean;
+  candidates: BatchInvoiceCandidate[];
+}
+
+export interface BatchInvoiceCreate {
+  order_ids: number[];
+}
+
+export interface BatchInvoiceDraft {
+  document_id: number;
+  document_type: string;
+  customer_id: number | null;
+  business_profile_id: number;
+  language: string;
+  currency: string;
+  net_amount: string;
+  tax_amount: string;
+  total_amount: string;
+  line_count: number;
+  order_ids: number[];
+  target_path: string;
+}
