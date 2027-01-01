@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Inbox, RefreshCw } from 'lucide-react';
+import { Inbox, MailPlus, RefreshCw } from 'lucide-react';
 
 import {
   incomingDocumentsApi,
   type IncomingDocument,
   type IncomingDocumentDetail,
   type IncomingValidationReport,
+  incomingMailApi,
+  type IncomingMailRun,
 } from '../api/incomingDocuments';
 import { suppliersApi, warehousePurchaseOrdersApi } from '../api/procurement';
 import { Button } from '../components/Button';
@@ -48,6 +50,9 @@ export function IncomingDocumentsPage() {
   const queryClient = useQueryClient();
   const text = (key: string) => t(`orders.runtimeDomain.incomingDocuments.${key}`);
   const canImport = hasPermission('incoming_documents:import');
+  // A mailbox run writes documents in the operator's name, so it needs the same
+  // permission the settings area does.
+  const canFetchMail = canImport && hasPermission('settings:update');
   const [selected, setSelected] = useState<number | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
   const [imported, setImported] = useState<IncomingDocument | null>(null);
@@ -69,6 +74,22 @@ export function IncomingDocumentsPage() {
       setImportError(error instanceof Error ? error.message : String(error));
     },
   });
+  // The mailbox is the same intake, read by the server: the button only asks for
+  // a run now instead of waiting for the configured interval.
+  const [mailRun, setMailRun] = useState<IncomingMailRun | null>(null);
+  const fetchMail = useMutation({
+    mutationFn: incomingMailApi.fetchNow,
+    onSuccess: async (result) => {
+      setMailRun(result);
+      if (result.documents_imported > 0 || result.documents_existing > 0) {
+        await queryClient.invalidateQueries({ queryKey: ['incoming-documents'] });
+      }
+    },
+    onError: (error: unknown) => {
+      setMailRun(null);
+      setImportError(error instanceof Error ? error.message : String(error));
+    },
+  });
 
   async function openOriginal(documentId: number) {
     setDownloadError(false);
@@ -85,11 +106,24 @@ export function IncomingDocumentsPage() {
   return (
     <div className={orderPageClass}>
       <OrderHeader icon={Inbox} title={text('title')} description={text('description')}>
+        {canFetchMail && (
+          <Button onClick={() => fetchMail.mutate()} loading={fetchMail.isPending}>
+            <MailPlus aria-hidden="true" size={16} />
+            {text('fetchMail')}
+          </Button>
+        )}
         <Button variant="secondary" onClick={() => void listing.refetch()} loading={listing.isFetching}>
           <RefreshCw aria-hidden="true" size={16} />
           {t('common.refresh')}
         </Button>
       </OrderHeader>
+
+      {mailRun && (
+        <p role="status" className="text-sm text-table-secondary">
+          {`${text('mailFetched')}: ${mailRun.messages_read} · ${text('mailImported')}: ${mailRun.documents_imported} · ` +
+            `${text('mailExisting')}: ${mailRun.documents_existing} · ${text('mailRefused')}: ${mailRun.attachments_refused}`}
+        </p>
+      )}
 
       {canImport && (
         <section className={`${orderPanelClass} space-y-2`}>

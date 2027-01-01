@@ -499,6 +499,21 @@ class AppSettings(BaseModel):
         description="Fallback PrintOps group name assigned when an LDAP user authenticates but has no mapped groups. Empty = no fallback.",
     )
 
+    # Mailbox intake for incoming documents (#641): the stage 2 intake, read from a mailbox.
+    incoming_mail_enabled: bool = Field(default=False, description="Fetch incoming documents from a mailbox")
+    incoming_mail_host: str = Field(default="", description="IMAP server host")
+    incoming_mail_port: int = Field(default=993, ge=1, le=65535, description="IMAP server port")
+    incoming_mail_security: Literal["ssl", "starttls", "none"] = Field(
+        default="ssl",
+        description="IMAP transport security: 'ssl' for implicit TLS, 'starttls', or 'none' for a trusted local relay",
+    )
+    incoming_mail_username: str = Field(default="", description="IMAP user name")
+    incoming_mail_password: str = Field(default="", description="IMAP password")
+    incoming_mail_folder: str = Field(default="INBOX", description="Mailbox folder whose unseen messages are read")
+    incoming_mail_interval_minutes: int = Field(
+        default=15, ge=1, le=1440, description="Minutes between two automatic fetch runs"
+    )
+
     # Obico AI failure detection (#172)
     obico_enabled: bool = Field(default=False, description="Enable Obico AI print failure detection")
     obico_ml_url: str = Field(
@@ -682,6 +697,14 @@ class AppSettingsUpdate(BaseModel):
     ldap_group_mapping: str | None = None
     ldap_auto_provision: bool | None = None
     ldap_default_group: str | None = None
+    incoming_mail_enabled: bool | None = None
+    incoming_mail_host: str | None = None
+    incoming_mail_port: int | None = Field(default=None, ge=1, le=65535)
+    incoming_mail_security: Literal["ssl", "starttls", "none"] | None = None
+    incoming_mail_username: str | None = None
+    incoming_mail_password: str | None = None
+    incoming_mail_folder: str | None = None
+    incoming_mail_interval_minutes: int | None = Field(default=None, ge=1, le=1440)
     obico_enabled: bool | None = None
     obico_ml_url: str | None = None
     obico_ml_token: str | None = None
@@ -837,7 +860,7 @@ class AppSettingsUpdate(BaseModel):
 
 # These settings affect authentication, credential destinations or metrics exposure.
 ADMIN_ONLY_SETTING_KEYS = frozenset(
-    {key for key in AppSettingsUpdate.model_fields if key.startswith("ldap_")}
+    {key for key in AppSettingsUpdate.model_fields if key.startswith(("ldap_", "incoming_mail_"))}
     | {
         "local_login_enabled",
         "session_max_hours",

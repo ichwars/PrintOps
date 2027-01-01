@@ -106,6 +106,49 @@ export interface IncomingAssignmentInput {
   note?: string | null;
 }
 
+/** The mailbox as configured, never with its password, plus the last run. */
+export interface IncomingMailStatus {
+  enabled: boolean;
+  host: string;
+  port: number;
+  security: 'ssl' | 'starttls' | 'none';
+  username: string;
+  folder: string;
+  interval_minutes: number;
+  password_set: boolean;
+  last_run_at: string | null;
+  last_status: string;
+  last_error: string | null;
+  last_result: IncomingMailRun | null;
+}
+
+/** What one run did, so the result of a manual fetch needs no second request. */
+export interface IncomingMailRun {
+  status: string;
+  error: string | null;
+  trigger: string;
+  messages_read: number;
+  messages_filed: number;
+  messages_skipped: number;
+  documents_imported: number;
+  documents_existing: number;
+  attachments_refused: number;
+  messages: Array<{
+    message_key?: string;
+    subject?: string | null;
+    status: string;
+    error?: string;
+    document_ids?: number[];
+    attachments?: Array<{ filename: string | null; status: string; code?: string | null; message?: string }>;
+  }>;
+}
+
+export interface IncomingMailTest {
+  ok: boolean;
+  code: string | null;
+  message: string | null;
+}
+
 function authHeaders(): Record<string, string> {
   const headers: Record<string, string> = {};
   const token = getAuthToken();
@@ -167,4 +210,16 @@ export const incomingDocumentsApi = {
     const filename = disposition?.match(/filename="?([^";]+)"?/i)?.[1] ?? `incoming-${documentId}.xml`;
     return { blob: await response.blob(), filename };
   },
+};
+
+/**
+ * The mailbox that feeds the intake (#641). Configuration travels through the
+ * application settings, so only the run itself and its state live here.
+ */
+export const incomingMailApi = {
+  status: () => request<IncomingMailStatus>(`${PATH}/mail/status`),
+  /** Read the mailbox now instead of waiting for the configured interval. */
+  fetchNow: () => request<IncomingMailRun>(`${PATH}/mail/fetch`, { method: 'POST' }),
+  /** Open and close the mailbox with the stored settings. */
+  test: () => request<IncomingMailTest>(`${PATH}/mail/test`, { method: 'POST' }),
 };

@@ -1,0 +1,276 @@
+"""The mailbox intake files mail attachments into the stage 2 intake.
+
+Every test replaces the IMAP client with a fake, so nothing here talks to a
+server: the point is what a run does with the messages it reads.
+"""
+
+from __future__ import annotations
+
+from email.message import EmailMessage
+from pathlib import Path
+from unittest.mock import patch
+
+from sqlalchemy import func, select
+
+from backend.app.core.auth import create_access_token
+from backend.app.models.group import Group
+from backend.app.models.incoming_document import IncomingDocument
+from backend.app.models.incoming_mail import IncomingMailMessage
+from backend.app.models.settings import Settings
+from backend.app.models.user import User
+from backend.app.services import incoming_mail
+
+BASE = "/api/v1/incoming-documents/mail"
+FIXTURE = Path(__file__).parents[1] / "fixtures" / "einvoice" / "expected" / "xrechnung-ubl-invoice.xml"
+
+
+def _fixture_xml() -> bytes:
+    return FIXTURE.read_bytes()
+
+
+def _mail(attachments: list[tuple[str, str, bytes]], *, message_id: str = "<re-1@example.test>") -> bytes:
+    """Build one mail with file attachments the way a supplier would send it."""
+    message = EmailMessage()
+    message["From"] = "Muster & Soehne GmbH <rechnung@example.test>"
+    message["To"] = "belege@example.test"
+    message["Subject"] = "Rechnung RE-2026-0001"
+    message["Message-ID"] = message_id
+    message["Date"] = "Mon, 05 Jan 2026 10:00:00 +0100"
+    message.set_content("Der Beleg liegt im Anhang.")
+    for filename, subtype, payload in attachments:
+        message.add_attachment(payload, maintype="application", subtype=subtype, filename=filename)
+    return message.as_bytes()
+
+
+class FakeMailbox:
+    """Answers like ``imaplib`` without opening a socket."""
+
+    def __init__(self, messages: dict[bytes, bytes], *, search_status: str = "OK", store_status: str = "OK"):
+        self.messages = messages
+        self.search_status = search_status
+        self.store_status = store_status
+        self.seen: list[bytes] = []
+        self.folders: list[str] = []
+        self.closed = False
+
+    def select(self, folder, readonly=False):
+        self.folders.append(folder)
+        return "OK", [b"1"]
+
+    def uid(self, command, *args):
+        if command == "search":
+            return self.search_status, [b" ".join(self.messages)]
+        if command == "fetch":
+            uid = args[0]
+            raw = self.messages[uid]
+            return "OK", [(b"1 (UID " + uid + b" BODY[] {" + str(len(raw)).encode() + b"}", raw), b")"]
+        if command == "store":
+            if self.store_status == "OK":
+                self.seen.append(args[0])
+            return self.store_status, [b""]
+        raise AssertionError(f"unexpected IMAP command {command!r}")
+
+    def logout(self):
+        self.closed = True
+
+
+def _use(monkeypatch, mailbox: FakeMailbox) -> FakeMailbox:
+    """Point the service at a fake mailbox, so no test ever opens a connection."""
+    monkeypatch.setattr(incoming_mail, "open_mailbox", lambda settings: mailbox)
+    return mailbox
+
+
+async def _configure(db_session, **values) -> None:
+    defaults: dict[str, object] = {
+        "enabled": "true",
+        "host": "imap.example.test",
+        "port": "993",
+        "security": "ssl",
+        "username": "belege@example.test",
+        "password": "geheim",
+        "folder": "INBOX",
+        "interval_minutes": "15",
+    }
+    defaults.update(values)
+    for key, value in defaults.items():
+        db_session.add(Settings(key=f"incoming_mail_{key}", value=str(value)))
+    await db_session.commit()
+
+
+async def _headers(db_session, username: str, permissions: list[str], *, admin: bool = False) -> dict[str, str]:
+    group = Group(name=f"{username}-mail", permissions=permissions)
+    user = User(username=username, password_hash="unused", role="admin" if admin else "user")
+    user.groups.append(group)
+    db_session.add_all([group, user])
+    await db_session.commit()
+    return {"Authorization": f"Bearer {create_access_token(data={'sub': username})}"}
+
+
+async def test_an_attachment_lands_in_the_existing_intake(db_session, monkeypatch, tmp_path):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    await _configure(db_session)
+    mailbox = _use(monkeypatch, FakeMailbox({"11": _mail([("rechnung.xml", "xml", _fixture_xml())])}))
+
+    report = await incoming_mail.run_once(db_session, trigger="manual", actor_id=None)
+
+    assert report["status"] == "ok", report
+    assert report["messages_read"] == 1
+    assert report["documents_imported"] == 1
+    document = await db_session.scalar(select(IncomingDocument))
+    assert document.document_number == "RE-2026-0001"
+    assert document.original_filename == "rechnung.xml"
+    assert document.imported_by_id is None
+    # Filed first, flagged afterwards: the flag is the last thing a run does.
+    assert mailbox.seen == [b"11"]
+    assert mailbox.closed is True
+
+
+async def test_a_second_run_does_not_file_the_same_mail_again(db_session, monkeypatch, tmp_path):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    await _configure(db_session)
+    raw = _mail([("rechnung.xml", "xml", _fixture_xml())])
+    _use(monkeypatch, FakeMailbox({"11": raw}))
+    await incoming_mail.run_once(db_session, trigger="manual", actor_id=None)
+
+    again = _use(monkeypatch, FakeMailbox({"11": raw}))
+    report = await incoming_mail.run_once(db_session, trigger="schedule", actor_id=None)
+
+    assert report["status"] == "ok", report
+    assert report["messages_skipped"] == 1
+    assert report["documents_imported"] == 0
+    assert await db_session.scalar(select(func.count()).select_from(IncomingDocument)) == 1
+    assert again.seen == [b"11"]
+
+    # The same invoice under a new Message-ID is still one document: the digest decides.
+    third = _use(
+        monkeypatch,
+        FakeMailbox({"12": _mail([("kopie.xml", "xml", _fixture_xml())], message_id="<re-2@example.test>")}),
+    )
+    report = await incoming_mail.run_once(db_session, trigger="schedule", actor_id=None)
+    assert report["documents_existing"] == 1
+    assert await db_session.scalar(select(func.count()).select_from(IncomingDocument)) == 1
+    assert third.seen == [b"12"]
+
+
+async def test_an_unsupported_attachment_is_noted_with_its_reason(db_session, monkeypatch, tmp_path):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    await _configure(db_session)
+    _use(monkeypatch, FakeMailbox({"21": _mail([("rechnung.zip", "zip", b"PK\x03\x04kein-beleg")])}))
+
+    report = await incoming_mail.run_once(db_session, trigger="manual", actor_id=None)
+
+    assert report["status"] == "ok", report
+    assert report["attachments_refused"] == 1
+    assert await db_session.scalar(select(func.count()).select_from(IncomingDocument)) == 0
+    record = await db_session.scalar(select(IncomingMailMessage))
+    assert record.status == "refused"
+    entry = record.attachments[0]
+    assert entry["filename"] == "rechnung.zip"
+    assert entry["code"] == "INCOMING_MAIL_ATTACHMENT_TYPE_UNSUPPORTED"
+    assert "application/zip" in entry["message"]
+
+
+async def test_an_unreadable_invoice_is_noted_with_the_validator_reason(db_session, monkeypatch, tmp_path):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    await _configure(db_session)
+    _use(monkeypatch, FakeMailbox({"31": _mail([("beleg.pdf", "pdf", b"%PDF-1.7 kein-anhang")])}))
+
+    report = await incoming_mail.run_once(db_session, trigger="manual", actor_id=None)
+
+    assert report["attachments_refused"] == 1
+    record = await db_session.scalar(select(IncomingMailMessage))
+    assert record.attachments[0]["code"] == "INCOMING_DOCUMENT_UNREADABLE"
+
+
+async def test_a_failing_fetch_ends_the_run_cleanly(db_session, monkeypatch, tmp_path):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    await _configure(db_session)
+    _use(monkeypatch, FakeMailbox({}, search_status="NO"))
+
+    report = await incoming_mail.run_once(db_session, trigger="manual", actor_id=None)
+
+    assert report["status"] == "error"
+    assert report["error"].startswith("INCOMING_MAIL_SEARCH_FAILED")
+    assert await db_session.scalar(select(func.count()).select_from(IncomingDocument)) == 0
+    state = await incoming_mail.read_state(db_session)
+    assert state["last_status"] == "error"
+    assert state["last_run_at"] is not None
+
+
+async def test_a_broken_mail_stops_the_run_after_the_limit(db_session, monkeypatch, tmp_path):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    await _configure(db_session)
+    mails = {
+        uid: _mail([("rechnung.xml", "xml", _fixture_xml())], message_id=f"<{uid.decode()}@example.test>")
+        for uid in (b"41", b"42", b"43", b"44")
+    }
+    mailbox = _use(monkeypatch, FakeMailbox(mails))
+
+    async def refuse(*args, **kwargs):
+        raise RuntimeError("storage is gone")
+
+    monkeypatch.setattr(incoming_mail, "import_document", refuse)
+    report = await incoming_mail.run_once(db_session, trigger="manual", actor_id=None)
+
+    assert report["status"] == "error"
+    assert report["error"].startswith("INCOMING_MAIL_ABORTED")
+    assert [entry["status"] for entry in report["messages"]] == ["failed"] * incoming_mail.MAX_CONSECUTIVE_ERRORS
+    # Nothing was filed, so nothing is flagged: the next run finds the mail again.
+    assert mailbox.seen == []
+    assert await db_session.scalar(select(func.count()).select_from(IncomingMailMessage)) == 0
+
+
+async def test_the_disabled_switch_never_touches_the_mailbox(db_session, monkeypatch, tmp_path):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    await _configure(db_session, enabled="false")
+
+    def explode(settings):
+        raise AssertionError("a disabled intake must not open a connection")
+
+    monkeypatch.setattr(incoming_mail, "open_mailbox", explode)
+
+    report = await incoming_mail.run_once(db_session, trigger="manual", actor_id=None)
+
+    assert report["status"] == "disabled"
+    assert await db_session.scalar(select(func.count()).select_from(IncomingMailMessage)) == 0
+
+
+async def test_the_manual_run_files_what_the_mailbox_holds(db_session, async_client, monkeypatch, tmp_path):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    await _configure(db_session)
+    _use(monkeypatch, FakeMailbox({"51": _mail([("rechnung.xml", "xml", _fixture_xml())])}))
+    headers = await _headers(db_session, "mail-runner", ["incoming_documents:import", "settings:update"])
+
+    response = await async_client.post(f"{BASE}/fetch", headers=headers)
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["trigger"] == "manual"
+    assert body["documents_imported"] == 1
+    status_response = await async_client.get(f"{BASE}/status", headers=headers)
+    assert status_response.status_code == 200
+    assert status_response.json()["last_status"] == "ok"
+    assert status_response.json()["password_set"] is True
+    assert "geheim" not in status_response.text
+
+
+async def test_the_manual_run_requires_the_settings_permission(db_session, async_client, monkeypatch, tmp_path):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    await _configure(db_session)
+    _use(monkeypatch, FakeMailbox({}))
+    headers = await _headers(db_session, "mail-outsider", ["incoming_documents:import"])
+
+    with patch("backend.app.core.auth.is_auth_enabled", return_value=True):
+        response = await async_client.post(f"{BASE}/fetch", headers=headers)
+
+    assert response.status_code == 403
+
+
+async def test_an_incomplete_mailbox_cannot_be_switched_on(async_client, db_session, monkeypatch, tmp_path):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    headers = await _headers(db_session, "mail-admin", ["settings:read", "settings:update"], admin=True)
+
+    response = await async_client.put("/api/v1/settings/", json={"incoming_mail_enabled": True}, headers=headers)
+
+    assert response.status_code == 400
+    assert "server host" in response.json()["detail"]

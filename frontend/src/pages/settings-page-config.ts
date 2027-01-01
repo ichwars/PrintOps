@@ -375,12 +375,22 @@ export const ORDER_MANAGEMENT_SUB_TABS: Record<OrderManagementSubTab, SettingsHe
     descriptionFallbackDe: 'Währung, Kostenverfolgung und Kalkulationsstandards für kaufmännische Abläufe konfigurieren.',
     icon: DollarSign,
   },
+  'incoming-mail': {
+    labelKey: 'settings.tabs.orderManagementIncomingMail',
+    fallback: 'Incoming Mail',
+    fallbackDe: 'Belegeingang',
+    descriptionKey: 'settings.orderManagementSubTabDescriptions.incomingMail',
+    descriptionFallback: 'Read incoming e-invoices from a mailbox into the incoming documents intake.',
+    descriptionFallbackDe: 'Eingehende E-Rechnungen aus einem Postfach in den Belegeingang übernehmen.',
+    icon: Mail,
+  },
 };
 
 export const ORDER_MANAGEMENT_SUB_TAB_ITEMS: Array<{ id: OrderManagementSubTab; meta: SettingsHeaderMeta }> = [
   { id: 'lexware', meta: ORDER_MANAGEMENT_SUB_TABS.lexware },
   { id: 'business-profile', meta: ORDER_MANAGEMENT_SUB_TABS['business-profile'] },
   { id: 'documents', meta: ORDER_MANAGEMENT_SUB_TABS.documents },
+  { id: 'incoming-mail', meta: ORDER_MANAGEMENT_SUB_TABS['incoming-mail'] },
   { id: 'format-preview', meta: ORDER_MANAGEMENT_SUB_TABS['format-preview'] },
   { id: 'calculation', meta: ORDER_MANAGEMENT_SUB_TABS.calculation },
 ];
@@ -405,6 +415,8 @@ export const legacySearchTabByAnchor: Record<string, string> = {
   'card-cost': 'orders-calculation',
   'card-document-settings': 'orders-calculation',
   'card-document-layout-settings': 'orders-calculation',
+  'card-incoming-mail': 'orders-calculation',
+  'card-incoming-mail-status': 'orders-calculation',
   'card-filemanager': 'projects-files',
   'card-updates': 'operations',
   'card-data': 'operations',

@@ -212,4 +212,33 @@ describe('Incoming documents page', () => {
     expect(await screen.findByText('The invoice failed the rules')).toBeInTheDocument();
     expect(screen.queryByText(/Imported:/)).not.toBeInTheDocument();
   });
+
+  it('reads the mailbox on demand and reports what the run did', async () => {
+    auth.permissions = new Set(['incoming_documents:read', 'incoming_documents:import', 'settings:update']);
+    let fetched = 0;
+    server.use(
+      listHandler(),
+      http.post('/api/v1/incoming-documents/mail/fetch', () => {
+        fetched += 1;
+        return HttpResponse.json({
+          status: 'ok',
+          error: null,
+          trigger: 'manual',
+          messages_read: 3,
+          messages_filed: 2,
+          messages_skipped: 0,
+          documents_imported: 2,
+          documents_existing: 0,
+          attachments_refused: 0,
+          messages: [],
+        });
+      }),
+    );
+
+    render(<IncomingDocumentsPage />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Fetch mail now' }));
+
+    await waitFor(() => expect(fetched).toBe(1));
+    expect(await screen.findByText(/Mails read: 3/)).toBeInTheDocument();
+  });
 });

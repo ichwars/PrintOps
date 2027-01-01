@@ -168,6 +168,15 @@ export interface AppSettings {
   ldap_group_mapping: string;
   ldap_auto_provision: boolean;
   ldap_default_group: string;
+  // Mailbox intake for incoming documents (#641)
+  incoming_mail_enabled: boolean;
+  incoming_mail_host: string;
+  incoming_mail_port: number;
+  incoming_mail_security: 'ssl' | 'starttls' | 'none';
+  incoming_mail_username: string;
+  incoming_mail_password: string;
+  incoming_mail_folder: string;
+  incoming_mail_interval_minutes: number;
   obico_enabled: boolean;
   obico_ml_url: string;
   obico_ml_token: string;

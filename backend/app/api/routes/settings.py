@@ -291,6 +291,18 @@ async def update_settings(
         except SecretConfigError as exc:
             raise HTTPException(400, str(exc)) from None
 
+    # An enabled mailbox intake without a usable mailbox would only produce a
+    # failing tick every interval, so the save refuses it up front (#641).
+    if any(key.startswith("incoming_mail_") for key in update_data):
+        from backend.app.services.incoming_mail import incomplete_configuration
+
+        current = (await _build_settings_response(db, validate_stored_values=True)).model_dump()
+        merged = {**current, **update_data}
+        if merged.get("incoming_mail_enabled"):
+            missing = incomplete_configuration(merged)
+            if missing:
+                raise HTTPException(400, f"The mailbox intake still needs {', '.join(missing)}")
+
     caller_id = current_user.id if current_user else None
     if validate_obico_printers:
         await validate_printer_grants(db, json.loads(update_data[OBICO_PRINTERS_KEY]))
