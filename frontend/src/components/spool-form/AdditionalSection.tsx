@@ -428,6 +428,25 @@ export function AdditionalSection({
         />
       </div>
 
+      {/* Article number (#468): typed from the box or scanned, so a barcode
+          can find this filament again. */}
+      <div>
+        <label className="block text-sm font-medium text-bambu-gray mb-1" htmlFor="spool-gtin">
+          {t('inventory.gtin')}
+        </label>
+        <input
+          id="spool-gtin"
+          type="text"
+          inputMode="numeric"
+          autoComplete="off"
+          className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white text-sm placeholder:text-bambu-gray/50 focus:outline-none focus:border-bambu-green"
+          placeholder={t('inventory.gtinPlaceholder')}
+          value={formData.gtin}
+          onChange={(e) => updateField('gtin', e.target.value)}
+        />
+        <p className="mt-1 text-xs text-bambu-gray/70">{t('inventory.gtinHint')}</p>
+      </div>
+
       {/* Storage Location */}
       <div>
         <label className="block text-sm font-medium text-bambu-gray mb-1" htmlFor="spool-storage-location">

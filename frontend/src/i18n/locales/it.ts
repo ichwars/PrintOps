@@ -7981,6 +7981,9 @@ useEmbeddedHint: 'Esegue lo slicing come impostato dal designer (pareti, riempim
     tempOverrides: 'Override Temperatura',
     note: 'Nota',
     notePlaceholder: 'Eventuali note aggiuntive su questa bobina...',
+    gtin: 'GTIN (codice a barre)',
+    gtinPlaceholder: 'EAN, UPC o GTIN',
+    gtinHint: 'Numero d’articolo della confezione, stampato sotto il codice a barre. Resta salvato sulla bobina.',
     // Per-spool category + low-stock threshold override (#729)
     category: 'Categoria',
     categoryPlaceholder: 'es. Produzione, Prototipo, Cliente A',
