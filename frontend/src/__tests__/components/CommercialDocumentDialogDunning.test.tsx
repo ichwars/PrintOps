@@ -140,16 +140,20 @@ describe('CommercialDocumentDialog dunning section', () => {
     expect(screen.getByText(/1\.20 interest/)).toBeInTheDocument();
   });
 
-  it('keeps the button away while the stage is not due', async () => {
+  it('explains a blocked stage in words and keeps the button away', async () => {
     server.use(
       documentHandler(),
       catalogHandler(),
-      dunningHandler({ ...dunning, due_now: false, blocked_reason: 'waiting for the payment term' }),
+      dunningHandler({ ...dunning, due_now: false, blocked_reason: 'deadline_not_reached' }),
     );
 
     render(<CommercialDocumentDialog id={12} onClose={() => {}} />);
 
-    expect(await screen.findByText(/Not due yet: waiting for the payment term/)).toBeInTheDocument();
+    // The backend code is mapped to a sentence, not printed as an identifier.
+    expect(
+      await screen.findByText('Not preparable: The waiting period of this stage has not passed yet.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/deadline_not_reached/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Prepare stage 1' })).not.toBeInTheDocument();
   });
 });

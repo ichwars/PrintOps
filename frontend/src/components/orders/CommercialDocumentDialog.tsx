@@ -28,6 +28,16 @@ const FORMAT_LABELS: Record<EInvoiceFormat, string> = {
   'zugferd-en16931': 'ZUGFeRD · EN 16931',
 };
 
+/** The refusal codes `backend/app/services/dunning.py::_status` can report. */
+const BLOCKED_REASONS = [
+  'deadline_not_reached',
+  'nothing_open',
+  'document_not_dunnable',
+  'final_stage_reached',
+  'no_due_date',
+  'no_dunning_stages',
+];
+
 export function CommercialDocumentDialog({ id, onClose }: { id: number; onClose: () => void }) {
   const { t, i18n } = useTranslation();
   const { hasPermission } = useAuth();
@@ -59,7 +69,9 @@ export function CommercialDocumentDialog({ id, onClose }: { id: number; onClose:
     enabled: canRead && canReadPayments,
   });
   const prepareDunning = useMutation({
-    mutationFn: () => documentManagementApi.prepareDunningNotice(currentId, {}),
+    // The document is the variable, so a reported notice can be checked against
+    // the document that is on screen after following a chain link.
+    mutationFn: (documentId: number) => documentManagementApi.prepareDunningNotice(documentId, {}),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['commercial-documents'] });
     },
@@ -79,6 +91,9 @@ export function CommercialDocumentDialog({ id, onClose }: { id: number; onClose:
       previous => (previous ? { ...updated, customer_display_name: previous.customer_display_name } : updated),
     );
     setActionError(null);
+    // Dunning counts from `technical_status` and the due date, so a document
+    // that just became issued needs a fresh ladder instead of the cached one.
+    void queryClient.invalidateQueries({ queryKey: ['commercial-documents', 'dunning', updated.id] });
     void queryClient.invalidateQueries({ queryKey: ['lexware-documents'] });
   };
   const fail = (error: unknown) => {
@@ -136,6 +151,10 @@ export function CommercialDocumentDialog({ id, onClose }: { id: number; onClose:
   const money = (value: string, currency = document?.currency ?? 'EUR') => formatMoney(value, i18n.language, currency);
   const labels = (key: string) => t(`orders.runtimeDomain.lexwareDocuments.${key}`);
   const dtext = (key: string) => t(`orders.runtimeDomain.dunning.${key}`);
+  // The backend names why a stage is not preparable as a machine code; the
+  // sentence belongs to the locale, and an unknown code stays readable.
+  const blockedText = (reason: string) =>
+    BLOCKED_REASONS.includes(reason) ? dtext(`blocked_${reason}`) : reason;
   const catalogItem = catalog.data?.document_types.find(item => item.key === document?.document_type);
   const allowedSuccessors = catalogItem?.allowed_successors ?? [];
   const relations: DocumentRelation[] = document?.relations ?? [];
@@ -267,22 +286,22 @@ export function CommercialDocumentDialog({ id, onClose }: { id: number; onClose:
               </p>
               {dunning.data.blocked_reason && (
                 <p className="text-table-secondary">
-                  {dtext('blocked')}: {dunning.data.blocked_reason}
+                  {dtext('blocked')}: {blockedText(dunning.data.blocked_reason)}
                 </p>
               )}
               {canManagePayments && dunning.data.next_level !== null && dunning.data.due_now && (
                 <Button
                   variant="secondary"
-                  loading={prepareDunning.isPending}
-                  onClick={() => prepareDunning.mutate()}
+                  loading={prepareDunning.isPending && prepareDunning.variables === currentId}
+                  onClick={() => prepareDunning.mutate(currentId)}
                 >
                   {dtext('prepare')} {dunning.data.next_level}
                 </Button>
               )}
-              {prepareDunning.isError && (
+              {prepareDunning.isError && prepareDunning.variables === currentId && (
                 <p role="alert" className="text-red-700 dark:text-red-300">{dtext('prepareFailed')}</p>
               )}
-              {prepareDunning.data && (
+              {prepareDunning.data && prepareDunning.data.document_id === currentId && (
                 <p role="status" className="text-table-secondary">
                   {dtext('prepared')}: {dtext('currentLevel')} {prepareDunning.data.level} ·{' '}
                   {money(prepareDunning.data.fee)} {dtext('fee')} · {money(prepareDunning.data.interest)}{' '}
