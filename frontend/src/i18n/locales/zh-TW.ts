@@ -4352,6 +4352,8 @@ export default {
     overdueBy: '逾期 {{duration}}',
     dueIn: '{{duration}} 後到期',
     timeLeft: '剩餘 {{duration}}',
+    uncountedPrints: '{{count}} 次執行未計數',
+    uncountedPrintsReasons: '離線結束：{{offline}} · 無實測時長：{{unmeasured}} · 起始未匹配：{{unmatched}} · 此檢查之前的紀錄：{{legacy}}',
     // Duration formats
     day: '1 天',
     days: '{{count}} 天',

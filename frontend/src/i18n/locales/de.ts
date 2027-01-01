@@ -4389,6 +4389,8 @@ export default {
     overdueBy: 'Überfällig um {{duration}}',
     dueIn: 'Fällig in {{duration}}',
     timeLeft: '{{duration}} verbleibend',
+    uncountedPrints: '{{count}} Läufe nicht gezählt',
+    uncountedPrintsReasons: 'Offline beendet: {{offline}} · ohne gemessene Dauer: {{unmeasured}} · ohne zuordenbaren Start: {{unmatched}} · vor dieser Prüfung erfasst: {{legacy}}',
     // Duration formats
     day: '1 Tag',
     days: '{{count}} Tage',

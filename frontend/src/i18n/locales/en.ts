@@ -4406,6 +4406,8 @@ export default {
     overdueBy: 'Overdue by {{duration}}',
     dueIn: 'Due in {{duration}}',
     timeLeft: '{{duration}} left',
+    uncountedPrints: '{{count}} runs not counted',
+    uncountedPrintsReasons: 'Offline: {{offline}} · without measured duration: {{unmeasured}} · without a matched start: {{unmatched}} · recorded before this check: {{legacy}}',
     // Duration formats
     day: '1 day',
     days: '{{count}} days',

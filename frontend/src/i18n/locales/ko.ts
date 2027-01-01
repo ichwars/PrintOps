@@ -4277,6 +4277,8 @@ export default {
     overdueBy: '{{duration}} 초과',
     dueIn: '{{duration}} 후 예정',
     timeLeft: '{{duration}} 남음',
+    uncountedPrints: '{{count}}건은 집계되지 않았습니다',
+    uncountedPrintsReasons: '오프라인: {{offline}} · 측정 시간 없음: {{unmeasured}} · 시작 미확인: {{unmatched}} · 이 검사 이전 기록: {{legacy}}',
     day: '1일',
     days: '{{count}}일',
     week: '1주',

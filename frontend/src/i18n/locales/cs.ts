@@ -4485,6 +4485,8 @@ export default {
     overdueBy: 'Po termínu o {{duration}}',
     dueIn: 'Termín za {{duration}}',
     timeLeft: 'Zbývá {{duration}}',
+    uncountedPrints: '{{count}} běhů nezapočítáno',
+    uncountedPrintsReasons: 'Offline: {{offline}} · bez měřené doby: {{unmeasured}} · bez přiřazeného startu: {{unmatched}} · z doby před touto kontrolou: {{legacy}}',
     day: '1 den',
     days: '{{count}} d',
     week: '1 týden',

@@ -138,6 +138,16 @@ class MaintenanceStatus(BaseModel):
     last_performed_at: datetime | None
 
 
+class UncountedPrintsResponse(BaseModel):
+    """Completed runs this printer's print counter did not count (#865)."""
+
+    total: int
+    ended_offline: int
+    unmeasured_duration: int
+    unmatched_start: int
+    unknown_legacy: int
+
+
 class PrinterMaintenanceOverview(BaseModel):
     """Overview of all maintenance items for a printer."""
 
@@ -148,6 +158,10 @@ class PrinterMaintenanceOverview(BaseModel):
     maintenance_items: list[MaintenanceStatus]
     due_count: int
     warning_count: int
+    # Runs the counter left out, so the number can be checked against the log.
+    prints_uncounted: UncountedPrintsResponse = UncountedPrintsResponse(
+        total=0, ended_offline=0, unmeasured_duration=0, unmatched_start=0, unknown_legacy=0
+    )
 
 
 class PerformMaintenanceRequest(BaseModel):
