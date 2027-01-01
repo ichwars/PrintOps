@@ -37,6 +37,7 @@ from backend.app.schemas.commercial_document import (
     DunningStatusRead,
     EInvoiceArtifactCommand,
     IssueDocumentCommand,
+    LiquidityForecastResponse,
     OpenItemsResponse,
     PrepareDunningNoticeCommand,
     ReasonedDocumentCommand,
@@ -70,6 +71,12 @@ from backend.app.services.dunning import dunning_status, prepare_dunning_notice
 from backend.app.services.einvoice.artifacts import EInvoiceArtifactError
 from backend.app.services.einvoice.production import produce_artifact
 from backend.app.services.einvoice.validator import pinned_rule_versions
+from backend.app.services.liquidity_forecast import (
+    DEFAULT_HORIZON_DAYS,
+    MAX_HORIZON_DAYS,
+    MIN_HORIZON_DAYS,
+    build_liquidity_forecast,
+)
 from backend.app.services.open_items import collect_open_items, customer_open_items
 from backend.app.services.order_errors import (
     OrderDomainError,
@@ -406,6 +413,30 @@ async def list_open_items_by_customer(
         customer_id=customer_id,
         currency=currency,
         overdue_only=overdue_only,
+    )
+
+
+@router.get("/liquidity-forecast", response_model=LiquidityForecastResponse)
+async def liquidity_forecast(
+    horizon_days: int = Query(default=DEFAULT_HORIZON_DAYS, ge=MIN_HORIZON_DAYS, le=MAX_HORIZON_DAYS),
+    business_profile_id: int | None = Query(default=None, gt=0),
+    currency: str | None = Query(default=None, min_length=3, max_length=3),
+    as_of: date | None = None,
+    db: AsyncSession = DB_SESSION,
+    current_user: User | None = RequirePermissionIfAuthEnabled(Permission.COMMERCIAL_DOCUMENTS_READ),
+) -> LiquidityForecastResponse:
+    """When the money behind the open items is expected to arrive.
+
+    Reading documents is enough here: a clerk without the payment permission
+    still gets the curve, only the payment shares are left out.
+    """
+    return await build_liquidity_forecast(
+        db,
+        horizon_days=horizon_days,
+        business_profile_id=business_profile_id,
+        currency=currency,
+        as_of=as_of,
+        include_payments=_can_read_payments(current_user),
     )
 
 

@@ -380,6 +380,46 @@ export interface CustomerOpenItems {
   overdue_amount: string;
 }
 
+/** One week of the liquidity forecast (#641). */
+export interface LiquidityBucket {
+  index: number;
+  start_date: string;
+  end_date: string;
+  item_count: number;
+  open_amount: string;
+  overdue_amount: string;
+}
+
+/** What was already paid on the open items of one currency (#641). */
+export interface LiquidityPaymentShare {
+  paid_amount: string;
+  discount_total: string;
+}
+
+/** The expected payment curve of one currency; currencies never mix (#641). */
+export interface LiquidityCurrencyForecast {
+  currency: string;
+  item_count: number;
+  open_total: string;
+  overdue_total: string;
+  overdue_item_count: number;
+  expected_within_horizon: string;
+  expected_beyond_horizon: string;
+  no_due_date_total: string;
+  no_due_date_count: number;
+  payments: LiquidityPaymentShare | null;
+  buckets: LiquidityBucket[];
+}
+
+export interface LiquidityForecast {
+  as_of: string;
+  horizon_days: number;
+  bucket_days: number;
+  payments_included: boolean;
+  item_count: number;
+  currencies: LiquidityCurrencyForecast[];
+}
+
 /** One configured dunning stage: its deadline, fee and interest rule (#640). */
 export interface DunningStage {
   level: number;
@@ -590,6 +630,15 @@ export const documentManagementApi = {
     return request<CustomerOpenItems[]>(
       `/commercial-documents/open-items/by-customer${query ? `?${query}` : ''}`,
     );
+  },
+  // The expected payment curve of the open items (#641). The horizon is the
+  // only knob: every figure is derived, so nothing has to be stored for it.
+  listLiquidityForecast: (params: { horizonDays?: number; businessProfileId?: number } = {}) => {
+    const search = new URLSearchParams();
+    if (params.horizonDays) search.set('horizon_days', String(params.horizonDays));
+    if (params.businessProfileId) search.set('business_profile_id', String(params.businessProfileId));
+    const query = search.toString();
+    return request<LiquidityForecast>(`/commercial-documents/liquidity-forecast${query ? `?${query}` : ''}`);
   },
   getDocument: (documentId: number) => request<CommercialDocument>(`/commercial-documents/${documentId}`),
   // The chain actions (#638). Every command carries the version the caller
