@@ -418,6 +418,15 @@ export interface DunningNotice {
   raised_on: string;
 }
 
+/** The two files the accounting export offers (#640). */
+export type AccountingExportKind = 'documents' | 'payments';
+
+export interface AccountingExportFilter {
+  fromDate?: string;
+  toDate?: string;
+  businessProfileId?: number;
+}
+
 export interface RecordPaymentInput {
   amount: string;
   paid_at: string;
@@ -681,6 +690,37 @@ export const documentManagementApi = {
     if (!response.ok) throw await parseDownloadError(response);
     const disposition = response.headers.get('Content-Disposition');
     const filename = disposition?.match(/filename="?([^";]+)"?/i)?.[1] ?? `einvoice-${artifactId}.xml`;
+    return { blob: await response.blob(), filename };
+  },
+  /**
+   * The accounting export of a period, as the file the backend names.
+   *
+   * A CSV is not JSON, so it takes the download path: the browser needs the
+   * filename from `Content-Disposition` and the auth token from the store, the
+   * same way the artifact download does.
+   */
+  downloadAccountingExport: async (
+    kind: AccountingExportKind,
+    filter: AccountingExportFilter = {},
+  ): Promise<{ blob: Blob; filename: string }> => {
+    const query = new URLSearchParams();
+    if (filter.fromDate) query.set('from_date', filter.fromDate);
+    if (filter.toDate) query.set('to_date', filter.toDate);
+    if (filter.businessProfileId !== undefined) {
+      query.set('business_profile_id', String(filter.businessProfileId));
+    }
+    const suffix = query.toString() ? `?${query.toString()}` : '';
+    const headers: Record<string, string> = {};
+    const token = getAuthToken();
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const response = await fetch(`/api/v1/accounting-export/${kind}.csv${suffix}`, {
+      headers,
+      cache: 'no-store',
+      credentials: 'include',
+    });
+    if (!response.ok) throw await parseDownloadError(response);
+    const disposition = response.headers.get('Content-Disposition');
+    const filename = disposition?.match(/filename="?([^";]+)"?/i)?.[1] ?? `printops_${kind}.csv`;
     return { blob: await response.blob(), filename };
   },
 };

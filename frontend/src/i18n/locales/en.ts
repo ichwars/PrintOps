@@ -1238,6 +1238,13 @@ export default {
         "conflict": "The document changed. Reload it before retrying.",
         "financeDenied": "Financial details and original files require payment read permission.",
         "archived": "Archived",
+        "exportTitle": "Accounting export",
+        "exportNote": "Documents and payments of a period as CSV, for the bookkeeping.",
+        "exportFrom": "From",
+        "exportTo": "To",
+        "exportDocuments": "Documents",
+        "exportPayments": "Payments",
+        "exportFailed": "The export could not be downloaded.",
         "refresh": "Reload snapshots"
       },
       "lexwareConnection": {

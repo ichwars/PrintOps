@@ -17,7 +17,8 @@ import { OrderHeader, OrderStatus, OrderTable, OrderTableRow, orderControlClass,
 import { tableBodyCellClass, tableHeaderClass, tableHeaderRowClass, tableIdentifierClass } from '../components/ui/tableStyles';
 import { LexwareDocumentDetail } from '../components/lexware-documents/LexwareDocumentDetail';
 import { displayMoney, documentCodeLabel, useLexwareDocumentLabels } from '../components/lexware-documents/labels';
-import { Select } from '../components/ui';
+import { LegacyDatePicker, Select } from '../components/ui';
+import { documentManagementApi, type AccountingExportKind } from '../api/documentManagement';
 import { WarehouseToolbar } from '../components/warehouse/WarehouseLayout';
 import { useAuth } from '../contexts/AuthContext';
 
@@ -44,6 +45,12 @@ export default function LexwareDocumentsPage() {
   const [downloadError, setDownloadError] = useState(false);
   const [bankStatement, setBankStatement] = useState(false);
   const [downloading, setDownloading] = useState<number | null>(null);
+  // The accounting export is a period of the books, not the filtered list on
+  // screen: its own dates, the profile filter shared with the list.
+  const [exportFrom, setExportFrom] = useState('');
+  const [exportTo, setExportTo] = useState('');
+  const [exporting, setExporting] = useState<AccountingExportKind | null>(null);
+  const [exportFailed, setExportFailed] = useState(false);
   const filters = { search, voucher_type: voucherType, business_profile_id: profile ? Number(profile) : undefined, offset, limit: pageSize, sort: activeSort.key, direction: activeSort.direction };
   const profiles = useQuery({ queryKey: ['business-profile-options'], queryFn: () => api.getBusinessProfileOptions(), enabled: canRead });
   const documentFilters = [search, voucherType, profile, canFinance] as const;
@@ -79,6 +86,23 @@ export default function LexwareDocumentsPage() {
       setDownloadError(true);
     } finally {
       setDownloading(null);
+    }
+  }
+  async function runExport(kind: AccountingExportKind) {
+    if (exporting !== null) return;
+    setExporting(kind);
+    setExportFailed(false);
+    try {
+      const file = await documentManagementApi.downloadAccountingExport(kind, {
+        fromDate: exportFrom || undefined,
+        toDate: exportTo || undefined,
+        businessProfileId: filters.business_profile_id,
+      });
+      downloadBlob(file.blob, file.filename);
+    } catch {
+      setExportFailed(true);
+    } finally {
+      setExporting(null);
     }
   }
 
@@ -125,6 +149,21 @@ export default function LexwareDocumentsPage() {
         <p className="text-sm text-table-secondary">{labels.credits}</p>
         {finance.data.stale_connection_count > 0 && <p className="text-amber-800 dark:text-amber-300" role="status">{labels.stale}</p>}
       </>}
+    </section>}
+    {canFinance && <section className={`${orderPanelClass} space-y-3`} aria-label={labels.exportTitle}>
+      <h2 className={dashboardStyles.cardTitle}>{labels.exportTitle}</h2>
+      <p className="text-sm text-table-secondary">{labels.exportNote}</p>
+      <div className="flex flex-wrap items-end gap-2">
+        <LegacyDatePicker label={labels.exportFrom} value={exportFrom} onChange={event => setExportFrom(event.target.value)} />
+        <LegacyDatePicker label={labels.exportTo} value={exportTo} onChange={event => setExportTo(event.target.value)} />
+        <Button variant="secondary" disabled={exporting !== null} loading={exporting === 'documents'} onClick={() => void runExport('documents')}>
+          <Download aria-hidden="true" size={16} />{labels.exportDocuments}
+        </Button>
+        <Button variant="secondary" disabled={exporting !== null} loading={exporting === 'payments'} onClick={() => void runExport('payments')}>
+          <Download aria-hidden="true" size={16} />{labels.exportPayments}
+        </Button>
+      </div>
+      {exportFailed && <p role="alert" className="text-red-700 dark:text-red-300">{labels.exportFailed}</p>}
     </section>}
     <WarehouseToolbar searchLabel={labels.search} value={search} onSearch={value => resetFilter(() => setSearch(value))}>
       <Select

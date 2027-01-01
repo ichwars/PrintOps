@@ -1201,6 +1201,13 @@ export default {
         "conflict": "The document changed. Reload it before retrying.",
         "financeDenied": "Financial details and original files require payment read permission.",
         "archived": "Archived",
+        "exportTitle": "Muhasebe dışa aktarımı",
+        "exportNote": "Bir dönemin belgeleri ve ödemeleri CSV olarak, muhasebe için.",
+        "exportFrom": "Başlangıç",
+        "exportTo": "Bitiş",
+        "exportDocuments": "Belgeler",
+        "exportPayments": "Ödemeler",
+        "exportFailed": "Dışa aktarım indirilemedi.",
         "refresh": "Reload snapshots"
       },
       "lexwareConnection": {

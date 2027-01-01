@@ -143,6 +143,42 @@ describe('Lexware documents', () => {
     expect(result.filename).toBe('lexware-original.pdf');
     expect(result.blob.size).toBe(13);
   });
+  it('exports the books as the file the backend names, with authentication', async () => {
+    setAuthToken('test-export-token');
+    const calls: string[] = [];
+    server.use(http.get('/api/v1/accounting-export/documents.csv', ({ request }) => {
+      expect(request.headers.get('Authorization')).toBe('Bearer test-export-token');
+      calls.push(new URL(request.url).search);
+      return new HttpResponse('number,total\n', {
+        headers: {
+          'Content-Type': 'text/csv',
+          'Content-Disposition': 'attachment; filename="printops_belege_20270105.csv"',
+        },
+      });
+    }));
+    const saveFile = vi.spyOn(clipboard, 'downloadBlob').mockImplementation(() => {});
+    const user = userEvent.setup();
+    render(<LexwareDocumentsPage />);
+    await screen.findByText('LX-42');
+    await user.click(screen.getByRole('button', { name: 'Documents' }));
+    await waitFor(() => expect(saveFile).toHaveBeenCalledOnce());
+    // The filename comes from the response, not from a guess on screen.
+    expect(saveFile.mock.calls[0][1]).toBe('printops_belege_20270105.csv');
+    // Without a period the whole book is exported, so no filter is invented.
+    expect(calls).toEqual(['']);
+  });
+
+  it('reports a refused export instead of an empty file', async () => {
+    server.use(http.get('/api/v1/accounting-export/payments.csv', () =>
+      HttpResponse.json({ detail: { message: 'Missing permission', code: 'forbidden' } }, { status: 403 })));
+    const saveFile = vi.spyOn(clipboard, 'downloadBlob').mockImplementation(() => {});
+    const user = userEvent.setup();
+    render(<LexwareDocumentsPage />);
+    await screen.findByText('LX-42');
+    await user.click(screen.getByRole('button', { name: 'Payments' }));
+    expect(await screen.findByText('The export could not be downloaded.')).toBeInTheDocument();
+    expect(saveFile).not.toHaveBeenCalled();
+  });
 });
 
 it('renders Dutch financial separation and unknown payment data in the actual document UI', async () => {

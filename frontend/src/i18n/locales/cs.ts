@@ -1264,6 +1264,13 @@ export default {
       "openItems": {
         "title": "Otevřené položky",
         "description": "Co zákazníci ještě dluží — po dokladech a po zákaznících, se splatností, částečnými platbami a tím, co je po splatnosti.",
+        "exportTitle": "Export do účetnictví",
+        "exportNote": "Doklady a platby za období jako CSV pro účetnictví.",
+        "exportFrom": "Od",
+        "exportTo": "Do",
+        "exportDocuments": "Doklady",
+        "exportPayments": "Platby",
+        "exportFailed": "Export se nepodařilo stáhnout.",
         "refresh": "Obnovit",
         "overdueOnly": "Pouze po splatnosti",
         "asOf": "Stav k",

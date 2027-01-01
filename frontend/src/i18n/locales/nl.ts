@@ -1240,6 +1240,13 @@ export default {
         "conflict": "Het document is gewijzigd. Laad het opnieuw voordat je het nogmaals probeert.",
         "financeDenied": "Financiële gegevens en originele bestanden vereisen leesrechten voor betalingen.",
         "archived": "Gearchiveerd",
+        "exportTitle": "Boekhoudingsexport",
+        "exportNote": "Documenten en betalingen van een periode als CSV, voor de boekhouding.",
+        "exportFrom": "Van",
+        "exportTo": "Tot",
+        "exportDocuments": "Documenten",
+        "exportPayments": "Betalingen",
+        "exportFailed": "De export kon niet worden gedownload.",
         "refresh": "Opgeslagen gegevens opnieuw laden"
       },
       "lexwareConnection": {
