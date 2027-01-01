@@ -440,7 +440,8 @@ async def test_order_from_the_real_offer_flow_is_billed_at_its_accepted_price(as
 
     stored = await db_session.scalar(select(CustomerOrder).where(CustomerOrder.id == order_id))
     assert stored is not None
-    assert stored.accepted_snapshot["revision"]["selling_price"] == "118.75"
+    # Postgres hands the frozen numeric back with its column scale ("118.750000").
+    assert Decimal(stored.accepted_snapshot["revision"]["selling_price"]) == Decimal("118.75")
 
     preview = await async_client.get(f"{BASE_URL}/{customer['id']}/batch-invoice")
 
