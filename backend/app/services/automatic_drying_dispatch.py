@@ -12,6 +12,7 @@ from backend.app.services.automatic_drying_state import (
     parked_retry,
     reconcile_pending,
 )
+from backend.app.services.drying_slot_materials import assigned_slot_materials
 from backend.app.services.queue_drying import queue_printer_sets
 
 
@@ -263,8 +264,10 @@ async def check_auto_drying(
                 )
                 continue
 
-            # Get conservative drying params for mixed filaments
-            params = self._get_conservative_drying_params(trays, module_type, presets)
+            # Get conservative drying params for mixed filaments. Slots whose spool
+            # reports no material fall back to the inventory assignment (#453).
+            slot_materials = await assigned_slot_materials(db, pid, ams_id)
+            params = self._get_conservative_drying_params(trays, module_type, presets, slot_materials)
             if not params:
                 logger.debug(
                     "Auto-drying: printer %d AMS %d skipped because the loaded material presets give no valid plan",

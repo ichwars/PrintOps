@@ -2414,9 +2414,13 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
         return min(candidates)
 
     def _get_conservative_drying_params(
-        self, trays: list[dict], module_type: str, presets: Mapping[str, object]
+        self,
+        trays: list[dict],
+        module_type: str,
+        presets: Mapping[str, object],
+        fallback_materials: Mapping[int, str] | None = None,
     ) -> tuple[int, int, str] | None:
-        return plan_automatic_drying(trays, module_type, presets, self.DEFAULT_DRYING_PRESETS)
+        return plan_automatic_drying(trays, module_type, presets, self.DEFAULT_DRYING_PRESETS, fallback_materials)
 
     async def _check_auto_drying(
         self,
