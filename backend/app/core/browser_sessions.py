@@ -15,6 +15,7 @@ from starlette.datastructures import URL, MutableHeaders
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from backend.app.core.config import settings
 from backend.app.core.encryption import decrypt_secret, encrypt_secret, is_encryption_active
 from backend.app.models.auth_ephemeral import BrowserSession
 
@@ -61,26 +62,35 @@ def _authority(url: URL, scheme: str) -> tuple[str | None, int]:
     return url.hostname, port if port is not None else (443 if scheme == "https" else 80)
 
 
+def _origin(value: str) -> tuple[str, str, int] | None:
+    """Reduce an ``Origin`` header to (scheme, host, port), or None when unusable."""
+    try:
+        url = URL(value)
+    except ValueError:
+        return None
+    if url.scheme not in {"http", "https"} or not url.hostname:
+        return None
+    if url.username is not None or url.path or url.query or url.fragment:
+        return None
+    return url.scheme, url.hostname, _authority(url, url.scheme)[1]
+
+
 def same_browser_origin(request: Request) -> bool:
     """Compare the browser's Origin with the effective host and trusted scheme."""
     site = request.headers.get("Sec-Fetch-Site")
     if site is not None and site != "same-origin":
         return False
 
-    scheme = "https" if _cookie_name(request) == _SECURE_COOKIE_NAME else "http"
-    try:
-        origin = URL(request.headers.get("Origin", ""))
-        return bool(
-            origin.scheme == scheme
-            and origin.hostname
-            and origin.username is None
-            and not origin.path
-            and not origin.query
-            and not origin.fragment
-            and _authority(origin, scheme) == _authority(request.url, scheme)
-        )
-    except ValueError:
+    origin = _origin(request.headers.get("Origin", ""))
+    if origin is None:
         return False
+    if settings.printops_public_origin:
+        # A declared public origin is authoritative (#884): a TLS-terminating
+        # proxy may strip or rewrite the headers the derived check relies on.
+        # An unparsable value compares against None, so it fails closed.
+        return origin == _origin(settings.printops_public_origin)
+    scheme = "https" if _cookie_name(request) == _SECURE_COOKIE_NAME else "http"
+    return origin[0] == scheme and (origin[1], origin[2]) == _authority(request.url, scheme)
 
 
 def browser_login_mode(request: Request) -> str | None:

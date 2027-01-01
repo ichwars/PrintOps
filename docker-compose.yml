@@ -119,6 +119,12 @@ services:
       # Port PrintOps runs on (default: 8000)
       # Usage: PORT=8080 docker compose up -d
       - PORT=${PORT:-8000}
+      # Public origin of this deployment (#884), e.g. https://print.example.com.
+      # Set it when a reverse proxy terminates TLS or rewrites the Host header:
+      # the browser-session origin guard then compares against this value
+      # instead of the headers it infers, so logins stop failing with
+      # "Same-origin browser request required". Leave empty behind no proxy.
+      - PRINTOPS_PUBLIC_ORIGIN=${PRINTOPS_PUBLIC_ORIGIN:-}
       # Optional Brother QL label printer (one private IPv4 address, TCP 9100).
       - PRINTOPS_BROTHER_QL_ADDRESS=${PRINTOPS_BROTHER_QL_ADDRESS:-}
       - PRINTOPS_BROTHER_QL_MEDIA=${PRINTOPS_BROTHER_QL_MEDIA:-}

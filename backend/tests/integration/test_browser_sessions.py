@@ -9,6 +9,7 @@ from sqlalchemy import select, update
 
 from backend.app.core.auth import generate_api_key
 from backend.app.core.auth_issuers import bind_login_step
+from backend.app.core.config import settings
 from backend.app.models.api_key import APIKey
 from backend.app.models.auth_ephemeral import AuthEphemeralToken, BrowserSession, TokenType
 from backend.app.models.settings import Settings
@@ -203,3 +204,42 @@ async def test_oidc_exchange_completes_browser_session(async_client, db_session,
     assert completed.json()["access_token"] is None
     assert "HttpOnly" in completed.headers["Set-Cookie"]
     assert (await async_client.get(_ME)).status_code == 200
+
+
+async def test_declared_public_origin_replaces_the_derived_check(async_client, bearer, monkeypatch):
+    """#884: a proxy that terminates TLS or rewrites Host must still log in."""
+    monkeypatch.setattr(settings, "printops_public_origin", "https://print.example.test")
+
+    # This request is plain http, which the derived check would accept; the
+    # declared origin is authoritative and rejects it.
+    assert (await _login(async_client)).status_code == 403
+
+    public = {"Origin": "https://print.example.test"}
+    login_headers = {**public, "X-PrintOps-Session": "persistent"}
+    accepted = await async_client.post(_LOGIN, headers=login_headers, json=_CREDENTIALS)
+    assert accepted.status_code == 200
+    assert accepted.json()["token_type"] == "cookie"
+    assert (await async_client.post(_REFRESH, headers=public)).status_code == 200
+    assert (await async_client.get(_ME)).status_code == 200
+    # Everything except the declared origin stays gated, header or not.
+    for headers in (
+        {"Origin": "http://test"},
+        {**public, "Sec-Fetch-Site": "same-site"},
+        {**public, "Sec-Fetch-Site": "cross-site"},
+        {"Origin": "https://print.example.test.evil.test"},
+        {"Origin": "https://print.example.test/path"},
+        {"Origin": "null"},
+        {},
+    ):
+        assert (await async_client.post(_REFRESH, headers=headers)).status_code == 403
+        assert (await async_client.post(_LOGOUT, headers=headers)).status_code == 403
+    assert (await async_client.post(_LOGOUT, headers=public)).status_code == 200
+    assert (await async_client.get(_ME)).status_code == 401
+
+
+async def test_unparsable_public_origin_fails_closed(async_client, bearer, monkeypatch):
+    """A value that slipped past validation must never open the guard."""
+    monkeypatch.setattr(settings, "printops_public_origin", "print.example.test/login")
+    assert (await _login(async_client)).status_code == 403
+    public = {"Origin": "https://print.example.test", "X-PrintOps-Session": "session"}
+    assert (await async_client.post(_LOGIN, headers=public, json=_CREDENTIALS)).status_code == 403

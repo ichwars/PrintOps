@@ -3,8 +3,9 @@ import os
 import re as _re
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlparse
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings
 
 from backend.app.core.paths import resolve_data_dir
@@ -208,10 +209,37 @@ class Settings(BaseSettings):
     # Secure flag even though the app itself only sees plain HTTP.
     force_secure_cookies: bool = False
 
+    # #884: public origin of this deployment, e.g. https://print.example.com.
+    # When set, the browser-session origin guard compares the browser's Origin
+    # against this value instead of deriving host and scheme from the request,
+    # so proxies that terminate TLS or rewrite the Host header still work.
+    # Empty keeps the derived check; the value must be a bare http(s) origin.
+    printops_public_origin: str = ""
+
     # #616: absolute session lifetime enforced across JWT refresh rotations
     # (sliding renewal alone would let a stolen token live forever). Default
     # 30 days, admin-configured session lifetimes included.
     session_absolute_max_hours: int = Field(default=24 * 30, ge=1)
+
+    @field_validator("printops_public_origin")
+    @classmethod
+    def _public_origin_is_a_bare_origin(cls, value: str) -> str:
+        """Reject anything that is not a bare http(s) origin (#884)."""
+        origin = value.strip().rstrip("/")
+        if not origin:
+            return ""
+        parsed = urlparse(origin)
+        if (
+            parsed.scheme not in {"http", "https"}
+            or not parsed.hostname
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.path
+            or parsed.query
+            or parsed.fragment
+        ):
+            raise ValueError("PRINTOPS_PUBLIC_ORIGIN must be a bare http(s) origin, e.g. https://print.example.com")
+        return origin
 
     class Config:
         env_file = ".env"
