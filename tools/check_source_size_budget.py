@@ -90,7 +90,7 @@ FILE_ALLOWLIST = {
     "backend/app/services/print_scheduler.py": 3613,
     "backend/tests/integration/test_mfa_api.py": 5084,
     "backend/tests/integration/test_printers_api.py": 4021,
-    "backend/tests/unit/services/test_bambu_mqtt.py": 6568,
+    "backend/tests/unit/services/test_bambu_mqtt.py": 6618,
     "backend/tests/unit/test_github_restore.py": 3470,
     "backend/tests/unit/services/test_virtual_printer.py": 4036,
     "frontend/src/__tests__/pages/SettingsPage.test.tsx": 2102,
