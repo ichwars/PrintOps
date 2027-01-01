@@ -63,6 +63,7 @@ from backend.app.services.ams_assignment_lock import get_ams_assignment_lock
 from backend.app.services.ams_slot_presence import _find_tray_in_ams_data as _find_tray_in_ams_data
 from backend.app.services.assignment_verification import register_sent_assignment
 from backend.app.services.filament_sku_identity import enrich_material_numbers, ensure_sku
+from backend.app.services.gtin import normalize_gtin
 from backend.app.services.location_service import (
     DUPLICATE_LOCATION_NAME,
     assign_location_name,
@@ -1172,13 +1173,26 @@ async def sync_from_filamentcolors(
 @router.get("/spools", response_model=list[SpoolResponse])
 async def list_spools(
     include_archived: bool = False,
+    gtin: str | None = Query(default=None, max_length=20),
     db: AsyncSession = DB_SESSION,
     _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_READ),
 ):
-    """List all spools, excluding archived by default."""
+    """List all spools, excluding archived by default.
+
+    `gtin` narrows the list to the article a scanned barcode names; the number
+    is normalised first so a scan with printed separators matches a stored one.
+    """
     query = select(Spool).options(selectinload(Spool.k_profiles))
     if not include_archived:
         query = query.where(Spool.archived_at.is_(None))
+    if gtin is not None:
+        try:
+            digits = normalize_gtin(gtin)
+        except ValueError:
+            digits = None
+        if digits is None:
+            return []
+        query = query.where(Spool.gtin == digits)
     query = query.order_by(Spool.material, Spool.brand, Spool.color_name)
     result = await db.execute(query)
     spools = list(result.scalars().all())

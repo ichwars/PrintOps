@@ -780,6 +780,7 @@ async def run_migrations(conn):
     await migrate_document_layout_schema(conn)
     await migrate_number_sequence_monthly_reset_policy(conn, _safe_execute)
     await _migrate_document_payments(conn)
+    await _migrate_spool_gtin(conn)
     await migrate_notification_options(conn, _safe_execute)
     await inventory_migrations.migrate_inventory_fields(conn, _safe_execute)
 
@@ -3274,6 +3275,13 @@ async def _migrate_document_configurations(conn) -> None:
     from backend.app.services.document_defaults import seed_document_configurations
 
     await seed_document_configurations(conn)
+
+
+async def _migrate_spool_gtin(conn) -> None:
+    """Add the article GTIN to spools (#468)."""
+
+    await _safe_execute(conn, "ALTER TABLE spool ADD COLUMN gtin VARCHAR(14)")
+    await _safe_execute(conn, "CREATE INDEX IF NOT EXISTS ix_spool_gtin ON spool (gtin)")
 
 
 async def _migrate_document_payments(conn) -> None:
