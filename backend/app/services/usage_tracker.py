@@ -922,6 +922,9 @@ async def on_print_complete(
     # from the library or previous archives so we can still track filament usage.
     threemf_path = None if archive_id else await _completion_3mf_path(printer_id, data, session, ams_mapping, db)
 
+    # What the slicer expected for this plate; the remain% fallback is capped by it (#627).
+    plate_estimate: list[float] = []
+
     if archive_id or threemf_path:
         threemf_results = await _track_from_3mf(
             printer_id,
@@ -942,6 +945,7 @@ async def on_print_complete(
             plate_id=session.plate_id if session else None,
             spool_change_log=session.spool_change_log if session else None,
             unassigned_trays=unassigned_trays,
+            estimate_out=plate_estimate,
         )
         results.extend(threemf_results)
 
@@ -960,6 +964,7 @@ async def on_print_complete(
         db=db,
         archive_id=archive_id,
         default_filament_cost=default_filament_cost,
+        estimate_grams=plate_estimate[0] if plate_estimate else None,
         handled_trays=handled_trays,
         results=results,
     )
@@ -1318,6 +1323,7 @@ async def _track_from_3mf(
     plate_id: int | None = None,
     unassigned_trays: list[int] | None = None,
     spool_change_log: list[dict] | None = None,
+    estimate_out: list[float] | None = None,
 ) -> list[dict]:
     """Track usage from 3MF per-filament slicer data (primary path).
 
@@ -1345,6 +1351,8 @@ async def _track_from_3mf(
     if source is None:
         return []
     file_path, archive, queue_item, filament_usage, plate_id = source
+    if estimate_out is not None:
+        estimate_out.append(sum(float(entry.get("used_g") or 0) for entry in filament_usage))
     get_model = getattr(printer_manager, "get_model", None)
     reported_model = get_model(printer_id) if callable(get_model) else None
     model = reported_model if isinstance(reported_model, str) else None

@@ -132,7 +132,7 @@ FUNCTION_ALLOWLIST = {
     "backend/app/services/bambu_mqtt.py::_update_state": 1079,
     "backend/app/services/printer_manager.py::printer_state_to_dict": 139,
     "backend/app/services/print_scheduler.py::check_queue": 534,
-    "backend/app/services/usage_tracker.py::_track_from_3mf": 486,
+    "backend/app/services/usage_tracker.py::_track_from_3mf": 489,
 }
 
 DECORATIVE_SEPARATOR_RE = re.compile(r"^\s*(?:#|//)\s*[=-]{6,}\s*$")

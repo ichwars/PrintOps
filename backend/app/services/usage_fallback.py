@@ -7,11 +7,11 @@ claim — a tray the file never names, an external holder that only reports
 Two readings of the same run must not be added: upstream #3860 booked 428.5 g
 for a 293.6 g print, because the emptied AMS trays lost their remain% while the
 holder had already been charged the whole estimate. The booking is therefore
-capped against the weight the run was sliced for — what the 3MF path claims
-first, the fallback may only fill the rest.
+capped against the weight the plate was sliced for - the sum the 3MF reports -
+so what the 3MF path claims first leaves only the rest for the fallback.
 
-Nothing here runs when no estimate is on record: without a 3MF the remain% drop
-is the only reading there is, and it stays uncapped.
+The estimate is passed in, not looked up: without a 3MF there is none, and then
+the remain% drop is the only reading the run has and stays uncapped.
 """
 
 from __future__ import annotations
@@ -57,18 +57,6 @@ def cap_against_estimate(estimate_grams: float | None, booked_grams: float, gram
     return min(grams, headroom)
 
 
-async def slicer_estimate_grams(db: AsyncSession, archive_id: int | None) -> float | None:
-    """The weight the run was sliced for, or ``None`` when no 3MF is on record."""
-    if not archive_id:
-        return None
-    from backend.app.models.archive import PrintArchive
-
-    result = await db.execute(select(PrintArchive).where(PrintArchive.id == archive_id))
-    archive = result.scalar_one_or_none()
-    grams = getattr(archive, "filament_used_grams", None) if archive is not None else None
-    return float(grams) if grams else None
-
-
 async def apply_remain_fallback(
     *,
     printer_id: int,
@@ -79,6 +67,7 @@ async def apply_remain_fallback(
     printer_manager,
     db: AsyncSession,
     archive_id: int | None,
+    estimate_grams: float | None,
     default_filament_cost: float,
     handled_trays: set[tuple[int, int]],
     results: list[dict],
@@ -92,7 +81,6 @@ async def apply_remain_fallback(
     if session is None or not read_remain_delta(session, status, data, ams_mapping):
         return
 
-    estimate_grams = await slicer_estimate_grams(db, archive_id)
     booked_grams = sum(row.get("weight_used", 0) or 0 for row in results)
 
     state = printer_manager.get_status(printer_id)
