@@ -44,8 +44,7 @@ from backend.app.schemas.customer_file import (
     CustomerTaskStatus,
     CustomerTaskUpdate,
 )
-from backend.app.services import customer as customer_service
-from backend.app.services import customer_file as customer_file_service
+from backend.app.services import customer as customer_service, customer_file as customer_file_service
 from backend.app.services.order_errors import (
     DuplicateBusinessKeyError,
     OrderDomainError,
@@ -381,7 +380,7 @@ async def list_tasks(
 async def get_customer_history(
     customer_id: int,
     search: str | None = Query(default=None),
-    kinds: list[CustomerHistoryKind] | None = Query(default=None),
+    kinds: list[CustomerHistoryKind] = Query(default_factory=list),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     db: AsyncSession = DB_SESSION,

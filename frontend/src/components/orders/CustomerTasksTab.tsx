@@ -5,7 +5,7 @@ import { CalendarClock, Check, Plus, RotateCcw, Trash2 } from 'lucide-react';
 
 import { api } from '../../api/client';
 import type { CustomerTask, CustomerTaskKind, CustomerTaskStatus } from '../../api/client/types/customerFile';
-import { Button, LegacyDatePicker, TextArea, TextField } from '../ui';
+import { Button, LegacyDatePicker, Select, TextArea, TextField } from '../ui';
 import { OrderStatus } from './OrderLayout';
 import { tableBodyCellClass, tableHeaderClass, tableHeaderRowClass } from '../ui/tableStyles';
 
@@ -137,15 +137,16 @@ export function CustomerTasksTab({ customerId }: { customerId: number }) {
               onValueChange={(value) => setDueDate(value)}
               aria-label={t('orders.customerFile.tasks.dueDate')}
             />
-            <select
+            <Select<CustomerTaskKind>
               value={kind}
-              aria-label={t('orders.customerFile.tasks.kind')}
-              className="rounded-md border border-bambu-dark-tertiary bg-bambu-dark-secondary px-2 py-1.5 text-sm"
-              onChange={(event) => setKind(event.target.value as CustomerTaskKind)}
-            >
-              <option value="task">{kindLabel('task')}</option>
-              <option value="follow_up">{kindLabel('follow_up')}</option>
-            </select>
+              options={[
+                { value: 'task', label: kindLabel('task') },
+                { value: 'follow_up', label: kindLabel('follow_up') },
+              ]}
+              onValueChange={setKind}
+              ariaLabel={t('orders.customerFile.tasks.kind')}
+              className="min-w-40"
+            />
             <Button type="submit" size="sm" loading={create.isPending}>
               {t('common.save')}
             </Button>

@@ -11,9 +11,9 @@ from httpx import AsyncClient
 from sqlalchemy import select
 
 from backend.app.core.permissions import Permission
+from backend.app.models.calculation import Calculation, CalculationRevision, CalculationVariant
 from backend.app.models.commerce import CustomerOrder, Offer
 from backend.app.models.commercial_document import CommercialDocument
-from backend.app.models.calculation import Calculation, CalculationRevision, CalculationVariant
 from backend.app.models.customer import CustomerTask
 from backend.app.models.print_batch import PrintBatch
 from backend.app.models.project import Project
@@ -204,7 +204,9 @@ async def test_history_kind_filter_and_unknown_customer(async_client: AsyncClien
         f"{BASE_URL}/{customer['id']}/history",
         params=[("kinds", "document")],
     )
-    assert [item["kind"] for item in only_documents.json()["items"]] == ["document"]
+    assert only_documents.status_code == 200, only_documents.text
+    body = only_documents.json()
+    assert [item["kind"] for item in body["items"]] == ["document"], body
 
     missing = await async_client.get(f"{BASE_URL}/999999/history")
     assert missing.status_code == 404

@@ -608,6 +608,13 @@ export default {
       save: 'Uložit zákazníka',
     },
     customerDetails: {
+      title: 'Podrobnosti zákazníka',
+      loading: 'Načítání podrobností zákazníka',
+      loadError: 'Podrobnosti zákazníka se nepodařilo načíst.',
+      paymentDays: 'Splatnost: {{count}} dní',
+      created: 'Vytvořeno {{date}}',
+      updated: 'Aktualizováno {{date}}',
+    },
     customerFile: {
       title: 'Klientský spis', subtitle: 'Vše, co se u tohoto klienta stalo, na jednom místě',
       open: 'Otevřít klientský spis', account: 'Číslo klienta', contact: 'Hlavní kontakt', city: 'Město',
@@ -625,13 +632,6 @@ export default {
         kinds: { task: 'Úkol', follow_up: 'Připomínka' },
         statuses: { open: 'Otevřeno', done: 'Hotovo', cancelled: 'Zrušeno' },
       },
-    },
-      title: 'Podrobnosti zákazníka',
-      loading: 'Načítání podrobností zákazníka',
-      loadError: 'Podrobnosti zákazníka se nepodařilo načíst.',
-      paymentDays: 'Splatnost: {{count}} dní',
-      created: 'Vytvořeno {{date}}',
-      updated: 'Aktualizováno {{date}}',
     },
     status: {
       active: 'Aktivní',

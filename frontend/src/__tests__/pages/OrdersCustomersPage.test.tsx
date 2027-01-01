@@ -259,7 +259,9 @@ describe('OrdersCustomersPage', () => {
     const user = userEvent.setup();
     render(<OrdersCustomersPage />);
     const viewItem = await customerAction('View details');
-    expect(screen.getAllByRole('menuitem')).toEqual([viewItem]);
+    const fileItem = within(screen.getByRole('menu', { name: 'Actions: Ada Example' }))
+      .getByRole('menuitem', { name: 'Open customer file' });
+    expect(screen.getAllByRole('menuitem')).toEqual([fileItem, viewItem]);
     await user.keyboard('{Escape}');
     await user.click(screen.getByRole('cell', { name: 'C-0011' }));
     const dialog = await screen.findByRole('dialog', { name: 'Customer details' });
