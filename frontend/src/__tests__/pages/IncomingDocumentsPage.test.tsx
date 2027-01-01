@@ -139,8 +139,10 @@ describe('Incoming documents page', () => {
       optionsHandlers()[1],
       http.post('*/incoming-documents', async ({ request }) => {
         const body = await request.formData();
-        const file = body.get('file');
-        uploads.push(file instanceof File ? file.name : 'missing');
+        // jsdom hands the entry back as a Blob-like object, not a File of this
+        // realm, so the name is read from the entry itself.
+        const file = body.get('file') as { name?: string } | null;
+        uploads.push(file?.name ?? 'missing');
         return HttpResponse.json(document, { status: 201 });
       }),
     );
