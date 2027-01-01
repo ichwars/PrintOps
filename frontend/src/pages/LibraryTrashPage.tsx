@@ -1,15 +1,15 @@
 import { TablePagination } from '../components/ui/TablePagination';
 import { setPageSelection, useTablePagination } from '../hooks/useTablePagination';
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { useNavigate } from 'react-router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { ArrowLeft, RotateCcw, Save, Trash2, Loader2 } from 'lucide-react';
+import { RotateCcw, Save, Trash2, Loader2 } from 'lucide-react';
 
 import { api } from '../api/client';
 import { Button } from '../components/Button';
 import { ConfirmModal } from '../components/ConfirmModal';
-import { NumberField , Checkbox} from '../components/ui';
+import { BackLink, NumberField , Checkbox} from '../components/ui';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import { formatFileSize } from '../utils/file';
@@ -178,12 +178,7 @@ export function LibraryTrashPage() {
   return (
     <div className="p-6 max-w-screen-2xl mx-auto">
       <div className="flex items-center gap-3 mb-4">
-        <Link
-          to="/files"
-          className="inline-flex items-center gap-1 text-sm text-bambu-gray-light hover:text-white"
-        >
-          <ArrowLeft className="w-4 h-4" /> {t('libraryTrash.backToFiles')}
-        </Link>
+        <BackLink to="/files" label={t('libraryTrash.backToFiles')} />
       </div>
 
       <div className="flex items-start justify-between mb-6 gap-4 flex-wrap">
