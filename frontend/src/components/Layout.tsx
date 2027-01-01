@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { NavLink, Outlet, useNavigate, useLocation } from 'react-router';
-import { Printer, Archive, ListOrdered, BarChart3, Cloud, Settings, ShoppingCart, Sun, Moon, Monitor, ChevronLeft, ChevronRight, ChevronDown, Keyboard, Github, ArrowUpCircle, Wrench, FolderKanban, FolderOpen, X, Menu, Info, Plug, Bug, LogOut, Key, Loader2, ShieldAlert, Globe, Bell, Warehouse, ClipboardList, Package, Boxes, PackageCheck, FileText, Calculator, Users, Receipt, Database, Truck, CircleDollarSign, HandCoins, Inbox, type LucideIcon } from 'lucide-react';
+import { Printer, Archive, ListOrdered, BarChart3, Cloud, Settings, ShoppingCart, Sun, Moon, Monitor, ChevronLeft, ChevronRight, ChevronDown, Keyboard, Github, ArrowUpCircle, Wrench, FolderKanban, FolderOpen, X, Menu, Info, Plug, Bug, LogOut, Key, Loader2, ShieldAlert, Globe, Bell, Warehouse, ClipboardList, Package, Boxes, PackageCheck, FileText, Calculator, Users, Receipt, Database, Truck, CircleDollarSign, HandCoins, Inbox, TrendingUp, type LucideIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { PrintOpsWordmark } from './PrintOpsWordmark';
 import { LanguagePicker } from './LanguagePicker';
@@ -77,6 +77,7 @@ export const defaultNavItems: NavItem[] = [
   { id: 'orders-calculation', to: '/orders/calculation', icon: Calculator, labelKey: 'printops.nav.calculation', defaultLabel: 'Calculation', defaultLabelDe: 'Kalkulation', parentId: 'orders' },
   { id: 'orders-customers', to: '/orders/customers', icon: Users, labelKey: 'printops.nav.customers', defaultLabel: 'Customers', defaultLabelDe: 'Kunden', parentId: 'orders' },
   { id: 'orders-receivables', to: '/orders/receivables', icon: HandCoins, labelKey: 'printops.nav.receivables', defaultLabel: 'Open items', defaultLabelDe: 'Offene Posten', parentId: 'orders' },
+  { id: 'orders-liquidity', to: '/orders/liquidity', icon: TrendingUp, labelKey: 'orders.runtimeDomain.liquidity.title', defaultLabel: 'Liquidity forecast', defaultLabelDe: 'Liquiditätsvorschau', parentId: 'orders' },
   { id: 'orders-invoice', to: '/orders/invoices', icon: Receipt, labelKey: 'printops.nav.invoice', defaultLabel: 'Invoice', defaultLabelDe: 'Rechnung', parentId: 'orders' },
   { id: 'orders-lexware', to: '/orders/lexware', icon: Receipt, labelKey: 'printops.nav.lexware', defaultLabel: 'Lexware documents', defaultLabelDe: 'Lexware-Belege', parentId: 'orders' },
   { id: 'orders-incoming', to: '/orders/incoming', icon: Inbox, labelKey: 'printops.nav.incomingDocuments', defaultLabel: 'Incoming invoices', defaultLabelDe: 'Eingangsrechnungen', parentId: 'orders' },
@@ -446,6 +447,7 @@ export function Layout() {
       'orders-calculation': 'calculations:read',
       'orders-customers': 'customers:read',
       'orders-receivables': ['commercial_documents:read', 'payments:read'],
+      'orders-liquidity': 'commercial_documents:read',
       'orders-invoice': 'commercial_documents:read',
       'orders-lexware': 'commercial_documents:read',
       'orders-incoming': 'incoming_documents:read',
