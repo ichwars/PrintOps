@@ -172,11 +172,9 @@ def test_a_cross_nozzle_class_retarget_arranges_on_its_own():
     # #1493: a single-nozzle source may land in a dual-nozzle bed's dead zone,
     # so that slice forwards --arrange without the user asking for it.
     source = _project()
-    dual_target = json.dumps({"printer_model": "Bambu Lab H2D", "printable_area": _BED_200})
+    dual_target = json.dumps({"printer_model": "Bambu Lab H2D"})
 
-    assert arrange_owns_placement(
-        source, printer_preset=dual_target, embedded_mode=False, auto_arrange=False, copies=1
-    )
+    assert arrange_owns_placement(source, printer_preset=dual_target, embedded_mode=False, auto_arrange=False, copies=1)
     # The same class keeps the user's deliberate layout, so the placement is
     # still judged against the bed.
     assert not arrange_owns_placement(
