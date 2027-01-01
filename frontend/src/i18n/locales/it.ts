@@ -7478,6 +7478,8 @@ export default {
       placementSelected: 'Oggetto {{index}} selezionato: trascina per modificarlo.',
       placementMove: 'Sposta',
       placementRotate: 'Ruota',
+      placementAxis: 'Asse',
+      placementAxisLock: 'Blocca l’asse {{axis}}',
       blockedTitle: 'Il controllo del layout rifiuta questo posizionamento',
       blockedHint: 'I valori restano modificabili. Correggi la posizione o attiva la disposizione automatica.',
       violationOutsideBed: 'Fuori dal piano',

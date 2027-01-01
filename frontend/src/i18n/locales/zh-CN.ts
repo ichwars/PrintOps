@@ -7478,6 +7478,8 @@ export default {
       placementSelected: '已选中对象 {{index}}，拖动即可编辑。',
       placementMove: '移动',
       placementRotate: '旋转',
+      placementAxis: '轴',
+      placementAxisLock: '锁定 {{axis}} 轴',
       blockedTitle: '排版检查拒绝当前摆放',
       blockedHint: '数值仍可编辑。请移回对象或启用自动摆放。',
       violationOutsideBed: '超出打印板',

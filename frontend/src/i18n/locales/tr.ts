@@ -7479,6 +7479,8 @@ export default {
       placementSelected: 'Nesne {{index}} seçildi — düzenlemek için sürükleyin.',
       placementMove: 'Taşı',
       placementRotate: 'Döndür',
+      placementAxis: 'Eksen',
+      placementAxisLock: '{{axis}} eksenini kilitle',
       blockedTitle: 'Yerleşim denetimi bu konumu reddediyor',
       blockedHint: 'Değerler düzenlenebilir kalır. Nesneyi geri taşıyın veya otomatik yerleştirmeyi açın.',
       violationOutsideBed: 'Tablanın dışında',

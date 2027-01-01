@@ -7490,6 +7490,8 @@ export default {
       placementSelected: 'オブジェクト {{index}} を選択中 — ドラッグして編集します。',
       placementMove: '移動',
       placementRotate: '回転',
+      placementAxis: '軸',
+      placementAxisLock: '{{axis}} 軸を固定',
       blockedTitle: 'レイアウト検査がこの配置を拒否しました',
       blockedHint: '値は編集できます。オブジェクトを戻すか、自動配置を有効にしてください。',
       violationOutsideBed: 'プレートの外',

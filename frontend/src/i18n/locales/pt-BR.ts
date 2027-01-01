@@ -7478,6 +7478,8 @@ export default {
       placementSelected: 'Objeto {{index}} selecionado — arraste para editar.',
       placementMove: 'Mover',
       placementRotate: 'Girar',
+      placementAxis: 'Eixo',
+      placementAxisLock: 'Bloquear o eixo {{axis}}',
       blockedTitle: 'A verificação de layout recusa este posicionamento',
       blockedHint: 'Os valores continuam editáveis. Mova o objeto de volta ou ative o arranjo automático.',
       violationOutsideBed: 'Fora da mesa',

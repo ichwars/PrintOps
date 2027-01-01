@@ -7561,6 +7561,8 @@ export default {
       placementSelected: 'Object {{index}} selected — drag to edit it.',
       placementMove: 'Move',
       placementRotate: 'Rotate',
+      placementAxis: 'Axis',
+      placementAxisLock: 'Lock the {{axis}} axis',
       blockedTitle: 'The layout check refuses this placement',
       blockedHint: 'The values stay editable. Move the object back, or enable Auto arrange.',
       violationOutsideBed: 'Outside the bed',
