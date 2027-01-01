@@ -7,7 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { OrderSortHeader } from '../components/orders/OrderSortHeader';
 import { nextOrderSort, type OrderSort } from '../utils/orderSorting';
 import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { Download, Eye, FileText, Landmark, Receipt, RefreshCw } from 'lucide-react';
 import { api } from '../api/client';
@@ -135,6 +135,7 @@ export default function LexwareDocumentsPage() {
   if (!canRead) return <p className="p-6">{labels.denied}</p>;
   return <div className={orderPageClass}>
     <OrderHeader icon={Receipt} title={labels.title} description={labels.description}>
+      <Link to="/orders/liquidity" className="text-sm text-bambu-green hover:underline">{t('orders.runtimeDomain.liquidity.title')}</Link>
       {canManagePayments && <Button variant="secondary" onClick={() => setBankStatement(true)}><Landmark aria-hidden="true" size={16} />{t('orders.runtimeDomain.bankStatement.open')}</Button>}
       <Button variant="secondary" className="max-[768px]:min-h-[44px]!" onClick={() => void reload()} loading={listing.isFetching}><RefreshCw aria-hidden="true" size={16} />{labels.refresh}</Button>
     </OrderHeader>

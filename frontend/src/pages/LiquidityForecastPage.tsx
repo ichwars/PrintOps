@@ -41,10 +41,11 @@ function bucketRows(forecast: LiquidityCurrencyForecast) {
     label: `${dayLabel(bucket.start_date)} – ${dayLabel(bucket.end_date)}`,
     overdue: Number(bucket.overdue_amount),
     scheduled: scheduledAmount(bucket),
-    amount: Number(bucket.open_amount),
+    // The overdue part already has its own column; adding it again here would
+    // imply money that is both late and on schedule.
+    scheduledText: scheduledAmount(bucket).toFixed(2),
     itemCount: bucket.item_count,
     overdueAmount: bucket.overdue_amount,
-    openAmount: bucket.open_amount,
   }));
 }
 
@@ -214,7 +215,7 @@ export function LiquidityForecastPage() {
                       {row.overdueAmount} {currency.currency}
                     </td>
                     <td className={`${tableBodyCellClass} whitespace-nowrap text-right tabular-nums text-white`}>
-                      {row.openAmount} {currency.currency}
+                      {row.scheduledText} {currency.currency}
                     </td>
                   </OrderTableRow>
                 ))}

@@ -90,6 +90,9 @@ describe('LiquidityForecastPage', () => {
     expect(screen.getByText('05.01 – 11.01')).toBeInTheDocument();
     expect(screen.getByText('12.01 – 18.01')).toBeInTheDocument();
     expect(screen.getAllByText('120.00 EUR').length).toBeGreaterThan(0);
+    // What is expected in a week never repeats the overdue part of that week.
+    expect(screen.getAllByText('100.00 EUR').length).toBe(2);
+    expect(screen.queryByText('220.00 EUR')).not.toBeInTheDocument();
     expect(screen.getByText('1 overdue')).toBeInTheDocument();
     expect(screen.getByText(/Overdue money is not a future payment/)).toBeInTheDocument();
     expect(screen.getByText(/Already paid/)).toBeInTheDocument();
