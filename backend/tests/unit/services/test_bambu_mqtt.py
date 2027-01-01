@@ -5669,6 +5669,39 @@ class TestDryingCompleteCallback:
         mqtt_client._handle_ams_data({"ams": [{"id": "0", "dry_time": 0, "tray": []}]})
         assert mqtt_client._drying_events == [0]
 
+    def test_stop_in_the_final_minutes_does_not_announce_completion(self, mqtt_client):
+        """#454 — a stop pressed on the device inside the last five minutes shows
+        as phase 4 (Stopping); the same falling edge must not be announced as a
+        finished drying cycle."""
+        mqtt_client._handle_ams_data({"ams": [{"id": "0", "dry_time": 3, "dry_status": 2, "tray": []}]})
+        mqtt_client._handle_ams_data({"ams": [{"id": "0", "dry_time": 0, "dry_status": 4, "tray": []}]})
+
+        assert mqtt_client._drying_events == []
+
+    def test_stop_is_recognized_from_the_info_bits_too(self, mqtt_client):
+        """The phase also arrives packed into ``info``, bits 4-7."""
+        mqtt_client._handle_ams_data({"ams": [{"id": "0", "dry_time": 3, "tray": []}]})
+        mqtt_client._handle_ams_data({"ams": [{"id": "0", "dry_time": 0, "info": "40", "tray": []}]})
+
+        assert mqtt_client._drying_events == []
+
+    def test_expiry_in_the_final_minutes_still_announces_completion(self, mqtt_client):
+        """The stop signal must not swallow a cycle that really ran out."""
+        mqtt_client._handle_ams_data({"ams": [{"id": "0", "dry_time": 3, "dry_status": 2, "tray": []}]})
+        mqtt_client._handle_ams_data({"ams": [{"id": "0", "dry_time": 0, "dry_status": 3, "tray": []}]})
+
+        assert mqtt_client._drying_events == [0]
+
+    def test_a_device_stop_does_not_poison_the_next_cycle(self, mqtt_client):
+        mqtt_client._handle_ams_data({"ams": [{"id": "0", "dry_time": 3, "dry_status": 2, "tray": []}]})
+        mqtt_client._handle_ams_data({"ams": [{"id": "0", "dry_time": 0, "dry_status": 4, "tray": []}]})
+        assert mqtt_client._drying_events == []
+
+        mqtt_client._handle_ams_data({"ams": [{"id": "0", "dry_time": 3, "dry_status": 2, "tray": []}]})
+        mqtt_client._handle_ams_data({"ams": [{"id": "0", "dry_time": 0, "dry_status": 3, "tray": []}]})
+
+        assert mqtt_client._drying_events == [0]
+
 
 class TestPrintRunningObservedCallback:
     """#1485 follow-up: on_print_running_observed fires the FIRST time we

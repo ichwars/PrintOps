@@ -24,6 +24,9 @@ class DryingCycle:
     excluded_slots: set[int] = field(default_factory=set)
     dryer_slots: frozenset[int] = field(default_factory=frozenset)
     stop_requested: bool = False
+    # A stop pressed on the printer or in Bambu Handy (phase "Stopping"), which
+    # PrintOps never issued itself (#454).
+    device_stop_seen: bool = False
     power_interrupted: bool = False
 
     def observe_dryer(self, unit: dict) -> None:
@@ -87,5 +90,8 @@ def completed_cycle(ams_id: int, cycle: DryingCycle, remaining: int, *, rack: bo
         cycle.target_temp,
         hours,
         cycle.dryer_slots if rack else None,
-        ran_to_term=remaining <= RAN_TO_TERM_MINUTES and not cycle.stop_requested and not cycle.power_interrupted,
+        ran_to_term=remaining <= RAN_TO_TERM_MINUTES
+        and not cycle.stop_requested
+        and not cycle.device_stop_seen
+        and not cycle.power_interrupted,
     )
