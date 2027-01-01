@@ -1876,3 +1876,46 @@ describe('SpoolFormModal 3DFP filament link', () => {
     expect(vi.mocked(api.updateSpoolmanInventorySpool).mock.calls[0][1]).not.toHaveProperty('threedfp_filament_id');
   });
 });
+
+describe('SpoolFormModal — GTIN field (#468)', () => {
+  it('loads the article number and sends it trimmed', async () => {
+    render(
+      <SpoolFormModal isOpen onClose={vi.fn()} mode="edit" currencySymbol="$"
+        spool={{ ...existingSpool, gtin: '4006381333931' }} />,
+    );
+
+    const field = await screen.findByLabelText(/GTIN/i);
+    expect(field).toHaveValue('4006381333931');
+
+    fireEvent.change(field, { target: { value: '  4006381333931 ' } });
+    fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
+
+    await waitFor(() => expect(api.updateSpool).toHaveBeenCalledWith(1,
+      expect.objectContaining({ gtin: '4006381333931' })));
+  });
+
+  it('hides the field in Spoolman mode, where the number cannot be stored', async () => {
+    render(
+      <SpoolFormModal isOpen onClose={vi.fn()} mode="edit" currencySymbol="$" spoolmanMode
+        spool={{ ...existingSpool, gtin: '4006381333931' }} />,
+    );
+
+    expect(await screen.findByRole('button', { name: /^save$/i })).toBeInTheDocument();
+    expect(screen.queryByLabelText(/GTIN/i)).not.toBeInTheDocument();
+  });
+
+  it('sends null when the field is emptied instead of an empty string', async () => {
+    vi.mocked(api.updateSpool).mockClear();
+    render(
+      <SpoolFormModal isOpen onClose={vi.fn()} mode="edit" currencySymbol="$"
+        spool={{ ...existingSpool, gtin: '4006381333931' }} />,
+    );
+
+    const field = await screen.findByLabelText(/GTIN/i);
+    fireEvent.change(field, { target: { value: '   ' } });
+    fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
+
+    await waitFor(() => expect(api.updateSpool).toHaveBeenCalledWith(1,
+      expect.objectContaining({ gtin: null })));
+  });
+});

@@ -131,6 +131,7 @@ export interface InventorySpool {
   k_profiles?: SpoolKProfile[];
   storage_location?: string | null;
   location_id?: number | null;
+  gtin?: string | null;
 }
 
 export interface SpoolFilamentPreset {
