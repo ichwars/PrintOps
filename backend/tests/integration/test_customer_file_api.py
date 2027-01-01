@@ -202,7 +202,7 @@ async def test_history_kind_filter_and_unknown_customer(async_client: AsyncClien
 
     only_documents = await async_client.get(
         f"{BASE_URL}/{customer['id']}/history",
-        params=[("kinds", "document")],
+        params={"kinds": "document"},
     )
     assert only_documents.status_code == 200, only_documents.text
     body = only_documents.json()

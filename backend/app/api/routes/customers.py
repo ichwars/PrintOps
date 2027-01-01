@@ -34,7 +34,6 @@ from backend.app.schemas.customer import (
     TaxOverrideRequest,
 )
 from backend.app.schemas.customer_file import (
-    CustomerHistoryKind,
     CustomerHistoryResponse,
     CustomerTaskCreate,
     CustomerTaskKind,
@@ -380,7 +379,7 @@ async def list_tasks(
 async def get_customer_history(
     customer_id: int,
     search: str | None = Query(default=None),
-    kinds: list[CustomerHistoryKind] = Query(default_factory=list),
+    kinds: str | None = Query(default=None, description="Comma separated: document, order, print_run"),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     db: AsyncSession = DB_SESSION,
@@ -389,11 +388,19 @@ async def get_customer_history(
     """Documents, orders and print runs of one customer, newest first."""
 
     try:
+        wanted = customer_file_service.parse_history_kinds(kinds)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"code": "unknown_history_kind", "message": str(exc)},
+        ) from exc
+
+    try:
         return await customer_file_service.list_customer_history(
             db,
             customer_id,
             search=search,
-            kinds=kinds,
+            kinds=wanted,
             limit=limit,
             offset=offset,
         )
@@ -485,7 +492,6 @@ async def delete_customer_task(
     except OrderDomainError as exc:
         _raise_http_error(exc)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
-
 
 
 @router.get("/{customer_id}", response_model=CustomerDetailResponse)

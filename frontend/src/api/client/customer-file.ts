@@ -27,7 +27,7 @@ export const customerFileMethods = {
   getCustomerHistory: (customerId: number, params: CustomerHistoryParams = {}) => {
     const search = new URLSearchParams();
     if (params.search?.trim()) search.set('search', params.search.trim());
-    for (const kind of params.kinds ?? []) search.append('kinds', kind);
+    if (params.kinds?.length) search.set('kinds', params.kinds.join(','));
     if (params.limit !== undefined) search.set('limit', String(params.limit));
     if (params.offset !== undefined) search.set('offset', String(params.offset));
     const query = search.toString();

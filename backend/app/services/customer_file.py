@@ -37,6 +37,7 @@ from backend.app.schemas.customer_file import (
 )
 from backend.app.services.order_errors import ResourceNotFoundError, VersionConflictError
 
+
 # Per-source ceiling for the merged timeline. A customer file is a working
 # surface, not an export; the UI reports the truncation flag instead of paging
 # a source that may never end.
@@ -44,6 +45,24 @@ SOURCE_CAP = 1000
 
 _TASK_SCALAR_FIELDS = ("kind", "title", "details", "due_date", "assigned_user_id", "status")
 _HISTORY_KINDS: tuple[CustomerHistoryKind, ...] = ("document", "order", "print_run")
+
+
+def parse_history_kinds(raw: str | None) -> list[CustomerHistoryKind] | None:
+    """Split the comma separated ``kinds`` filter and reject unknown values.
+
+    The timeline is a read surface, so an unknown source name is a client error
+    rather than something to ignore: a typo would silently widen the list.
+    """
+
+    if raw is None:
+        return None
+    wanted = [part.strip() for part in raw.split(",") if part.strip() != ""]
+    if not wanted:
+        return None
+    unknown = [kind for kind in wanted if kind not in _HISTORY_KINDS]
+    if unknown:
+        raise ValueError(f"Unknown history kind: {unknown[0]}")
+    return [cast(CustomerHistoryKind, kind) for kind in wanted]
 
 
 def _like(term: str) -> str:
@@ -407,4 +426,3 @@ async def delete_task(session: AsyncSession, customer_id: int, task_id: int) -> 
     if task is None or task.customer_id != customer_id:
         raise ResourceNotFoundError(f"Task {task_id} was not found for customer {customer_id}")
     await session.delete(task)
-
