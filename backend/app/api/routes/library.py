@@ -27,6 +27,11 @@ from starlette.requests import ClientDisconnect
 
 from backend.app.api.gcode_preview import gcode_preview_response
 from backend.app.api.queue_validation import require_model_target_scope
+from backend.app.api.routes._slicer_slice_helpers import (
+    guard_slicer_output,
+    plan_slice_filament_map,
+    resolve_nozzle_volume_type,
+)
 from backend.app.api.routes.cloud import resolve_api_key_cloud_owner
 from backend.app.api.routes.library_variants import normalize_model_name, resolve_variant_model
 from backend.app.api.routes.print_queue import create_queue_items
@@ -115,7 +120,7 @@ from backend.app.services.slice_formats import (
     is_server_sliceable_filename,
     unsliceable_detail,
 )
-from backend.app.services.slice_output_check import imported_high_flow_profile, slicer_output_error
+from backend.app.services.slice_output_check import imported_high_flow_profile
 from backend.app.services.slicer_3mf_convert import PROJECT_SETTINGS_INHERIT_KEYS
 from backend.app.services.slicer_mixed_recipes import (
     MixedRecipeError,
@@ -3635,56 +3640,33 @@ async def _run_slicer_with_fallback(
         except PlateCopiesError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    # #4074/#729: one planned filament map for the slice, or none at all.
-    # Two printers need it for two different reasons — the H2C's nozzle rack
-    # takes the side the spool is loaded on, every other dual-nozzle printer
-    # the side whose nozzle has the profile's size — and ``plan_filament_map``
-    # decides once which one applies. It reads printer telemetry, so only
-    # printers in the caller's scope and, when named, only the target printer.
-    # A Bambu Studio plate the user mapped by hand keeps that map: a planned
-    # one would overwrite it. A slice of all plates has no plate of its own,
-    # so any Manual plate map in the file blocks one map for all of them.
+    # The two inputs read from printer telemetry: the one planned filament map
+    # (#4074/#729) and the nozzle flow per extruder (#438). Both live in
+    # ``_slicer_slice_helpers`` and stay ``None`` when nothing is known.
+    filament_map = await plan_slice_filament_map(
+        db,
+        request=request,
+        primary_bytes=primary_bytes,
+        presets=presets,
+        filament_jsons=filament_jsons,
+        embedded=embedded_mode,
+        is_3mf=is_3mf,
+        printer_scope=printer_scope,
+        target_printer_id=target_printer_id,
+    )
+    nozzle_volume_type = await resolve_nozzle_volume_type(
+        db,
+        request=request,
+        printer_json=presets.get("printer", ""),
+        embedded=embedded_mode,
+        printer_scope=printer_scope,
+        target_printer_id=target_printer_id,
+    )
+
     def _allows(printer_id: int) -> bool:
         if target_printer_id is not None and printer_id != target_printer_id:
             return False
         return printer_scope is None or printer_id in printer_scope
-
-    filament_map: list[int] | None = None
-    if not embedded_mode and filament_jsons:
-        from backend.app.services.filament_map import plan_filament_map
-
-        used_slots: set[int] | None = None
-        manual_plate_map = False
-        if is_3mf:
-            from backend.app.services.slicer_3mf_convert import (
-                has_manual_plate_filament_map,
-                plate_filament_slots,
-            )
-
-            manual_plate_map = has_manual_plate_filament_map(primary_bytes, request.plate or 0)
-            if request.plate and not manual_plate_map:
-                # Only the sliced plate's own slots count. For slice-all the
-                # slots stay ``None``: a map narrowed to one plate's single
-                # filament would force that choice onto every other plate.
-                used_slots = (
-                    plate_filament_slots(
-                        primary_bytes,
-                        request.plate or 1,
-                        process_profile_json=presets.get("process"),
-                    )
-                    or None
-                )
-        # An empty scope means the caller may not read printer telemetry at
-        # all, so not even a printer lookup is started for the map.
-        if not manual_plate_map and (printer_scope is None or printer_scope):
-            filament_map = await plan_filament_map(
-                db,
-                target_model=_printer_model_from_preset(presets["printer"]),
-                printer_json=presets["printer"],
-                filament_jsons=filament_jsons,
-                allows=_allows,
-                used_slots=used_slots,
-            )
 
     hotend_rack = None
     if not embedded_mode and preferred == "bambu_studio" and (printer_scope is None or printer_scope):
@@ -3769,6 +3751,7 @@ async def _run_slicer_with_fallback(
                             on_progress=plate_cb,
                             filament_map=filament_map,
                             hotend_rack=hotend_rack,
+                            nozzle_volume_type=nozzle_volume_type,
                         )
                     per_plate_results.append((plate_num, per_plate))
 
@@ -3829,6 +3812,7 @@ async def _run_slicer_with_fallback(
                     on_progress=progress_callback,
                     filament_map=filament_map,
                     hotend_rack=hotend_rack,
+                    nozzle_volume_type=nozzle_volume_type,
                 )
         except SlicerApiServerError as exc:
             rejection = _slicer_rejection_message(str(exc))
@@ -3896,7 +3880,14 @@ async def _run_slicer_with_fallback(
     finally:
         await service.close()
 
-    _raise_for_unsafe_slicer_output(result.content, request, used_embedded_settings, require_high_flow=high_flow)
+    guard_slicer_output(
+        result.content,
+        request,
+        used_embedded_settings,
+        high_flow_profile=high_flow,
+        nozzle_volume_type=nozzle_volume_type,
+        printer_json=presets.get("printer"),
+    )
     if expected_recipes is not None:
         try:
             await asyncio.to_thread(verify_mixed_recipe_slice, result.content, expected_recipes)
@@ -3916,28 +3907,6 @@ async def _run_slicer_with_fallback(
             content=await asyncio.to_thread(record_process_changes, result.content, process_changes)
         )
     return result, used_embedded_settings
-
-
-def _raise_for_unsafe_slicer_output(
-    content: bytes, request: SliceRequest, embedded: bool, *, require_high_flow: bool = False
-) -> None:
-    """Validate the result before the library or archive sink saves it.
-
-    Bundled preset checks apply only while the selected profiles are in use.
-    """
-    printer = None if embedded else request.printer_preset
-    output_error = slicer_output_error(
-        content,
-        export_3mf=bool(request.export_3mf),
-        printer_preset_name=printer.id if printer is not None and printer.source == "standard" else None,
-        filament_preset_names=[]
-        if embedded
-        else [ref.id if ref.source == "standard" else None for ref in request.filament_presets],
-        require_high_flow=require_high_flow,
-    )
-    if output_error:
-        logger.error("Refusing unsafe slicer output: %s", output_error)
-        raise HTTPException(status_code=502, detail=output_error)
 
 
 def _printer_model_from_preset(printer_json: str) -> str | None:

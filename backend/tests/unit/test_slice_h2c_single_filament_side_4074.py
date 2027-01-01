@@ -390,7 +390,7 @@ async def _run_route(
             "backend.app.services.slicer_3mf_convert.has_manual_plate_filament_map",
             return_value=manual_map,
         ),
-        patch("backend.app.api.routes.library._raise_for_unsafe_slicer_output"),
+        patch("backend.app.api.routes._slicer_slice_helpers.guard_slicer_output"),
         patch.object(slicer_api_module, "SlicerApiService", return_value=service),
     ):
         try:

@@ -25,7 +25,7 @@ from backend.app.models.settings import Settings
 from backend.app.models.smart_plug import SmartPlug
 from backend.app.models.spool_assignment import SpoolAssignment
 from backend.app.models.spoolman_slot_assignment import SpoolmanSlotAssignment
-from backend.app.services import plate_clear
+from backend.app.services import plate_clear, queue_nozzle_flow
 from backend.app.services.archive_plate_estimates import archive_run_estimate
 from backend.app.services.archive_plate_metadata import refresh_archive_plate_metadata
 from backend.app.services.automatic_drying_dispatch import check_auto_drying
@@ -78,6 +78,7 @@ from backend.app.services.queue_dispatch_state import (
     mark_printing_for_dispatch,
     previous_print_succeeded,
     skip_after_previous_failure,
+    starved_items,
 )
 from backend.app.services.queue_drying import drying_holds, stop_drying_before_print
 from backend.app.services.queue_external_feed import external_feed_options
@@ -104,7 +105,6 @@ from backend.app.services.queue_model_candidates import (
     dispatch_mapping,
     h3c_mapping_nozzle_error,
     h3c_preflight_nozzle_error,
-    known_nozzle_mismatch,
     scoped_model_printer_query,
 )
 from backend.app.services.queue_model_compat import sliced_model_conflict
@@ -915,20 +915,15 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
                     # SJF starvation guard: mark items that were jumped
                     if sjf_enabled and item.print_time_seconds is not None:
                         printer = await self._get_printer(db, item.printer_id)
-                        for other in items:
-                            if (
-                                other.id != item.id
-                                and other.id not in dispatch_ids
-                                and other.status == "pending"
-                                and _could_take_printer(other, item.printer_id, printer.model if printer else None)
-                                and not other.been_jumped
-                                and other.position < item.position
-                                and (
-                                    other.print_time_seconds is None
-                                    or other.print_time_seconds > item.print_time_seconds
-                                )
-                            ):
-                                other.been_jumped = True
+                        for other in starved_items(
+                            item,
+                            items,
+                            item.printer_id,
+                            printer.model if printer else None,
+                            dispatch_ids,
+                            could_take=_could_take_printer,
+                        ):
+                            other.been_jumped = True
                         await db.commit()
 
                 elif item.target_model or item.variants:
@@ -1009,6 +1004,7 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
                             is_short=is_short,
                             allowed_printer_ids=scope,
                             nozzle_diameter=candidate.nozzle_diameter,
+                            nozzle_flow=candidate.nozzle_flow,
                             short_is_missing=filament_first,
                             printing_ids=printing_now,
                         )
@@ -1118,20 +1114,15 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
 
                         # SJF starvation guard: mark model-based items that were jumped
                         if sjf_enabled and item.print_time_seconds is not None:
-                            for other in items:
-                                if (
-                                    other.id != item.id
-                                    and other.id not in dispatch_ids
-                                    and other.status == "pending"
-                                    and _could_take_printer(other, printer_id, printer.model if printer else None)
-                                    and not other.been_jumped
-                                    and other.position < item.position
-                                    and (
-                                        other.print_time_seconds is None
-                                        or other.print_time_seconds > item.print_time_seconds
-                                    )
-                                ):
-                                    other.been_jumped = True
+                            for other in starved_items(
+                                item,
+                                items,
+                                printer_id,
+                                printer.model if printer else None,
+                                dispatch_ids,
+                                could_take=_could_take_printer,
+                            ):
+                                other.been_jumped = True
                             await db.commit()
 
             # Log summary of skip reasons (helps diagnose why queue items aren't starting)
@@ -1224,9 +1215,9 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
             if item.target_location:
                 query = query.where(Printer.location == item.target_location)
             printers = sorted((await db.scalars(query)).all(), key=_wear_order)
-            required = candidate.nozzle_diameter
-            if required is not None:
-                printers.sort(key=lambda p: known_nozzle_mismatch(required, printer_manager.get_status(p.id), model))
+            printers = queue_nozzle_flow.order_printers_by_nozzle(
+                printers, candidate.nozzle_diameter, candidate.nozzle_flow, model, printer_manager.get_status
+            )
             for printer in printers:
                 if printer_manager.is_connected(printer.id) or (
                     plate_clear.applies(printer.id, require_plate_clear) and printer.awaiting_plate_clear
@@ -1358,14 +1349,16 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
         unmatched_on: Callable[[int], Awaitable[list[str]]] | None = None,
         drying_ids: set[int] | None = None,
         nozzle_diameter: float | None = None,
+        nozzle_flow: str | None = None,
         failed_printers: set[int] | None = None,
         short_is_missing: bool = False,
         printing_ids: set[int] | None = None,
     ) -> tuple[int | None, str | None]:
         """Find an eligible idle printer of this model or explain why it waits.
 
-        Known nozzle mismatches exclude a printer before filament checks.
-        Missing file or printer nozzle data preserves the existing eligibility.
+        Known nozzle mismatches (size and, for a single-extruder file, flow)
+        exclude a printer before filament checks. Missing file or printer
+        nozzle data preserves the existing eligibility.
 
         ``failed_printers`` are printers whose last print failed, for a job that
         needs it passed (#3965). They are passed over with their own clause
@@ -1429,8 +1422,9 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
             return True
 
         for printer in printers:
-            status = printer_manager.get_status(printer.id) if nozzle_diameter is not None else None
-            if known_nozzle_mismatch(nozzle_diameter, status, normalized_model):
+            if queue_nozzle_flow.printer_nozzle_mismatch(
+                printer.id, nozzle_diameter, nozzle_flow, normalized_model, printer_manager.get_status
+            ):
                 wrong_nozzle.append(printer.name)
                 continue
             # Its last print failed and this job needs it passed (#3965): named
@@ -1614,9 +1608,10 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
         if printers_offline:
             reasons.append(f"Offline: {', '.join(printers_offline)}")
 
-        if not reasons and wrong_nozzle and nozzle_diameter is not None:
-            detail = f"No {normalized_model}{location_suffix} has a {nozzle_diameter:g} mm nozzle: "
-            return None, detail + ", ".join(wrong_nozzle)
+        if not reasons and wrong_nozzle and (nozzle_diameter is not None or nozzle_flow is not None):
+            return None, queue_nozzle_flow.nozzle_mismatch_reason(
+                normalized_model, location_suffix, nozzle_diameter, nozzle_flow, wrong_nozzle
+            )
         return None, " | ".join(reasons) if reasons else f"No available {model} printers{location_suffix}"
 
     @staticmethod
@@ -3001,6 +2996,8 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
         if nozzle_error := await h3c_preflight_nozzle_error(db, item, printer_manager):
             if not await edited_since_loaded(db, item):
                 await self._fail_dispatch(db, item, nozzle_error)
+            return
+        if await queue_nozzle_flow.pinned_nozzle_flow_hold(db, item, printer_manager):
             return
         if await preflight_print_material(db, item, printer_manager):
             return

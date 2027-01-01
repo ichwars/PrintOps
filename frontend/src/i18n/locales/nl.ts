@@ -7771,6 +7771,16 @@ export default {
     allPresetsRequired: "Alle presets moeten worden geselecteerd",
     useEmbedded: "Ingebouwde instellingen van het bestand gebruiken",
     useEmbeddedHint: "Slice zoals de ontwerper het heeft ingesteld (wanden, infill, filament) in plaats van met bovenstaande profielen. Beschikbaar omdat je printer overeenkomt met die van het bestand.",
+    nozzleFlow: {
+      label: "Nozzledoorstroming",
+      standard: "Standaard",
+      highFlow: "Hoog debiet",
+      e3dHighFlow: "E3D hoog debiet",
+      left: "Links",
+      right: "Rechts",
+      fromPrinter: "Zoals gemonteerd op {{name}}",
+      unknown: "Geen online printer van dit model meldt de doorstroming van zijn nozzle in deze maat. Kies de doorstroming van de nozzle waarmee je print.",
+    },
 
     autoOrient: "Objecten automatisch oriënteren",
     autoOrientHint: "Laat de slicer elk object eerst naar de beste afdrukzijde draaien. Overschrijft de oriëntatie uit het bestand.",

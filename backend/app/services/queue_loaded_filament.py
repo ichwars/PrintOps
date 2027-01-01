@@ -142,7 +142,7 @@ async def _prefer_single_model(scheduler, db, manager, adjacent, model, owner, l
             or not candidate.sliced_for
             or not is_gcode_compatible(candidate.sliced_for, candidate.target_model)
             or candidate.nozzle_diameter is None
-            or known_nozzle_mismatch(candidate.nozzle_diameter, status, model)
+            or known_nozzle_mismatch(candidate.nozzle_diameter, status, model, candidate.nozzle_flow)
         ):
             return adjacent
         required_types, _ = filament_constraints(candidate)

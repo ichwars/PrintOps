@@ -108,9 +108,10 @@ function renderWithTracker(props: Parameters<typeof SliceModal>[0]) {
 // pipelines landed assume selects[0] = printer; this helper drops the
 // pipeline combobox so those indices stay stable.
 function presetSelects(): HTMLButtonElement[] {
-  return (screen.getAllByRole('combobox') as HTMLButtonElement[]).filter(
-    (el) => el.getAttribute('aria-label') !== 'Apply pipeline',
-  );
+  return (screen.getAllByRole('combobox') as HTMLButtonElement[]).filter((el) => {
+    const label = el.getAttribute('aria-label') ?? '';
+    return label !== 'Apply pipeline' && !label.startsWith('Nozzle flow');
+  });
 }
 
 async function waitForPrinterSelection(name: string | RegExp) {

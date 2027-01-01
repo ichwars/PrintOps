@@ -14,13 +14,13 @@ REPO = Path(__file__).resolve().parents[2]
 SCRIPT = Path(__file__).resolve().parents[1] / "native_build.py"
 README = SCRIPT.parent / "README.md"
 SLICER_API = REPO / "backend" / "app" / "services" / "slicer_api.py"
+COMPOSE = SCRIPT.parent / "docker-compose.yml"
 
-# The wrapper commit whose /slice route parses ``filamentMap`` and forwards it
-# as ``--filament-map`` with ``--filament-map-mode Manual``. PrintOps sends
-# that field for a planned filament map (#4074/#729); an older pin drops it
-# silently, so the pin is part of the slice contract.
-FILAMENT_MAP_COMMIT = "6ba12014216e39325e2f87fe51d728fa798d9118"
-FILAMENT_MAP_SHA256 = "3682e45eac2acb544f31ec077c0f44af4aebed36fe1876c0ca2c6e8bb71a4964"
+# The wrapper commit whose /slice route parses ``filamentMap`` (#4074/#729) and
+# ``nozzleVolumeType`` (#438, E3D High Flow). PrintOps sends both; an older pin
+# drops them silently, so the pin is part of the slice contract.
+WRAPPER_COMMIT = "631215737a02364eaef35172d80bfd2b548d1d1e"
+WRAPPER_SHA256 = "c97d4048ed5ec233a309e5dc2a33f2625bf66398156f2f742f1d0f34a5535ea6"
 
 
 class NativeBuildTests(unittest.TestCase):
@@ -44,15 +44,15 @@ class NativeBuildTests(unittest.TestCase):
     def test_official_arm_asset_and_machine_selected_together(self):
         asset = self.build.engine_asset("arm64")
         self.assertEqual(asset["machine"], 183)
-        self.assertTrue(asset["url"].startswith("https://github.com/OrcaSlicer/OrcaSlicer/releases/download/v2.4.2/"))
-        self.assertTrue(asset["url"].endswith("Ubuntu2404_aarch64_V2.4.2.AppImage"))
-        self.assertEqual(asset["sha256"], "e1a07275a25f176626c55a5df39e91bc4476d8c28ee4a3192ff758e29dd5c3ba")
+        self.assertTrue(asset["url"].startswith("https://github.com/OrcaSlicer/OrcaSlicer/releases/download/v2.5.3/"))
+        self.assertTrue(asset["url"].endswith("Ubuntu2404_aarch64_V2.5.3.AppImage"))
+        self.assertEqual(asset["sha256"], "c81ccb6553e92d138d3a67e887029cf82f7f68c44df7a6c9fea9eb0675f53810")
 
     def test_official_amd_asset_and_machine_selected_together(self):
         asset = self.build.engine_asset("amd64")
         self.assertEqual(asset["machine"], 62)
-        self.assertTrue(asset["url"].endswith("Ubuntu2404_V2.4.2.AppImage"))
-        self.assertEqual(asset["sha256"], "d12fb8c8eac1aecd2dfb6377acd48f994f8fa439ed5292fa532dd82880f029fd")
+        self.assertTrue(asset["url"].endswith("Ubuntu2404_V2.5.3.AppImage"))
+        self.assertEqual(asset["sha256"], "9f267beb0d6264d0326c888616d2a5a81461acb847de1c44a5a3178b3049b89a")
 
     def test_unknown_architecture_rejected_before_download(self):
         with patch.object(self.build, "download_verified") as download:
@@ -152,16 +152,16 @@ class SidecarContractTests(unittest.TestCase):
                 return namespace[name]
         self.fail(f"{name} is missing from {SLICER_API}")
 
-    def test_the_pin_carries_the_filament_map_field(self):
+    def test_the_pin_carries_the_filament_map_and_nozzle_flow_fields(self):
         spec = importlib.util.spec_from_file_location("native_build_pin", SCRIPT)
         build = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(build)
         self.assertEqual(
             build.WRAPPER_COMMIT,
-            FILAMENT_MAP_COMMIT,
-            "the wrapper pin predates filamentMap; the planned map would be dropped",
+            WRAPPER_COMMIT,
+            "the wrapper pin predates filamentMap/nozzleVolumeType; the slice would be cut for the wrong side or flow",
         )
-        self.assertEqual(build.WRAPPER_SHA256, FILAMENT_MAP_SHA256)
+        self.assertEqual(build.WRAPPER_SHA256, WRAPPER_SHA256)
         self.assertEqual(len(bytes.fromhex(build.WRAPPER_SHA256)), 32)
 
     def test_the_archive_url_is_the_pinned_commit(self):
@@ -185,11 +185,25 @@ class SidecarContractTests(unittest.TestCase):
 
     def test_the_readme_documents_the_pin_hash_and_the_field(self):
         readme = README.read_text()
-        self.assertIn(FILAMENT_MAP_COMMIT, readme)
-        self.assertIn(FILAMENT_MAP_SHA256, readme)
+        self.assertIn(WRAPPER_COMMIT, readme)
+        self.assertIn(WRAPPER_SHA256, readme)
         self.assertIn("filamentMap", readme)
+        self.assertIn("nozzleVolumeType", readme)
         self.assertNotIn("4c05506e40a0057db33234837db164143cbf3ad3", readme)
         self.assertIsNotNone(re.search(r"`--filament-map`", readme))
+
+    def test_the_default_images_are_pinned_by_digest_and_documented(self):
+        compose = COMPOSE.read_text()
+        readme = README.read_text()
+        for service in ("orca-slicer-api", "bambu-studio-api"):
+            match = re.search(rf"ghcr\.io/maziggy/{service}:\$\{{SIDECAR_TAG:-([^}}]+)\}}", compose)
+            self.assertIsNotNone(match, f"{service} is not pinned")
+            reference = match[1]
+            # A mutable tag may be republished; the digest is the pin.
+            self.assertRegex(reference, r"^[a-z]+@sha256:[0-9a-f]{64}$", service)
+            self.assertIn(reference, readme, f"the {service} pin is not documented")
+        # The images must be new enough to parse the nozzle flow (#438).
+        self.assertIn("nozzleVolumeType", readme)
 
     def test_printops_sends_one_1_based_id_per_filament(self):
         add_filament_map = self._backend_function("_add_filament_map")
@@ -205,6 +219,19 @@ class SidecarContractTests(unittest.TestCase):
         for filament_map in (None, []):
             data: dict[str, str] = {}
             add_filament_map(data, filament_map)
+            self.assertEqual(data, {})
+
+    def test_printops_sends_the_nozzle_flow_per_extruder(self):
+        add_flows = self._backend_function("_add_nozzle_volume_type")
+        data: dict[str, str] = {}
+        add_flows(data, ["High Flow", "Standard"])
+        self.assertEqual(data, {"nozzleVolumeType": "High Flow,Standard"})
+
+    def test_no_flow_keeps_the_slice_request_unchanged(self):
+        add_flows = self._backend_function("_add_nozzle_volume_type")
+        for flows in (None, []):
+            data: dict[str, str] = {}
+            add_flows(data, flows)
             self.assertEqual(data, {})
 
 

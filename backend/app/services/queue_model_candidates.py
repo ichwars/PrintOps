@@ -16,11 +16,12 @@ from backend.app.models.library import LibraryFile
 from backend.app.models.print_queue import PrintQueueItem, PrintQueueVariant
 from backend.app.models.printer import Printer
 from backend.app.services.filament_requirements import extract_filament_requirements
+from backend.app.services.nozzle_volume_type import NOZZLE_VOLUME_TYPES, flow_of
 from backend.app.services.queue_external_feed import consumed_mapping_entries
 from backend.app.services.queue_model_compat import source_sliced_for_model
 from backend.app.services.queue_source_metadata import effective_dispatch_plate_id
 from backend.app.utils.calibration_values import diameter
-from backend.app.utils.printer_models import has_ams3h, is_dual_nozzle_model, normalize_printer_model
+from backend.app.utils.printer_models import canonical_printer_model, has_ams3h, is_dual_nozzle_model
 from backend.app.utils.safe_path import PathTraversalError, assert_under, safe_join_under
 from backend.app.utils.tray_ids import AMS3H_UNIT_ID, RACK_EXTERNAL_IDS, RACK_SLOT_COUNT, TrayLayout, external_hotend
 
@@ -72,6 +73,8 @@ class _ModelCandidate:
     filament_overrides: str | None
     variant: "PrintQueueVariant | None" = None
     nozzle_diameter: float | None = None
+    # The nozzle flow the file was cut for, single-extruder files only (#438).
+    nozzle_flow: str | None = None
 
 
 def _diameter(value: object) -> float | None:
@@ -87,9 +90,62 @@ def _sliced_nozzle(archive, library_file) -> float | None:
     return None
 
 
-def known_nozzle_mismatch(required: float | None, status, model: str | None) -> bool:
+def _sliced_flow(archive, library_file) -> str | None:
+    """The flow a queued file was sliced for, or None when that is unknown.
+
+    Only a single-extruder file states one flow for the whole job. A dual
+    extruder file carries one per side, and which side a plate prints from is
+    another question; the dispatch check leaves those alone rather than guess
+    (#438).
+    """
+    raw = None
+    if archive is not None:
+        raw = (getattr(archive, "extra_data", None) or {}).get("nozzle_volume_type")
+    elif library_file is not None and library_file.file_metadata:
+        raw = library_file.file_metadata.get("nozzle_volume_type")
+    if isinstance(raw, str):
+        raw = [raw]
+    if not isinstance(raw, list) or len(raw) != 1:
+        return None
+    name = str(raw[0]).strip()
+    return name if name in NOZZLE_VOLUME_TYPES else None
+
+
+def known_nozzle_flow_mismatch(required: str | None, status, model: str | None) -> bool:
+    """Only exclude a printer when its fitted nozzle proves another flow.
+
+    Fail-safe: a printer that reports the nozzle material instead of its flow
+    (X1 / P1), a dual-nozzle or nozzle-rack model, and unknown telemetry never
+    exclude a printer. A file's Standard flow also matches a printer whose
+    nozzle is unknown, the slicer default.
+    """
+    if required not in NOZZLE_VOLUME_TYPES or status is None:
+        return False
+    key = (canonical_printer_model(model) or "").strip().upper().replace(" ", "").replace("-", "")
+    if is_dual_nozzle_model(model) or key in {"H2C", "H3C"}:
+        return False
+    nozzles = [
+        nozzle
+        for nozzle in getattr(status, "nozzles", None) or []
+        if _diameter(getattr(nozzle, "nozzle_diameter", None))
+    ]
+    if len(nozzles) != 1:
+        return False
+    fitted = flow_of(getattr(nozzles[0], "nozzle_type", None))
+    if fitted is None:
+        return False
+    return fitted != required
+
+
+def known_nozzle_mismatch(required: float | None, status, model: str | None, required_flow: str | None = None) -> bool:
     """Only exclude a printer when its reported nozzles prove a mismatch."""
-    if required is None or status is None:
+    if required is None and required_flow is None:
+        return False
+    if status is None:
+        return False
+    if required_flow is not None and known_nozzle_flow_mismatch(required_flow, status, model):
+        return True
+    if required is None:
         return False
 
     mounted = [_diameter(getattr(nozzle, "nozzle_diameter", None)) for nozzle in getattr(status, "nozzles", []) or []]
@@ -97,7 +153,7 @@ def known_nozzle_mismatch(required: float | None, status, model: str | None) -> 
         return False
 
     rack = [entry for entry in getattr(status, "nozzle_rack", None) or [] if isinstance(entry, dict)]
-    normalized = normalize_printer_model(model)
+    normalized = canonical_printer_model(model)
     if normalized in {"H2C", "H3C"}:
         # The array also contains mounted nozzles. Those entries alone do
         # not establish what is available in the rack after a reconnect.
@@ -234,6 +290,7 @@ def _candidates_for(item: PrintQueueItem) -> list[_ModelCandidate]:
                 required_filament_types=item.required_filament_types,
                 filament_overrides=item.filament_overrides,
                 nozzle_diameter=_sliced_nozzle(item.archive, item.library_file),
+                nozzle_flow=_sliced_flow(item.archive, item.library_file),
             )
         ]
 
@@ -256,6 +313,7 @@ def _candidates_for(item: PrintQueueItem) -> list[_ModelCandidate]:
             filament_overrides=v.filament_overrides,
             variant=v,
             nozzle_diameter=_sliced_nozzle(None, v.library_file),
+            nozzle_flow=_sliced_flow(None, v.library_file),
         )
         for v in ordered
     ]

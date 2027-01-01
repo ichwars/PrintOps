@@ -576,6 +576,15 @@ class ThreeMFParser:
                 elif isinstance(val, (int, float, str)):
                     self.metadata["nozzle_diameter"] = float(val)
 
+            # Nozzle flow the file was cut for (#438). The dispatch check reads
+            # it back so a flow mismatch never reaches the printer.
+            if "nozzle_volume_type" in data:
+                flows = data["nozzle_volume_type"]
+                if isinstance(flows, str):
+                    flows = [flows]
+                if isinstance(flows, list) and flows and all(isinstance(f, str) and f.strip() for f in flows):
+                    self.metadata["nozzle_volume_type"] = [f.strip() for f in flows]
+
             bed_temperature = bed_temperature_from_config(
                 data,
                 self.metadata.get("bed_type"),

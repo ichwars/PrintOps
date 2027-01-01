@@ -38,7 +38,7 @@ PrintOps releases. Keep the existing AMD64 route if you already use it.
 
 ## Native OrcaSlicer on ARM64 or AMD64 Linux
 
-An explicit local-build override packages **official OrcaSlicer 2.4.2** for
+An explicit local-build override packages **official OrcaSlicer 2.5.3** for
 `linux/arm64` or `linux/amd64`, with the existing profile-resolving HTTP wrapper.
 **Existing installation:** migrate saved profiles/bundles using the
 [data-switch instructions below](#data-persistence-and-switching-an-existing-installation)
@@ -52,7 +52,7 @@ docker compose -f docker-compose.yml -f compose.native.yml up -d --build
 curl --fail http://localhost:3003/health
 ```
 
-This builds a local `printops-orca-native:2.4.2` image; nothing is published or
+This builds a local `printops-orca-native:2.5.3` image; nothing is published or
 pulled under that name. BuildKit/Docker Compose v2, a 64-bit Linux host, internet
 access to GitHub, npm and the OS repositories, and space for build layers are
 required. The Ubuntu 24.04 userspace is inside the container. Build/slice memory
@@ -165,10 +165,10 @@ not query printer telemetry and sends no map.
 The sidecar must forward the field to the CLI as `--filament-map` together with
 `--filament-map-mode Manual`; a value written only into a profile or 3MF is
 insufficient, because the CLI reads `filament_map` from its own flag alone.
-Both the pinned native wrapper (commit `6ba12014216e39325e2f87fe51d728fa798d9118`
-and later) and current `ghcr.io/maziggy/*` images accept the field; an older
-sidecar ignores it and slices from its own default, so check the configured
-sidecar version rather than assuming. Without the field, or when loading and
+Both the pinned native wrapper (commit `631215737a02364eaef35172d80bfd2b548d1d1e`
+and later) and the pinned default images accept the field; an older sidecar
+ignores it and slices from its own default, so check the configured sidecar
+version rather than assuming. Without the field, or when loading and
 nozzle sizes are ambiguous, PrintOps leaves the slicer's grouping unchanged,
 and a plate the user mapped by hand in Bambu Studio keeps that map.
 
@@ -176,14 +176,44 @@ Slice-side selection does not release PrintOps's physical H2C
 `nozzle_mapping` dispatch, which remains subject to the hardware acceptance in
 `docs/h2c-nozzle-mapping-dispatch-audit.md`.
 
+## Nozzle flow per extruder / Düsendurchfluss pro Extruder
+
+For a printer with High Flow or E3D High Flow nozzles the Slice dialog sends
+the optional `nozzleVolumeType` form field, one value per slicer extruder:
+`Standard`, `High Flow` or `E3D High Flow`, comma-separated. Left out, the
+backend reads the flow from the first connected printer of the profile's model
+whose nozzles report a flow at the profile's size (the target printer when one
+is named) and slices for Standard when none does. A dual-nozzle or nozzle-rack
+printer, a nozzle that reports its material instead of a flow (X1 / P1), and
+unknown telemetry keep the slicer default instead of guessing.
+
+The sidecar must forward the field to the CLI as `--nozzle-volume-type`; a
+value written only into a profile or 3MF is insufficient. PrintOps checks the
+resulting 3MF's `nozzle_volume_type` against the selected flow and refuses the
+file when it does not match, so a sidecar too old for the field cannot hand the
+printer a file that triggers the nozzle-mismatch warning (HMS 0500-803C).
+
+A hotend rack sends no `nozzleVolumeType` at all. An H2C's six and an H3C's nine
+hotends each print with their own flow, which the sidecar reads from the rack
+(`--extruder-nozzle-volume-type`, #709) and prefers over one per-extruder list;
+sending a list would override the rack, so PrintOps keeps the field empty for
+these models, complete rack or not.
+
+The queue dispatch reads the flow a file was sliced for from its 3MF (or the
+library row's metadata) and passes over a printer whose fitted nozzle proves
+another flow — for single-extruder files only. A dual-extruder file states one
+flow per side, and which side a plate prints from is not settled at queue time,
+so those files keep the size-only check. A job pinned to a printer waits for the
+nozzle it needs rather than starting a print the printer refuses.
+
 ## H2S High Flow als lokales Profil / H2S High Flow as a local profile
 
-Der native OrcaSlicer-2.4.2-Sidecar kann High Flow für das mitgelieferte
+Der native OrcaSlicer-2.5.3-Sidecar kann High Flow für das mitgelieferte
 H2S-Maschinenprofil mit 0,4-mm-Düse aus einem lokalen Profil übernehmen.
 Importiere diese JSON-Datei unter **Profile → Lokal** und wähle anschließend
 **H2S 0.4 High Flow** als Druckerprofil im Slice-Dialog.
 
-The native OrcaSlicer 2.4.2 sidecar can select High Flow for the bundled H2S
+The native OrcaSlicer 2.5.3 sidecar can select High Flow for the bundled H2S
 0.4 mm machine through a local profile. Import this JSON in **Profiles → Local**
 and choose **H2S 0.4 High Flow** as the printer profile in the Slice dialog.
 
@@ -217,14 +247,38 @@ The default services pin an image digest for `ghcr.io/maziggy/orca-slicer-api` a
 `ghcr.io/maziggy/bambu-studio-api`. `SIDECAR_TAG` explicitly selects an existing tag instead;
 PrintOps does not publish those repositories or guarantee `printops-X.Y.Z` tags.
 
+Both default digests are the upstream `daily` build of 2026-12-29, resolved
+2026-12-30:
+
+| Service | Pinned reference |
+|---|---|
+| `orca-slicer-api` | `daily@sha256:6715f80d1c4523eeb37dafedc9a4975d52ba228106b05bd3981ca00b0f43bee9` |
+| `bambu-studio-api` | `daily@sha256:0bda019cdb3efc4a60fc6a11c656641d1c291a1ac9e9d066619bc0926da4334a` |
+
+That build is the first published one whose `/slice` route parses
+`nozzleVolumeType` (`Standard`, `High Flow`, `E3D High Flow`) and the hotend
+rack; every released version tag still predates it (`bambuddy-1.4.1` is the
+manifest of 2026-12-23, identical to the old `latest` pin, without the field).
+Verified
+before pinning: both manifests resolve from the registry, both configs report
+`created` 2026-12-29 (08:21Z and 08:26Z), and the wrapper layer of each image
+contains `nozzleVolumeType`, `E3D High Flow` and `--extruder-nozzle-volume-type`
+in `/app/dist/routes/slicing/slicing.service.js`. An image from before that
+commit slices every extruder for a Standard nozzle, and a High Flow printer then
+warns at the start of the print (HMS 0500-803C). To re-pin, resolve the new
+digest (anonymous GHCR token, then `HEAD` the tag's manifest for
+`docker-content-digest`) and repeat those checks.
+
 The local native image pins the
-[`maziggy/orca-slicer-api`](https://github.com/maziggy/orca-slicer-api/tree/6ba12014216e39325e2f87fe51d728fa798d9118)
-wrapper at `6ba12014216e39325e2f87fe51d728fa798d9118` ("feat(slicing):
-accept a filament map for dual-nozzle printers"). Its archive SHA256 is
-`3682e45eac2acb544f31ec077c0f44af4aebed36fe1876c0ca2c6e8bb71a4964`.
+[`maziggy/orca-slicer-api`](https://github.com/maziggy/orca-slicer-api/tree/631215737a02364eaef35172d80bfd2b548d1d1e)
+wrapper at `631215737a02364eaef35172d80bfd2b548d1d1e` ("feat(slicing):
+E3D High Flow nozzle volume type"). Its archive SHA256 is
+`c97d4048ed5ec233a309e5dc2a33f2625bf66398156f2f742f1d0f34a5535ea6`.
 That commit is the first one whose `/slice` route parses `filamentMap` and
-forwards it as `--filament-map` with `--filament-map-mode Manual`; an earlier
-pin predates the field and would drop the planned map. The overlayed
+forwards it as `--filament-map` with `--filament-map-mode Manual`, and parses
+`nozzleVolumeType` per extruder and forwards it as `--nozzle-volume-type`
+(`Standard`, `High Flow` or `E3D High Flow`); an earlier pin predates both and
+would drop the planned map and the selected flow. The overlayed
 `package.json` / `package-lock.json` are unchanged between the two commits, so
 the manifest hashes below still apply.
 The fork preserves inherited profile flattening, user/clone normalization,
@@ -274,12 +328,12 @@ The image includes the AGPL license and corresponding wrapper source under
 `/app/wrapper-source`; the linked pinned repository contains the complete source.
 
 Official assets from the
-[OrcaSlicer 2.4.2 release](https://github.com/OrcaSlicer/OrcaSlicer/releases/tag/v2.4.2):
+[OrcaSlicer 2.5.3 release](https://github.com/OrcaSlicer/OrcaSlicer/releases/tag/v2.5.3):
 
 | Platform | Ubuntu2404 AppImage | SHA256 |
 |---|---|---|
-| ARM64 | `OrcaSlicer_Linux_AppImage_Ubuntu2404_aarch64_V2.4.2.AppImage` | `e1a07275a25f176626c55a5df39e91bc4476d8c28ee4a3192ff758e29dd5c3ba` |
-| AMD64 | `OrcaSlicer_Linux_AppImage_Ubuntu2404_V2.4.2.AppImage` | `d12fb8c8eac1aecd2dfb6377acd48f994f8fa439ed5292fa532dd82880f029fd` |
+| ARM64 | `OrcaSlicer_Linux_AppImage_Ubuntu2404_aarch64_V2.5.3.AppImage` | `c81ccb6553e92d138d3a67e887029cf82f7f68c44df7a6c9fea9eb0675f53810` |
+| AMD64 | `OrcaSlicer_Linux_AppImage_Ubuntu2404_V2.5.3.AppImage` | `9f267beb0d6264d0326c888616d2a5a81461acb847de1c44a5a3178b3049b89a` |
 
 `native_build.py` verifies each archive before extraction and verifies both the
 AppImage runtime and extracted engine's 64-bit little-endian ELF machine.
@@ -315,7 +369,7 @@ Local integrity tests and the disposable-container HTTP smoke:
 
 ```bash
 python3 -m unittest discover -s slicer-api/tests -v  # from repository root
-# With printops-orca-native:2.4.2 built, verify non-root, migration, persistence,
+# With printops-orca-native:2.5.3 built, verify non-root, migration, persistence,
 # and all ten real HTTP tests in a unique disposable Compose project:
 SIDECAR_SMOKE_PORT=13038 bash slicer-api/tests/nonroot_native.sh
 # Or test HTTP only against an already running disposable sidecar:
@@ -331,7 +385,7 @@ The smoke test only accepts a loopback URL and does not contact a printer.
   3000 or 3002.
 - **`/health` reports `version: "unknown"`** — the wrapper could not parse
   the version. Check `checks.orcaslicer.available` and run `AppRun --help`;
-  the native Orca build must report 2.4.2. BambuStudio may use a different
+  the native Orca build must report 2.5.3. BambuStudio may use a different
   help-output format.
 - **Slice returns "Failed to slice the model"** — inspect the response
   `details` and container logs. For a retained input/profile triplet, re-run

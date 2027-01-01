@@ -59,15 +59,15 @@ jobs:
           context: slicer-api
           platforms: linux/${{ matrix.arch }}
           load: true
-          tags: printops-orca-native:2.4.2
+          tags: printops-orca-native:2.5.3
           cache-from: type=gha,scope=orca-${{ matrix.arch }}
           cache-to: type=gha,scope=orca-${{ matrix.arch }},mode=max
       - name: Check extracted engine architecture and version
         run: |
-          docker image inspect printops-orca-native:2.4.2 > evidence/image.json
-          test "$(docker image inspect -f '{{.Architecture}}' printops-orca-native:2.4.2)" = '${{ matrix.arch }}'
-          docker run --name orca-engine-check printops-orca-native:2.4.2 /app/squashfs-root/AppRun --help > evidence/engine-help.txt 2>&1
-          grep -F 'OrcaSlicer-2.4.2' evidence/engine-help.txt
+          docker image inspect printops-orca-native:2.5.3 > evidence/image.json
+          test "$(docker image inspect -f '{{.Architecture}}' printops-orca-native:2.5.3)" = '${{ matrix.arch }}'
+          docker run --name orca-engine-check printops-orca-native:2.5.3 sh -c 'ls -ld /app/squashfs-root /app/squashfs-root/libexec; ls -l /app/squashfs-root/AppRun /app/squashfs-root/libexec/orca-slicer-env; head -1 /app/squashfs-root/libexec/orca-slicer-env; /app/squashfs-root/AppRun --help' > evidence/engine-help.txt 2>&1
+          grep -F 'OrcaSlicer-2.5.3' evidence/engine-help.txt
           docker cp orca-engine-check:/app/squashfs-root/bin/orca-slicer evidence/orca-slicer.elf
           python3 slicer-api/native_build.py verify-elf evidence/orca-slicer.elf --arch '${{ matrix.arch }}' | tee evidence/elf.txt
           rm evidence/orca-slicer.elf
