@@ -99,7 +99,7 @@ describe('BankStatementDialog', () => {
 
     expect(await screen.findByText('Kunde Nord')).toBeInTheDocument();
     // Resolved from the open items, not the internal id.
-    expect(screen.getByText('RE-2027-0007')).toBeInTheDocument();
+    expect(screen.getAllByText('RE-2027-0007').length).toBeGreaterThan(0);
     expect(screen.getAllByText('invoice number in the reference').length).toBeGreaterThan(0);
     expect(screen.getByText('Without match')).toBeInTheDocument();
   });
@@ -194,7 +194,7 @@ describe('BankStatementDialog', () => {
 
     render(<BankStatementDialog onClose={() => {}} />);
 
-    await screen.findByText('Unbekannt GmbH');
+    expect((await screen.findAllByText('Unbekannt GmbH')).length).toBe(50);
     await userEvent.click(screen.getByRole('button', { name: 'Load more' }));
 
     expect(await screen.findByText('Alter Eintrag')).toBeInTheDocument();

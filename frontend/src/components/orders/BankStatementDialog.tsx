@@ -220,7 +220,9 @@ export function BankStatementDialog({ onClose }: { onClose: () => void }) {
                           <div className="flex items-end gap-2">
                             <Select
                               className="min-w-52"
-                              ariaLabel={text('documentFor', { counterparty: entry.counterparty ?? entry.id })}
+                              ariaLabel={t('orders.runtimeDomain.bankStatement.documentFor', {
+                                counterparty: entry.counterparty ?? entry.id,
+                              })}
                               value={chosen}
                               options={options}
                               onValueChange={(value) =>
