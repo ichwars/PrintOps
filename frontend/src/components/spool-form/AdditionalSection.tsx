@@ -428,18 +428,21 @@ export function AdditionalSection({
         />
       </div>
 
-      {/* Article number (#468), typed from the filament box. The digits are
-          the ones printed under the barcode; the backend normalises them. */}
-      <TextField
-        id="spool-gtin"
-        label={t('inventory.gtin')}
-        helperText={t('inventory.gtinHint')}
-        inputMode="numeric"
-        autoComplete="off"
-        placeholder={t('inventory.gtinPlaceholder')}
-        value={formData.gtin}
-        onChange={(e) => updateField('gtin', e.target.value)}
-      />
+      {/* Article number (#468), typed from the filament box. Local spools only:
+          Spoolman has no field for it, so offering it there would promise a
+          value the Spoolman path cannot store. */}
+      {!spoolmanMode && (
+        <TextField
+          id="spool-gtin"
+          label={t('inventory.gtin')}
+          helperText={t('inventory.gtinHint')}
+          inputMode="numeric"
+          autoComplete="off"
+          placeholder={t('inventory.gtinPlaceholder')}
+          value={formData.gtin}
+          onChange={(e) => updateField('gtin', e.target.value)}
+        />
+      )}
 
       {/* Storage Location */}
       <div>

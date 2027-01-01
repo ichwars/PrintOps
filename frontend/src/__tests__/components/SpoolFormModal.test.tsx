@@ -1894,6 +1894,16 @@ describe('SpoolFormModal — GTIN field (#468)', () => {
       expect.objectContaining({ gtin: '4006381333931' })));
   });
 
+  it('hides the field in Spoolman mode, where the number cannot be stored', async () => {
+    render(
+      <SpoolFormModal isOpen onClose={vi.fn()} mode="edit" currencySymbol="$" spoolmanMode
+        spool={{ ...existingSpool, gtin: '4006381333931' }} />,
+    );
+
+    expect(await screen.findByRole('button', { name: /^save$/i })).toBeInTheDocument();
+    expect(screen.queryByLabelText(/GTIN/i)).not.toBeInTheDocument();
+  });
+
   it('sends null when the field is emptied instead of an empty string', async () => {
     vi.mocked(api.updateSpool).mockClear();
     render(
