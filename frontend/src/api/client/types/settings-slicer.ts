@@ -427,6 +427,12 @@ export interface PlacementCheckRequest {
   object_rotations: ObjectRotation[];
   printer_preset?: PresetRef | null;
   use_embedded_settings?: boolean;
+  /** The layout switches of the slice this verdict is for; the slice zeroes
+   *  the matching edits and lets arrange own placement, so the answer has to
+   *  judge the same geometry the slice would send (#838). */
+  auto_orient?: boolean;
+  auto_arrange?: boolean;
+  copies?: number;
 }
 
 export interface PlacementCheckViolation {

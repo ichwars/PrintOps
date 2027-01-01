@@ -4,6 +4,7 @@ import {
   feedbackFrom,
   placementKey,
   type PlacementFeedback,
+  type PlacementScope,
 } from '../../utils/placementFeedback';
 import type { ObjectRotationMap } from '../../utils/sliceObjectRotation';
 import type { PlacementCheckResponse } from '../../api/client/types/settings-slicer';
@@ -64,5 +65,32 @@ describe('placementFeedback', () => {
     expect(currentFeedback(feedback, rotations)).toBe(feedback);
     expect(currentFeedback(feedback, { 0: edit(0, { translate_x_mm: 5 }) })).toBeNull();
     expect(currentFeedback(null, rotations)).toBeNull();
+  });
+
+  it('retires a refusal that belongs to another printer or another layout switch', () => {
+    const rotations: ObjectRotationMap = { 0: edit(0, { translate_x_mm: -5 }) };
+    const scope: PlacementScope = {
+      printerPreset: { source: 'local', id: '1' },
+      useEmbeddedSettings: false,
+      plate: 1,
+      autoOrient: false,
+      autoArrange: false,
+      copies: 1,
+    };
+    const feedback: PlacementFeedback = {
+      forKey: placementKey(rotations, scope),
+      message: 'no',
+      kind: 'outside_bed',
+      instances: [0],
+    };
+
+    expect(currentFeedback(feedback, rotations, scope)).toBe(feedback);
+    // A printer with a larger bed must be asked again, not inherit the verdict.
+    expect(
+      currentFeedback(feedback, rotations, { ...scope, printerPreset: { source: 'local', id: '2' } }),
+    ).toBeNull();
+    // Nor may a refusal outlive the slice geometry it judged.
+    expect(currentFeedback(feedback, rotations, { ...scope, autoOrient: true })).toBeNull();
+    expect(currentFeedback(feedback, rotations, { ...scope, copies: 2 })).toBeNull();
   });
 });

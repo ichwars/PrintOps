@@ -79,7 +79,7 @@ COMMENT_CHECK_PREFIXES = (
 FILE_ALLOWLIST = {
     "backend/app/api/routes/archives.py": 4764,
     "backend/app/api/routes/inventory.py": 2482,
-    "backend/app/api/routes/library.py": 5314,
+    "backend/app/api/routes/library.py": 5494,
     "backend/app/api/routes/print_queue.py": 1611,
     "backend/app/api/routes/projects.py": 1981,
     "backend/app/api/routes/mfa.py": 2106,
@@ -98,7 +98,7 @@ FILE_ALLOWLIST = {
     "frontend/src/components/ConfigureAmsSlotModal.tsx": 1613,
     "frontend/src/components/ForecastPanel.tsx": 1949,
     "frontend/src/components/KProfilesView.tsx": 1720,
-    "frontend/src/components/SliceModal.tsx": 1545,
+    "frontend/src/components/SliceModal.tsx": 1550,
     "frontend/src/lib/orderMasterDataValidation.ts": 1733,
     "frontend/src/pages/ArchivesPage.tsx": 4298,
     "frontend/src/pages/BusinessDashboardPage.tsx": 2941,

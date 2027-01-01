@@ -120,6 +120,14 @@ class PlacementCheckRequest(BaseModel):
     # own project settings carry the printable area.
     printer_preset: PresetRef | None = None
     use_embedded_settings: bool = False
+    # The layout switches of the slice this verdict is for. The slice zeroes the
+    # angles under auto orient, zeroes the offsets under auto arrange, and skips
+    # the preflight entirely while arrange owns placement, so the answer has to
+    # know them: a verdict for edits the slice will not send would refuse a
+    # slice the backend accepts.
+    auto_orient: bool = False
+    auto_arrange: bool = False
+    copies: int = Field(default=1, ge=1)
 
 
 class PlacementCheckViolation(BaseModel):

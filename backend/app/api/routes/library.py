@@ -2786,8 +2786,8 @@ async def check_library_file_placement(
 
     An answer is only ever a hint. Everything the slice path cannot judge is
     reported as ``checked=false`` rather than as a pass: no printable area, an
-    unresolvable preset, an unreadable model. The slice still refuses on its
-    own, with the same message.
+    unresolvable preset, an unreadable model, or a layout the slice is going to
+    arrange itself. The slice still refuses on its own, with the same message.
     """
     from backend.app.schemas.slicer import PlacementCheckViolation
     from backend.app.services.model_layout import (
@@ -2805,11 +2805,22 @@ async def check_library_file_placement(
     if lib_file is None:
         raise HTTPException(404, "Library file not found")
 
-    edits = [
-        edit
-        for edit in request.object_rotations
-        if edit.x or edit.y or edit.z or edit.translate_x_mm or edit.translate_y_mm
+    # The edits the slice would really send: auto orient zeroes the angles and
+    # auto arrange zeroes the offsets before the geometry is touched, so a
+    # switch the user has already turned on cannot be read as an edit here.
+    effective = [
+        rotation.model_copy(
+            update={
+                "x": 0.0 if request.auto_orient else rotation.x,
+                "y": 0.0 if request.auto_orient else rotation.y,
+                "z": 0.0 if request.auto_orient else rotation.z,
+                "translate_x_mm": 0.0 if request.auto_arrange else rotation.translate_x_mm,
+                "translate_y_mm": 0.0 if request.auto_arrange else rotation.translate_y_mm,
+            }
+        )
+        for rotation in request.object_rotations
     ]
+    edits = [edit for edit in effective if edit.x or edit.y or edit.z or edit.translate_x_mm or edit.translate_y_mm]
     if not edits or not lib_file.filename.lower().endswith(".3mf"):
         return PlacementCheckResponse(checked=True)
 
@@ -2830,6 +2841,18 @@ async def check_library_file_placement(
             # The slice resolves the same preset and reports the failure in its
             # own words; a hint that cannot name a bed has nothing to add.
             return PlacementCheckResponse(checked=False)
+
+    # Arrange would move the objects after this answer is drawn, so there is no
+    # placement to judge; the slice path skips its preflight for the same reason.
+    if await asyncio.to_thread(
+        arrange_owns_placement,
+        model_bytes,
+        printer_preset=printer_profile,
+        embedded_mode=request.use_embedded_settings,
+        auto_arrange=request.auto_arrange,
+        copies=request.copies,
+    ):
+        return PlacementCheckResponse(checked=False)
 
     try:
         placed_bytes = await asyncio.to_thread(apply_object_rotations, model_bytes, lib_file.filename, edits)
@@ -3246,6 +3269,37 @@ def _slicer_rejection_message(error_text: str) -> str | None:
     if cli_diagnostic and (reason is None or reason == _INPUT_PRESET_INVALID_PLACEHOLDER):
         return cli_diagnostic
     return reason
+
+
+def arrange_owns_placement(
+    model_bytes: bytes,
+    *,
+    printer_preset: str | None,
+    embedded_mode: bool,
+    auto_arrange: bool,
+    copies: int,
+) -> bool:
+    """Will the slice reposition the objects itself?
+
+    Arrange owns placement, so the slice skips its manual-placement preflight
+    whenever ``--arrange`` goes out: auto arrange, more than one copy, or a
+    cross-nozzle-class retarget, which forwards the flag on its own (#1493).
+    The dialog's early check has to reach the same conclusion — a verdict for a
+    layout the slicer will rearrange anyway would refuse a slice that the
+    backend accepts (#838).
+    """
+    if auto_arrange or copies > 1:
+        return True
+    if embedded_mode:
+        return False
+    from backend.app.services.slicer_3mf_convert import extract_source_printer_model
+    from backend.app.utils.printer_models import is_dual_nozzle_model
+
+    source_model = extract_source_printer_model(model_bytes)
+    target_model = _printer_model_from_preset(printer_preset) if printer_preset else None
+    if not source_model or not target_model:
+        return False
+    return is_dual_nozzle_model(source_model) != is_dual_nozzle_model(target_model)
 
 
 def manual_placement_bed(

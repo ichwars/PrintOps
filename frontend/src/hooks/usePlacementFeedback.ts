@@ -5,6 +5,7 @@ import {
   feedbackFrom,
   placementKey,
   type PlacementFeedback,
+  type PlacementScope,
 } from '../utils/placementFeedback';
 import { activeObjectRotations, type ObjectRotationMap } from '../utils/sliceObjectRotation';
 
@@ -19,6 +20,10 @@ interface UsePlacementFeedbackArgs {
   rotations: ObjectRotationMap;
   printerPreset: PresetRef | null;
   useEmbeddedSettings: boolean;
+  /** Layout switches of the slice this verdict is for; see `placementKey`. */
+  autoOrient: boolean;
+  autoArrange: boolean;
+  copies: number;
   /** Off while nothing can be judged or a slicer pass owns placement. */
   enabled: boolean;
 }
@@ -29,8 +34,8 @@ interface UsePlacementFeedbackArgs {
  * The dialog owns this, not the editor that draws it: the verdict is what
  * decides whether a slice may leave, so it has to survive the editor being
  * closed or remounted. Returns the refusal only while it still describes the
- * placement in front of the user — a debounced answer that trailed one edit
- * must never block a corrected layout.
+ * placement in front of the user — a debounced answer that trailed one edit,
+ * or one asked for another printer, must never block a corrected layout.
  *
  * Cost is the preflight's own: the rotations are applied to the whole 3MF and
  * the layout is validated, bounded by `model_layout`'s instance and vertex
@@ -42,6 +47,9 @@ export function usePlacementFeedback({
   rotations,
   printerPreset,
   useEmbeddedSettings,
+  autoOrient,
+  autoArrange,
+  copies,
   enabled,
 }: UsePlacementFeedbackArgs): PlacementFeedback | null {
   const [feedback, setFeedback] = useState<PlacementFeedback | null>(null);
@@ -51,6 +59,18 @@ export function usePlacementFeedback({
   useEffect(() => {
     presetRef.current = printerPreset;
   });
+
+  const scope: PlacementScope = {
+    printerPreset,
+    useEmbeddedSettings,
+    plate,
+    autoOrient,
+    autoArrange,
+    copies,
+  };
+  // The preset as a plain value: the effect re-asks when the bed changes, not
+  // every time the dialog hands over a rebuilt object.
+  const printerIdentity = printerPreset ? `${printerPreset.source}:${printerPreset.id}` : '';
 
   useEffect(() => {
     if (!enabled || fileId == null) {
@@ -62,6 +82,7 @@ export function usePlacementFeedback({
       setFeedback(null);
       return;
     }
+    const forKey = placementKey(rotations, scope);
     let cancelled = false;
     const timer = setTimeout(() => {
       const ask = async () => {
@@ -71,8 +92,11 @@ export function usePlacementFeedback({
             object_rotations: edits,
             printer_preset: presetRef.current,
             use_embedded_settings: useEmbeddedSettings,
+            auto_orient: autoOrient,
+            auto_arrange: autoArrange,
+            copies,
           });
-          if (!cancelled) setFeedback(feedbackFrom(answer, placementKey(rotations)));
+          if (!cancelled) setFeedback(feedbackFrom(answer, forKey));
         } catch {
           // A preflight that cannot answer is not a refusal; the slice still
           // refuses on its own if the layout really does not fit.
@@ -85,7 +109,9 @@ export function usePlacementFeedback({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [rotations, fileId, plate, useEmbeddedSettings, enabled]);
+    // `scope` is rebuilt every render; its fields are the dependencies.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rotations, fileId, plate, useEmbeddedSettings, autoOrient, autoArrange, copies, printerIdentity, enabled]);
 
-  return currentFeedback(feedback, rotations);
+  return currentFeedback(feedback, rotations, scope);
 }

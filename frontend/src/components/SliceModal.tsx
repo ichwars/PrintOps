@@ -614,6 +614,11 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
     rotations: objectRotations,
     printerPreset,
     useEmbeddedSettings: useEmbedded && canUseEmbedded,
+    // The same switches the slice body carries: orient and arrange change what
+    // the slice sends, so the verdict has to be asked for that geometry.
+    autoOrient,
+    autoArrange,
+    copies,
     enabled:
       source.kind === 'libraryFile' &&
       source.filename.toLowerCase().endsWith('.3mf') &&
