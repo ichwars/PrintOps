@@ -1085,6 +1085,10 @@ export default {
         "booked": "Zahlung erfasst",
         "documentFor": "Rechnung zu {{counterparty}}",
         "confirm": "Zahlung erfassen",
+        "filter": "Status",
+        "filterAll": "Alle Buchungen",
+        "chooseInvoice": "Rechnung wählen",
+        "loadMore": "Mehr laden",
         "close": "Schließen"
       },
       "lexwareDocuments": {

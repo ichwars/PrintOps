@@ -1049,6 +1049,10 @@ export default {
         "booked": "已記錄付款",
         "documentFor": "{{counterparty}} 的發票",
         "confirm": "記錄付款",
+        "filter": "狀態",
+        "filterAll": "全部記錄",
+        "chooseInvoice": "選擇發票",
+        "loadMore": "載入更多",
         "close": "關閉"
       },
       "lexwareDocuments": {

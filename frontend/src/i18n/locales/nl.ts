@@ -1087,6 +1087,10 @@ export default {
         "booked": "Betaling vastgelegd",
         "documentFor": "Factuur voor {{counterparty}}",
         "confirm": "Betaling vastleggen",
+        "filter": "Toestand",
+        "filterAll": "Alle boekingen",
+        "chooseInvoice": "Factuur kiezen",
+        "loadMore": "Meer laden",
         "close": "Sluiten"
       },
       "lexwareDocuments": {

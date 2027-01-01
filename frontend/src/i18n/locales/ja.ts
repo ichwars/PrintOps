@@ -1049,6 +1049,10 @@ export default {
         "booked": "入金を記録済み",
         "documentFor": "{{counterparty}} の請求書",
         "confirm": "入金を記録",
+        "filter": "状態",
+        "filterAll": "すべての明細",
+        "chooseInvoice": "請求書を選択",
+        "loadMore": "さらに読み込む",
         "close": "閉じる"
       },
       "lexwareDocuments": {

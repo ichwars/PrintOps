@@ -1268,6 +1268,10 @@ export default {
         "booked": "Platba zaznamenána",
         "documentFor": "Faktura pro {{counterparty}}",
         "confirm": "Zaznamenat platbu",
+        "filter": "Stav",
+        "filterAll": "Všechny položky",
+        "chooseInvoice": "Vybrat fakturu",
+        "loadMore": "Načíst další",
         "close": "Zavřít"
       },
       lexwareDocuments: {

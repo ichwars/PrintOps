@@ -1046,6 +1046,10 @@ export default {
         "booked": "입금 기록됨",
         "documentFor": "{{counterparty}} 청구서",
         "confirm": "입금 기록",
+        "filter": "상태",
+        "filterAll": "모든 내역",
+        "chooseInvoice": "청구서 선택",
+        "loadMore": "더 불러오기",
         "close": "닫기"
       },
       "lexwareDocuments": {

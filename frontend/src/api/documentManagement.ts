@@ -334,6 +334,41 @@ export interface DocumentFilters {
   status?: string;
 }
 
+/** One unpaid or partially paid document, seen as an open item (#640). */
+export interface OpenItem {
+  document_id: number;
+  document_number: string | null;
+  document_type: string;
+  business_profile_id: number;
+  customer_id: number | null;
+  customer_name: string | null;
+  issue_date: string | null;
+  due_date: string | null;
+  currency: string;
+  total_amount: string;
+  paid_amount: string;
+  discount_total: string;
+  open_amount: string;
+  payment_status: PaymentStatus;
+  overdue_days: number;
+  discount: Record<string, unknown> | null;
+}
+
+export interface OpenItemsTotals {
+  currency: string;
+  item_count: number;
+  overdue_count: number;
+  open_amount: string;
+  overdue_amount: string;
+}
+
+export interface OpenItemsResponse {
+  as_of: string;
+  item_count: number;
+  totals: OpenItemsTotals[];
+  items: OpenItem[];
+}
+
 export interface RecordPaymentInput {
   amount: string;
   paid_at: string;
@@ -480,6 +515,15 @@ export const documentManagementApi = {
     }),
   listDocuments: (filters: DocumentFilters = {}) =>
     request<CommercialDocument[]>(`/commercial-documents${documentQueryString(filters)}`),
+  // The payable documents behind the bank statement picker: only these can take a
+  // payment, and they carry the invoice number the clerk reads off the statement.
+  listOpenItems: (params: { overdueOnly?: boolean; currency?: string } = {}) => {
+    const search = new URLSearchParams();
+    if (params.overdueOnly) search.set('overdue_only', 'true');
+    if (params.currency) search.set('currency', params.currency);
+    const query = search.toString();
+    return request<OpenItemsResponse>(`/commercial-documents/open-items${query ? `?${query}` : ''}`);
+  },
   getDocument: (documentId: number) => request<CommercialDocument>(`/commercial-documents/${documentId}`),
   // The chain actions (#638). Every command carries the version the caller
   // read, so two people editing the same document cannot overwrite each other.

@@ -58,7 +58,14 @@ async function importStatement(file: File): Promise<StatementImportResult> {
 
 export const bankingApi = {
   importStatement,
-  list: () => request<BankTransaction[]>('/bank-transactions'),
+  list: (params: { status?: string; limit?: number; offset?: number } = {}) => {
+    const search = new URLSearchParams();
+    if (params.status) search.set('status', params.status);
+    if (params.limit) search.set('limit', String(params.limit));
+    if (params.offset) search.set('offset', String(params.offset));
+    const query = search.toString();
+    return request<BankTransaction[]>(`/bank-transactions${query ? `?${query}` : ''}`);
+  },
   confirm: (transactionId: number, input: ConfirmTransactionInput) =>
     request<BankTransaction>(`/bank-transactions/${transactionId}/confirm`, {
       method: 'POST',

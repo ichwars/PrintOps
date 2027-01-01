@@ -1049,6 +1049,10 @@ export default {
         "booked": "Pagamento registrato",
         "documentFor": "Fattura di {{counterparty}}",
         "confirm": "Registra pagamento",
+        "filter": "Stato",
+        "filterAll": "Tutte le scritture",
+        "chooseInvoice": "Scegli la fattura",
+        "loadMore": "Carica altre",
         "close": "Chiudi"
       },
       "lexwareDocuments": {

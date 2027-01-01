@@ -1048,6 +1048,10 @@ export default {
         "booked": "Ödeme kaydedildi",
         "documentFor": "{{counterparty}} faturası",
         "confirm": "Ödemeyi kaydet",
+        "filter": "Durum",
+        "filterAll": "Tüm kayıtlar",
+        "chooseInvoice": "Fatura seç",
+        "loadMore": "Daha fazla yükle",
         "close": "Kapat"
       },
       "lexwareDocuments": {
