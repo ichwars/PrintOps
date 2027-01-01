@@ -7933,6 +7933,11 @@ export default {
       reset: 'Obnovit',
       resetObject: 'Obnovit objekt {{index}}',
       resetAll: 'Obnovit všechny objekty',
+      placementTitle: 'Umístění objektů na podložku',
+      placementHint: 'Kliknutím objekt vyberte a tažením jej přesuňte nebo otočte.',
+      placementSelected: 'Objekt {{index}} vybrán – tažením jej upravíte.',
+      placementMove: 'Přesunout',
+      placementRotate: 'Otočit',
     },
     mixedRecipes: {
       title: 'Recepty míchání',

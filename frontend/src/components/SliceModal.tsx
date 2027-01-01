@@ -19,7 +19,7 @@ import { useSliceLoadedSpools } from '../hooks/useSliceLoadedSpools';
 import { printerPresetModel, sameModel } from '../utils/sliceLoadedSpools';
 import { SliceLoadedSpoolSelect } from './SliceLoadedSpoolSelect';
 import { SliceFilamentSettings } from './SliceFilamentSettings';
-import { SliceObjectOrientation } from './SliceObjectOrientation';
+import { SliceObjectPlacement } from './SliceObjectPlacement';
 import { activeObjectRotations, type ObjectRotationMap } from '../utils/sliceObjectRotation';
 import { SliceMixedRecipes } from './SliceMixedRecipes';
 import { mixedRecipeEdits } from '../utils/sliceMixedRecipes';
@@ -1040,11 +1040,11 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
               </div>
               {/* Manual orientation and placement per object (#760). Build
                   items only exist in a 3MF, and the read endpoint serves
-                  library files, so an STL and an archive get no editor. */}
+                  library files; the 3D handles write the same map (#838). */}
               {!sliceAllPlates
                 && source.kind === 'libraryFile'
                 && source.filename.toLowerCase().endsWith('.3mf') && (
-                <SliceObjectOrientation
+                <SliceObjectPlacement
                   fileId={source.id}
                   plate={selectedPlate}
                   rotations={objectRotations}

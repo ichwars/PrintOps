@@ -7474,6 +7474,11 @@ export default {
       reset: 'Réinitialiser',
       resetObject: "Réinitialiser l'objet {{index}}",
       resetAll: 'Réinitialiser tous les objets',
+      placementTitle: 'Placer les objets sur le plateau',
+      placementHint: 'Cliquez sur un objet pour le sélectionner, puis glissez-le pour le déplacer ou le faire pivoter.',
+      placementSelected: 'Objet {{index}} sélectionné, glissez pour le modifier.',
+      placementMove: 'Déplacer',
+      placementRotate: 'Pivoter',
     },
     mixedRecipes: {
       title: "Recettes de mélange",

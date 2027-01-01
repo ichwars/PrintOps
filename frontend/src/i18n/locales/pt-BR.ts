@@ -7473,6 +7473,11 @@ export default {
       reset: 'Redefinir',
       resetObject: 'Redefinir objeto {{index}}',
       resetAll: 'Redefinir todos os objetos',
+      placementTitle: 'Posicionar objetos na mesa',
+      placementHint: 'Clique em um objeto para selecioná-lo e arraste para movê-lo ou girá-lo.',
+      placementSelected: 'Objeto {{index}} selecionado — arraste para editar.',
+      placementMove: 'Mover',
+      placementRotate: 'Girar',
     },
     mixedRecipes: {
       title: "Receitas de mistura",

@@ -7558,6 +7558,11 @@ export default {
       reset: 'Herstellen',
       resetObject: 'Object {{index}} herstellen',
       resetAll: 'Alle objecten herstellen',
+      placementTitle: 'Objecten op de plaat plaatsen',
+      placementHint: 'Klik op een object om het te selecteren en sleep het om het te verplaatsen of te draaien.',
+      placementSelected: 'Object {{index}} geselecteerd — sleep om het te bewerken.',
+      placementMove: 'Verplaatsen',
+      placementRotate: 'Draaien',
     },
     mixedRecipes: {
       title: "Mengrecepten",

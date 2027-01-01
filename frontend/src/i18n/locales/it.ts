@@ -7473,6 +7473,11 @@ export default {
       reset: 'Reimposta',
       resetObject: 'Reimposta oggetto {{index}}',
       resetAll: 'Reimposta tutti gli oggetti',
+      placementTitle: 'Posiziona gli oggetti sul piano',
+      placementHint: 'Fai clic su un oggetto per selezionarlo, poi trascinalo per spostarlo o ruotarlo.',
+      placementSelected: 'Oggetto {{index}} selezionato: trascina per modificarlo.',
+      placementMove: 'Sposta',
+      placementRotate: 'Ruota',
     },
     mixedRecipes: {
       title: "Ricette di miscelazione",

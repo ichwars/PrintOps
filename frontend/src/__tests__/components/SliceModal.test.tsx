@@ -34,6 +34,8 @@ vi.mock('../../api/client', () => ({
     getArchiveFilamentRequirements: vi.fn(),
     getArchiveCapabilities: vi.fn(),
     getLibraryFileObjectInstances: vi.fn(),
+    // The placement handles (#838) build the 3MF preview URL from this one.
+    getLibraryFileDownloadUrl: vi.fn((id: number) => `/api/v1/library/files/${id}/download`),
     getSettings: vi.fn().mockResolvedValue({}),
     getUiFlags: vi.fn().mockResolvedValue({}),
     updateSettings: vi.fn().mockResolvedValue({}),
