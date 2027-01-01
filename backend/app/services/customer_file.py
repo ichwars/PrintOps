@@ -301,8 +301,7 @@ async def list_customer_tasks(
         await _require_customer(session, customer_id)
 
     statement = _task_filters(
-        select(CustomerTask, Customer.display_name)
-        .join(Customer, Customer.id == CustomerTask.customer_id),
+        select(CustomerTask, Customer.display_name).join(Customer, Customer.id == CustomerTask.customer_id),
         customer_id=customer_id,
         status=status,
         kind=kind,
@@ -324,10 +323,8 @@ async def list_customer_tasks(
             CustomerTask.due_date <= due_before,
         )
     total = int(await session.scalar(count_statement) or 0)
-
-    rows = (
-        await session.execute(statement.order_by(*_task_order(sort, descending)).offset(offset).limit(limit))
-    ).all()
+    ordered = statement.order_by(*_task_order(sort, descending)).offset(offset).limit(limit)
+    rows = (await session.execute(ordered)).all()
     return CustomerTaskListResponse(
         items=[
             CustomerTaskListItem(

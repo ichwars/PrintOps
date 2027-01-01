@@ -428,6 +428,24 @@ export default {
       preferences: 'Einstellungen', locale: 'Sprache', tags: 'Schlagwörter', notes: 'Notizen', required: 'Pflichtfeld', reload: 'Aktuelle Daten neu laden', save: 'Kunde speichern',
     },
     customerDetails: { title: 'Kundendetails', loading: 'Kundendetails werden geladen', loadError: 'Kundendetails konnten nicht geladen werden.', paymentDays: '{{count}} Tage Zahlungsziel', created: 'Erstellt {{date}}', updated: 'Aktualisiert {{date}}' },
+    customerFile: {
+      title: 'Kundenakte', subtitle: 'Alles, was mit diesem Kunden passiert ist, an einer Stelle',
+      open: 'Kundenakte öffnen', account: 'Kundennummer', contact: 'Hauptansprechpartner', city: 'Ort',
+      tabs: { history: 'Verlauf', tasks: 'Aufgaben und Wiedervorlagen' },
+      kinds: { document: 'Beleg', order: 'Auftrag', print_run: 'Drucklauf' },
+      history: {
+        search: 'Verlauf durchsuchen', legend: 'Belege, Aufträge und Druckläufe, neueste zuerst',
+        kind: 'Art', reference: 'Referenz', amount: 'Betrag',
+        truncated: 'Eine Quelle hat mehr Zeilen als die Zeitleiste zeigt; grenze die Suche ein, um den Rest zu sehen.',
+        empty: 'Für diesen Kunden ist noch nichts erfasst.',
+      },
+      tasks: {
+        add: 'Aufgabe anlegen', titleField: 'Aufgabe', details: 'Notizen', dueDate: 'Fällig', kind: 'Art',
+        empty: 'In dieser Ansicht liegt keine Aufgabe.', done: 'Erledigt', reopen: 'Wieder öffnen',
+        kinds: { task: 'Aufgabe', follow_up: 'Wiedervorlage' },
+        statuses: { open: 'Offen', done: 'Erledigt', cancelled: 'Abgebrochen' },
+      },
+    },
     status: { active: 'Aktiv', inactive: 'Inaktiv', blocked: 'Gesperrt' },
 
     // Runtime commerce text. Older locales inherit the previously shipped English UI.

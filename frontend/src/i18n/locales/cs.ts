@@ -608,6 +608,24 @@ export default {
       save: 'Uložit zákazníka',
     },
     customerDetails: {
+    customerFile: {
+      title: 'Klientský spis', subtitle: 'Vše, co se u tohoto klienta stalo, na jednom místě',
+      open: 'Otevřít klientský spis', account: 'Číslo klienta', contact: 'Hlavní kontakt', city: 'Město',
+      tabs: { history: 'Historie', tasks: 'Úkoly a připomínky' },
+      kinds: { document: 'Doklad', order: 'Zakázka', print_run: 'Tisková dávka' },
+      history: {
+        search: 'Hledat v historii', legend: 'Doklady, zakázky a tiskové dávky, nejnovější první',
+        kind: 'Druh', reference: 'Odkaz', amount: 'Částka',
+        truncated: 'Jeden zdroj má více řádků, než časová osa ukazuje; zúžte hledání.',
+        empty: 'U tohoto klienta zatím nic není.',
+      },
+      tasks: {
+        add: 'Přidat úkol', titleField: 'Úkol', details: 'Poznámky', dueDate: 'Termín', kind: 'Druh',
+        empty: 'V tomto zobrazení není žádný úkol.', done: 'Hotovo', reopen: 'Znovu otevřít',
+        kinds: { task: 'Úkol', follow_up: 'Připomínka' },
+        statuses: { open: 'Otevřeno', done: 'Hotovo', cancelled: 'Zrušeno' },
+      },
+    },
       title: 'Podrobnosti zákazníka',
       loading: 'Načítání podrobností zákazníka',
       loadError: 'Podrobnosti zákazníka se nepodařilo načíst.',

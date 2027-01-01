@@ -392,6 +392,24 @@ export default {
     },
     customerEditor: { title: 'Customer editor', loading: 'Caricamento editor clienti', loadError: 'Unable to load the customer editor.', createTitle: 'Add customer', editTitle: 'Edit customer', kind: 'Customer kind', company: 'Company', person: 'Person', identity: 'Identity', displayName: 'Display name', companyName: 'Company name', firstName: 'First name', lastName: 'Last name', accounts: 'Profile accounts', addAccount: 'Add account', removeAccount: 'Remove account {{number}}', accountProfile: 'Account profile', customerNumber: 'Customer number', currency: 'Currency', paymentDays: 'Payment days', deliveryTerms: 'Delivery terms', discount: 'Discount', activeAccount: 'Active account', contacts: 'Contacts', addContact: 'Add contact', removeContact: 'Remove contact {{number}}', salutation: 'Salutation', contactFirstName: 'Contact first name', contactLastName: 'Contact last name', contactRole: 'Contact role', contactEmail: 'Contact email', contactPhone: 'Contact phone', primaryContact: 'Primary contact', includeContact: 'Include contact', onDocuments: 'on documents', includeDocuments: 'Include on documents', addresses: 'Addresses', addAddress: 'Add address', removeAddress: 'Remove address {{number}}', addressKindLabel: 'Address kind', addressKind: { billing: 'Billing', delivery: 'Delivery', other: 'Other' }, addressLabel: 'Address label', additional: 'Additional', street: 'Street', street2: 'Street 2', postalCode: 'Postal code', city: 'City', region: 'Region', country: 'Country', defaultAddress: 'Default address', taxIdentifiers: 'Tax identifiers', addTax: 'Add tax identifier', removeTax: 'Remove tax identifier {{number}}', taxKind: 'Tax identifier kind', taxValue: 'Tax identifier value', taxCountry: 'Tax country', validationStatus: 'Validation status', preferences: 'Preferences', locale: 'Locale', tags: 'Tags', notes: 'Notes', required: 'Required', reload: 'Reload current data', save: 'Save customer' },
     customerDetails: { title: 'Customer details', loading: 'Caricamento dettagli cliente', loadError: 'Unable to load customer details.', paymentDays: '{{count}} payment days', created: 'Created {{date}}', updated: 'Updated {{date}}' },
+    customerFile: {
+      title: 'Fascicolo cliente', subtitle: 'Tutto ciò che è successo con questo cliente in un unico posto',
+      open: 'Apri fascicolo cliente', account: 'Numero cliente', contact: 'Referente principale', city: 'Città',
+      tabs: { history: 'Storico', tasks: 'Attività e promemoria' },
+      kinds: { document: 'Documento', order: 'Ordine', print_run: 'Tiratura' },
+      history: {
+        search: 'Cerca nello storico', legend: 'Documenti, ordini e tirature, prima i più recenti',
+        kind: 'Tipo', reference: 'Riferimento', amount: 'Importo',
+        truncated: 'Una fonte ha più righe di quante ne mostri la cronologia; restringi la ricerca.',
+        empty: 'Non c’è ancora nulla per questo cliente.',
+      },
+      tasks: {
+        add: 'Aggiungi attività', titleField: 'Attività', details: 'Note', dueDate: 'Scadenza', kind: 'Genere',
+        empty: 'Nessuna attività in questa vista.', done: 'Fatto', reopen: 'Riapri',
+        kinds: { task: 'Attività', follow_up: 'Richiamo' },
+        statuses: { open: 'Aperta', done: 'Conclusa', cancelled: 'Annullata' },
+      },
+    },
     status: { active: 'Active', inactive: 'Inactive', blocked: 'Blocked' },
 
     // Runtime commerce text. Older locales inherit the previously shipped English UI.

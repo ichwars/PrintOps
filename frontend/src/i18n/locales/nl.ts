@@ -430,6 +430,24 @@ export default {
       preferences: "Voorkeuren", locale: "Taal en regio", tags: "Tags", notes: "Notities", required: "Verplicht", reload: "Huidige gegevens opnieuw laden", save: "Klant opslaan",
     },
     customerDetails: { title: "Klantgegevens", loading: "Klantgegevens laden", loadError: "Klantgegevens kunnen niet worden geladen.", paymentDays: "Betalingstermijn van {{count}} dagen", created: "Aangemaakt op {{date}}", updated: "Bijgewerkt op {{date}}" },
+    customerFile: {
+      title: 'Klantdossier', subtitle: 'Alles wat met deze klant gebeurde op één plek',
+      open: 'Klantdossier openen', account: 'Klantnummer', contact: 'Hoofdcontactpersoon', city: 'Plaats',
+      tabs: { history: 'Geschiedenis', tasks: 'Taken en opvolging' },
+      kinds: { document: 'Stuk', order: 'Opdracht', print_run: 'Printrun' },
+      history: {
+        search: 'Geschiedenis doorzoeken', legend: 'Stukken, opdrachten en printruns, nieuwste eerst',
+        kind: 'Soort', reference: 'Referentie', amount: 'Bedrag',
+        truncated: 'Eén bron bevat meer regels dan de tijdlijn toont; verfijn de zoekopdracht.',
+        empty: 'Voor deze klant is nog niets vastgelegd.',
+      },
+      tasks: {
+        add: 'Taak toevoegen', titleField: 'Taak', details: 'Notities', dueDate: 'Vervaldatum', kind: 'Soort',
+        empty: 'Geen taken in deze weergave.', done: 'Afgerond', reopen: 'Heropenen',
+        kinds: { task: 'Taak', follow_up: 'Opvolging' },
+        statuses: { open: 'Openstaand', done: 'Afgerond', cancelled: 'Geannuleerd' },
+      },
+    },
     status: { active: "Actief", inactive: "Inactief", blocked: "Geblokkeerd" },
 
     // Runtime commerce text. Older locales inherit the previously shipped English UI.
