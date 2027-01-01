@@ -1,8 +1,8 @@
 """Nozzle attribution for a booked tray (#474).
 
 A usage row should name the nozzle the tray fed, and say nothing when the
-printer cannot tell: no map on a single-nozzle machine, or a Filament Track
-Switch that lets an AMS feed either nozzle.
+printer cannot tell: a single-nozzle machine (which reports a map with every
+AMS on nozzle 0), a Filament Track Switch, or an AMS the map does not name.
 """
 
 import asyncio
@@ -15,30 +15,45 @@ from backend.app.services.nozzle_attribution import live_slot_extruder, slot_ext
 from backend.app.utils.tray_ids import EXTERNAL_DEPUTY_ID, EXTERNAL_MAIN_ID
 
 
-def _state(mapping, switch_installed=False):
-    return SimpleNamespace(ams_extruder_map=mapping, fila_switch=SimpleNamespace(installed=switch_installed))
+def _state(mapping, switch_installed=False, dual=True):
+    temperatures = {"nozzle": 210, "bed": 60}
+    if dual:
+        temperatures["nozzle_2"] = 210
+    return SimpleNamespace(
+        ams_extruder_map=mapping,
+        fila_switch=SimpleNamespace(installed=switch_installed),
+        temperatures=temperatures,
+    )
 
 
 @pytest.mark.parametrize(
-    ("wiring", "ams_id", "tray_id", "expected"),
+    ("wiring", "ams_id", "tray_id", "nozzle_count", "expected"),
     [
-        ({"0": 0, "1": 1}, 0, 2, 0),
-        ({"0": 0, "1": 1}, 1, 0, 1),
-        ({"0": 1}, 0, 3, 1),
+        # A dual-nozzle machine answers from the map.
+        ({"0": 0, "1": 1}, 0, 2, 2, 0),
+        ({"0": 0, "1": 1}, 1, 0, 2, 1),
+        ({"0": 1}, 0, 3, 2, 1),
         # External inputs invert: ext-L (tray 0) feeds nozzle 1, ext-R nozzle 0.
-        ({"0": 0}, EXTERNAL_MAIN_ID, 0, 1),
-        ({"0": 0}, EXTERNAL_MAIN_ID, 1, 0),
-        ({"0": 0}, EXTERNAL_DEPUTY_ID, 0, 1),
-        ({"0": 0}, EXTERNAL_DEPUTY_ID, 5, None),
+        ({"0": 0}, EXTERNAL_MAIN_ID, 0, 2, 1),
+        ({"0": 0}, EXTERNAL_MAIN_ID, 1, 2, 0),
+        ({"0": 0}, EXTERNAL_DEPUTY_ID, 0, 2, 1),
+        ({"0": 0}, EXTERNAL_DEPUTY_ID, 5, 2, None),
+        # A single-nozzle machine has no second nozzle to attribute to, whatever
+        # its map says — an X1C reports {"0": 0, "1": 0} and an external 254.
+        ({"0": 0, "1": 0}, 0, 0, 1, None),
+        ({"0": 0, "1": 0}, EXTERNAL_MAIN_ID, 0, 1, None),
+        # Unknown capability means no inversion and no guess.
+        ({"0": 0}, EXTERNAL_DEPUTY_ID, 0, None, None),
+        ({"0": 1}, 0, 1, None, 1),
         # Unknown wiring answers nothing rather than guessing a nozzle.
-        (None, 0, 0, None),
-        ({}, 0, 0, None),
-        ({"1": 1}, 0, 0, None),
-        ({"0": 0}, None, 0, None),
+        (None, 0, 0, 2, None),
+        ({}, 0, 0, 2, None),
+        ({"1": 1}, 0, 0, 2, None),
+        ({"0": 0}, None, 0, 2, None),
     ],
 )
-def test_slot_extruder(wiring, ams_id, tray_id, expected):
-    assert slot_extruder(wiring, ams_id, tray_id) == expected
+def test_slot_extruder(wiring, ams_id, tray_id, nozzle_count, expected):
+    assert slot_extruder(wiring, ams_id, tray_id, nozzle_count) == expected
 
 
 def test_a_filament_track_switch_leaves_the_nozzle_unknown(monkeypatch):
@@ -46,6 +61,21 @@ def test_a_filament_track_switch_leaves_the_nozzle_unknown(monkeypatch):
     monkeypatch.setattr(printer_manager_module.printer_manager, "get_status", lambda printer_id: status)
 
     assert live_slot_extruder(1, 1, 0) is None
+
+
+def test_single_nozzle_reads_no_second_nozzle_temperature(monkeypatch):
+    status = _state({"0": 0, "1": 0}, dual=False)
+    monkeypatch.setattr(printer_manager_module.printer_manager, "get_status", lambda printer_id: status)
+
+    assert live_slot_extruder(1, EXTERNAL_MAIN_ID, 0) is None
+
+
+def test_dual_nozzle_inverts_the_external_input(monkeypatch):
+    status = _state({"0": 0, "1": 1})
+    monkeypatch.setattr(printer_manager_module.printer_manager, "get_status", lambda printer_id: status)
+
+    assert live_slot_extruder(1, EXTERNAL_MAIN_ID, 0) == 1
+    assert live_slot_extruder(1, 1, 0) == 1
 
 
 def test_live_slot_extruder_reads_the_printer_wiring(monkeypatch):
