@@ -33,7 +33,19 @@ from backend.app.schemas.customer import (
     TaxDecisionResponse,
     TaxOverrideRequest,
 )
+from backend.app.schemas.customer_file import (
+    CustomerHistoryKind,
+    CustomerHistoryResponse,
+    CustomerTaskCreate,
+    CustomerTaskKind,
+    CustomerTaskListResponse,
+    CustomerTaskResponse,
+    CustomerTaskSortKey,
+    CustomerTaskStatus,
+    CustomerTaskUpdate,
+)
 from backend.app.services import customer as customer_service
+from backend.app.services import customer_file as customer_file_service
 from backend.app.services.order_errors import (
     DuplicateBusinessKeyError,
     OrderDomainError,
@@ -330,6 +342,151 @@ async def create_tax_override(
         TaxOverrideActor(user_id=user.id if user is not None else 0, can_override=True),
     )
     return TaxDecisionResponse.model_validate(overridden)
+
+
+@router.get("/tasks", response_model=CustomerTaskListResponse)
+async def list_tasks(
+    customer_id: int | None = Query(default=None, gt=0),
+    task_status: CustomerTaskStatus | None = Query(default=None, alias="status"),
+    task_kind: CustomerTaskKind | None = Query(default=None, alias="kind"),
+    search: str | None = Query(default=None),
+    due_before: date | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    sort: CustomerTaskSortKey = "due_date",
+    direction: CustomerSortDirection = "asc",
+    db: AsyncSession = DB_SESSION,
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.CUSTOMERS_READ),
+) -> CustomerTaskListResponse:
+    """Open tasks and follow-ups across customers, for the follow-up surface."""
+
+    try:
+        return await customer_file_service.list_customer_tasks(
+            db,
+            customer_id=customer_id,
+            status=task_status,
+            kind=task_kind,
+            search=search,
+            due_before=due_before,
+            sort=sort,
+            descending=direction == "desc",
+            limit=limit,
+            offset=offset,
+        )
+    except OrderDomainError as exc:
+        _raise_http_error(exc)
+
+
+@router.get("/{customer_id}/history", response_model=CustomerHistoryResponse)
+async def get_customer_history(
+    customer_id: int,
+    search: str | None = Query(default=None),
+    kinds: list[CustomerHistoryKind] | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    db: AsyncSession = DB_SESSION,
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.CUSTOMERS_READ),
+) -> CustomerHistoryResponse:
+    """Documents, orders and print runs of one customer, newest first."""
+
+    try:
+        return await customer_file_service.list_customer_history(
+            db,
+            customer_id,
+            search=search,
+            kinds=kinds,
+            limit=limit,
+            offset=offset,
+        )
+    except OrderDomainError as exc:
+        _raise_http_error(exc)
+
+
+@router.get("/{customer_id}/tasks", response_model=CustomerTaskListResponse)
+async def list_customer_tasks(
+    customer_id: int,
+    task_status: CustomerTaskStatus | None = Query(default=None, alias="status"),
+    task_kind: CustomerTaskKind | None = Query(default=None, alias="kind"),
+    search: str | None = Query(default=None),
+    due_before: date | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    sort: CustomerTaskSortKey = "due_date",
+    direction: CustomerSortDirection = "asc",
+    db: AsyncSession = DB_SESSION,
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.CUSTOMERS_READ),
+) -> CustomerTaskListResponse:
+    try:
+        return await customer_file_service.list_customer_tasks(
+            db,
+            customer_id=customer_id,
+            status=task_status,
+            kind=task_kind,
+            search=search,
+            due_before=due_before,
+            sort=sort,
+            descending=direction == "desc",
+            limit=limit,
+            offset=offset,
+        )
+    except OrderDomainError as exc:
+        _raise_http_error(exc)
+
+
+@router.post("/{customer_id}/tasks", response_model=CustomerTaskResponse, status_code=status.HTTP_201_CREATED)
+async def create_customer_task(
+    customer_id: int,
+    data: CustomerTaskCreate,
+    db: AsyncSession = DB_SESSION,
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.CUSTOMERS_MANAGE),
+) -> CustomerTaskResponse:
+    try:
+        task = await _commit_write(
+            db,
+            customer_file_service.create_task(db, customer_id, data),
+            operation_kind="task",
+        )
+    except OrderDomainError as exc:
+        _raise_http_error(exc)
+    return CustomerTaskResponse.model_validate(customer_file_service.task_payload(task))
+
+
+@router.put("/{customer_id}/tasks/{task_id}", response_model=CustomerTaskResponse)
+async def update_customer_task(
+    customer_id: int,
+    task_id: int,
+    data: CustomerTaskUpdate,
+    db: AsyncSession = DB_SESSION,
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.CUSTOMERS_MANAGE),
+) -> CustomerTaskResponse:
+    try:
+        task = await _commit_write(
+            db,
+            customer_file_service.update_task(db, customer_id, task_id, data),
+            operation_kind="task",
+        )
+    except OrderDomainError as exc:
+        _raise_http_error(exc)
+    return CustomerTaskResponse.model_validate(customer_file_service.task_payload(task))
+
+
+@router.delete("/{customer_id}/tasks/{task_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_customer_task(
+    customer_id: int,
+    task_id: int,
+    db: AsyncSession = DB_SESSION,
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.CUSTOMERS_MANAGE),
+) -> Response:
+    try:
+        await _commit_write(
+            db,
+            customer_file_service.delete_task(db, customer_id, task_id),
+            operation_kind="task",
+        )
+    except OrderDomainError as exc:
+        _raise_http_error(exc)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
 
 
 @router.get("/{customer_id}", response_model=CustomerDetailResponse)
