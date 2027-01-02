@@ -89,6 +89,39 @@ export interface IncomingDocumentDetail extends IncomingDocument {
   assignment: IncomingAssignment | null;
   supplier_proposal: IncomingSupplierProposal | null;
   purchase_order_proposal: IncomingOrderProposal | null;
+  /** What a receipt scan proposed, with the lines recognition read it from. */
+  scan_proposal: IncomingScanProposal | null;
+}
+
+/** One field a scan proposes. `confidence` is 0..1, `evidence` the source lines. */
+export interface ScannedField {
+  key: 'supplier' | 'date' | 'amount' | 'invoice_number' | string;
+  value: string | null;
+  raw: string | null;
+  confidence: number;
+  evidence: string[];
+}
+
+export interface IncomingScanProposal {
+  language: string;
+  text_excerpt: string[];
+  fields: ScannedField[];
+  confirmed_at: string | null;
+}
+
+/** What a scan produced: the stored document and the proposal beside it. */
+export interface IncomingScanResult {
+  document: IncomingDocument;
+  proposal: IncomingScanProposal | null;
+  created: boolean;
+}
+
+/** What a human confirms after checking the scan. Empty fields stay empty. */
+export interface IncomingScanConfirmation {
+  supplier_name?: string | null;
+  issue_date?: string | null;
+  amount?: string | null;
+  document_number?: string | null;
 }
 
 export interface IncomingHistoryEntry {
@@ -210,6 +243,30 @@ export const incomingDocumentsApi = {
     const filename = disposition?.match(/filename="?([^";]+)"?/i)?.[1] ?? `incoming-${documentId}.xml`;
     return { blob: await response.blob(), filename };
   },
+  /**
+   * Send a photographed receipt. A readable e-invoice inside the file takes the
+   * structured way and comes back without a proposal; a picture comes back with
+   * the four fields recognition proposed, none of them recorded yet.
+   */
+  scan: async (file: File): Promise<IncomingScanResult> => {
+    const form = new FormData();
+    form.append('file', file, file.name);
+    const response = await fetch(`${FULL}/scan`, {
+      method: 'POST',
+      body: form,
+      headers: authHeaders(),
+      cache: 'no-store',
+      credentials: 'include',
+    });
+    if (!response.ok) throw await parseIncomingError(response);
+    return (await response.json()) as IncomingScanResult;
+  },
+  /** The human step: what the operator checked, corrected and accepted. */
+  confirmScan: (documentId: number, input: IncomingScanConfirmation) =>
+    request<IncomingScanResult>(`${PATH}/${documentId}/scan/confirm`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
 };
 
 /**

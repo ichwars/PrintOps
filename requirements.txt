@@ -72,6 +72,12 @@ reportlab>=4.0.0
 # PDF label PNG export and bounded Library previews
 pypdfium2==5.14.0
 
+# Receipt scans (#641): local text recognition. The Python package only drives
+# the Tesseract program, which the image installs with its deu and eng language
+# data. Both are needed: without the program the intake reports a named
+# "text recognition is not installed" failure instead of a crash.
+pytesseract==0.3.13
+
 # Commercial document rendering. These exact versions form part of the
 # immutable render receipt stored with issued PDFs; do not loosen them without
 # a renderer-version migration and fresh PDF/A conformance fixtures.

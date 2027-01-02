@@ -156,3 +156,13 @@ the project adopts a practical code-signing provider.
 - **Updates:** v1 ships as a fresh install / uninstall + install cycle.
   In-place upgrade via the same installer is supported by Inno Setup but
   needs end-to-end testing before we promise it.
+- **Receipt scans (#641) ship without Tesseract:** the OCR path needs the
+  `tesseract` program with its `deu` and `eng` language data. The Docker image
+  installs it from the distribution; this installer stages only binaries with a
+  pinned digest from a release we control (ffmpeg, WeasyPrint, veraPDF), and no
+  such source for a Windows Tesseract build has been decided yet. Until it is,
+  a Windows install keeps the upload path for e-invoices, the scan endpoint
+  answers `501 INCOMING_SCAN_OCR_UNAVAILABLE`, and the UI shows "text
+  recognition is not installed". Adding it means choosing a build source, a
+  digest and the publisher to name in `build.py` — the same decision the other
+  bundled runtimes got.

@@ -97,12 +97,61 @@ class IncomingAssignmentCommand(BaseModel):
         return self
 
 
+class ScannedFieldRead(BaseModel):
+    """One field a scan proposes, with the lines it was read from.
+
+    `confidence` is what recognition reported for that line, scaled to 0..1, so
+    the intake can show how much a proposal is worth instead of asking for
+    blind trust.
+    """
+
+    key: str
+    value: str | None
+    raw: str | None
+    confidence: float
+    evidence: list[str]
+
+
+class IncomingScanProposalRead(BaseModel):
+    """The four header fields a scan suggests, never a booking."""
+
+    language: str
+    text_excerpt: list[str] = Field(default_factory=list)
+    fields: list[ScannedFieldRead] = Field(default_factory=list)
+    confirmed_at: str | None = None
+
+    def field(self, key: str) -> ScannedFieldRead | None:
+        return next((field for field in self.fields if field.key == key), None)
+
+
+class IncomingScanRead(BaseModel):
+    """What a scan produced: the document with its preserved picture, the proposal."""
+
+    document: IncomingDocumentRead
+    proposal: IncomingScanProposalRead | None
+    created: bool
+
+
+class IncomingScanConfirmCommand(BaseModel):
+    """A human confirming what the scan read, corrected where it was wrong.
+
+    Every field may stay empty: a receipt without a recognizable number is
+    still a receipt, and the operator decides what is worth recording.
+    """
+
+    supplier_name: str | None = Field(default=None, max_length=500)
+    issue_date: str | None = Field(default=None, max_length=10)
+    amount: str | None = Field(default=None, max_length=32)
+    document_number: str | None = Field(default=None, max_length=255)
+
+
 class IncomingDocumentDetailRead(IncomingDocumentRead):
     """An incoming document with the proposals it earned and its assignment."""
 
     assignment: IncomingAssignmentRead | None = None
     supplier_proposal: SupplierProposalRead | None = None
     purchase_order_proposal: PurchaseOrderProposalRead | None = None
+    scan_proposal: IncomingScanProposalRead | None = None
 
 
 class IncomingHistoryEntryRead(BaseModel):
@@ -124,6 +173,10 @@ __all__ = [
     "IncomingDocumentDetailRead",
     "IncomingDocumentRead",
     "IncomingHistoryEntryRead",
+    "IncomingScanConfirmCommand",
+    "IncomingScanProposalRead",
+    "IncomingScanRead",
     "PurchaseOrderProposalRead",
+    "ScannedFieldRead",
     "SupplierProposalRead",
 ]
