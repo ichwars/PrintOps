@@ -249,16 +249,24 @@ def _search_unseen(client: imaplib.IMAP4) -> list[str]:
 
 
 def _message_size(client: imaplib.IMAP4, uid: str) -> int | None:
-    """Ask for the size before the body, so an oversized mail is never loaded."""
+    """Ask for the size before the body, so an oversized mail is never loaded.
+
+    ``RFC822.SIZE`` carries no literal, so the number sits in the response line
+    itself; both halves of the tuple are searched because servers vary in which
+    part they quote.
+    """
     status, data = client.uid("fetch", uid, "(RFC822.SIZE)")
     if status != "OK":
         raise IncomingMailError("INCOMING_MAIL_FETCH_FAILED", f"Message {uid} cannot be read")
     for item in data or ():
-        if not isinstance(item, tuple) or len(item) < 2 or not isinstance(item[1], (bytes, bytearray)):
+        if not isinstance(item, tuple):
             continue
-        match = re.search(rb"RFC822\.SIZE (\d+)", bytes(item[1]))
-        if match:
-            return int(match.group(1))
+        for part in item:
+            if not isinstance(part, (bytes, bytearray)):
+                continue
+            match = re.search(rb"RFC822\.SIZE (\d+)", bytes(part))
+            if match:
+                return int(match.group(1))
     return None
 
 
