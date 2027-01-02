@@ -86,7 +86,18 @@ export function ReceiptScanPanel({ canImport, onStored }: Props) {
         </div>
       )}
 
-      {scan && proposal && (
+      {scan && proposal && proposal.confirmed_at !== null && (
+        <div className="space-y-2">
+          {/* The same picture arrived again after it was confirmed: the stored
+              fields stand, and an empty form would only invite a second edit. */}
+          <p role="status" className="text-sm text-table-secondary">
+            {text('scanAlreadyConfirmed')}
+          </p>
+          <Button variant="secondary" onClick={reset}>{text('scanRerecord')}</Button>
+        </div>
+      )}
+
+      {scan && proposal && proposal.confirmed_at === null && (
         <div className="space-y-2">
           <ScanConfirmationSection
             documentId={scan.document.id}

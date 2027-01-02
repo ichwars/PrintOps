@@ -1201,6 +1201,7 @@ export default {
         "downloadFailed": "Het origineel kon niet worden gedownload.",
         "action_incoming_document_imported": "Geïmporteerd",
         "action_incoming_document_assigned": "Opgeborgen",
+        "scanAlreadyConfirmed": "Deze bon is al bevestigd. De velden zijn vastgelegd; scan opnieuw als je ze wilt vervangen.",
         "scanTitle": "Bon scannen",
         "scanHint": "Fotografeer de bon of kies een afbeelding. Tekstherkenning draait op deze server en stelt vier velden voor om te controleren.",
         "scanOpenCamera": "Camera openen",

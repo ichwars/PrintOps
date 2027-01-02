@@ -1162,6 +1162,7 @@ export default {
         "downloadFailed": "L'original n'a pas pu être téléchargé.",
         "action_incoming_document_imported": "Importée",
         "action_incoming_document_assigned": "Classée",
+        "scanAlreadyConfirmed": "Ce justificatif a déjà été confirmé. Ses champs sont enregistrés ; scannez-le à nouveau pour les remplacer.",
         "scanTitle": "Scanner un justificatif",
         "scanHint": "Photographiez le justificatif ou choisissez une image. La reconnaissance de texte s'exécute sur ce serveur et propose quatre champs à vérifier.",
         "scanOpenCamera": "Ouvrir la caméra",

@@ -190,6 +190,33 @@ describe('scan result', () => {
     expect(screen.queryByRole('button', { name: 'Confirm and record' })).not.toBeInTheDocument();
   });
 
+  it('does not offer a second confirmation for an already confirmed scan', async () => {
+    server.use(
+      http.post('/api/v1/incoming-documents/scan', () =>
+        HttpResponse.json(
+          {
+            document: { ...documentRow, status: 'imported', seller_name: 'Muster & Söhne GmbH' },
+            proposal: { ...scanResult.proposal, confirmed_at: '2026-12-21T10:00:00Z' },
+            created: false,
+          },
+          { status: 200 },
+        ),
+      ),
+    );
+    render(<ReceiptScanPanel canImport onStored={vi.fn()} />);
+
+    // The same picture arriving again after the confirmation: the stored fields
+    // stand, so an editable form would only invite a second, silent edit.
+    await userEvent.upload(
+      screen.getByLabelText('Choose a picture'),
+      new File(['picture'], 'beleg.png', { type: 'image/png' }),
+    );
+
+    expect(await screen.findByText(/already confirmed/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Confirm and record' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Supplier')).not.toBeInTheDocument();
+  });
+
   it('reports a file the backend could read as an e-invoice', async () => {
     server.use(
       http.post('/api/v1/incoming-documents/scan', () =>

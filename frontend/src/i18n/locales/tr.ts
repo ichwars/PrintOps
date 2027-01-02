@@ -1160,6 +1160,7 @@ export default {
         "downloadFailed": "Orijinal indirilemedi.",
         "action_incoming_document_imported": "İçe aktarıldı",
         "action_incoming_document_assigned": "Dosyalandı",
+        "scanAlreadyConfirmed": "Bu fiş zaten onaylandı. Alanları kaydedildi; değiştirmek isterseniz yeniden tarayın.",
         "scanTitle": "Fiş tara",
         "scanHint": "Fişi fotoğraflayın veya bir görsel seçin. Metin tanıma bu sunucuda çalışır ve denetlemeniz için dört alan önerir.",
         "scanOpenCamera": "Kamerayı aç",

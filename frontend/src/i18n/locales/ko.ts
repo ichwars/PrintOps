@@ -1143,6 +1143,7 @@ export default {
         "downloadFailed": "원본을 내려받지 못했습니다.",
         "action_incoming_document_imported": "가져옴",
         "action_incoming_document_assigned": "등록됨",
+        "scanAlreadyConfirmed": "이 영수증은 이미 확인되었습니다. 필드가 기록되어 있으며, 바꾸려면 다시 스캔하세요.",
         "scanTitle": "영수증 스캔",
         "scanHint": "영수증을 촬영하거나 이미지를 선택하세요. 문자 인식은 이 서버에서 실행되며 확인할 네 개의 필드를 제안합니다.",
         "scanOpenCamera": "카메라 열기",

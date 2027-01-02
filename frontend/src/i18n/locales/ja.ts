@@ -1147,6 +1147,7 @@ export default {
         "downloadFailed": "原本をダウンロードできませんでした。",
         "action_incoming_document_imported": "取り込み済み",
         "action_incoming_document_assigned": "登録済み",
+        "scanAlreadyConfirmed": "このレシートはすでに確認済みです。項目は記録されています。置き換える場合はもう一度スキャンしてください。",
         "scanTitle": "レシートをスキャン",
         "scanHint": "レシートを撮影するか画像を選択してください。文字認識はこのサーバー上で実行され、確認用に4つの項目を提案します。",
         "scanOpenCamera": "カメラを開く",

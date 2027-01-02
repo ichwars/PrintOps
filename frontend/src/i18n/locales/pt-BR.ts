@@ -1160,6 +1160,7 @@ export default {
         "downloadFailed": "Não foi possível baixar o original.",
         "action_incoming_document_imported": "Importada",
         "action_incoming_document_assigned": "Arquivada",
+        "scanAlreadyConfirmed": "Este comprovante já foi confirmado. Os campos estão registrados; digitalize de novo se quiser substituí-los.",
         "scanTitle": "Digitalizar um comprovante",
         "scanHint": "Fotografe o comprovante ou escolha uma imagem. O reconhecimento de texto roda neste servidor e propõe quatro campos para você conferir.",
         "scanOpenCamera": "Abrir câmera",

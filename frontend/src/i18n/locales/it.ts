@@ -1160,6 +1160,7 @@ export default {
         "downloadFailed": "Non è stato possibile scaricare l'originale.",
         "action_incoming_document_imported": "Importata",
         "action_incoming_document_assigned": "Archiviata",
+        "scanAlreadyConfirmed": "Questa ricevuta è già stata confermata. I suoi campi sono registrati; scansiona di nuovo se vuoi sostituirli.",
         "scanTitle": "Scansiona una ricevuta",
         "scanHint": "Fotografa la ricevuta o scegli un'immagine. Il riconoscimento del testo gira su questo server e propone quattro campi da verificare.",
         "scanOpenCamera": "Apri fotocamera",

@@ -1199,6 +1199,7 @@ export default {
         "downloadFailed": "Das Original konnte nicht geladen werden.",
         "action_incoming_document_imported": "Importiert",
         "action_incoming_document_assigned": "Abgelegt",
+        "scanAlreadyConfirmed": "Dieser Beleg wurde bereits bestätigt. Seine Felder sind erfasst; scanne erneut, wenn du sie ersetzen willst.",
         "scanTitle": "Beleg scannen",
         "scanHint": "Beleg fotografieren oder ein Bild auswählen. Die Texterkennung läuft auf diesem Server und schlägt vier Felder zur Prüfung vor.",
         "scanOpenCamera": "Kamera öffnen",

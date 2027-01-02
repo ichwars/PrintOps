@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from uuid import uuid4
 
 from fastapi import APIRouter, File, HTTPException, Query, Request, Response, UploadFile, status
@@ -214,12 +215,16 @@ async def download_incoming_original(
         content = original_bytes(document)
     except IncomingDocumentError as error:
         raise _raise_incoming_error(error) from error
-    filename = document.original_filename or f"incoming-{document.id}.xml"
-    if not filename.lower().endswith(".xml"):
-        filename = f"{filename}.xml"
+    # A scan preserves a picture, so the original answers with the picture's own
+    # type and suffix instead of pretending to be the invoice XML.
+    suffix = Path(document.storage_path).suffix or ".xml"
+    media_type = document.content_type or "application/xml"
+    filename = document.original_filename or f"incoming-{document.id}{suffix}"
+    if not filename.lower().endswith(suffix.lower()):
+        filename = f"{filename}{suffix}"
     return Response(
         content=content,
-        media_type="application/xml",
+        media_type=media_type,
         headers={
             "Content-Disposition": build_content_disposition(filename),
             "ETag": f'"{document.sha256}"',

@@ -21,7 +21,7 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any, Final
 
-from PIL import Image
+from PIL import Image, ImageOps
 
 try:
     import pytesseract
@@ -273,7 +273,10 @@ def recognize(image: bytes, *, language: str | None = None) -> RecognizedText:
     spoken = (language or configured_language()).strip() or DEFAULT_LANGUAGE
     try:
         with Image.open(io.BytesIO(image)) as picture:
-            prepared = picture.convert("L")
+            # A phone photo often stores its upright orientation in EXIF only.
+            # Tesseract reads pixels, not metadata, so the picture is turned
+            # before it is handed over.
+            prepared = ImageOps.exif_transpose(picture).convert("L")
     except Exception as error:
         raise OcrUnavailable(f"The picture could not be prepared for recognition: {error}") from error
     try:

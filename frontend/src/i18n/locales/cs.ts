@@ -1378,6 +1378,7 @@ export default {
         downloadFailed: 'Originál se nepodařilo stáhnout.',
         action_incoming_document_imported: 'Importováno',
         action_incoming_document_assigned: 'Zařazeno',
+        scanAlreadyConfirmed: 'Tento doklad už byl potvrzen. Jeho pole jsou zaznamenána; pokud je chcete nahradit, sejměte jej znovu.',
         scanTitle: 'Sejmout doklad',
         scanHint: 'Vyfoťte doklad nebo vyberte obrázek. Rozpoznávání textu běží na tomto serveru a navrhne čtyři pole k ověření.',
         scanOpenCamera: 'Otevřít kameru',

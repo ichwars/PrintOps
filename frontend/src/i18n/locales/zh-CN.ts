@@ -1143,6 +1143,7 @@ export default {
         "downloadFailed": "无法下载原件。",
         "action_incoming_document_imported": "已导入",
         "action_incoming_document_assigned": "已登记",
+        "scanAlreadyConfirmed": "此收据已确认。字段已记录；如需替换，请重新扫描。",
         "scanTitle": "扫描收据",
         "scanHint": "拍摄收据或选择图片。文字识别在此服务器上运行，并提出四个字段供你核对。",
         "scanOpenCamera": "打开摄像头",

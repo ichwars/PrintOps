@@ -1197,6 +1197,7 @@ export default {
         "downloadFailed": "The original could not be downloaded.",
         "action_incoming_document_imported": "Imported",
         "action_incoming_document_assigned": "Filed",
+        "scanAlreadyConfirmed": "This receipt was already confirmed. Its fields are recorded; scan again if you want to replace them.",
         "scanTitle": "Scan a receipt",
         "scanHint": "Photograph the receipt or pick a picture. Text recognition runs on this server and proposes four fields for you to check.",
         "scanOpenCamera": "Open camera",

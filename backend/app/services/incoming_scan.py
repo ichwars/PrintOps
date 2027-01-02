@@ -10,6 +10,7 @@ the list shows.
 
 from __future__ import annotations
 
+import asyncio
 import io
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
@@ -171,7 +172,10 @@ async def accept_scan(
 
     detected_type, suffix = image_format(content)
     try:
-        proposal = read_proposal(content)
+        # Recognition decodes the picture and waits for a subprocess. Running it
+        # on the event loop would stall every other request of this worker, so
+        # the call belongs in a thread.
+        proposal = await asyncio.to_thread(read_proposal, content)
     except OcrUnavailable as error:
         raise _error("INCOMING_SCAN_OCR_UNAVAILABLE", str(error)) from error
 

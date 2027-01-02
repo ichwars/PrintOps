@@ -1169,6 +1169,7 @@ export default {
         "downloadFailed": "No se pudo descargar el original.",
         "action_incoming_document_imported": "Importada",
         "action_incoming_document_assigned": "Archivada",
+        "scanAlreadyConfirmed": "Este recibo ya se confirmó. Sus campos están registrados; vuelve a escanearlo si quieres reemplazarlos.",
         "scanTitle": "Escanear un recibo",
         "scanHint": "Fotografía el recibo o elige una imagen. El reconocimiento de texto se ejecuta en este servidor y propone cuatro campos para que los revises.",
         "scanOpenCamera": "Abrir cámara",

@@ -1144,6 +1144,7 @@ export default {
         "downloadFailed": "無法下載原件。",
         "action_incoming_document_imported": "已匯入",
         "action_incoming_document_assigned": "已登錄",
+        "scanAlreadyConfirmed": "此收據已確認。欄位已記錄；如需替換，請重新掃描。",
         "scanTitle": "掃描收據",
         "scanHint": "拍攝收據或選擇圖片。文字辨識在此伺服器上執行，並提出四個欄位供你核對。",
         "scanOpenCamera": "開啟相機",
