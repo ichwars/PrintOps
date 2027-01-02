@@ -285,17 +285,16 @@ async def test_password_change_ends_existing_sessions(async_client, db_session) 
 
 async def test_change_request_becomes_a_task_and_leaves_the_address_alone(async_client, db_session) -> None:
     mine = await _customer(db_session, "Jonas Berger")
-    db_session.add(
-        CustomerAddress(
-            customer_id=mine.id,
-            kind="billing",
-            street="Lindenstraße 14",
-            postal_code="50823",
-            city="Köln",
-            country_code="DE",
-            is_default=True,
-        )
+    address = CustomerAddress(
+        customer_id=mine.id,
+        kind="billing",
+        street="Lindenstraße 14",
+        postal_code="50823",
+        city="Köln",
+        country_code="DE",
+        is_default=True,
     )
+    db_session.add(address)
     await db_session.commit()
     await _account(db_session, mine)
 
@@ -307,9 +306,7 @@ async def test_change_request_becomes_a_task_and_leaves_the_address_alone(async_
     )
 
     assert response.status_code == 202, response.text
-    db_session.expire_all()
-    address = await db_session.scalar(select(CustomerAddress).where(CustomerAddress.customer_id == mine.id))
-    assert address is not None
+    await db_session.refresh(address)
     assert address.street == "Lindenstraße 14"
     task = await db_session.scalar(select(CustomerTask).where(CustomerTask.customer_id == mine.id))
     assert task is not None
@@ -329,13 +326,10 @@ async def test_phone_saves_at_once_on_the_own_contact(async_client, db_session) 
     response = await async_client.put(f"{BASE}/me/phone", json={"phone": "0221 222"}, headers=ORIGIN)
 
     assert response.status_code == 204, response.text
-    db_session.expire_all()
-    own = await db_session.get(CustomerContact, own_contact.id)
-    foreign = await db_session.get(CustomerContact, foreign_contact.id)
-    assert own is not None
-    assert own.phone == "0221 222"
-    assert foreign is not None
-    assert foreign.phone == "0221 999"
+    await db_session.refresh(own_contact)
+    await db_session.refresh(foreign_contact)
+    assert own_contact.phone == "0221 222"
+    assert foreign_contact.phone == "0221 999"
 
 
 async def test_closing_access_keeps_the_documents(async_client, db_session) -> None:
@@ -348,11 +342,9 @@ async def test_closing_access_keeps_the_documents(async_client, db_session) -> N
     response = await async_client.post(f"{BASE}/me/close", json={"password": PASSWORD}, headers=ORIGIN)
 
     assert response.status_code == 204, response.text
-    db_session.expire_all()
-    closed = await db_session.get(PortalAccount, account.id)
-    assert closed is not None
-    assert closed.closed_at is not None
-    assert closed.is_active is False
+    await db_session.refresh(account)
+    assert account.closed_at is not None
+    assert account.is_active is False
     assert await db_session.get(CommercialDocument, document.id) is not None
 
 
