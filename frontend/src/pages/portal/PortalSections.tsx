@@ -6,15 +6,8 @@ import type { TFunction } from 'i18next';
 import { Button } from '../../components/Button';
 import { TextField } from '../../components/ui';
 import { portalApi, type PortalPayment, type PortalOrder } from '../../api/portal';
-import {
-  formatDate,
-  formatMoney,
-  MIN_PASSWORD,
-  SortableHeader,
-  sortRows,
-  statusLabelKey,
-  useTableSort,
-} from './portalShared';
+import { formatDate, formatMoney, MIN_PASSWORD, sortRows, statusLabelKey, useTableSort } from './portalLogic';
+import { SortableHeader } from './portalShared';
 
 const tableFrame = 'min-w-0 overflow-clip rounded-lg border border-bambu-dark-tertiary bg-bambu-dark-secondary';
 const cell = 'px-4 py-3 align-middle text-table-secondary';

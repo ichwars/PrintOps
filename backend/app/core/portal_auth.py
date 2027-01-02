@@ -213,6 +213,20 @@ async def verify_account_password(account: PortalAccount | None, password: str) 
     return verify_password(password, account.password_hash)
 
 
+async def account_may_sign_in(db: AsyncSession, account: PortalAccount | None) -> bool:
+    """Account flags plus the customer's block state, for the sign-in decision.
+
+    A blocked customer keeps a valid account row; without this check the portal
+    would hand out a cookie for a customer the internal app refuses to serve.
+    """
+    if account is None or not account.is_active or account.closed_at is not None:
+        return False
+    if not account.password_hash:
+        return False
+    customer = await db.get(Customer, account.customer_id)
+    return customer is not None and customer.status != "blocked"
+
+
 def _set_cookie(response: Response, request: Request, value: str, lifetime: timedelta | None) -> None:
     response.set_cookie(
         key=portal_cookie_name(request),

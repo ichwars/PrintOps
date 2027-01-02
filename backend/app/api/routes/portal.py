@@ -83,7 +83,9 @@ async def portal_login(
 
     account = await portal_auth.find_account_by_email(db, payload.email)
     password_ok = await portal_auth.verify_account_password(account, payload.password)
-    usable = account is not None and account.is_active and account.closed_at is None and bool(account.password_hash)
+    # The password is always verified first so a blocked account and a wrong
+    # password cost the same time and answer the same.
+    usable = await portal_auth.account_may_sign_in(db, account)
     if not password_ok or not usable or account is None:
         await portal_auth.record_limit(db, email_key, EventType.PORTAL_LOGIN_ATTEMPT)
         await portal_auth.record_limit(db, portal_auth.client_ip(request), EventType.PORTAL_LOGIN_IP)

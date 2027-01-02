@@ -97,13 +97,19 @@ async def _document(
     return document
 
 
-async def _artifact(db_session, document: CommercialDocument, *, content: bytes = PDF_BYTES) -> DocumentArtifact:
+async def _artifact(
+    db_session,
+    document: CommercialDocument,
+    *,
+    content: bytes = PDF_BYTES,
+    declared_sha256: str | None = None,
+) -> DocumentArtifact:
     artifact = DocumentArtifact(
         document_id=document.id,
         kind="pdf",
         content_type="application/pdf",
         content=content,
-        sha256=sha256(content).hexdigest(),
+        sha256=declared_sha256 or sha256(content).hexdigest(),
         validation_status="valid",
     )
     db_session.add(artifact)
@@ -190,9 +196,9 @@ async def test_broken_artifact_is_refused(async_client, db_session) -> None:
     profile = await _profile(db_session)
     mine = await _customer(db_session, "Jonas Berger")
     document = await _document(db_session, profile=profile, customer=mine, number="RE-2026-0001")
-    artifact = await _artifact(db_session, document)
-    artifact.sha256 = "0" * 64
-    await db_session.commit()
+    # The artifact is written once and never altered; a record whose hash does
+    # not match its bytes is exactly the broken state the download must refuse.
+    await _artifact(db_session, document, declared_sha256="0" * 64)
     await _account(db_session, mine)
 
     await _login(async_client)
@@ -301,7 +307,7 @@ async def test_change_request_becomes_a_task_and_leaves_the_address_alone(async_
     )
 
     assert response.status_code == 202, response.text
-    await db_session.expire_all()
+    db_session.expire_all()
     address = await db_session.scalar(select(CustomerAddress).where(CustomerAddress.customer_id == mine.id))
     assert address is not None
     assert address.street == "Lindenstraße 14"
@@ -323,7 +329,7 @@ async def test_phone_saves_at_once_on_the_own_contact(async_client, db_session) 
     response = await async_client.put(f"{BASE}/me/phone", json={"phone": "0221 222"}, headers=ORIGIN)
 
     assert response.status_code == 204, response.text
-    await db_session.expire_all()
+    db_session.expire_all()
     own = await db_session.get(CustomerContact, own_contact.id)
     foreign = await db_session.get(CustomerContact, foreign_contact.id)
     assert own is not None
@@ -342,7 +348,7 @@ async def test_closing_access_keeps_the_documents(async_client, db_session) -> N
     response = await async_client.post(f"{BASE}/me/close", json={"password": PASSWORD}, headers=ORIGIN)
 
     assert response.status_code == 204, response.text
-    await db_session.expire_all()
+    db_session.expire_all()
     closed = await db_session.get(PortalAccount, account.id)
     assert closed is not None
     assert closed.closed_at is not None

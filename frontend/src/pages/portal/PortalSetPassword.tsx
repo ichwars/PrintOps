@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Button } from '../../components/Button';
 import { TextField } from '../../components/ui';
 import { PortalApiError, portalApi } from '../../api/portal';
-import { MIN_PASSWORD } from './portalShared';
+import { MIN_PASSWORD } from './portalLogic';
 
 /**
  * Set a password from an invite or reset link (#641).

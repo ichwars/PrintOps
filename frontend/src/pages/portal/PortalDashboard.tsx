@@ -6,15 +6,8 @@ import { Download, FileText, LogOut } from 'lucide-react';
 
 import { Button } from '../../components/Button';
 import { portalApi, type PortalDocument, type PortalSession } from '../../api/portal';
-import {
-  formatDate,
-  formatMoney,
-  PortalStatus,
-  SortableHeader,
-  sortRows,
-  statusLabelKey,
-  useTableSort,
-} from './portalShared';
+import { formatDate, formatMoney, sortRows, statusLabelKey, useTableSort } from './portalLogic';
+import { PortalStatus, SortableHeader } from './portalShared';
 import { PortalAccessSection, PortalDataSection, PortalOrdersSection, PortalPaymentsSection } from './PortalSections';
 
 type PortalView = 'overview' | 'documents' | 'orders' | 'payments' | 'data' | 'access';
