@@ -26,6 +26,8 @@ REQUIRED_LANGUAGES = ("deu", "eng")
 """German receipts first, English terms as the fallback the intake promises."""
 
 BUNDLE_PREFIX = "tesseract-windows-amd64"
+LICENSES_MEMBER = "licenses"
+"""Where the Apache-2.0 text and the copyright of every linked port travels."""
 MAX_TESSDATA_BYTES = 64 * 1024 * 1024
 
 
@@ -67,26 +69,72 @@ def check_languages(tessdata: Path) -> list[Path]:
     return found
 
 
-def _write_zip(destination: Path, executable: Path, libraries: list[Path], languages: list[Path]) -> Path:
+def license_files(directory: Path) -> list[Path]:
+    """The attribution files that ship inside the bundle, in a stable order."""
+    if not directory.is_dir():
+        raise BundleError(f"the license directory {directory} does not exist")
+    found = sorted(path for path in directory.iterdir() if path.is_file())
+    if not found:
+        raise BundleError(f"the license directory {directory} is empty")
+    return found
+
+
+def copyright_files(vcpkg_installed: Path) -> list[tuple[Path, str]]:
+    """The copyright file vcpkg keeps for every port the program links.
+
+    Static linking means the recipients of this bundle are recipients of
+    Leptonica, ICU, libtiff and the rest too, so their notices travel with it.
+    Every port names its file ``copyright``, hence the port name in the member.
+    """
+    share = vcpkg_installed / "share"
+    if not share.is_dir():
+        return []
+    return [
+        (found, f"{LICENSES_MEMBER}/{found.parent.name}-copyright.txt") for found in sorted(share.glob("*/copyright"))
+    ]
+
+
+def _write_zip(
+    destination: Path,
+    executable: Path,
+    libraries: list[Path],
+    languages: list[Path],
+    licenses: list[Path],
+    copyrights: list[tuple[Path, str]],
+) -> Path:
     destination.parent.mkdir(parents=True, exist_ok=True)
+    members = (
+        [(executable, f"{BUNDLE_PREFIX}/tesseract.exe")]
+        + [(library, f"{BUNDLE_PREFIX}/{library.name}") for library in libraries]
+        + [(language, f"{BUNDLE_PREFIX}/{TESSDATA_MEMBER}/{language.name}") for language in languages]
+        + [(path, f"{BUNDLE_PREFIX}/{LICENSES_MEMBER}/{path.name}") for path in licenses]
+        + [(path, f"{BUNDLE_PREFIX}/{member}") for path, member in copyrights]
+    )
     with zipfile.ZipFile(destination, "w", zipfile.ZIP_DEFLATED) as archive:
-        for path, member in (
-            [(executable, f"{BUNDLE_PREFIX}/tesseract.exe")]
-            + [(library, f"{BUNDLE_PREFIX}/{library.name}") for library in libraries]
-            + [(language, f"{BUNDLE_PREFIX}/{TESSDATA_MEMBER}/{language.name}") for language in languages]
-        ):
+        for path, member in members:
             archive.write(path, member)
     return destination
 
 
-def build_bundle(vcpkg_installed: Path, tessdata: Path, destination: Path) -> Path:
+def build_bundle(
+    vcpkg_installed: Path,
+    tessdata: Path,
+    destination: Path,
+    *,
+    licenses: Path | None = None,
+) -> Path:
     """Write the bundle archive and report what went into it."""
     executable = find_executable(vcpkg_installed)
     libraries = _libraries(executable)
     languages = check_languages(tessdata)
     if not languages:
         raise BundleError("no language data was found")
-    return _write_zip(destination, executable, libraries, languages)
+    attributions: list[Path] = []
+    copyrights: list[tuple[Path, str]] = []
+    if licenses is not None:
+        attributions = license_files(licenses)
+        copyrights = copyright_files(vcpkg_installed)
+    return _write_zip(destination, executable, libraries, languages, attributions, copyrights)
 
 
 def reported_languages(output: str) -> set[str]:
@@ -115,7 +163,10 @@ def verify_bundle(archive: Path) -> dict[str, str]:
         if not binary.is_file():
             raise BundleError("the bundle does not carry tesseract.exe")
         data_dir = root / BUNDLE_PREFIX / TESSDATA_MEMBER
-        environment = {"TESSDATA_PREFIX": str(root / BUNDLE_PREFIX)}
+        # Tesseract takes TESSDATA_PREFIX as the data directory itself
+        # (`datadir = tessdata_prefix` in ccutil.cpp), so the parent would leave
+        # it looking for deu.traineddata one level too high.
+        environment = {"TESSDATA_PREFIX": str(data_dir)}
 
         def run(*arguments: str) -> subprocess.CompletedProcess[str]:
             return subprocess.run(
@@ -137,6 +188,9 @@ def verify_bundle(archive: Path) -> dict[str, str]:
             raise BundleError(f"the bundle cannot read {missing}; it reported {sorted(reported)}")
         if not data_dir.is_dir():
             raise BundleError("the bundle does not carry a tessdata directory")
+        licenses = root / BUNDLE_PREFIX / LICENSES_MEMBER
+        if not licenses.is_dir() or not any(licenses.iterdir()):
+            raise BundleError("the bundle carries no license text to hand to its recipients")
         return {
             "sha256": _digest(archive),
             "bytes": str(archive.stat().st_size),
@@ -149,10 +203,21 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--vcpkg-installed", type=Path, required=True)
     parser.add_argument("--tessdata", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument(
+        "--licenses",
+        type=Path,
+        required=True,
+        help="Directory with the Apache-2.0 text and the notice to ship in the bundle",
+    )
     parser.add_argument("--verify", action="store_true", help="Run the built bundle before reporting it")
     arguments = parser.parse_args(argv)
 
-    archive = build_bundle(arguments.vcpkg_installed, arguments.tessdata, arguments.output)
+    archive = build_bundle(
+        arguments.vcpkg_installed,
+        arguments.tessdata,
+        arguments.output,
+        licenses=arguments.licenses,
+    )
     report = (
         verify_bundle(archive)
         if arguments.verify
@@ -168,11 +233,14 @@ if __name__ == "__main__":
 
 __all__ = [
     "BUNDLE_PREFIX",
+    "LICENSES_MEMBER",
     "BundleError",
     "REQUIRED_LANGUAGES",
     "build_bundle",
     "check_languages",
+    "copyright_files",
     "find_executable",
+    "license_files",
     "main",
     "reported_languages",
     "verify_bundle",

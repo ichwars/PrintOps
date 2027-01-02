@@ -73,3 +73,33 @@ tessdata\eng
 
 def test_an_absent_language_is_not_invented():
     assert tesseract_bundle.reported_languages(r"tessdata\deu" "\n") == {"deu"}
+
+
+def test_a_bundle_carries_its_license_text_and_the_notices_of_linked_ports(tmp_path):
+    installed, tessdata = _tree(tmp_path)
+    notices = installed / "share" / "leptonica"
+    notices.mkdir(parents=True)
+    (notices / "copyright").write_bytes(b"leptonica notices")
+    licenses = tmp_path / "licenses"
+    licenses.mkdir()
+    (licenses / "Apache-2.0.txt").write_bytes(b"apache text")
+    (licenses / "NOTICE.txt").write_bytes(b"notice")
+
+    archive = tesseract_bundle.build_bundle(installed, tessdata, tmp_path / "bundle.zip", licenses=licenses)
+
+    with zipfile.ZipFile(archive) as bundle:
+        members = set(bundle.namelist())
+
+    prefix = tesseract_bundle.BUNDLE_PREFIX
+    assert f"{prefix}/licenses/Apache-2.0.txt" in members
+    assert f"{prefix}/licenses/NOTICE.txt" in members
+    # Every vcpkg port calls its notice "copyright"; the port name keeps them apart.
+    assert f"{prefix}/licenses/leptonica-copyright.txt" in members
+
+
+def test_an_empty_license_directory_is_refused(tmp_path):
+    licenses = tmp_path / "licenses"
+    licenses.mkdir()
+
+    with pytest.raises(tesseract_bundle.BundleError, match="is empty"):
+        tesseract_bundle.license_files(licenses)

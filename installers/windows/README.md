@@ -164,7 +164,13 @@ the project adopts a practical code-signing provider.
   `build.py`. That release is built by `.github/workflows/tesseract-windows.yml`
   from a pinned vcpkg baseline and the pinned `tessdata_fast` revision, and the
   workflow attests the artifact.
-  `install-service.bat` points `PRINTOPS_TESSERACT_CMD` and `TESSDATA_PREFIX`
-  at `runtime\tesseract\`, so a fresh Windows install can scan receipts like
-  the Docker image. Rebuilding the bundle means re-running that workflow,
+  `install-service.bat` points `PRINTOPS_TESSERACT_CMD` at
+  `runtime\tesseract\tesseract.exe` and `TESSDATA_PREFIX` at
+  `runtime\tesseract\tessdata` — Tesseract reads that variable as the data
+  directory itself — so a fresh Windows install can scan receipts like
+  the Docker image. The Apache-2.0 text and the notice live in
+  `runtime\tesseract\licenses\` (`installers/windows/vendor/tesseract/`),
+  because the bundle is linked statically and its recipients are recipients of
+  Leptonica, ICU and the rest too; a bundle built by the workflow carries those
+  notices itself. Rebuilding the bundle means re-running that workflow,
   taking its SHA-256 from the job summary and updating `TESSERACT_SHA256`.

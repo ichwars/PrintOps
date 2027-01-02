@@ -38,9 +38,12 @@ def test_stage_tesseract_unpacks_pinned_archive_into_runtime(tmp_path, monkeypat
     assert executable == runtime / "tesseract.exe"
     # The archive carries one named root; the installer copies runtime/* as it is,
     # so that root must not survive the staging step.
-    assert [path.name for path in runtime.iterdir() if path.is_dir()] == ["tessdata"]
+    assert sorted(path.name for path in runtime.iterdir() if path.is_dir()) == ["licenses", "tessdata"]
     for language in build.TESSERACT_LANGUAGES:
         assert (runtime / "tessdata" / f"{language}.traineddata").is_file()
+    # Apache-2.0: whoever receives the program receives its license text.
+    assert (runtime / "licenses" / "Apache-2.0.txt").is_file()
+    assert (runtime / "licenses" / "NOTICE.txt").is_file()
 
 
 def test_stage_tesseract_rejects_tampered_cached_archive(tmp_path, monkeypatch):
@@ -93,5 +96,7 @@ def test_service_script_points_the_backend_at_the_bundled_program():
 
     assert 'set "TESSERACT_DIR=%INSTALL_DIR%\\runtime\\tesseract"' in script
     assert '"PRINTOPS_TESSERACT_CMD=%TESSERACT_CMD%"' in script
-    assert '"TESSDATA_PREFIX=%TESSERACT_DIR%"' in script
+    # Tesseract reads TESSDATA_PREFIX as the data directory itself.
+    assert '"TESSDATA_PREFIX=%TESSERACT_TESSDATA%"' in script
+    assert 'set "TESSERACT_TESSDATA=%TESSERACT_DIR%\\tessdata"' in script
     assert "%TESSERACT_DIR%;" in script

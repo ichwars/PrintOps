@@ -46,6 +46,10 @@ jobs:
       # A pull request carries no dispatch input, so the version needs a default.
       TESSERACT_VERSION: ${{ inputs.tesseract_version || '5.5.7' }}
       TESSDATA_REVISION: '4.1.0'
+      # The vcpkg commit decides the program and every library it links. The
+      # runner's own checkout is not used: after a runner-image update it would
+      # silently build a different Tesseract under the same version label.
+      VCPKG_COMMIT: d07e37a8b507a250a09696253b41e1a82df0240e
       # The language files the intake reads German and English receipts with.
       DEU_SHA256: 19d219bbb6672c869d20a9636c6816a81eb9a71796cb93ebe0cb1530e2cdb22d
       ENG_SHA256: 7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2
@@ -61,18 +65,31 @@ jobs:
           path: vcpkg-cache
           key: vcpkg-tesseract-${{ env.TESSERACT_VERSION }}-x64-windows-static
 
-      - name: Build Tesseract with vcpkg
+      - name: Build Tesseract with vcpkg at the pinned commit
         shell: pwsh
         run: |
-          $vcpkg = Join-Path $env:VCPKG_INSTALLATION_ROOT "vcpkg.exe"
-          if (-not (Test-Path $vcpkg)) { throw "vcpkg is not installed on this runner" }
+          git clone --filter=blob:none --no-checkout --quiet https://github.com/microsoft/vcpkg.git vcpkg
+          if ($LASTEXITCODE -ne 0) { throw "vcpkg could not be cloned" }
+          git -C vcpkg fetch --depth 1 origin $env:VCPKG_COMMIT
+          if ($LASTEXITCODE -ne 0) { throw "vcpkg commit $env:VCPKG_COMMIT is not reachable" }
+          git -C vcpkg checkout --detach FETCH_HEAD
+          if ($LASTEXITCODE -ne 0) { throw "vcpkg could not check out $env:VCPKG_COMMIT" }
+          & vcpkg\bootstrap-vcpkg.bat -disableMetrics
+          if ($LASTEXITCODE -ne 0) { throw "vcpkg could not bootstrap" }
           New-Item -ItemType Directory -Force -Path installed | Out-Null
-          & $vcpkg install "tesseract:x64-windows-static" `
+          & vcpkg\vcpkg.exe install "tesseract:x64-windows-static" `
             --triplet x64-windows-static `
             --x-install-root="$PWD/installed" `
             --clean-after-build
           if ($LASTEXITCODE -ne 0) { throw "vcpkg could not build tesseract" }
-          Get-ChildItem -Recurse -Filter tesseract.exe installed | Select-Object -ExpandProperty FullName
+          $built = Get-ChildItem -Recurse -Filter tesseract.exe installed | Select-Object -First 1
+          if (-not $built) { throw "vcpkg produced no tesseract.exe" }
+          Write-Output $built.FullName
+          # The label is only trustworthy if the program agrees with it.
+          $reported = (& $built.FullName --version 2>&1 | Out-String)
+          if ($reported -notmatch [regex]::Escape($env:TESSERACT_VERSION)) {
+            throw "the built tesseract does not report $env:TESSERACT_VERSION`: $reported"
+          }
 
       - name: Fetch the pinned language data
         shell: pwsh
@@ -95,6 +112,7 @@ jobs:
           python installers/windows/tesseract_bundle.py `
             --vcpkg-installed installed/x64-windows-static `
             --tessdata tessdata `
+            --licenses installers/windows/vendor/tesseract `
             --output "tesseract-${{ env.TESSERACT_VERSION }}-windows-amd64.zip" `
             --verify
           if ($LASTEXITCODE -ne 0) { throw "the bundle does not recognize text" }
@@ -110,7 +128,7 @@ jobs:
             archive = $archive
             sha256 = (Get-FileHash -Algorithm SHA256 -Path $archive).Hash.ToLower()
             languages = @("deu", "eng")
-            vcpkg_baseline = (git -C $env:VCPKG_INSTALLATION_ROOT rev-parse HEAD)
+            vcpkg_baseline = $env:VCPKG_COMMIT
           } | ConvertTo-Json | Set-Content -Encoding utf8 tesseract-bundle.json
           Get-Content tesseract-bundle.json
 

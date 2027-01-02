@@ -505,6 +505,13 @@ def stage_tesseract() -> Path:
     ]
     if missing:
         raise RuntimeError(f"bundled Tesseract cannot read {missing}")
+    # Apache-2.0 asks for the license to reach whoever receives the program.
+    # A bundle built after #900 carries them itself; the published one predates
+    # that, so the vendor copies are staged either way.
+    licences = target / "licenses"
+    licences.mkdir(parents=True, exist_ok=True)
+    for source in sorted((INSTALLER_DIR / "vendor" / "tesseract").glob("*")):
+        shutil.copy2(source, licences / source.name)
     return executable
 
 
@@ -520,7 +527,9 @@ def verify_tesseract_runtime() -> None:
     if not executable.exists():
         raise RuntimeError(f"bundled tesseract.exe missing at {executable}")
     environment = os.environ.copy()
-    environment["TESSDATA_PREFIX"] = str(runtime)
+    # Tesseract reads TESSDATA_PREFIX as the data directory itself, so pointing
+    # it at runtime\tesseract would leave it looking one level too high.
+    environment["TESSDATA_PREFIX"] = str(runtime / "tessdata")
     version = subprocess.run(
         [str(executable), "--version"],
         capture_output=True,
