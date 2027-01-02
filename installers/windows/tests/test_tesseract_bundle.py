@@ -59,3 +59,17 @@ def test_the_executable_is_also_found_in_a_plain_bin_directory(tmp_path):
     executable.write_bytes(b"executable fixture")
 
     assert tesseract_bundle.find_executable(tmp_path) == executable
+
+
+def test_a_windows_style_language_line_still_counts_as_both_languages():
+    # Tesseract on Windows answers with a path, not a bare language name.
+    output = r"""List of available languages in "C:\bundle/" (2):
+tessdata\deu
+tessdata\eng
+"""
+
+    assert tesseract_bundle.reported_languages(output) == {"deu", "eng"}
+
+
+def test_an_absent_language_is_not_invented():
+    assert tesseract_bundle.reported_languages(r"tessdata\deu" "\n") == {"deu"}

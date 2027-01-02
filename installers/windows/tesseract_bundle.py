@@ -89,11 +89,23 @@ def build_bundle(vcpkg_installed: Path, tessdata: Path, destination: Path) -> Pa
     return _write_zip(destination, executable, libraries, languages)
 
 
+def reported_languages(output: str) -> set[str]:
+    """The languages Tesseract names, however it spells their paths.
+
+    Windows builds answer with `tessdata\\deu` rather than `deu`, and a
+    directory prefix must not make a present language look missing.
+    """
+    normalized = output.replace("\\", " ").replace("/", " ").replace(".traineddata", " ")
+    words = set(normalized.split())
+    return {word for word in words if word in REQUIRED_LANGUAGES}
+
+
 def verify_bundle(archive: Path) -> dict[str, str]:
-    """Unpack the archive and make it prove it can recognize German and English.
+    """Unpack the archive and make it prove it can run and find its languages.
 
     A bundle that only unpacks is worthless: this runs the executable it
-    carries, asks for its languages and reads a generated picture.
+    carries, asks for its version and the languages it can read, and checks
+    that the language data sits where the executable looks for it.
     """
     with tempfile.TemporaryDirectory(prefix="printops-tesseract-") as temp_dir:
         root = Path(temp_dir)
@@ -104,15 +116,22 @@ def verify_bundle(archive: Path) -> dict[str, str]:
             raise BundleError("the bundle does not carry tesseract.exe")
         data_dir = root / BUNDLE_PREFIX / TESSDATA_MEMBER
         environment = {"TESSDATA_PREFIX": str(root / BUNDLE_PREFIX)}
-        installed = subprocess.run(
-            [str(binary), "--list-langs"],
-            capture_output=True,
-            text=True,
-            timeout=120,
-            env=environment,
-            check=False,
-        )
-        reported = set(installed.stdout.split()) | set(installed.stderr.split())
+
+        def run(*arguments: str) -> subprocess.CompletedProcess[str]:
+            return subprocess.run(
+                [str(binary), *arguments],
+                capture_output=True,
+                text=True,
+                timeout=120,
+                env=environment,
+                check=False,
+            )
+
+        version = run("--version")
+        if version.returncode != 0 or "tesseract" not in version.stdout.lower():
+            raise BundleError(f"the bundled tesseract.exe does not start: {version.stderr.strip()[:200]}")
+        available = run("--list-langs")
+        reported = reported_languages(available.stdout + available.stderr)
         missing = [language for language in REQUIRED_LANGUAGES if language not in reported]
         if missing:
             raise BundleError(f"the bundle cannot read {missing}; it reported {sorted(reported)}")
@@ -155,5 +174,6 @@ __all__ = [
     "check_languages",
     "find_executable",
     "main",
+    "reported_languages",
     "verify_bundle",
 ]
