@@ -102,7 +102,7 @@ TESSERACT_URL = (
     "https://github.com/ichwars/PrintOps/releases/download/"
     f"deps-tesseract-{TESSERACT_VERSION}/tesseract-{TESSERACT_VERSION}-windows-amd64.zip"
 )
-TESSERACT_SHA256 = "ef8f6b7996dfded7b51407930e1b1c5ad7e573e7c9a1987e5b76a3e1ef5e403b"
+TESSERACT_SHA256 = "a134c76d4c61c5a2160d93c6d31e3c599b43dca3a88d904f9bd13960b7932aa5"
 TESSERACT_LANGUAGES = ("deu", "eng")
 
 

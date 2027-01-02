@@ -160,7 +160,7 @@ the project adopts a practical code-signing provider.
 - **Receipt scans (#641) read locally:** the OCR path needs the `tesseract`
   program with its `deu` and `eng` language data. The installer stages
   Tesseract 5.5.7 from the `deps-tesseract-5.5.7` release; its SHA-256
-  `ef8f6b7996dfded7b51407930e1b1c5ad7e573e7c9a1987e5b76a3e1ef5e403b` is pinned in
+  `a134c76d4c61c5a2160d93c6d31e3c599b43dca3a88d904f9bd13960b7932aa5` is pinned in
   `build.py`. That release is built by `.github/workflows/tesseract-windows.yml`
   from a pinned vcpkg baseline and the pinned `tessdata_fast` revision, and the
   workflow attests the artifact.
