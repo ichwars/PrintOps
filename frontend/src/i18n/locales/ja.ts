@@ -1085,6 +1085,7 @@ export default {
         "mailImported": "登録した書類",
         "mailExisting": "登録済み",
         "mailRefused": "拒否",
+        "mailFailed": "取得に失敗しました",
         "title": "受信請求書",
         "description": "電子請求書として届いた仕入先の請求書と、おそらく紐づく先。確認するまで何も登録されません。",
         "import": "取り込む",

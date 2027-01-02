@@ -1121,6 +1121,7 @@ export default {
         "mailImported": "Documents filed",
         "mailExisting": "Already known",
         "mailRefused": "Refused",
+        "mailFailed": "The fetch failed",
         "title": "Incoming invoices",
         "description": "Supplier invoices that arrived as e-invoices, with what they probably belong to. Nothing is filed without a confirmation.",
         "import": "Import",

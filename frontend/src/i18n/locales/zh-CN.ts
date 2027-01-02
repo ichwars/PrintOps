@@ -1085,6 +1085,7 @@ export default {
         "mailImported": "已存入单据",
         "mailExisting": "已有相同单据",
         "mailRefused": "已拒绝",
+        "mailFailed": "抓取失败",
         "title": "接收发票",
         "description": "以电子发票形式到达的供应商发票，以及它可能归属的对象。未经确认不会登记任何内容。",
         "import": "导入",

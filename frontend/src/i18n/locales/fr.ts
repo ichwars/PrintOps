@@ -1085,6 +1085,7 @@ export default {
         "mailImported": "Documents classés",
         "mailExisting": "Déjà connus",
         "mailRefused": "Refusés",
+        "mailFailed": "La relève a échoué",
         "title": "Factures fournisseurs",
         "description": "Factures fournisseurs arrivées sous forme de facture électronique, avec ce à quoi elles appartiennent probablement. Sans confirmation, rien n'est classé.",
         "import": "Importer",

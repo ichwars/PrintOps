@@ -241,4 +241,32 @@ describe('Incoming documents page', () => {
     await waitFor(() => expect(fetched).toBe(1));
     expect(await screen.findByText(/Mails read: 3/)).toBeInTheDocument();
   });
+
+  it('says a failed fetch failed instead of showing empty counters', async () => {
+    auth.permissions = new Set(['incoming_documents:read', 'incoming_documents:import', 'settings:update']);
+    server.use(
+      listHandler(),
+      http.post('/api/v1/incoming-documents/mail/fetch', () =>
+        HttpResponse.json({
+          status: 'error',
+          error: 'INCOMING_MAIL_AUTH_FAILED: authentication failed',
+          trigger: 'manual',
+          messages_read: 0,
+          messages_filed: 0,
+          messages_skipped: 0,
+          documents_imported: 0,
+          documents_existing: 0,
+          attachments_refused: 0,
+          messages: [],
+        }),
+      ),
+    );
+
+    render(<IncomingDocumentsPage />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Fetch mail now' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('The fetch failed (error)');
+    expect(alert).toHaveTextContent('INCOMING_MAIL_AUTH_FAILED');
+  });
 });

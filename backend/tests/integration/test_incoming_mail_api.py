@@ -6,6 +6,8 @@ server: the point is what a run does with the messages it reads.
 
 from __future__ import annotations
 
+import email
+import ssl
 from email.message import EmailMessage
 from pathlib import Path
 from unittest.mock import patch
@@ -45,24 +47,54 @@ def _mail(attachments: list[tuple[str, str, bytes]], *, message_id: str = "<re-1
 class FakeMailbox:
     """Answers like ``imaplib`` without opening a socket."""
 
-    def __init__(self, messages: dict[bytes, bytes], *, search_status: str = "OK", store_status: str = "OK"):
+    def __init__(
+        self,
+        messages: dict[bytes, bytes],
+        *,
+        search_status: str = "OK",
+        store_status: str = "OK",
+        fetch_error_uids: frozenset[bytes] = frozenset(),
+        sizes: dict[bytes, int] | None = None,
+    ):
         self.messages = messages
         self.search_status = search_status
         self.store_status = store_status
+        self.fetch_error_uids = fetch_error_uids
+        self.sizes = sizes or {}
         self.seen: list[bytes] = []
         self.folders: list[str] = []
+        self.bodies: list[bytes] = []
         self.closed = False
 
     def select(self, folder, readonly=False):
         self.folders.append(folder)
         return "OK", [b"1"]
 
+    def response(self, code):
+        if code == "UIDVALIDITY":
+            return "UIDVALIDITY", [b"7"]
+        raise AssertionError(f"unexpected IMAP response {code!r}")
+
     def uid(self, command, *args):
         if command == "search":
             return self.search_status, [b" ".join(self.messages)]
         if command == "fetch":
             uid = args[0]
+            if uid in self.fetch_error_uids:
+                return "NO", [None]
             raw = self.messages[uid]
+            wanted = args[1]
+            if isinstance(wanted, bytes):
+                wanted = wanted.decode("ascii", "replace")
+            if "RFC822.SIZE" in wanted:
+                size = self.sizes.get(uid, len(raw))
+                return "OK", [(b"1 (UID " + uid + b" RFC822.SIZE " + str(size).encode() + b")", b")")]
+            if "HEADER.FIELDS" in wanted:
+                # Only the header is sent, as the real server would.
+                message = email.message_from_bytes(raw)
+                header = f"Message-ID: {message['Message-ID']}\r\n\r\n".encode()
+                return "OK", [(b"1 (BODY[HEADER.FIELDS (MESSAGE-ID)] {" + str(len(header)).encode() + b"}", header)]
+            self.bodies.append(uid)
             return "OK", [(b"1 (UID " + uid + b" BODY[] {" + str(len(raw)).encode() + b"}", raw), b")"]
         if command == "store":
             if self.store_status == "OK":
@@ -287,3 +319,133 @@ async def test_an_incomplete_mailbox_cannot_be_switched_on(async_client, db_sess
 
     assert response.status_code == 400
     assert "server host" in response.json()["detail"]
+
+
+async def test_an_unreadable_message_leaves_the_batch_intact(db_session, monkeypatch, tmp_path):
+    """One broken message must not cost the run the messages around it."""
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    await _configure(db_session)
+    mailbox = _use(
+        monkeypatch,
+        FakeMailbox(
+            {
+                b"51": _mail([("defekt.xml", "xml", _fixture_xml())], message_id="<broken@example.test>"),
+                b"52": _mail([("rechnung.xml", "xml", _fixture_xml())], message_id="<fine@example.test>"),
+            },
+            fetch_error_uids=frozenset({b"51"}),
+        ),
+    )
+
+    report = await incoming_mail.run_once(db_session, trigger="manual", actor_id=None)
+
+    assert report["status"] == "ok", report
+    assert report["documents_imported"] == 1
+    # Only the readable message is flagged; the broken one stays for the next run.
+    assert mailbox.seen == [b"52"]
+
+
+async def test_the_run_ceiling_counts_messages_that_still_need_work(db_session, monkeypatch, tmp_path):
+    r"""A batch whose \Seen flags never stuck must not pin the intake to itself."""
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    await _configure(db_session)
+    mails = {
+        str(uid).encode(): _mail([(f"rechnung-{uid}.xml", "xml", _fixture_xml())], message_id=f"<{uid}@example.test>")
+        for uid in range(1, incoming_mail.MAX_MESSAGES_PER_RUN + 1)
+    }
+    # The mailbox never accepts the flag, so everything stays unseen.
+    _use(monkeypatch, FakeMailbox(dict(mails), store_status="NO"))
+    await incoming_mail.run_once(db_session, trigger="manual", actor_id=None)
+
+    later = _mail([("neu.xml", "xml", _fixture_xml())], message_id="<later@example.test>")
+    _use(monkeypatch, FakeMailbox({**mails, b"999": later}, store_status="OK"))
+    report = await incoming_mail.run_once(db_session, trigger="schedule", actor_id=None)
+
+    assert report["status"] == "ok", report
+    assert report["documents_imported"] == 1
+    stored = (await db_session.execute(select(IncomingMailMessage.message_key))).scalars().all()
+    assert "<later@example.test>" in stored
+
+
+async def test_a_message_without_a_message_id_keeps_the_folder_namespace(db_session, monkeypatch, tmp_path):
+    """UIDs repeat once UIDVALIDITY changes, so it belongs in the identity."""
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    await _configure(db_session)
+    message = EmailMessage()
+    message["From"] = "Muster & Soehne GmbH <rechnung@example.test>"
+    message["Subject"] = "Rechnung ohne Kennung"
+    message["Date"] = "Mon, 05 Jan 2026 10:00:00 +0100"
+    message.set_content("Der Beleg liegt im Anhang.")
+    message.add_attachment(_fixture_xml(), maintype="application", subtype="xml", filename="rechnung.xml")
+    _use(monkeypatch, FakeMailbox({b"61": message.as_bytes()}))
+
+    report = await incoming_mail.run_once(db_session, trigger="manual", actor_id=None)
+
+    assert report["status"] == "ok", report
+    key = await db_session.scalar(select(IncomingMailMessage.message_key))
+    assert key == "uid:7:61"
+
+
+async def test_an_oversized_message_is_refused_without_being_downloaded(db_session, monkeypatch, tmp_path):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    await _configure(db_session)
+    mailbox = _use(
+        monkeypatch,
+        FakeMailbox(
+            {b"71": _mail([("riesig.xml", "xml", _fixture_xml())], message_id="<big@example.test>")},
+            sizes={b"71": incoming_mail.MAX_MESSAGE_BYTES + 1},
+        ),
+    )
+
+    report = await incoming_mail.run_once(db_session, trigger="manual", actor_id=None)
+
+    assert report["attachments_refused"] == 1
+    assert report["documents_imported"] == 0
+    # The size was enough to refuse it, so the body never travelled.
+    assert mailbox.bodies == []
+    record = await db_session.scalar(select(IncomingMailMessage))
+    assert record.attachments[0]["code"] == "INCOMING_MAIL_MESSAGE_TOO_LARGE"
+
+
+async def test_a_folder_with_spaces_is_quoted(db_session, monkeypatch, tmp_path):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    await _configure(db_session, folder="Incoming Invoices")
+    mailbox = _use(
+        monkeypatch,
+        FakeMailbox({b"81": _mail([("rechnung.xml", "xml", _fixture_xml())], message_id="<space@example.test>")}),
+    )
+
+    await incoming_mail.run_once(db_session, trigger="manual", actor_id=None)
+
+    assert mailbox.folders == ['"Incoming Invoices"']
+
+
+def test_implicit_tls_verifies_the_mailbox_certificate(monkeypatch):
+    """imaplib defaults to an unverified context; the credentials need better."""
+    captured: dict[str, object] = {}
+
+    class StubClient:
+        def login(self, username, password):
+            return "OK", [b""]
+
+    def fake_ssl(host, port, **kwargs):
+        captured.update(kwargs)
+        return StubClient()
+
+    monkeypatch.setattr(incoming_mail.imaplib, "IMAP4_SSL", fake_ssl)
+    settings = incoming_mail.MailboxSettings(
+        enabled=True,
+        host="imap.example.test",
+        port=993,
+        security="ssl",
+        username="belege@example.test",
+        password="geheim",
+        folder="INBOX",
+        interval_minutes=15,
+    )
+
+    incoming_mail.open_mailbox(settings)
+
+    context = captured["ssl_context"]
+    assert isinstance(context, ssl.SSLContext)
+    assert context.verify_mode == ssl.CERT_REQUIRED
+    assert context.check_hostname is True

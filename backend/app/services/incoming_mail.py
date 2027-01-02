@@ -49,6 +49,9 @@ IMAP_TIMEOUT_SECONDS = 30
 # A run is bounded in every direction: an overflowing mailbox must not turn one
 # tick into an unbounded job, and one broken mail must not stop the others.
 MAX_MESSAGES_PER_RUN = 25
+# A whole folder of unread mail is scanned, but not without a ceiling: the search
+# result is a protocol payload and must not grow the run without bound.
+MAX_UNSEEN_UIDS = 500
 MAX_ATTACHMENTS_PER_MESSAGE = 20
 MAX_MESSAGE_BYTES = 2 * MAX_CONTAINER_BYTES
 MAX_CONSECUTIVE_ERRORS = 3
@@ -178,7 +181,14 @@ def open_mailbox(settings: MailboxSettings) -> imaplib.IMAP4:
     client, so no test ever needs a server.
     """
     if settings.security == "ssl":
-        client: imaplib.IMAP4 = imaplib.IMAP4_SSL(settings.host, settings.port, timeout=IMAP_TIMEOUT_SECONDS)
+        # imaplib defaults to an unverified context, which would let anyone who
+        # can intercept the connection collect the mailbox credentials.
+        client: imaplib.IMAP4 = imaplib.IMAP4_SSL(
+            settings.host,
+            settings.port,
+            ssl_context=ssl.create_default_context(),
+            timeout=IMAP_TIMEOUT_SECONDS,
+        )
     else:
         client = imaplib.IMAP4(settings.host, settings.port, timeout=IMAP_TIMEOUT_SECONDS)
         if settings.security == "starttls":
@@ -187,13 +197,33 @@ def open_mailbox(settings: MailboxSettings) -> imaplib.IMAP4:
     return client
 
 
-def _select(client: imaplib.IMAP4, folder: str) -> None:
-    status, _ = client.select(folder)
+def _imap_string(value: str) -> str:
+    """Quote a mailbox name the way IMAP expects it.
+
+    ``imaplib`` passes the argument through unchanged, so a folder such as
+    ``Incoming Invoices`` would arrive as two arguments instead of one.
+    """
+    escaped = value.replace("\\", "\\\\").replace('"', '\\"')
+    return f'"{escaped}"'
+
+
+def _select(client: imaplib.IMAP4, folder: str) -> str:
+    """Open the folder and return its UIDVALIDITY.
+
+    UIDs are only unique inside one UIDVALIDITY, so the value travels with the
+    message identity; a recreated folder restarts them.
+    """
+    status, _ = client.select(_imap_string(folder))
     if status != "OK":
         raise IncomingMailError(
             "INCOMING_MAIL_FOLDER_UNAVAILABLE",
             f"The mailbox folder {folder!r} cannot be opened",
         )
+    _, raw = client.response("UIDVALIDITY")
+    token = raw[0] if raw else b""
+    if isinstance(token, (bytes, bytearray)):
+        token = token.decode("ascii", "replace")
+    return str(token or "0").strip() or "0"
 
 
 def _logout(client: imaplib.IMAP4) -> None:
@@ -205,11 +235,46 @@ def _logout(client: imaplib.IMAP4) -> None:
 
 
 def _search_unseen(client: imaplib.IMAP4) -> list[str]:
+    """Every unseen UID, not just the first slice.
+
+    The per-run ceiling applies to messages that still need filing, so it is
+    decided after the recorded ones were recognised; capping here would pin the
+    intake to the same handled messages whenever flagging a message fails.
+    """
     status, data = client.uid("search", "UNSEEN")
     if status != "OK":
         raise IncomingMailError("INCOMING_MAIL_SEARCH_FAILED", "The mailbox refused the search")
     tokens = data[0].split() if data and isinstance(data[0], (bytes, bytearray)) else []
-    return [token.decode("ascii", "replace") for token in tokens if token][:MAX_MESSAGES_PER_RUN]
+    return [token.decode("ascii", "replace") for token in tokens if token][:MAX_UNSEEN_UIDS]
+
+
+def _message_size(client: imaplib.IMAP4, uid: str) -> int | None:
+    """Ask for the size before the body, so an oversized mail is never loaded."""
+    status, data = client.uid("fetch", uid, "(RFC822.SIZE)")
+    if status != "OK":
+        raise IncomingMailError("INCOMING_MAIL_FETCH_FAILED", f"Message {uid} cannot be read")
+    for item in data or ():
+        if not isinstance(item, tuple) or len(item) < 2 or not isinstance(item[1], (bytes, bytearray)):
+            continue
+        match = re.search(rb"RFC822\.SIZE (\d+)", bytes(item[1]))
+        if match:
+            return int(match.group(1))
+    return None
+
+
+def _message_id_header(client: imaplib.IMAP4, uid: str) -> str:
+    """Read only the Message-ID, which is what decides whether we need the body."""
+    status, data = client.uid("fetch", uid, "(BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])")
+    if status != "OK":
+        raise IncomingMailError("INCOMING_MAIL_FETCH_FAILED", f"Message {uid} cannot be read")
+    for item in data or ():
+        if not isinstance(item, tuple) or len(item) < 2 or not isinstance(item[1], (bytes, bytearray)):
+            continue
+        header = email.message_from_bytes(bytes(item[1]))
+        value = _header(header, "Message-ID")
+        if value:
+            return value[:512]
+    return ""
 
 
 def _fetch_raw(client: imaplib.IMAP4, uid: str) -> bytes | None:
@@ -317,35 +382,31 @@ def _parts(message: Message) -> tuple[list[MailAttachment], list[dict]]:
     return accepted, refused
 
 
-def _read_message(client: imaplib.IMAP4, uid: str) -> FetchedMessage | None:
+def _uid_key(uidvalidity: str, uid: str) -> str:
+    """Identity for a message without a Message-ID.
+
+    UIDs are reused once the folder's UIDVALIDITY changes (restore, recreation),
+    so the value has to be part of the key or a new invoice inherits the record
+    of an older one and is skipped without being filed.
+    """
+    return f"uid:{uidvalidity}:{uid}"[:512]
+
+
+def _read_message(client: imaplib.IMAP4, uid: str, uidvalidity: str) -> FetchedMessage | None:
+    size = _message_size(client, uid)
+    if size is not None and size > MAX_MESSAGE_BYTES:
+        return _oversized_message(uid, uidvalidity)
     raw = _fetch_raw(client, uid)
     if raw is None:
         return None
-    decoded_uid = uid
     if len(raw) > MAX_MESSAGE_BYTES:
-        return FetchedMessage(
-            uid=decoded_uid,
-            message_key=f"uid:{decoded_uid}",
-            message_id=None,
-            subject=None,
-            sender=None,
-            sent_at=None,
-            attachments=(),
-            refused=(
-                {
-                    "filename": None,
-                    "status": "refused",
-                    "code": "INCOMING_MAIL_MESSAGE_TOO_LARGE",
-                    "message": f"The message exceeds the {MAX_MESSAGE_BYTES}-byte limit",
-                },
-            ),
-        )
+        return _oversized_message(uid, uidvalidity)
     message = email.message_from_bytes(raw)
     accepted, refused = _parts(message)
     message_id = _header(message, "Message-ID")
     return FetchedMessage(
-        uid=decoded_uid,
-        message_key=(message_id or f"uid:{decoded_uid}")[:512],
+        uid=uid,
+        message_key=(message_id or _uid_key(uidvalidity, uid))[:512],
         message_id=message_id[:512] if message_id else None,
         subject=(_header(message, "Subject") or "")[:500] or None,
         sender=(_header(message, "From") or "")[:500] or None,
@@ -355,17 +416,68 @@ def _read_message(client: imaplib.IMAP4, uid: str) -> FetchedMessage | None:
     )
 
 
-def fetch_messages(settings: MailboxSettings) -> list[FetchedMessage]:
-    """Read the unseen messages of the mailbox. Blocking; runs in a thread."""
+def _oversized_message(uid: str, uidvalidity: str) -> FetchedMessage:
+    """A message over the limit is recorded as refused, not downloaded."""
+    return FetchedMessage(
+        uid=uid,
+        message_key=_uid_key(uidvalidity, uid),
+        message_id=None,
+        subject=None,
+        sender=None,
+        sent_at=None,
+        attachments=(),
+        refused=(
+            {
+                "filename": None,
+                "status": "refused",
+                "code": "INCOMING_MAIL_MESSAGE_TOO_LARGE",
+                "message": f"The message exceeds the {MAX_MESSAGE_BYTES}-byte limit",
+            },
+        ),
+    )
+
+
+def fetch_messages(
+    settings: MailboxSettings, recorded: frozenset[str] = frozenset()
+) -> tuple[list[FetchedMessage], list[str]]:
+    r"""Read the unseen messages that still need filing. Blocking; runs in a thread.
+
+    ``recorded`` holds the message keys this mailbox already handled. They are
+    skipped on the Message-ID header alone, before any body is downloaded, so
+    the per-run ceiling counts messages that actually need work instead of
+    pinning the intake to a batch it already filed.
+
+    The second return value names the already recorded UIDs, so the caller can
+    flag them again; that is how a mailbox whose flag store failed empties.
+    """
     client = open_mailbox(settings)
     try:
-        _select(client, settings.folder)
+        uidvalidity = _select(client, settings.folder)
         messages: list[FetchedMessage] = []
+        recorded_uids: list[str] = []
         for uid in _search_unseen(client):
-            message = _read_message(client, uid)
+            if len(messages) >= MAX_MESSAGES_PER_RUN:
+                break
+            try:
+                message_id = _message_id_header(client, uid)
+                if message_id and message_id in recorded:
+                    recorded_uids.append(uid)
+                    continue
+                message = _read_message(client, uid, uidvalidity)
+            except IncomingMailError:
+                # One unreadable message must not stop the batch around it.
+                logger.warning("Mailbox message %s could not be read; it stays for the next run", uid)
+                continue
+            except (imaplib.IMAP4.error, OSError) as error:
+                logger.warning(
+                    "Mailbox message %s failed on %s; it stays for the next run",
+                    uid,
+                    type(error).__name__,
+                )
+                continue
             if message is not None:
                 messages.append(message)
-        return messages
+        return messages, recorded_uids
     finally:
         _logout(client)
 
@@ -404,6 +516,16 @@ def check_connection(settings: MailboxSettings) -> dict:
     finally:
         _logout(client)
     return {"ok": True, "code": None, "message": None}
+
+
+async def _recorded_keys(db: AsyncSession, mailbox: str) -> frozenset[str]:
+    """Every message key this mailbox already handled, as one set.
+
+    Read once per run so the fetch can skip known messages on the header alone
+    instead of downloading a body it will throw away.
+    """
+    rows = await db.execute(select(IncomingMailMessage.message_key).where(IncomingMailMessage.mailbox == mailbox))
+    return frozenset(rows.scalars().all())
 
 
 async def _recall(db: AsyncSession, mailbox: str, message_key: str) -> IncomingMailMessage | None:
@@ -556,8 +678,9 @@ async def run_once(db: AsyncSession, *, trigger: str, actor_id: int | None) -> d
         report["status"] = "disabled"
         return report
 
+    recorded = await _recorded_keys(db, settings.mailbox)
     try:
-        fetched = await asyncio.to_thread(fetch_messages, settings)
+        fetched, recorded_uids = await asyncio.to_thread(fetch_messages, settings, recorded)
     except IncomingMailError as error:
         report["status"] = "error"
         report["error"] = f"{error.code}: {error}"
@@ -571,7 +694,10 @@ async def run_once(db: AsyncSession, *, trigger: str, actor_id: int | None) -> d
         return report
 
     report["messages_read"] = len(fetched)
-    handled: list[str] = []
+    # Messages this mailbox filed on an earlier run are flagged again here: their
+    # flag never stuck, and the fetch already skipped them on the header alone.
+    handled: list[str] = list(recorded_uids)
+    report["messages_skipped"] += len(recorded_uids)
     failures = 0
     for message in fetched:
         if await _recall(db, settings.mailbox, message.message_key) is not None:

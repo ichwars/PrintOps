@@ -1304,6 +1304,7 @@ export default {
         "mailImported": "Uložené doklady",
         "mailExisting": "Již známé",
         "mailRefused": "Odmítnuté",
+        "mailFailed": "Načtení selhalo",
         title: 'Přijaté faktury',
         description: 'Faktury dodavatelů, které dorazily jako e-faktura, spolu s tím, k čemu pravděpodobně patří. Bez potvrzení se nic nezařadí.',
         import: 'Importovat',

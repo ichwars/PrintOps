@@ -1082,6 +1082,7 @@ export default {
         "mailImported": "등록한 문서",
         "mailExisting": "이미 있음",
         "mailRefused": "거부됨",
+        "mailFailed": "가져오기에 실패했습니다",
         "title": "수신 청구서",
         "description": "전자 청구서로 도착한 공급업체 청구서와 그것이 속할 가능성이 있는 대상. 확인하기 전에는 아무것도 등록되지 않습니다.",
         "import": "가져오기",

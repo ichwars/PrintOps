@@ -119,10 +119,19 @@ export function IncomingDocumentsPage() {
       </OrderHeader>
 
       {mailRun && (
-        <p role="status" className="text-sm text-table-secondary">
-          {`${text('mailFetched')}: ${mailRun.messages_read} · ${text('mailImported')}: ${mailRun.documents_imported} · ` +
-            `${text('mailExisting')}: ${mailRun.documents_existing} · ${text('mailRefused')}: ${mailRun.attachments_refused}`}
-        </p>
+        <div className="space-y-1">
+          <p role="status" className="text-sm text-table-secondary">
+            {`${text('mailFetched')}: ${mailRun.messages_read} · ${text('mailImported')}: ${mailRun.documents_imported} · ` +
+              `${text('mailExisting')}: ${mailRun.documents_existing} · ${text('mailRefused')}: ${mailRun.attachments_refused}`}
+          </p>
+          {/* A refused connection answers with 200 and zero counters, so the run
+              has to say that it failed — otherwise it looks like an empty box. */}
+          {mailRun.status !== 'ok' && (
+            <p role="alert" className="text-sm text-red-700 dark:text-red-300">
+              {`${text('mailFailed')} (${mailRun.status})${mailRun.error ? `: ${mailRun.error}` : ''}`}
+            </p>
+          )}
+        </div>
       )}
 
       {canImport && (

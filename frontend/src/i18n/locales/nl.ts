@@ -1123,6 +1123,7 @@ export default {
         "mailImported": "Opgeslagen documenten",
         "mailExisting": "Al bekend",
         "mailRefused": "Geweigerd",
+        "mailFailed": "Het ophalen is mislukt",
         "title": "Inkomende facturen",
         "description": "Leveranciersfacturen die als e-factuur binnenkwamen, met waar ze waarschijnlijk bij horen. Zonder bevestiging wordt er niets opgeborgen.",
         "import": "Importeren",

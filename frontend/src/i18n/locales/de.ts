@@ -1121,6 +1121,7 @@ export default {
         "mailImported": "Abgelegte Belege",
         "mailExisting": "Bereits bekannt",
         "mailRefused": "Abgelehnt",
+        "mailFailed": "Der Abruf ist fehlgeschlagen",
         "title": "Eingangsrechnungen",
         "description": "Lieferantenrechnungen, die als E-Rechnung angekommen sind, mit dem, wozu sie wahrscheinlich gehören. Ohne Bestätigung wird nichts abgelegt.",
         "import": "Importieren",

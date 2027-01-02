@@ -1085,6 +1085,7 @@ export default {
         "mailImported": "Documenti archiviati",
         "mailExisting": "Già presenti",
         "mailRefused": "Rifiutati",
+        "mailFailed": "Il recupero non è riuscito",
         "title": "Fatture ricevute",
         "description": "Fatture dei fornitori arrivate come fattura elettronica, con ciò a cui appartengono probabilmente. Senza conferma non si archivia nulla.",
         "import": "Importa",

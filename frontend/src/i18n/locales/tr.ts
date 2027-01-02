@@ -1084,6 +1084,7 @@ export default {
         "mailImported": "İşlenen belgeler",
         "mailExisting": "Zaten bilinen",
         "mailRefused": "Reddedilen",
+        "mailFailed": "Getirme başarısız oldu",
         "title": "Gelen faturalar",
         "description": "E-fatura olarak gelen tedarikçi faturaları ve muhtemelen ait oldukları yer. Onay olmadan hiçbir şey dosyalanmaz.",
         "import": "İçe aktar",
