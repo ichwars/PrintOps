@@ -463,6 +463,12 @@ def fetch_messages(
                 if message_id and message_id in recorded:
                     recorded_uids.append(uid)
                     continue
+                # The size is asked for before the body: an oversized mail is
+                # recorded as refused instead of being downloaded.
+                size = _message_size(client, uid)
+                if size is not None and size > MAX_MESSAGE_BYTES:
+                    messages.append(_oversized_message(uid, uidvalidity))
+                    continue
                 message = _read_message(client, uid, uidvalidity)
             except IncomingMailError:
                 # One unreadable message must not stop the batch around it.
