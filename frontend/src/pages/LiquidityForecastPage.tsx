@@ -104,8 +104,12 @@ export function LiquidityForecastPage() {
         </Button>
       </OrderHeader>
 
-      <div className="flex flex-wrap items-center gap-4 print:hidden">
-        <div role="group" aria-label={text('horizon')} className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-4">
+        <div
+          role="group"
+          aria-label={text('horizon')}
+          className="flex flex-wrap items-center gap-2 print:hidden"
+        >
           <span className="text-sm text-table-secondary">{text('horizon')}</span>
           {HORIZONS.map((option) => (
             <Button
@@ -120,11 +124,17 @@ export function LiquidityForecastPage() {
           ))}
         </div>
         {forecast.data && (
+          // Stays on the printed sheet: without it a saved PDF carries no
+          // reference date and no horizon to read the totals against.
           <p className="text-sm text-table-secondary">
-            {text('asOf')} {forecast.data.as_of} · {forecast.data.item_count} {text('items')}
+            {text('asOf')} {forecast.data.as_of} · {text(`horizon_${forecast.data.horizon_days}`)} ·{' '}
+            {forecast.data.item_count} {text('items')}
           </p>
         )}
-        <Link to="/orders/receivables" className="text-sm text-bambu-green hover:underline">
+        <Link
+          to="/orders/receivables"
+          className="text-sm text-bambu-green hover:underline print:hidden"
+        >
           {text('toOpenItems')}
         </Link>
       </div>

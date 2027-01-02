@@ -826,6 +826,13 @@ body:has([data-bug-report-trigger]) main [data-table-pagination][data-compact]:n
 
   main {
     background: none !important;
+    /* The shell offsets the main area by the width of the hidden sidebar. */
+    margin-left: 0 !important;
+    overflow: visible !important;
+  }
+
+  /* A table that scrolls on screen must not lose columns on paper. */
+  main * {
     overflow: visible !important;
   }
 }
