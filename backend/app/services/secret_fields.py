@@ -72,6 +72,14 @@ SETTINGS_SECRETS = {
     "prometheus_token": (),
     "virtual_printer_access_code": (),
     "ldap_bind_password": ("ldap_server_url", "ldap_security"),
+    # The mailbox password only opens the mailbox it was entered for, so a
+    # changed host, port, transport or user asks for it again.
+    "incoming_mail_password": (
+        "incoming_mail_host",
+        "incoming_mail_port",
+        "incoming_mail_security",
+        "incoming_mail_username",
+    ),
 }
 SETTINGS_CREDENTIAL_FIELDS = frozenset(SETTINGS_SECRETS) | frozenset(
     field for destinations in SETTINGS_SECRETS.values() for field in destinations

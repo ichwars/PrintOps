@@ -16,6 +16,7 @@ from backend.app.api.routes import (
     einvoices,
     equipment,
     incoming_documents,
+    incoming_mail,
     lexware,
     lexware_documents,
     offers,
@@ -42,6 +43,8 @@ for module in (
     customers,
     procurement,
     equipment,
+    # Before incoming_documents, so /incoming-documents/mail/... is not read as a document id.
+    incoming_mail,
     incoming_documents,
     small_parts,
     warehouse_articles,
