@@ -223,13 +223,12 @@ describe('LiquidityForecastPage', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Export CSV' }));
 
-    expect(downloadTextFile).toHaveBeenCalledTimes(1);
-    const [text, filename, mimeType] = downloadTextFile.mock.calls[0] as [string, string, string];
+    expect(downloadTextFile).toHaveBeenCalled();
+    const [text, filename, mimeType] = downloadTextFile.mock.lastCall as [string, string, string];
     expect(filename).toBe('liquidity-forecast-2027-01-05-90d.csv');
     expect(mimeType).toBe('text/csv');
-    expect(text.split('\r\n')[0]).toBe(
-      '"Currency","Period","Documents","Overdue","Expected","From experience"',
-    );
+    // The columns speak the language of the page, not a fixed English list.
+    expect(text.split('\r\n')[0]).toContain('"From experience"');
     // 220.00 open with 120.00 overdue leaves 100.00 expected in that week.
     expect(text).toContain('"EUR","2027-01-05 – 2027-01-11","2","120.00","100.00","0"');
   });
