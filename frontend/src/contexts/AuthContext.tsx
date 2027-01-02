@@ -38,7 +38,9 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 function consumeKioskCredential(): string | null {
-  if (/^\/(?:overlay\/\d+|camera\/\d+|camwall)\/?$/.test(window.location.pathname)) return null;
+  // The portal carries its own single-use token in `?token=`; stripping it here
+  // would break an invite or reset link on the first reload (#641).
+  if (/^\/(?:overlay\/\d+|camera\/\d+|camwall|portal)\/?$/.test(window.location.pathname)) return null;
   const url = new URL(window.location.href);
   const fragment = new URLSearchParams(url.hash.slice(1));
   const fragmentToken = fragment.get('token');

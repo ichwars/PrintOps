@@ -23,7 +23,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from enum import Enum
 
-from sqlalchemy import Integer, String, Text
+from sqlalchemy import CheckConstraint, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.app.core.auth_time import AuthDateTime
@@ -67,6 +67,10 @@ class EventType(str, Enum):
     LOGIN_IP = "login_ip"
     PASSWORD_RESET_SEND = "password_reset_send"
     PASSWORD_RESET_IP = "password_reset_ip"
+    PORTAL_LOGIN_ATTEMPT = "portal_login_attempt"
+    PORTAL_LOGIN_IP = "portal_login_ip"
+    PORTAL_MAIL_SEND = "portal_mail_send"
+    PORTAL_MAIL_IP = "portal_mail_ip"
 
 
 class AuthEphemeralToken(Base):
@@ -252,3 +256,53 @@ class BrowserSession(Base):
     credential: Mapped[str] = mapped_column(Text, nullable=False)
     renewal_cookie: Mapped[str | None] = mapped_column(Text, nullable=True)
     expires_at: Mapped[datetime] = mapped_column(AuthDateTime(), nullable=False, index=True)
+
+
+class PortalSession(Base):
+    """Opaque customer-portal session; a sibling of ``BrowserSession`` (#641).
+
+    ``core.auth`` never reads this table, which is what keeps the portal and the
+    internal application apart: an internal request cannot be carried by one of
+    these rows, and a portal request cannot be carried by ``browser_sessions``.
+    """
+
+    __tablename__ = "portal_sessions"
+
+    key_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    account_id: Mapped[int] = mapped_column(
+        ForeignKey("portal_accounts.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(AuthDateTime(), nullable=False)
+    last_seen_at: Mapped[datetime] = mapped_column(AuthDateTime(), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(AuthDateTime(), nullable=False, index=True)
+    client_ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    user_agent: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
+
+class PortalToken(Base):
+    """Single-use invite or password-reset link for portal accounts (#641).
+
+    Only the SHA-256 of the mailed value is stored, so a database read cannot
+    mint a working link. The row is spent by setting ``used_at``.
+    """
+
+    __tablename__ = "portal_tokens"
+    __table_args__ = (CheckConstraint("purpose IN ('invite', 'reset')", name="ck_portal_token_purpose"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    account_id: Mapped[int] = mapped_column(
+        ForeignKey("portal_accounts.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    purpose: Mapped[str] = mapped_column(String(16), nullable=False)
+    issued_by_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(AuthDateTime(), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(AuthDateTime(), nullable=False, index=True)
+    used_at: Mapped[datetime | None] = mapped_column(AuthDateTime(), nullable=True)
