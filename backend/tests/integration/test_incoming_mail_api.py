@@ -44,26 +44,37 @@ def _mail(attachments: list[tuple[str, str, bytes]], *, message_id: str = "<re-1
     return message.as_bytes()
 
 
+def _text(uid: object) -> str:
+    """UIDs arrive as text and are stored as text, whichever form a test passes."""
+    if isinstance(uid, (bytes, bytearray)):
+        return bytes(uid).decode("ascii", "replace")
+    return str(uid)
+
+
 class FakeMailbox:
-    """Answers like ``imaplib`` without opening a socket."""
+    """Answers like ``imaplib`` without opening a socket.
+
+    UIDs travel as text on the service side, so the fake keys its messages by
+    the same text and keeps ``seen`` readable in the tests.
+    """
 
     def __init__(
         self,
-        messages: dict[bytes, bytes],
+        messages: dict[str, bytes] | None = None,
         *,
         search_status: str = "OK",
         store_status: str = "OK",
-        fetch_error_uids: frozenset[bytes] = frozenset(),
-        sizes: dict[bytes, int] | None = None,
+        fetch_error_uids: frozenset[str] = frozenset(),
+        sizes: dict[str, int] | None = None,
     ):
-        self.messages = messages
+        self.messages = {_text(uid): raw for uid, raw in (messages or {}).items()}
         self.search_status = search_status
         self.store_status = store_status
-        self.fetch_error_uids = fetch_error_uids
-        self.sizes = sizes or {}
-        self.seen: list[bytes] = []
+        self.fetch_error_uids = frozenset(_text(uid) for uid in fetch_error_uids)
+        self.sizes = {_text(uid): size for uid, size in (sizes or {}).items()}
+        self.seen: list[str] = []
         self.folders: list[str] = []
-        self.bodies: list[bytes] = []
+        self.bodies: list[str] = []
         self.closed = False
 
     def select(self, folder, readonly=False):
@@ -77,9 +88,9 @@ class FakeMailbox:
 
     def uid(self, command, *args):
         if command == "search":
-            return self.search_status, [b" ".join(self.messages)]
+            return self.search_status, [" ".join(self.messages).encode()]
         if command == "fetch":
-            uid = args[0]
+            uid = _text(args[0])
             if uid in self.fetch_error_uids:
                 return "NO", [None]
             raw = self.messages[uid]
@@ -88,17 +99,17 @@ class FakeMailbox:
                 wanted = wanted.decode("ascii", "replace")
             if "RFC822.SIZE" in wanted:
                 size = self.sizes.get(uid, len(raw))
-                return "OK", [(b"1 (UID " + uid + b" RFC822.SIZE " + str(size).encode() + b")", b")")]
+                return "OK", [(b"1 (RFC822.SIZE " + str(size).encode() + b")", b")")]
             if "HEADER.FIELDS" in wanted:
                 # Only the header is sent, as the real server would.
                 message = email.message_from_bytes(raw)
                 header = f"Message-ID: {message['Message-ID']}\r\n\r\n".encode()
                 return "OK", [(b"1 (BODY[HEADER.FIELDS (MESSAGE-ID)] {" + str(len(header)).encode() + b"}", header)]
             self.bodies.append(uid)
-            return "OK", [(b"1 (UID " + uid + b" BODY[] {" + str(len(raw)).encode() + b"}", raw), b")"]
+            return "OK", [(b"1 (UID " + uid.encode() + b" BODY[] {" + str(len(raw)).encode() + b"}", raw), b")"]
         if command == "store":
             if self.store_status == "OK":
-                self.seen.append(args[0])
+                self.seen.append(_text(args[0]))
             return self.store_status, [b""]
         raise AssertionError(f"unexpected IMAP command {command!r}")
 
@@ -153,7 +164,7 @@ async def test_an_attachment_lands_in_the_existing_intake(db_session, monkeypatc
     assert document.original_filename == "rechnung.xml"
     assert document.imported_by_id is None
     # Filed first, flagged afterwards: the flag is the last thing a run does.
-    assert mailbox.seen == [b"11"]
+    assert mailbox.seen == ["11"]
     assert mailbox.closed is True
 
 
@@ -171,7 +182,7 @@ async def test_a_second_run_does_not_file_the_same_mail_again(db_session, monkey
     assert report["messages_skipped"] == 1
     assert report["documents_imported"] == 0
     assert await db_session.scalar(select(func.count()).select_from(IncomingDocument)) == 1
-    assert again.seen == [b"11"]
+    assert again.seen == ["11"]
 
     # The same invoice under a new Message-ID is still one document: the digest decides.
     third = _use(
@@ -181,7 +192,7 @@ async def test_a_second_run_does_not_file_the_same_mail_again(db_session, monkey
     report = await incoming_mail.run_once(db_session, trigger="schedule", actor_id=None)
     assert report["documents_existing"] == 1
     assert await db_session.scalar(select(func.count()).select_from(IncomingDocument)) == 1
-    assert third.seen == [b"12"]
+    assert third.seen == ["12"]
 
 
 async def test_an_unsupported_attachment_is_noted_with_its_reason(db_session, monkeypatch, tmp_path):
@@ -329,10 +340,10 @@ async def test_an_unreadable_message_leaves_the_batch_intact(db_session, monkeyp
         monkeypatch,
         FakeMailbox(
             {
-                b"51": _mail([("defekt.xml", "xml", _fixture_xml())], message_id="<broken@example.test>"),
-                b"52": _mail([("rechnung.xml", "xml", _fixture_xml())], message_id="<fine@example.test>"),
+                "51": _mail([("defekt.xml", "xml", _fixture_xml())], message_id="<broken@example.test>"),
+                "52": _mail([("rechnung.xml", "xml", _fixture_xml())], message_id="<fine@example.test>"),
             },
-            fetch_error_uids=frozenset({b"51"}),
+            fetch_error_uids=frozenset({"51"}),
         ),
     )
 
@@ -341,7 +352,7 @@ async def test_an_unreadable_message_leaves_the_batch_intact(db_session, monkeyp
     assert report["status"] == "ok", report
     assert report["documents_imported"] == 1
     # Only the readable message is flagged; the broken one stays for the next run.
-    assert mailbox.seen == [b"52"]
+    assert mailbox.seen == ["52"]
 
 
 async def test_the_run_ceiling_counts_messages_that_still_need_work(db_session, monkeypatch, tmp_path):
@@ -349,7 +360,7 @@ async def test_the_run_ceiling_counts_messages_that_still_need_work(db_session, 
     monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
     await _configure(db_session)
     mails = {
-        str(uid).encode(): _mail([(f"rechnung-{uid}.xml", "xml", _fixture_xml())], message_id=f"<{uid}@example.test>")
+        str(uid): _mail([(f"rechnung-{uid}.xml", "xml", _fixture_xml())], message_id=f"<{uid}@example.test>")
         for uid in range(1, incoming_mail.MAX_MESSAGES_PER_RUN + 1)
     }
     # The mailbox never accepts the flag, so everything stays unseen.
@@ -357,7 +368,7 @@ async def test_the_run_ceiling_counts_messages_that_still_need_work(db_session, 
     await incoming_mail.run_once(db_session, trigger="manual", actor_id=None)
 
     later = _mail([("neu.xml", "xml", _fixture_xml())], message_id="<later@example.test>")
-    _use(monkeypatch, FakeMailbox({**mails, b"999": later}, store_status="OK"))
+    _use(monkeypatch, FakeMailbox({**mails, "999": later}, store_status="OK"))
     report = await incoming_mail.run_once(db_session, trigger="schedule", actor_id=None)
 
     assert report["status"] == "ok", report
@@ -376,7 +387,7 @@ async def test_a_message_without_a_message_id_keeps_the_folder_namespace(db_sess
     message["Date"] = "Mon, 05 Jan 2026 10:00:00 +0100"
     message.set_content("Der Beleg liegt im Anhang.")
     message.add_attachment(_fixture_xml(), maintype="application", subtype="xml", filename="rechnung.xml")
-    _use(monkeypatch, FakeMailbox({b"61": message.as_bytes()}))
+    _use(monkeypatch, FakeMailbox({"61": message.as_bytes()}))
 
     report = await incoming_mail.run_once(db_session, trigger="manual", actor_id=None)
 
@@ -391,8 +402,8 @@ async def test_an_oversized_message_is_refused_without_being_downloaded(db_sessi
     mailbox = _use(
         monkeypatch,
         FakeMailbox(
-            {b"71": _mail([("riesig.xml", "xml", _fixture_xml())], message_id="<big@example.test>")},
-            sizes={b"71": incoming_mail.MAX_MESSAGE_BYTES + 1},
+            {"71": _mail([("riesig.xml", "xml", _fixture_xml())], message_id="<big@example.test>")},
+            sizes={"71": incoming_mail.MAX_MESSAGE_BYTES + 1},
         ),
     )
 
@@ -411,7 +422,7 @@ async def test_a_folder_with_spaces_is_quoted(db_session, monkeypatch, tmp_path)
     await _configure(db_session, folder="Incoming Invoices")
     mailbox = _use(
         monkeypatch,
-        FakeMailbox({b"81": _mail([("rechnung.xml", "xml", _fixture_xml())], message_id="<space@example.test>")}),
+        FakeMailbox({"81": _mail([("rechnung.xml", "xml", _fixture_xml())], message_id="<space@example.test>")}),
     )
 
     await incoming_mail.run_once(db_session, trigger="manual", actor_id=None)
