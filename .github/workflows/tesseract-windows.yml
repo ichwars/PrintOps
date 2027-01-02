@@ -49,7 +49,10 @@ jobs:
       # The vcpkg commit decides the program and every library it links. The
       # runner's own checkout is not used: after a runner-image update it would
       # silently build a different Tesseract under the same version label.
-      VCPKG_COMMIT: d07e37a8b507a250a09696253b41e1a82df0240e
+      # 0e761bd2 is the vcpkg commit that carries tesseract 5.5.7; an older one
+      # (d07e37a8) still ships 5.5.5 under the same install command, which is
+      # exactly the drift the version check below refuses to publish.
+      VCPKG_COMMIT: 0e761bd2399993fd4f0ddf54c0e3452bb54e80b3
       # The language files the intake reads German and English receipts with.
       DEU_SHA256: 19d219bbb6672c869d20a9636c6816a81eb9a71796cb93ebe0cb1530e2cdb22d
       ENG_SHA256: 7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2
@@ -63,7 +66,7 @@ jobs:
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: vcpkg-cache
-          key: vcpkg-tesseract-${{ env.TESSERACT_VERSION }}-x64-windows-static
+          key: vcpkg-tesseract-${{ env.VCPKG_COMMIT }}-x64-windows-static
 
       - name: Build Tesseract with vcpkg at the pinned commit
         shell: pwsh
