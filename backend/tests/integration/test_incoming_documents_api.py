@@ -7,6 +7,7 @@ from hashlib import sha256
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
 from PIL import Image
 from sqlalchemy import func, select
 
@@ -14,7 +15,7 @@ from backend.app.core.auth import create_access_token
 from backend.app.models.group import Group
 from backend.app.models.incoming_document import IncomingDocument
 from backend.app.models.user import User
-from backend.app.services.ocr import ScannedField, ScanProposal
+from backend.app.services.ocr import tesseract_available
 
 BASE = "/api/v1/incoming-documents"
 FIXTURE = Path(__file__).parents[1] / "fixtures" / "einvoice" / "expected" / "xrechnung-ubl-invoice.xml"
@@ -45,28 +46,6 @@ def _png() -> bytes:
     image.save(stream, format="PNG")
     image.close()
     return stream.getvalue()
-
-
-def _proposal() -> ScanProposal:
-    """What recognition would have read, without running Tesseract here."""
-
-    def field(key: str, value: str | None, confidence: float) -> ScannedField:
-        return ScannedField(
-            key=key,
-            value=value,
-            raw=value,
-            confidence=confidence,
-            evidence=() if value is None else (f"{key}: {value}",),
-        )
-
-    return ScanProposal(
-        supplier=field("supplier", "muster & söhne gmbh", 0.72),
-        date=field("date", "2026-06-05", 0.99),
-        amount=field("amount", "1234.56", 0.98),
-        invoice_number=field("invoice_number", "RE-2026-0001", 0.95),
-        language="deu+eng",
-        text_excerpt=("Muster & Söhne GmbH",),
-    )
 
 
 async def test_import_validates_and_keeps_the_original(async_client, db_session, monkeypatch, tmp_path):
@@ -168,8 +147,8 @@ async def test_a_unicode_filename_is_downloadable(async_client, db_session, monk
     assert "filename*=UTF-8''Rechnung%20M%C3%A4rz.xml" in disposition
 
 
-async def test_a_scan_keeps_its_picture_and_hands_it_back_as_a_picture(async_client, db_session, monkeypatch, tmp_path):
-    """The original of a scan is the photograph, not a renamed invoice XML."""
+async def test_the_original_of_a_scan_is_the_picture_it_was(async_client, db_session, monkeypatch, tmp_path):
+    """A scan hands its photograph back as a picture, not as a renamed invoice."""
     monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
     headers = await _headers(
         db_session,
@@ -177,35 +156,64 @@ async def test_a_scan_keeps_its_picture_and_hands_it_back_as_a_picture(async_cli
         ["incoming_documents:read", "incoming_documents:import"],
     )
     picture = _png()
+    digest = sha256(picture).hexdigest()
+    stored = tmp_path / "data" / "incoming-documents" / f"{digest}.png"
+    stored.parent.mkdir(parents=True, exist_ok=True)
+    stored.write_bytes(picture)
+    document = IncomingDocument(
+        sha256=digest,
+        source_kind="scan",
+        original_filename="beleg.png",
+        content_type="image/png",
+        byte_size=len(picture),
+        storage_path=f"incoming-documents/{digest}.png",
+        standard="scan",
+        syntax="image",
+        profile="ocr",
+        validation_status="proposed",
+        validation_report={"source": "scan"},
+        rule_versions={},
+        payload={},
+        status="proposed",
+    )
+    db_session.add(document)
+    await db_session.commit()
 
-    with patch("backend.app.services.incoming_scan.read_proposal", lambda _content: _proposal()):
-        scanned = await async_client.post(
-            f"{BASE}/scan",
-            files={"file": ("beleg.png", picture, "image/png")},
-            headers=headers,
-        )
-    assert scanned.status_code == 201, scanned.text
-    body = scanned.json()
-    assert body["created"] is True
-    assert body["document"]["status"] == "proposed"
-    assert body["document"]["source_kind"] == "scan"
-    # Nothing is recorded before a human confirms it.
-    assert body["document"]["seller_name"] is None
-    assert body["document"]["grand_total"] is None
-    assert body["proposal"]["confirmed_at"] is None
-
-    original = await async_client.get(f"{BASE}/{body['document']['id']}/original", headers=headers)
+    original = await async_client.get(f"{BASE}/{document.id}/original", headers=headers)
 
     assert original.status_code == 200
     assert original.content == picture
     assert original.headers["content-type"] == "image/png"
     assert "beleg.png" in original.headers["content-disposition"]
+    assert original.headers["etag"] == f'"{digest}"'
 
-    same_again = await async_client.post(
+
+@pytest.mark.skipif(
+    tesseract_available(),
+    reason="This asserts the refusal an installation without Tesseract gives",
+)
+async def test_a_scan_without_text_recognition_is_refused_with_its_reason(
+    async_client, db_session, monkeypatch, tmp_path
+):
+    """No Tesseract means a named refusal, nothing stored, and no stack trace."""
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    headers = await _headers(
+        db_session,
+        "incoming-scan-unavailable",
+        ["incoming_documents:read", "incoming_documents:import"],
+    )
+
+    scanned = await async_client.post(
         f"{BASE}/scan",
-        files={"file": ("beleg-kopie.png", picture, "image/png")},
+        files={"file": ("beleg.png", _png(), "image/png")},
         headers=headers,
     )
-    assert same_again.status_code == 200, same_again.text
-    assert same_again.json()["created"] is False
-    assert same_again.json()["document"]["id"] == body["document"]["id"]
+
+    assert scanned.status_code == 501, scanned.text
+    assert scanned.json()["detail"]["code"] == "INCOMING_SCAN_OCR_UNAVAILABLE"
+    assert "not installed" in scanned.json()["detail"]["message"]
+    # A refused scan leaves nothing behind, not even a half-stored record.
+    scans = await db_session.scalar(
+        select(func.count()).select_from(IncomingDocument).where(IncomingDocument.source_kind == "scan")
+    )
+    assert scans == 0
