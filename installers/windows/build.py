@@ -93,6 +93,18 @@ TEMURIN_JRE_URL = (
 )
 TEMURIN_JRE_SHA256 = "a6ac6789e51a2c245f41430c42e72b39ec706a449812fc5e4cbfc55ceed1e5ae"
 
+# Receipt scans (#641) read photographs locally. The bundle is built by
+# .github/workflows/tesseract-windows.yml from a pinned vcpkg baseline and the
+# pinned tessdata_fast revision, then published to this release; its digest is
+# checked before anything is staged.
+TESSERACT_VERSION = "5.5.7"
+TESSERACT_URL = (
+    "https://github.com/ichwars/PrintOps/releases/download/"
+    f"deps-tesseract-{TESSERACT_VERSION}/tesseract-{TESSERACT_VERSION}-windows-amd64.zip"
+)
+TESSERACT_SHA256 = "ef8f6b7996dfded7b51407930e1b1c5ad7e573e7c9a1987e5b76a3e1ef5e403b"
+TESSERACT_LANGUAGES = ("deu", "eng")
+
 
 def log(msg: str) -> None:
     print(f"[build] {msg}", flush=True)
@@ -466,6 +478,75 @@ def stage_document_runtimes(python_dir: Path, *, verify_only: bool = False) -> N
     )
 
 
+def stage_tesseract() -> Path:
+    """Stage the pinned Tesseract bundle that reads photographed receipts."""
+    archive = download_verified(
+        TESSERACT_URL,
+        DOWNLOADS / f"tesseract-{TESSERACT_VERSION}-windows-amd64.zip",
+        TESSERACT_SHA256,
+    )
+    target = STAGING / "runtime" / "tesseract"
+    if target.exists():
+        shutil.rmtree(target)
+    unzip(archive, target)
+    # The archive carries one named root; the installer copies runtime/* as it is.
+    roots = [path for path in target.iterdir() if path.is_dir()]
+    if len(roots) != 1:
+        raise RuntimeError(f"expected one Tesseract bundle root, found {len(roots)}")
+    root = roots[0]
+    for entry in root.iterdir():
+        entry.rename(target / entry.name)
+    root.rmdir()
+    executable = target / "tesseract.exe"
+    if not executable.exists():
+        raise RuntimeError(f"bundled tesseract.exe missing at {executable}")
+    missing = [
+        language for language in TESSERACT_LANGUAGES if not (target / "tessdata" / f"{language}.traineddata").exists()
+    ]
+    if missing:
+        raise RuntimeError(f"bundled Tesseract cannot read {missing}")
+    return executable
+
+
+def verify_tesseract_runtime() -> None:
+    """Smoke-test the bundled recognizer on the build host.
+
+    The whole point of shipping it is that ``services/ocr.py`` finds a working
+    program, so this asks for its version and its languages the same way the
+    intake does — a bundle that only unpacked would fail here.
+    """
+    runtime = STAGING / "runtime" / "tesseract"
+    executable = runtime / "tesseract.exe"
+    if not executable.exists():
+        raise RuntimeError(f"bundled tesseract.exe missing at {executable}")
+    environment = os.environ.copy()
+    environment["TESSDATA_PREFIX"] = str(runtime)
+    version = subprocess.run(
+        [str(executable), "--version"],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        env=environment,
+        check=False,
+    )
+    if version.returncode != 0 or "tesseract" not in version.stdout.lower():
+        raise RuntimeError(f"the bundled Tesseract does not start: {version.stderr.strip()[:200]}")
+    languages = subprocess.run(
+        [str(executable), "--list-langs"],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        env=environment,
+        check=False,
+    )
+    reported = (languages.stdout + languages.stderr).replace("\\", " ").replace("/", " ").replace(".traineddata", " ")
+    available = set(reported.split())
+    missing = [language for language in TESSERACT_LANGUAGES if language not in available]
+    if missing:
+        raise RuntimeError(f"the bundled Tesseract cannot read {missing}; it reported {sorted(available)}")
+    log(f"bundled Tesseract {TESSERACT_VERSION} verified with {'+'.join(TESSERACT_LANGUAGES)}")
+
+
 def stage_service_scripts() -> None:
     """Stage the service scripts and the dashboard launcher."""
     service_src = INSTALLER_DIR / "service"
@@ -597,6 +678,9 @@ def main() -> int:
     stage_ffmpeg()
     if sys.platform == "win32":
         verify_ffmpeg_runtime()
+    stage_tesseract()
+    if sys.platform == "win32":
+        verify_tesseract_runtime()
     stage_service_scripts()
     write_version_file()
 
