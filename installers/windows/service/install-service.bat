@@ -24,6 +24,9 @@ set "VERAPDF_CLI=%INSTALL_DIR%\runtime\verapdf\verapdf.bat"
 set "WEASYPRINT_CLI=%INSTALL_DIR%\runtime\weasyprint\dist\weasyprint.exe"
 set "WEASYPRINT_DIR=%INSTALL_DIR%\runtime\weasyprint\dist"
 set "WEASYPRINT_INTERNAL_DIR=%WEASYPRINT_DIR%\_internal"
+set "TESSERACT_DIR=%INSTALL_DIR%\runtime\tesseract"
+set "TESSERACT_CMD=%TESSERACT_DIR%\tesseract.exe"
+set "TESSERACT_TESSDATA=%TESSERACT_DIR%\tessdata"
 set "DATA_DIR=%DATA_ROOT%\data"
 set "LOG_DIR=%DATA_ROOT%\logs"
 
@@ -57,7 +60,9 @@ REM in backend/app/services/layer_timelapse.py.
     "PORT=%PORT%" ^
     "VERAPDF_CLI=%VERAPDF_CLI%" ^
     "WEASYPRINT_CLI=%WEASYPRINT_CLI%" ^
-    "PATH=%BIN_DIR%;%JAVA_DIR%;%WEASYPRINT_DIR%;%WEASYPRINT_INTERNAL_DIR%;%PATH%"
+    "PRINTOPS_TESSERACT_CMD=%TESSERACT_CMD%" ^
+    "TESSDATA_PREFIX=%TESSERACT_TESSDATA%" ^
+    "PATH=%BIN_DIR%;%TESSERACT_DIR%;%JAVA_DIR%;%WEASYPRINT_DIR%;%WEASYPRINT_INTERNAL_DIR%;%PATH%"
 
 REM Stdout / stderr capture. Rotate at 10MB.
 "%NSSM%" set PrintOps AppStdout "%LOG_DIR%\service-stdout.log"

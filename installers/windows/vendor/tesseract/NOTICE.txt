@@ -1,0 +1,18 @@
+PrintOps ships this directory with the Windows installer (#641).
+
+Program: Tesseract 5.5.7 (https://github.com/tesseract-ocr/tesseract), Apache-2.0.
+Language data: tessdata_fast 4.1.0 (https://github.com/tesseract-ocr/tessdata_fast),
+Apache-2.0, languages `deu` and `eng`.
+Both are covered by Apache-2.0.txt in this directory, which is what the license
+of each of the two projects contains verbatim.
+
+Built by .github/workflows/tesseract-windows.yml from a pinned vcpkg commit, so
+the program is linked statically against the ports that commit resolves to
+(Leptonica, ICU, libtiff, libcurl, zlib, libpng, libjpeg-turbo, libwebp,
+giflib, OpenJPEG and what they in turn pull in). The copyright file of every
+such port is collected from the vcpkg tree into `licenses/` next to the program
+when the bundle is assembled, so an installation carries its attributions
+without anyone having to chase them.
+
+Rebuilding the bundle: run the workflow, take the SHA-256 from its job summary
+and update `TESSERACT_SHA256` in `installers/windows/build.py`.

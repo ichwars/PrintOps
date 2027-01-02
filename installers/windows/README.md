@@ -12,7 +12,8 @@ service. No Python or Node installation required on the target machine.
 - **Service:** registered via NSSM, runs as `LocalSystem`, autostart on boot
 - **Service command:** `python.exe -m uvicorn backend.app.main:app --host 0.0.0.0 --port 8000 --loop asyncio` (`--loop asyncio` avoids a uvloop TLS bug that can truncate VP FTP uploads, #1896)
 - **Bundled binaries:** Python 3.13 embeddable, NSSM, ffmpeg, WeasyPrint
-  69.0 with its Pango/GTK runtime, Temurin JRE 21.0.10+7 and veraPDF 1.30.3
+  69.0 with its Pango/GTK runtime, Temurin JRE 21.0.10+7, veraPDF 1.30.3 and
+  Tesseract 5.5.7 with the `deu` and `eng` language data (about 6 MB packed)
 
 Browser is the UI. The Start Menu shortcut opens `http://localhost:8000`.
 If **Open PrintOps Dashboard** is selected at the end of interactive setup,
@@ -156,13 +157,20 @@ the project adopts a practical code-signing provider.
 - **Updates:** v1 ships as a fresh install / uninstall + install cycle.
   In-place upgrade via the same installer is supported by Inno Setup but
   needs end-to-end testing before we promise it.
-- **Receipt scans (#641) ship without Tesseract:** the OCR path needs the
-  `tesseract` program with its `deu` and `eng` language data. The Docker image
-  installs it from the distribution; this installer stages only binaries with a
-  pinned digest from a release we control (ffmpeg, WeasyPrint, veraPDF), and no
-  such source for a Windows Tesseract build has been decided yet. Until it is,
-  a Windows install keeps the upload path for e-invoices, the scan endpoint
-  answers `501 INCOMING_SCAN_OCR_UNAVAILABLE`, and the UI shows "text
-  recognition is not installed". Adding it means choosing a build source, a
-  digest and the publisher to name in `build.py` — the same decision the other
-  bundled runtimes got.
+- **Receipt scans (#641) read locally:** the OCR path needs the `tesseract`
+  program with its `deu` and `eng` language data. The installer stages
+  Tesseract 5.5.7 from the `deps-tesseract-5.5.7` release; its SHA-256
+  `a134c76d4c61c5a2160d93c6d31e3c599b43dca3a88d904f9bd13960b7932aa5` is pinned in
+  `build.py`. That release is built by `.github/workflows/tesseract-windows.yml`
+  from a pinned vcpkg baseline and the pinned `tessdata_fast` revision, and the
+  workflow attests the artifact.
+  `install-service.bat` points `PRINTOPS_TESSERACT_CMD` at
+  `runtime\tesseract\tesseract.exe` and `TESSDATA_PREFIX` at
+  `runtime\tesseract\tessdata` — Tesseract reads that variable as the data
+  directory itself — so a fresh Windows install can scan receipts like
+  the Docker image. The Apache-2.0 text and the notice live in
+  `runtime\tesseract\licenses\` (`installers/windows/vendor/tesseract/`),
+  because the bundle is linked statically and its recipients are recipients of
+  Leptonica, ICU and the rest too; a bundle built by the workflow carries those
+  notices itself. Rebuilding the bundle means re-running that workflow,
+  taking its SHA-256 from the job summary and updating `TESSERACT_SHA256`.
