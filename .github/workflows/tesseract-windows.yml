@@ -1,5 +1,5 @@
 name: Tesseract Windows bundle
-run-name: tesseract bundle ${{ inputs.tesseract_version }}
+run-name: tesseract bundle ${{ inputs.tesseract_version || github.sha }}
 
 # Builds the Windows Tesseract bundle the installer ships (#641) from pinned
 # inputs: one vcpkg commit for the program and every library it links, one
@@ -15,6 +15,13 @@ on:
         required: false
         type: string
         default: '5.5.2'
+  # A change to the bundle builder is only believable once the bundle built, and
+  # a dispatchable workflow has to exist on the default branch first.
+  pull_request:
+    paths:
+      - .github/workflows/tesseract-windows.yml
+      - installers/windows/tesseract_bundle.py
+      - installers/windows/tests/test_tesseract_bundle.py
 
 permissions:
   contents: read
@@ -36,6 +43,8 @@ jobs:
       id-token: write
     env:
       VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}/vcpkg-cache,readwrite
+      # A pull request carries no dispatch input, so the version needs a default.
+      TESSERACT_VERSION: ${{ inputs.tesseract_version || '5.5.2' }}
       TESSDATA_REVISION: '4.1.0'
       # The language files the intake reads German and English receipts with.
       DEU_SHA256: 19d219bbb6672c869d20a9636c6816a81eb9a71796cb93ebe0cb1530e2cdb22d
@@ -50,7 +59,7 @@ jobs:
         uses: actions/cache@6849a6489940f00c2f30c0fb92c6274307ccb58a # v4
         with:
           path: vcpkg-cache
-          key: vcpkg-tesseract-${{ inputs.tesseract_version }}-x64-windows-static
+          key: vcpkg-tesseract-${{ env.TESSERACT_VERSION }}-x64-windows-static
 
       - name: Build Tesseract with vcpkg
         shell: pwsh
@@ -86,16 +95,16 @@ jobs:
           python installers/windows/tesseract_bundle.py `
             --vcpkg-installed installed/x64-windows-static `
             --tessdata tessdata `
-            --output "tesseract-${{ inputs.tesseract_version }}-windows-amd64.zip" `
+            --output "tesseract-${{ env.TESSERACT_VERSION }}-windows-amd64.zip" `
             --verify
           if ($LASTEXITCODE -ne 0) { throw "the bundle does not recognize text" }
 
       - name: Write the build manifest
         shell: pwsh
         run: |
-          $archive = "tesseract-${{ inputs.tesseract_version }}-windows-amd64.zip"
+          $archive = "tesseract-${{ env.TESSERACT_VERSION }}-windows-amd64.zip"
           @{
-            tesseract_version = "${{ inputs.tesseract_version }}"
+            tesseract_version = "${{ env.TESSERACT_VERSION }}"
             tessdata_revision = $env:TESSDATA_REVISION
             triplet = "x64-windows-static"
             archive = $archive
