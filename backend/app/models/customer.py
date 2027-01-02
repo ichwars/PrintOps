@@ -264,3 +264,40 @@ class CustomerTask(Base):
         server_default=func.now(),
         onupdate=func.now(),
     )
+
+
+class PortalAccount(Base):
+    """Customer-portal login, deliberately not a ``User`` (#641).
+
+    The portal is a second credential path: this row carries no role, no group
+    and no permission, so an internal endpoint cannot authorise it by accident.
+    ``password_hash`` stays empty until the customer redeems an invite link,
+    and ``sessions_invalidated_at`` is what a password change or a block uses to
+    cut every live session at once.
+    """
+
+    __tablename__ = "portal_accounts"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id", ondelete="CASCADE"), index=True)
+    email: Mapped[str] = mapped_column(String(255))
+    # Case-folded address; the login lookup and the uniqueness rule both use it.
+    email_key: Mapped[str] = mapped_column(String(255), unique=True)
+    password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
+    invited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    password_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    sessions_invalidated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+    @validates("email")
+    def populate_email_key(self, _key: str, value: str) -> str:
+        self.email_key = normalize_case_insensitive_key(value)
+        return value

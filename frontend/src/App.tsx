@@ -56,6 +56,9 @@ const MakerworldPage = lazyPage(() => import('./pages/MakerworldPage').then(({ M
 const MakerworldShareTargetPage = lazyPage(() => import('./pages/MakerworldShareTargetPage').then(({ MakerworldShareTargetPage }) => ({ default: MakerworldShareTargetPage })));
 const SystemInfoPage = lazyPage(() => import('./pages/SystemInfoPage').then(({ SystemInfoPage }) => ({ default: SystemInfoPage })));
 const LoginPage = lazyPage(() => import('./pages/LoginPage').then(({ LoginPage }) => ({ default: LoginPage })));
+// The customer portal is a separate identity type (#641): own route, own cookie,
+// no ProtectedRoute — an anonymous visitor must never touch the internal session.
+const PortalPage = lazyPage(() => import('./pages/portal/PortalPage').then(({ PortalPage }) => ({ default: PortalPage })));
 const SetupPage = lazyPage(() => import('./pages/SetupPage').then(({ SetupPage }) => ({ default: SetupPage })));
 const NotificationsPage = lazyPage(() => import('./pages/NotificationsPage').then(({ NotificationsPage }) => ({ default: NotificationsPage })));
 const GCodeViewerPage = lazyPage(() => import('./pages/GCodeViewerPage').then(({ GCodeViewerPage }) => ({ default: GCodeViewerPage })));
@@ -249,6 +252,9 @@ function App() {
 
                 {/* Login page */}
                 <Route path="/login" element={<LoginPage />} />
+
+                {/* Customer portal - standalone, own cookie session (#641) */}
+                <Route path="/portal" element={<PortalPage />} />
 
                 {/* Camera page - standalone, no layout, no WebSocket (doesn't need real-time updates) */}
                 <Route path="/camera/:printerId" element={<CameraPage />} />

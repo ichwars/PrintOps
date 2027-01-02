@@ -59,6 +59,8 @@ from backend.app.api.routes import (
     orca_cloud,
     pending_uploads,
     pipeline_runs,
+    portal,
+    portal_accounts,
     print_log,
     print_queue,
     printer_files,
@@ -308,34 +310,26 @@ def check_dependencies():
 
 check_dependencies()
 
-# Import settings first for logging configuration
-
-# Configure logging based on settings
-# DEBUG=true -> DEBUG level, else use LOG_LEVEL setting
+# Logging: settings first, then the level from DEBUG (else LOG_LEVEL).
 log_level_str = "DEBUG" if app_settings.debug else app_settings.log_level.upper()
 log_level = getattr(logging, log_level_str, logging.INFO)
 # Trace ID column ([-] when no request scope is active — startup, MQTT
-# callbacks, scheduled tasks not chained from a request — so the column
-# stays visually aligned and missing values are obvious in grep). See
-# backend/app/core/trace.py for the ContextVar that feeds this slot.
+# callbacks, scheduled tasks — so the column stays visually aligned and missing
+# values are obvious in grep; backend/app/core/trace.py holds the ContextVar).
 log_format = "%(asctime)s %(levelname)s [%(name)s] [%(trace_id)s] %(message)s"
 
 root_logger = logging.getLogger()
 root_logger.setLevel(log_level)
 
-# Trace-ID injection: this filter populates record.trace_id from the
-# per-request ContextVar so the format string above can reference it.
-# Attached to each HANDLER (not the root logger) because Python's
-# logging semantics only invoke a logger's filters on records that
-# *originated* at that logger — records propagated up from child
-# loggers (every named logger in the app) never trigger root's filter.
-# Putting it on the handlers means every record any handler emits gets
-# trace_id injected just before the formatter runs, regardless of which
-# logger created the record. Without this, the formatter raises
-# KeyError on every child-logger record and the record is silently
-# dropped — which is exactly the "logs/printops.log only shows logs
-# partially" bug we hit. See backend/app/core/trace.py for the
-# ContextVar the filter reads.
+# Trace-ID injection: this filter populates record.trace_id from the per-request
+# ContextVar so the format string above can reference it. It is attached to each
+# HANDLER (not the root logger): Python invokes a logger's filters only on records
+# that *originated* there, so records propagated up from child loggers — every
+# named logger in the app — never reach root's filter. On the handlers every
+# record any handler emits gets trace_id just before formatting. Without it the
+# formatter raises KeyError on every child-logger record, which is exactly the
+# "logs/printops.log only shows logs partially" bug we hit. See
+# backend/app/core/trace.py for the ContextVar the filter reads.
 from backend.app.core.logging_filters import SensitiveLogRedactFilter
 from backend.app.core.response_redaction import RefusedHeaderResponseMask
 from backend.app.core.restore_api_guard import RestoreApiGuard
@@ -5871,6 +5865,10 @@ PUBLIC_API_PREFIXES = [
     "/api/v1/ws",
     # OIDC authorize redirects — include provider_id in path
     "/api/v1/auth/oidc/authorize/",
+    # The customer portal carries its own cookie and its own authentication
+    # (#641). The trailing slash keeps it segment-bounded: `/portal-accounts`
+    # stays behind internal auth.
+    "/api/v1/portal/",
 ]
 
 # Public media routes (loaded via <img>/<video>) are exempted from the JWT
@@ -6292,6 +6290,8 @@ app.include_router(obico.router, prefix=app_settings.api_prefix)
 app.include_router(metrics.router, prefix=app_settings.api_prefix)
 app.include_router(virtual_printers.router, prefix=app_settings.api_prefix)
 app.include_router(spoolbuddy.router, prefix=app_settings.api_prefix)
+app.include_router(portal.router, prefix=app_settings.api_prefix)  # #641: own cookie path
+app.include_router(portal_accounts.router, prefix=app_settings.api_prefix)
 
 
 # Serve static files (React build)
