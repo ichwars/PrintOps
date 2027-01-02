@@ -26,8 +26,8 @@ export default {
     phoneHint: "すぐに反映されます。", fieldEmail: "メール", emailHint: "新しいアドレスはメールで確認します。", request: "変更を申請", save: "保存",
     saved: "保存しました。", requested: "申請を送信しました。メールで確認します。", futureNote: "変更は今後の書類に適用されます。発行済みの請求書は変わりません。",
     accessTitle: "アクセス", accessSubtitle: "ポータルのパスワードとアクセスです。", passwordTitle: "パスワード変更",
-    passwordChanged: "パスワードを変更しました。他の端末はログアウトされました。", dangerTitle: "アクセスを閉じる",
-    dangerHint: "アクセスは直ちに停止し、14日後に完全に削除されます。", retention: "書類は法令の保存期間に従い保持されます。", closeAccess: "アクセスを閉じる",
+    dangerTitle: "アクセスを閉じる", dangerHint: "アクセスは直ちに停止し、14日後に完全に削除されます。", retention: "書類は法令の保存期間に従い保持されます。",
+    closeAccess: "アクセスを閉じる",
   },
   rawGcodeBeta: {
     ready: "手動で開始できます。",

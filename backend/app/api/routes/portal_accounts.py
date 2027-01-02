@@ -19,7 +19,7 @@ from backend.app.core import portal_auth
 from backend.app.core.auth import RequirePermissionIfAuthEnabled
 from backend.app.core.database import DB_SESSION
 from backend.app.core.permissions import Permission
-from backend.app.models.auth_ephemeral import PortalSession
+from backend.app.models.auth_ephemeral import PortalSession, PortalToken
 from backend.app.models.customer import Customer, PortalAccount
 from backend.app.models.user import User
 from backend.app.schemas.portal import PortalAccountCreate, PortalAccountRead, PortalInviteResponse
@@ -167,8 +167,11 @@ async def delete_portal_account(
     _actor: User | None = RequirePermissionIfAuthEnabled(Permission.CUSTOMERS_MANAGE),
 ) -> Response:
     account = await _account_or_404(db, account_id)
-    # Sessions go first: SQLite does not enforce the FK cascade by default.
+    # Sessions and tokens go first: SQLite does not enforce the FK cascade by
+    # default, and a live invite link must not outlive its account — a reused
+    # integer id would let it open the next customer's portal.
     await db.execute(delete(PortalSession).where(PortalSession.account_id == account.id))
+    await db.execute(delete(PortalToken).where(PortalToken.account_id == account.id))
     await db.delete(account)
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

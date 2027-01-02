@@ -12,6 +12,7 @@ from datetime import date
 from decimal import Decimal
 from hashlib import sha256
 
+import pytest
 from sqlalchemy import select
 
 from backend.app.core.auth import create_access_token, get_password_hash
@@ -421,3 +422,41 @@ async def test_portal_session_rows_are_hashed(async_client, db_session) -> None:
     assert stored
     assert all(row.key_hash != cookie_value for row in stored)
     assert any(row.key_hash == sha256(cookie_value.encode()).hexdigest() for row in stored)
+
+
+class TestPortalGatewayExemption:
+    """The portal keeps working when internal login is switched on (#641).
+
+    `auth_middleware()` rejects every `/api/` path it does not know, before a
+    route's own dependencies run. Without the exempted prefix a customer with a
+    perfectly valid portal cookie would get the gateway's 401 instead of the
+    portal's answer — and the staff endpoints must stay behind internal auth.
+    """
+
+    @pytest.fixture
+    async def internal_auth_enabled(self, async_client) -> None:
+        response = await async_client.post(
+            "/api/v1/auth/setup",
+            json={
+                "auth_enabled": True,
+                "admin_username": "portaladmin",
+                "admin_password": "AdminPass1!",
+            },
+        )
+        assert response.status_code in (200, 201), response.text
+
+    async def test_portal_route_is_reachable_without_an_internal_token(
+        self, async_client, internal_auth_enabled
+    ) -> None:
+        response = await async_client.post(
+            f"{BASE}/password/forgot",
+            json={"email": "unbekannt@example.test"},
+            headers=ORIGIN,
+        )
+
+        assert response.status_code == 204, response.text
+
+    async def test_staff_endpoint_stays_behind_internal_auth(self, async_client, internal_auth_enabled) -> None:
+        response = await async_client.get(STAFF)
+
+        assert response.status_code in (401, 403), response.text

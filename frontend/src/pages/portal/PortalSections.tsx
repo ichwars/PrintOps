@@ -331,7 +331,7 @@ export function PortalAccessSection({ onSignedOut }: { onSignedOut: () => void }
   const [next, setNext] = useState('');
   const [repeat, setRepeat] = useState('');
   const [password, setPassword] = useState('');
-  const [state, setState] = useState<'idle' | 'busy' | 'changed' | 'failed'>('idle');
+  const [state, setState] = useState<'idle' | 'busy' | 'failed'>('idle');
   const [closeState, setCloseState] = useState<'idle' | 'busy' | 'failed'>('idle');
 
   async function changePassword(event: FormEvent<HTMLFormElement>) {
@@ -339,10 +339,12 @@ export function PortalAccessSection({ onSignedOut }: { onSignedOut: () => void }
     setState('busy');
     try {
       await portalApi.changePassword(current, next);
-      setState('changed');
+      // The backend ends every session, this one included: the old cookie is
+      // dead, so the page must not keep a dashboard that cannot load anything.
       setCurrent('');
       setNext('');
       setRepeat('');
+      onSignedOut();
     } catch {
       setState('failed');
     }
@@ -397,7 +399,6 @@ export function PortalAccessSection({ onSignedOut }: { onSignedOut: () => void }
           <Button type="submit" loading={state === 'busy'} disabled={next.length < MIN_PASSWORD || next !== repeat || !current}>
             {t('changePassword.title')}
           </Button>
-          {state === 'changed' && <span className="text-sm text-green-700 dark:text-green-300">{t('portal.passwordChanged')}</span>}
           {state === 'failed' && <span className="text-sm text-red-600 dark:text-red-400">{t('changePassword.failed')}</span>}
         </div>
       </form>

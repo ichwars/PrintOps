@@ -40,9 +40,8 @@ export default {
     save: "Enregistrer", saved: "Enregistré.", requested: "Demande envoyée. Nous la confirmons par e-mail.",
     futureNote: "Les changements valent pour les prochains documents. Les factures déjà émises restent inchangées.",
     accessTitle: "Accès", accessSubtitle: "Mot de passe et accès à votre portail.",
-    passwordTitle: "Changer le mot de passe",
-    passwordChanged: "Mot de passe changé. Les autres appareils ont été déconnectés.",
-    dangerTitle: "Fermer l’accès", dangerHint: "L’accès est bloqué immédiatement et supprimé après 14 jours.",
+    passwordTitle: "Changer le mot de passe", dangerTitle: "Fermer l’accès",
+    dangerHint: "L’accès est bloqué immédiatement et supprimé après 14 jours.",
     retention: "Vos documents sont conservés pour raisons légales.", closeAccess: "Fermer l’accès",
   },
   rawGcodeBeta: {

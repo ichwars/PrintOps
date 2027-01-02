@@ -38,9 +38,8 @@ export default {
     saved: "Salvato.", requested: "Richiesta inviata. La confermiamo via e-mail.",
     futureNote: "Le modifiche valgono per i documenti futuri. Le fatture già emesse restano invariate.",
     accessTitle: "Accesso", accessSubtitle: "Password e accesso al tuo portale.",
-    passwordTitle: "Cambia password",
-    passwordChanged: "Password cambiata. Gli altri dispositivi sono stati disconnessi.",
-    dangerTitle: "Chiudi accesso", dangerHint: "L’accesso viene bloccato subito ed eliminato dopo 14 giorni.",
+    passwordTitle: "Cambia password", dangerTitle: "Chiudi accesso",
+    dangerHint: "L’accesso viene bloccato subito ed eliminato dopo 14 giorni.",
     retention: "I tuoi documenti restano conservati per obblighi di legge.", closeAccess: "Chiudi accesso",
   },
   rawGcodeBeta: {

@@ -37,8 +37,8 @@ export default {
     saved: "Uloženo.", requested: "Žádost o změnu odeslána. Potvrdíme ji e-mailem.",
     futureNote: "Změny platí pro budoucí doklady. Již vystavené faktury zůstávají beze změny.",
     accessTitle: "Přístup", accessSubtitle: "Heslo a přístup do vašeho portálu.",
-    passwordTitle: "Změnit heslo", passwordChanged: "Heslo změněno. Ostatní zařízení byla odhlášena.",
-    dangerTitle: "Zrušit přístup", dangerHint: "Přístup se okamžitě zablokuje a po 14 dnech se trvale smaže.",
+    passwordTitle: "Změnit heslo", dangerTitle: "Zrušit přístup",
+    dangerHint: "Přístup se okamžitě zablokuje a po 14 dnech se trvale smaže.",
     retention: "Vaše doklady zůstávají uchovány ze zákonných důvodů.", closeAccess: "Zrušit přístup",
   },
   rawGcodeBeta: {

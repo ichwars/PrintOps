@@ -22,8 +22,8 @@ export default {
     fieldCity: "邮编和城市", fieldPostal: "邮政编码", fieldPhone: "电话", phoneHint: "立即生效。", fieldEmail: "邮箱",
     emailHint: "新邮箱需通过邮件确认。", request: "申请修改", save: "保存", saved: "已保存。", requested: "申请已发送，我们会通过邮件确认。",
     futureNote: "修改仅适用于今后的单据。已开具的发票保持不变。", accessTitle: "访问", accessSubtitle: "门户密码与访问权限。",
-    passwordTitle: "修改密码", passwordChanged: "密码已修改，其他设备已退出登录。", dangerTitle: "关闭访问",
-    dangerHint: "访问将立即被屏蔽，并在 14 天后彻底删除。", retention: "您的单据因法定保存期限而保留。", closeAccess: "关闭访问",
+    passwordTitle: "修改密码", dangerTitle: "关闭访问", dangerHint: "访问将立即被屏蔽，并在 14 天后彻底删除。",
+    retention: "您的单据因法定保存期限而保留。", closeAccess: "关闭访问",
   },
   rawGcodeBeta: {
     ready: "可以手动启动。",

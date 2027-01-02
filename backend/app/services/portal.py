@@ -16,7 +16,7 @@ from decimal import Decimal
 from hashlib import sha256
 
 from fastapi import HTTPException, Request, status
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.config import settings
@@ -207,8 +207,19 @@ async def document_pdf(
 
 
 async def list_orders(db: AsyncSession, account: PortalAccount) -> list[PortalOrderRead]:
+    """One row per order and currency.
+
+    A quotation, order confirmation or delivery note carries no receivable, so
+    it counts as a document but adds nothing to the balance; and documents in
+    different currencies are never added together — an order that mixes them
+    appears once per currency.
+    """
     settled = _settled_subquery()
     open_amount = CommercialDocument.total_amount - func.coalesce(settled.c.settled, 0)
+    # Only documents that still owe money add to the balance: quotations, order
+    # confirmations and delivery notes carry no receivable at all, and a
+    # cancelled or written-off document no longer does.
+    owed = case((CommercialDocument.payment_status.in_(("unpaid", "partially_paid")), open_amount), else_=0)
     statement = (
         select(
             CustomerOrder.id,
@@ -217,7 +228,7 @@ async def list_orders(db: AsyncSession, account: PortalAccount) -> list[PortalOr
             CustomerOrder.created_at,
             CommercialDocument.currency,
             func.count(CommercialDocument.id).label("document_count"),
-            func.coalesce(func.sum(open_amount), 0).label("open_amount"),
+            func.coalesce(func.sum(owed), 0).label("open_amount"),
         )
         .outerjoin(
             CommercialDocument,
@@ -227,11 +238,11 @@ async def list_orders(db: AsyncSession, account: PortalAccount) -> list[PortalOr
         .outerjoin(settled, settled.c.document_id == CommercialDocument.id)
         .where(CustomerOrder.customer_id == account.customer_id)
         .group_by(CustomerOrder.id, CommercialDocument.currency)
-        .order_by(CustomerOrder.id.desc())
+        .order_by(CustomerOrder.id.desc(), CommercialDocument.currency)
         .limit(ORDER_LIMIT)
     )
     rows = (await db.execute(statement)).all()
-    orders = []
+    orders: list[PortalOrderRead] = []
     for row in rows:
         created = row.created_at.date() if isinstance(row.created_at, datetime) else row.created_at
         orders.append(
@@ -245,21 +256,7 @@ async def list_orders(db: AsyncSession, account: PortalAccount) -> list[PortalOr
                 currency=row.currency or "EUR",
             )
         )
-    # An order without any document has no currency of its own; merge those rows.
-    merged: dict[int, PortalOrderRead] = {}
-    for order in orders:
-        seen = merged.get(order.id)
-        merged[order.id] = (
-            order
-            if seen is None
-            else seen.model_copy(
-                update={
-                    "document_count": seen.document_count + order.document_count,
-                    "open_amount": seen.open_amount + order.open_amount,
-                }
-            )
-        )
-    return sorted(merged.values(), key=lambda item: item.id, reverse=True)
+    return orders
 
 
 async def list_payments(db: AsyncSession, account: PortalAccount) -> list[PortalPaymentRead]:

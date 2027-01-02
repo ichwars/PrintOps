@@ -25,8 +25,7 @@ export default {
     fieldPhone: "전화", phoneHint: "즉시 적용됩니다.", fieldEmail: "이메일", emailHint: "새 주소는 이메일로 확인합니다.",
     request: "변경 요청", save: "저장", saved: "저장되었습니다.", requested: "요청을 보냈습니다. 이메일로 확인해 드립니다.",
     futureNote: "변경 사항은 앞으로의 문서에 적용됩니다. 이미 발행된 청구서는 그대로 유지됩니다.", accessTitle: "접근",
-    accessSubtitle: "포털 비밀번호와 접근 권한입니다.", passwordTitle: "비밀번호 변경",
-    passwordChanged: "비밀번호가 변경되었습니다. 다른 기기는 로그아웃되었습니다.", dangerTitle: "접근 종료",
+    accessSubtitle: "포털 비밀번호와 접근 권한입니다.", passwordTitle: "비밀번호 변경", dangerTitle: "접근 종료",
     dangerHint: "접근은 즉시 차단되고 14일 후 완전히 삭제됩니다.", retention: "문서는 법정 보존 기간에 따라 보관됩니다.", closeAccess: "접근 종료",
   },
   rawGcodeBeta: {

@@ -23,9 +23,8 @@ export default {
     fieldStreet: "街道與門牌", fieldCity: "郵遞區號與城市", fieldPostal: "郵遞區號", fieldPhone: "電話", phoneHint: "立即生效。",
     fieldEmail: "電子郵件", emailHint: "新信箱需以電子郵件確認。", request: "申請修改", save: "儲存", saved: "已儲存。",
     requested: "申請已送出，我們會以電子郵件確認。", futureNote: "修改僅適用於之後的單據。已開立的發票維持不變。", accessTitle: "存取",
-    accessSubtitle: "入口密碼與存取權限。", passwordTitle: "變更密碼", passwordChanged: "密碼已變更，其他裝置已登出。",
-    dangerTitle: "關閉存取", dangerHint: "存取將立即封鎖，並於 14 天後永久刪除。", retention: "您的單據因法定保存期限而保留。",
-    closeAccess: "關閉存取",
+    accessSubtitle: "入口密碼與存取權限。", passwordTitle: "變更密碼", dangerTitle: "關閉存取",
+    dangerHint: "存取將立即封鎖，並於 14 天後永久刪除。", retention: "您的單據因法定保存期限而保留。", closeAccess: "關閉存取",
   },
   rawGcodeBeta: {
     ready: "可以手動啟動。",

@@ -39,7 +39,9 @@ from backend.app.models.auth_ephemeral import AuthRateLimitEvent, EventType, Por
 from backend.app.models.customer import Customer, PortalAccount
 
 PORTAL_COOKIE = "printops_portal_session"
-SECURE_PORTAL_COOKIE = "__Host-printops_portal_session"
+# `__Host-` would require Path=/, and the portal cookie is deliberately scoped to
+# the portal API; `__Secure-` still pins the cookie to HTTPS and allows the path.
+SECURE_PORTAL_COOKIE = "__Secure-printops_portal_session"
 COOKIE_VALUE_RE = re.compile(r"[A-Za-z0-9_-]{43}")
 
 # A customer looks at invoices a few times a month, so a default session that
