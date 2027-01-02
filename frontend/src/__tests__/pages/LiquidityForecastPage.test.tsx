@@ -1,7 +1,8 @@
 /**
  * The liquidity forecast (#641): the expected payment curve per currency, the
- * horizon switch that narrows the request, and the overdue note that keeps an
- * overdue invoice from being read as a future payment.
+ * horizon switch that narrows the request, the export the planning hands over,
+ * and the overdue note that keeps an overdue invoice from being read as a future
+ * payment.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -13,6 +14,13 @@ import i18n from '../../i18n';
 import { LiquidityForecastPage } from '../../pages/LiquidityForecastPage';
 import { server } from '../mocks/server';
 import { render } from '../utils';
+
+const { downloadTextFile } = vi.hoisted(() => ({ downloadTextFile: vi.fn() }));
+
+vi.mock('../../utils/clipboard', async () => {
+  const actual = await vi.importActual<typeof import('../../utils/clipboard')>('../../utils/clipboard');
+  return { ...actual, downloadTextFile };
+});
 
 const euroForecast = {
   currency: 'EUR',
@@ -201,6 +209,45 @@ describe('LiquidityForecastPage', () => {
     expect(
       screen.getByText('Overdue, expected only after the horizon: 50.00 EUR'),
     ).toBeInTheDocument();
+  });
+
+  it('hands the bucket table over as CSV, named after the as-of date and the horizon', async () => {
+    server.use(
+      http.get('*/commercial-documents/liquidity-forecast', () =>
+        HttpResponse.json(forecast({ item_count: 3 })),
+      ),
+    );
+
+    render(<LiquidityForecastPage />);
+    await screen.findByText('340.00 EUR');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Export CSV' }));
+
+    expect(downloadTextFile).toHaveBeenCalledTimes(1);
+    const [text, filename, mimeType] = downloadTextFile.mock.calls[0] as [string, string, string];
+    expect(filename).toBe('liquidity-forecast-2027-01-05-90d.csv');
+    expect(mimeType).toBe('text/csv');
+    expect(text.split('\r\n')[0]).toBe(
+      '"Currency","Period","Documents","Overdue","Expected","From experience"',
+    );
+    // 220.00 open with 120.00 overdue leaves 100.00 expected in that week.
+    expect(text).toContain('"EUR","2027-01-05 – 2027-01-11","2","120.00","100.00","0"');
+  });
+
+  it('opens the print dialog instead of a second PDF pipeline', async () => {
+    const print = vi.spyOn(window, 'print').mockImplementation(() => {});
+    server.use(
+      http.get('*/commercial-documents/liquidity-forecast', () =>
+        HttpResponse.json(forecast({ item_count: 3 })),
+      ),
+    );
+
+    render(<LiquidityForecastPage />);
+    await screen.findByText('340.00 EUR');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Print / PDF' }));
+
+    expect(print).toHaveBeenCalledTimes(1);
   });
 
   it('says so when no open item is left to forecast', async () => {

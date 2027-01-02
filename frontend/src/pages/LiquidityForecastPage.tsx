@@ -1,13 +1,12 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { AlertTriangle, RefreshCw, TrendingUp } from 'lucide-react';
+import { AlertTriangle, Download, Printer, RefreshCw, TrendingUp } from 'lucide-react';
 import { Link } from 'react-router';
 import { Bar, BarChart, CartesianGrid, Legend, Tooltip, XAxis, YAxis } from 'recharts';
 
 import {
   documentManagementApi,
-  type LiquidityBucket,
   type LiquidityCurrencyForecast,
 } from '../api/documentManagement';
 import { Button } from '../components/Button';
@@ -15,6 +14,12 @@ import { MeasuredResponsiveContainer } from '../components/charts/MeasuredRespon
 import { dashboardStyles } from '../components/dashboardStyles';
 import { OrderHeader, OrderTable, OrderTableRow, orderPageClass, orderPanelClass } from '../components/orders/OrderLayout';
 import { tableBodyCellClass, tableHeaderClass, tableHeaderRowClass } from '../components/ui/tableStyles';
+import { downloadTextFile } from '../utils/clipboard';
+import {
+  liquidityForecastCsv,
+  liquidityForecastFileName,
+  scheduledAmount,
+} from '../utils/liquidityForecast';
 
 /** The horizons a clerk actually plans with: a month, a quarter, half a year. */
 const HORIZONS = [30, 90, 180] as const;
@@ -28,11 +33,6 @@ const SCHEDULED_COLOR = '#00ae42';
 function dayLabel(isoDate: string): string {
   const parts = isoDate.split('-');
   return parts.length === 3 ? `${parts[2]}.${parts[1]}` : isoDate;
-}
-
-/** The amount still expected after the overdue part of the bucket is taken out. */
-function scheduledAmount(bucket: LiquidityBucket): number {
-  return Math.max(Number(bucket.open_amount) - Number(bucket.overdue_amount), 0);
 }
 
 function bucketRows(forecast: LiquidityCurrencyForecast) {
@@ -69,11 +69,33 @@ export function LiquidityForecastPage() {
 
   const currencies = useMemo(() => forecast.data?.currencies ?? [], [forecast.data]);
 
+  const exportCsv = () => {
+    if (!forecast.data) return;
+    const csv = liquidityForecastCsv(forecast.data, {
+      currency: text('currency'),
+      period: text('period'),
+      items: text('items'),
+      overdue: text('bucketOverdue'),
+      expected: text('expected'),
+      fromExperience: text('fromExperience'),
+    });
+    downloadTextFile(csv, liquidityForecastFileName(forecast.data), 'text/csv');
+  };
+
   return (
     <div className={orderPageClass}>
       <OrderHeader icon={TrendingUp} title={text('title')} description={text('description')}>
+        <Button variant="secondary" className="print:hidden" disabled={!forecast.data} onClick={exportCsv}>
+          <Download aria-hidden="true" size={16} />
+          {text('exportCsv')}
+        </Button>
+        <Button variant="secondary" className="print:hidden" disabled={!forecast.data} onClick={() => window.print()}>
+          <Printer aria-hidden="true" size={16} />
+          {text('print')}
+        </Button>
         <Button
           variant="secondary"
+          className="print:hidden"
           onClick={() => void forecast.refetch()}
           loading={forecast.isFetching}
         >
@@ -82,7 +104,7 @@ export function LiquidityForecastPage() {
         </Button>
       </OrderHeader>
 
-      <div className="flex flex-wrap items-center gap-4">
+      <div className="flex flex-wrap items-center gap-4 print:hidden">
         <div role="group" aria-label={text('horizon')} className="flex flex-wrap items-center gap-2">
           <span className="text-sm text-table-secondary">{text('horizon')}</span>
           {HORIZONS.map((option) => (

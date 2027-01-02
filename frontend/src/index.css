@@ -817,3 +817,15 @@ body:has([data-bug-report-trigger]) main [data-table-pagination][data-compact]:n
     padding-inline-end: 1.5rem;
   }
 }
+
+/* A forecast leaves the app as a sheet of paper: no shell around it (#894). */
+@media print {
+  aside {
+    display: none !important;
+  }
+
+  main {
+    background: none !important;
+    overflow: visible !important;
+  }
+}
