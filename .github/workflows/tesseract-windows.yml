@@ -14,7 +14,7 @@ on:
         description: Tesseract version to build (must match a vcpkg baseline that provides it)
         required: false
         type: string
-        default: '5.5.2'
+        default: '5.5.7'
   # A change to the bundle builder is only believable once the bundle built, and
   # a dispatchable workflow has to exist on the default branch first.
   pull_request:
@@ -44,7 +44,7 @@ jobs:
     env:
       VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}/vcpkg-cache,readwrite
       # A pull request carries no dispatch input, so the version needs a default.
-      TESSERACT_VERSION: ${{ inputs.tesseract_version || '5.5.2' }}
+      TESSERACT_VERSION: ${{ inputs.tesseract_version || '5.5.7' }}
       TESSDATA_REVISION: '4.1.0'
       # The language files the intake reads German and English receipts with.
       DEU_SHA256: 19d219bbb6672c869d20a9636c6816a81eb9a71796cb93ebe0cb1530e2cdb22d
@@ -67,7 +67,7 @@ jobs:
           $vcpkg = Join-Path $env:VCPKG_INSTALLATION_ROOT "vcpkg.exe"
           if (-not (Test-Path $vcpkg)) { throw "vcpkg is not installed on this runner" }
           New-Item -ItemType Directory -Force -Path installed | Out-Null
-          & $vcpkg install "tesseract[tools]:x64-windows-static" `
+          & $vcpkg install "tesseract:x64-windows-static" `
             --triplet x64-windows-static `
             --x-install-root="$PWD/installed" `
             --clean-after-build
