@@ -100,7 +100,7 @@ describe('LiquidityForecastPage', () => {
     expect(screen.getAllByText('100.00 EUR').length).toBe(2);
     expect(screen.queryByText('220.00 EUR')).not.toBeInTheDocument();
     expect(screen.getByText('1 overdue')).toBeInTheDocument();
-    expect(screen.getByText(/Overdue money is not a future payment/)).toBeInTheDocument();
+    expect(screen.getByText(/Overdue money is already past its due date/)).toBeInTheDocument();
     expect(screen.getByText(/Already paid/)).toBeInTheDocument();
     expect(screen.getByText(/3 documents/)).toBeInTheDocument();
   });

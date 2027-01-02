@@ -1177,7 +1177,7 @@ export default {
         "overdueBeyondHorizon": "Überfällig, aber erst nach dem Zeitraum erwartet",
         "withinHorizon": "Im Zeitraum erwartet",
         "beyondHorizon": "Nach dem Zeitraum erwartet",
-        "overdueHint": "Überfälliges ist keine künftige Zahlung: es zählt im ersten Abschnitt.",
+        "overdueHint": "Überfälliges ist bereits über der Frist. Es zählt als erwartetes Geld, nicht als bereits erhaltenes.",
         "noDueDate": "Ohne Fälligkeit",
         "noDueDateHint": "steht außerhalb der Wochensummen.",
         "paid": "Bereits bezahlt",

@@ -1141,7 +1141,7 @@ export default {
         "overdueBeyondHorizon": "Scaduto, atteso solo oltre l'orizzonte",
         "withinHorizon": "Atteso entro l'orizzonte",
         "beyondHorizon": "Atteso oltre l'orizzonte",
-        "overdueHint": "Lo scaduto non è un incasso futuro: conta nel primo intervallo.",
+        "overdueHint": "Lo scaduto ha già superato la scadenza. Conta come denaro atteso, non come denaro ricevuto.",
         "noDueDate": "Senza scadenza",
         "noDueDateHint": "resta fuori dai totali settimanali.",
         "paid": "Già incassato",

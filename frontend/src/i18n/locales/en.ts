@@ -1177,7 +1177,7 @@ export default {
         "overdueBeyondHorizon": "Overdue, expected only after the horizon",
         "withinHorizon": "Expected within the horizon",
         "beyondHorizon": "Expected after the horizon",
-        "overdueHint": "Overdue money is not a future payment: it is counted in the first bucket.",
+        "overdueHint": "Overdue money is already past its due date. It counts as money expected, not as money received.",
         "noDueDate": "Without due date",
         "noDueDateHint": "kept out of the weekly totals.",
         "paid": "Already paid",

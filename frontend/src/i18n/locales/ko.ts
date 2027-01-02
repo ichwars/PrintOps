@@ -1138,7 +1138,7 @@ export default {
         "overdueBeyondHorizon": "연체, 기간 이후에만 예상",
         "withinHorizon": "기간 내 예상",
         "beyondHorizon": "기간 이후 예상",
-        "overdueHint": "연체분은 미래 입금이 아니므로 첫 구간에 포함됩니다.",
+        "overdueHint": "연체분은 이미 기한이 지났습니다. 입금된 것이 아니라 예상 금액으로 계산합니다.",
         "noDueDate": "기한 없음",
         "noDueDateHint": "주별 합계에서 제외됩니다.",
         "paid": "이미 입금",

@@ -1147,7 +1147,7 @@ export default {
         "overdueBeyondHorizon": "Vencido, previsto solo después del horizonte",
         "withinHorizon": "Previsto dentro del horizonte",
         "beyondHorizon": "Previsto después del horizonte",
-        "overdueHint": "Lo vencido no es un cobro futuro: se cuenta en el primer tramo.",
+        "overdueHint": "Lo vencido ya está fuera de plazo. Cuenta como dinero previsto, no como dinero recibido.",
         "noDueDate": "Sin vencimiento",
         "noDueDateHint": "queda fuera de los totales semanales.",
         "paid": "Ya cobrado",

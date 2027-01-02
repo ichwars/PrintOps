@@ -1140,7 +1140,7 @@ export default {
         "overdueBeyondHorizon": "Gecikmiş, ancak dönem sonrası bekleniyor",
         "withinHorizon": "Dönem içinde beklenen",
         "beyondHorizon": "Dönem sonrası beklenen",
-        "overdueHint": "Gecikmiş para gelecek bir tahsilat değildir: ilk dilimde sayılır.",
+        "overdueHint": "Gecikmiş tutar vadesini çoktan geçmiştir. Alınmış değil, beklenen para olarak sayılır.",
         "noDueDate": "Vadesiz",
         "noDueDateHint": "haftalık toplamların dışında kalır.",
         "paid": "Zaten ödenmiş",

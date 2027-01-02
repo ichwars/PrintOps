@@ -1141,7 +1141,7 @@ export default {
         "overdueBeyondHorizon": "逾期，僅預計在期間後",
         "withinHorizon": "期間內預計",
         "beyondHorizon": "期間後預計",
-        "overdueHint": "逾期款項不是未來收款，計入第一個區間。",
+        "overdueHint": "逾期款項已過到期日。它計為預計款項，而不是已收款項。",
         "noDueDate": "無到期日",
         "noDueDateHint": "不計入每週合計。",
         "paid": "已收款",

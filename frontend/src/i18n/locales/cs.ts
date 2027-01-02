@@ -1360,7 +1360,7 @@ export default {
         "overdueBeyondHorizon": "Po splatnosti, očekáváno až po období",
         "withinHorizon": "Očekáváno v období",
         "beyondHorizon": "Očekáváno po období",
-        "overdueHint": "Peníze po splatnosti nejsou budoucí platba: počítají se v prvním úseku.",
+        "overdueHint": "Peníze po splatnosti jsou již za lhůtou. Počítají se jako očekávané, ne jako přijaté.",
         "noDueDate": "Bez splatnosti",
         "noDueDateHint": "stojí mimo týdenní součty.",
         "paid": "Již zaplaceno",

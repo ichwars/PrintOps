@@ -1141,7 +1141,7 @@ export default {
         "overdueBeyondHorizon": "En retard, attendu seulement après l'horizon",
         "withinHorizon": "Attendu dans l'horizon",
         "beyondHorizon": "Attendu après l'horizon",
-        "overdueHint": "Un retard n'est pas un encaissement futur : il compte dans le premier intervalle.",
+        "overdueHint": "Un retard a déjà dépassé l'échéance. Il compte comme argent attendu, pas comme argent reçu.",
         "noDueDate": "Sans échéance",
         "noDueDateHint": "reste hors des totaux hebdomadaires.",
         "paid": "Déjà encaissé",

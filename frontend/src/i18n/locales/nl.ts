@@ -1179,7 +1179,7 @@ export default {
         "overdueBeyondHorizon": "Achterstallig, pas na de horizon verwacht",
         "withinHorizon": "Verwacht binnen de horizon",
         "beyondHorizon": "Verwacht na de horizon",
-        "overdueHint": "Achterstallig geld is geen toekomstige betaling: het telt in het eerste blok.",
+        "overdueHint": "Achterstallig geld is al over de vervaldatum. Het telt als verwacht geld, niet als ontvangen geld.",
         "noDueDate": "Zonder vervaldatum",
         "noDueDateHint": "blijft buiten de weektotalen.",
         "paid": "Al betaald",

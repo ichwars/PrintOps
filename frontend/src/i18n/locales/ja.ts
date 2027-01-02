@@ -1141,7 +1141,7 @@ export default {
         "overdueBeyondHorizon": "延滞、期間後のみ見込み",
         "withinHorizon": "期間内の見込み",
         "beyondHorizon": "期間後の見込み",
-        "overdueHint": "延滞分は将来の入金ではないため、最初の期間に計上します。",
+        "overdueHint": "延滞分はすでに期日を過ぎています。入金済みではなく、見込みとして数えます。",
         "noDueDate": "期日なし",
         "noDueDateHint": "週次合計には含めていません。",
         "paid": "入金済み",
