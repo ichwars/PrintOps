@@ -48,7 +48,7 @@ GERMAN_RECEIPT = (
 ENGLISH_RECEIPT = (
     "Northwind Traders Ltd",
     "Invoice Number: INV-4711",
-    "Date: 06/05/2026",
+    "Date: 06/25/2026",
     "Total amount 1,234.56 EUR",
 )
 
@@ -68,15 +68,22 @@ def test_an_english_receipt_yields_all_four_fields():
     assert "northwind traders ltd" in (_field(proposal, "supplier").value or "")
     assert _field(proposal, "amount").value == "1234.56"
     assert _field(proposal, "invoice_number").value == "INV-4711"
-    # The English spelling is the fallback: a slash date reads German first, and
-    # only swaps when the German reading cannot exist.
-    assert _field(proposal, "date").value == date(2026, 6, 5).isoformat()
+    # 06/25/2026 cannot be a German day-first date, so the month-first reading
+    # wins — the English spelling as the fallback the intake promises.
+    assert _field(proposal, "date").value == date(2026, 6, 25).isoformat()
 
 
 def test_a_slash_date_that_only_works_month_first_is_read_that_way():
     proposal = parse_fields(_recognized("Total", "Date: 06/25/2026"))
 
     assert _field(proposal, "date").value == date(2026, 6, 25).isoformat()
+
+
+def test_an_ambiguous_slash_date_stays_day_first():
+    # German comes first: 06/05/2026 is the sixth of May, not the fifth of June.
+    proposal = parse_fields(_recognized("Date: 06/05/2026"))
+
+    assert _field(proposal, "date").value == date(2026, 5, 6).isoformat()
 
 
 def test_an_ambiguous_german_date_is_read_day_first():

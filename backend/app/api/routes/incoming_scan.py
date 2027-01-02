@@ -33,16 +33,16 @@ from backend.app.utils.archive_budget import read_upload_or_http_413
 router = APIRouter(prefix="/incoming-documents", tags=["incoming-documents"])
 
 _STATUS_CODES = {
-    "INCOMING_SCAN_EMPTY": status.HTTP_422_UNPROCESSABLE_ENTITY,
-    "INCOMING_SCAN_TOO_LARGE": status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-    "INCOMING_SCAN_FORMAT_UNSUPPORTED": status.HTTP_422_UNPROCESSABLE_ENTITY,
-    "INCOMING_SCAN_UNREADABLE": status.HTTP_422_UNPROCESSABLE_ENTITY,
-    "INCOMING_SCAN_VALUE_INVALID": status.HTTP_422_UNPROCESSABLE_ENTITY,
+    "INCOMING_SCAN_EMPTY": status.HTTP_422_UNPROCESSABLE_CONTENT,
+    "INCOMING_SCAN_TOO_LARGE": status.HTTP_413_CONTENT_TOO_LARGE,
+    "INCOMING_SCAN_FORMAT_UNSUPPORTED": status.HTTP_422_UNPROCESSABLE_CONTENT,
+    "INCOMING_SCAN_UNREADABLE": status.HTTP_422_UNPROCESSABLE_CONTENT,
+    "INCOMING_SCAN_VALUE_INVALID": status.HTTP_422_UNPROCESSABLE_CONTENT,
     "INCOMING_SCAN_NOTHING_TO_CONFIRM": status.HTTP_409_CONFLICT,
     "INCOMING_SCAN_CONFLICT": status.HTTP_409_CONFLICT,
     # The installation cannot do it: no Tesseract program, no language data.
     "INCOMING_SCAN_OCR_UNAVAILABLE": status.HTTP_501_NOT_IMPLEMENTED,
-    "INCOMING_DOCUMENT_INVALID": status.HTTP_422_UNPROCESSABLE_ENTITY,
+    "INCOMING_DOCUMENT_INVALID": status.HTTP_422_UNPROCESSABLE_CONTENT,
 }
 
 
@@ -55,7 +55,7 @@ def _correlation_id(request: Request) -> str:
 
 def _raise_scan_error(error: IncomingDocumentError) -> HTTPException:
     return HTTPException(
-        status_code=_STATUS_CODES.get(error.code, status.HTTP_422_UNPROCESSABLE_ENTITY),
+        status_code=_STATUS_CODES.get(error.code, status.HTTP_422_UNPROCESSABLE_CONTENT),
         detail={"code": error.code, "message": str(error)},
     )
 

@@ -542,11 +542,14 @@ def _supplier_score(line: str) -> float:
 def _pick_supplier(lines: tuple[TextLine, ...]) -> ScannedField:
     best: tuple[float, TextLine] | None = None
     for line in lines[:12]:
-        score = _supplier_score(line.text) + line.confidence * 0.2
+        # The confidence of a line never lifts a line that carries no supplier:
+        # punctuation would otherwise win on a clean scan of an unreadable page.
+        score = _supplier_score(line.text)
         if score <= 0.0:
             continue
-        if best is None or score > best[0]:
-            best = (score, line)
+        weighted = score + line.confidence * 0.2
+        if best is None or weighted > best[0]:
+            best = (weighted, line)
     if best is None:
         return _empty("supplier")
     score, line = best
