@@ -372,7 +372,12 @@ async def test_the_run_ceiling_counts_messages_that_still_need_work(db_session, 
     report = await incoming_mail.run_once(db_session, trigger="schedule", actor_id=None)
 
     assert report["status"] == "ok", report
-    assert report["documents_imported"] == 1
+    # The ceiling counts messages that still need work: the new one is filed
+    # even though a whole batch of handled mails is still unseen. Its invoice is
+    # the fixture the batch already carried, so the digest answers instead of a
+    # second document.
+    assert report["messages_filed"] == 1
+    assert report["documents_imported"] + report["documents_existing"] == 1
     stored = (await db_session.execute(select(IncomingMailMessage.message_key))).scalars().all()
     assert "<later@example.test>" in stored
 
@@ -427,7 +432,9 @@ async def test_a_folder_with_spaces_is_quoted(db_session, monkeypatch, tmp_path)
 
     await incoming_mail.run_once(db_session, trigger="manual", actor_id=None)
 
-    assert mailbox.folders == ['"Incoming Invoices"']
+    # Reading and flagging open their own connection, so the folder is selected
+    # more than once; every selection must carry the quoting.
+    assert set(mailbox.folders) == {'"Incoming Invoices"'}
 
 
 def test_implicit_tls_verifies_the_mailbox_certificate(monkeypatch):
