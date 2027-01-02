@@ -494,8 +494,8 @@ def read_incoming(content: bytes) -> ExtractedInvoice:
     )
 
 
-def _storage_target(digest: str) -> tuple[Path, str]:
-    relative = Path("incoming-documents") / f"{digest}.xml"
+def _storage_target(digest: str, suffix: str = "xml") -> tuple[Path, str]:
+    relative = Path("incoming-documents") / f"{digest}.{suffix}"
     root = resolve_data_dir().resolve()
     target = (root / relative).resolve()
     if root != target and root not in target.parents:
@@ -503,8 +503,13 @@ def _storage_target(digest: str) -> tuple[Path, str]:
     return target, relative.as_posix()
 
 
-def _store_original(digest: str, xml: bytes) -> str:
-    target, relative = _storage_target(digest)
+def store_original(digest: str, content: bytes, *, suffix: str = "xml") -> str:
+    """Write the preserved original once, addressed by its digest.
+
+    A scan keeps its picture under the same scheme as an invoice keeps its XML,
+    so both live next to each other in the data directory.
+    """
+    target, relative = _storage_target(digest, suffix)
     target.parent.mkdir(parents=True, exist_ok=True)
     temporary_path: Path | None = None
     try:
@@ -516,7 +521,7 @@ def _store_original(digest: str, xml: bytes) -> str:
             delete=False,
         ) as temporary:
             temporary_path = Path(temporary.name)
-            temporary.write(xml)
+            temporary.write(content)
             temporary.flush()
             os.fsync(temporary.fileno())
         os.replace(temporary_path, target)
@@ -567,7 +572,7 @@ async def import_document(
         original_filename=_filename(filename),
         content_type=(content_type or "application/xml")[:128],
         byte_size=len(invoice.xml),
-        storage_path=_store_original(digest, invoice.xml),
+        storage_path=store_original(digest, invoice.xml),
         standard=invoice.standard,
         syntax=invoice.syntax,
         profile=invoice.profile,
@@ -660,5 +665,6 @@ __all__ = [
     "import_document",
     "original_bytes",
     "read_incoming",
+    "store_original",
     "supported_invoice_root",
 ]

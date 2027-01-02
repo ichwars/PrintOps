@@ -14,6 +14,8 @@ import {
 import { suppliersApi, warehousePurchaseOrdersApi } from '../api/procurement';
 import { Button } from '../components/Button';
 import { dashboardStyles } from '../components/dashboardStyles';
+import { ReceiptScanPanel } from '../components/incoming/ReceiptScanPanel';
+import { ScanConfirmationSection } from '../components/incoming/ScanConfirmationSection';
 import {
   OrderHeader,
   OrderStatus,
@@ -158,6 +160,13 @@ export function IncomingDocumentsPage() {
             </p>
           )}
         </section>
+      )}
+
+      {canImport && (
+        <ReceiptScanPanel
+          canImport={canImport}
+          onStored={() => queryClient.invalidateQueries({ queryKey: ['incoming-documents'] })}
+        />
       )}
 
       {downloadError && <p role="alert" className="text-red-700 dark:text-red-300">{text('downloadFailed')}</p>}
@@ -349,6 +358,15 @@ function IncomingDocumentDialog({
                 <p>{text('proposalNone')}</p>
               )}
             </section>
+
+            {/* A scan keeps its proposal until a human confirms it, so the
+                dialog is the second place that confirmation can happen. */}
+            {document.scan_proposal && document.status === 'proposed' && (
+              <section className="space-y-2" aria-label={text('scanProposalTitle')}>
+                <h3 className="font-semibold text-white">{text('scanProposalTitle')}</h3>
+                <ScanConfirmationSection documentId={id} proposal={document.scan_proposal} />
+              </section>
+            )}
 
             <section className="space-y-2" aria-label={text('assignment')}>
               <h3 className="font-semibold text-white">{text('assignment')}</h3>

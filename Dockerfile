@@ -64,6 +64,8 @@ WORKDIR /app
 # Install system dependencies. Upgrade packages inherited from the slim base
 # first so known-fixed Debian security updates (including util-linux and its
 # libraries) are applied even when those packages are not installed below.
+# tesseract-ocr with its German and English language data serves the receipt
+# scans (#641): recognition runs locally, no page leaves the container.
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
  && apt-get upgrade -y \
@@ -85,6 +87,9 @@ RUN apt-get update \
     libstdc++6 \
     ca-certificates \
     tzdata \
+    tesseract-ocr \
+    tesseract-ocr-deu \
+    tesseract-ocr-eng \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=ffmpeg-builder /ffmpeg-runtime/ /usr/local/

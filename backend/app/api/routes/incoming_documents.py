@@ -27,6 +27,7 @@ from backend.app.services.incoming_documents import (
     import_document,
     original_bytes,
 )
+from backend.app.services.incoming_scan import proposal_read
 from backend.app.utils.archive_budget import read_upload_or_http_413
 from backend.app.utils.http import build_content_disposition
 
@@ -96,6 +97,7 @@ async def _detail(db: AsyncSession, document: IncomingDocument) -> IncomingDocum
         assignment=await read_assignment(db, document),
         supplier_proposal=supplier_proposal,
         purchase_order_proposal=order_proposal,
+        scan_proposal=proposal_read(document),
     )
 
 
