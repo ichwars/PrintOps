@@ -1137,6 +1137,8 @@ export default {
         "openTotal": "未回収合計",
         "overdue": "延滞",
         "overdueItems": "件が延滞",
+        "behaviourApplied": "件を入金履歴から見込みました",
+        "overdueBeyondHorizon": "延滞、期間後のみ見込み",
         "withinHorizon": "期間内の見込み",
         "beyondHorizon": "期間後の見込み",
         "overdueHint": "延滞分は将来の入金ではないため、最初の期間に計上します。",

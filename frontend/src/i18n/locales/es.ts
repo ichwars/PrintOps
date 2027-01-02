@@ -1143,6 +1143,8 @@ export default {
         "openTotal": "Pendiente total",
         "overdue": "Vencido",
         "overdueItems": "vencidos",
+        "behaviourApplied": "documentos planificados según el historial de pagos",
+        "overdueBeyondHorizon": "Vencido, previsto solo después del horizonte",
         "withinHorizon": "Previsto dentro del horizonte",
         "beyondHorizon": "Previsto después del horizonte",
         "overdueHint": "Lo vencido no es un cobro futuro: se cuenta en el primer tramo.",

@@ -388,6 +388,7 @@ export interface LiquidityBucket {
   item_count: number;
   open_amount: string;
   overdue_amount: string;
+  shifted_item_count: number;
 }
 
 /** What was already paid on the open items of one currency (#641). */
@@ -403,10 +404,14 @@ export interface LiquidityCurrencyForecast {
   open_total: string;
   overdue_total: string;
   overdue_item_count: number;
+  overdue_within_horizon: string;
+  overdue_beyond_horizon: string;
   expected_within_horizon: string;
   expected_beyond_horizon: string;
   no_due_date_total: string;
   no_due_date_count: number;
+  payment_behaviour_applied: boolean;
+  shifted_item_count: number;
   payments: LiquidityPaymentShare | null;
   buckets: LiquidityBucket[];
 }

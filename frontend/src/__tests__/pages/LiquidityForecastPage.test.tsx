@@ -20,10 +20,14 @@ const euroForecast = {
   open_total: '340.00',
   overdue_total: '120.00',
   overdue_item_count: 1,
+  overdue_within_horizon: '120.00',
+  overdue_beyond_horizon: '0.00',
   expected_within_horizon: '200.00',
   expected_beyond_horizon: '20.00',
   no_due_date_total: '0.00',
   no_due_date_count: 0,
+  payment_behaviour_applied: false,
+  shifted_item_count: 0,
   payments: { paid_amount: '19.00', discount_total: '0.00' },
   buckets: [
     {
@@ -33,6 +37,7 @@ const euroForecast = {
       item_count: 2,
       open_amount: '220.00',
       overdue_amount: '120.00',
+      shifted_item_count: 0,
     },
     {
       index: 1,
@@ -41,6 +46,7 @@ const euroForecast = {
       item_count: 1,
       open_amount: '100.00',
       overdue_amount: '0.00',
+      shifted_item_count: 0,
     },
   ],
 };
@@ -168,6 +174,33 @@ describe('LiquidityForecastPage', () => {
     expect(await screen.findByText('340.00 EUR')).toBeInTheDocument();
     expect(screen.getByText('Payment figures need the payment permission.')).toBeInTheDocument();
     expect(screen.queryByText(/Already paid/)).not.toBeInTheDocument();
+  });
+
+  it('names the payment history and the overdue money the horizon cuts off', async () => {
+    server.use(
+      http.get('*/commercial-documents/liquidity-forecast', () =>
+        HttpResponse.json(
+          forecast({
+            currencies: [
+              {
+                ...euroForecast,
+                overdue_within_horizon: '70.00',
+                overdue_beyond_horizon: '50.00',
+                payment_behaviour_applied: true,
+                shifted_item_count: 2,
+              },
+            ],
+          }),
+        ),
+      ),
+    );
+
+    render(<LiquidityForecastPage />);
+
+    expect(await screen.findByText('2 documents planned from payment history')).toBeInTheDocument();
+    expect(
+      screen.getByText('Overdue, expected only after the horizon: 50.00 EUR'),
+    ).toBeInTheDocument();
   });
 
   it('says so when no open item is left to forecast', async () => {

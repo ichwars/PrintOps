@@ -1137,6 +1137,8 @@ export default {
         "openTotal": "Totale aperto",
         "overdue": "Scaduto",
         "overdueItems": "scaduti",
+        "behaviourApplied": "documenti pianificati in base allo storico dei pagamenti",
+        "overdueBeyondHorizon": "Scaduto, atteso solo oltre l'orizzonte",
         "withinHorizon": "Atteso entro l'orizzonte",
         "beyondHorizon": "Atteso oltre l'orizzonte",
         "overdueHint": "Lo scaduto non è un incasso futuro: conta nel primo intervallo.",

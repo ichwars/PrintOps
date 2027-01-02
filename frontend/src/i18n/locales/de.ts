@@ -1173,6 +1173,8 @@ export default {
         "openTotal": "Offen gesamt",
         "overdue": "Überfällig",
         "overdueItems": "überfällig",
+        "behaviourApplied": "Belege nach Zahlungserfahrung eingeplant",
+        "overdueBeyondHorizon": "Überfällig, aber erst nach dem Zeitraum erwartet",
         "withinHorizon": "Im Zeitraum erwartet",
         "beyondHorizon": "Nach dem Zeitraum erwartet",
         "overdueHint": "Überfälliges ist keine künftige Zahlung: es zählt im ersten Abschnitt.",

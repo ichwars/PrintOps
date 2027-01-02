@@ -458,6 +458,7 @@ class LiquidityBucketRead(BaseModel):
     item_count: int
     open_amount: Decimal
     overdue_amount: Decimal
+    shifted_item_count: int = 0
 
 
 class LiquidityPaymentShareRead(BaseModel):
@@ -470,7 +471,13 @@ class LiquidityPaymentShareRead(BaseModel):
 
 
 class LiquidityCurrencyForecast(BaseModel):
-    """The expected payment curve of one currency; currencies never mix."""
+    """The expected payment curve of one currency; currencies never mix.
+
+    ``overdue_total`` is a fact about the contracts: everything past its due date.
+    ``overdue_within_horizon`` is the part of it the buckets carry, and
+    ``overdue_beyond_horizon`` the part a known late payer pushes out of the
+    horizon — the two add up to ``overdue_total``.
+    """
 
     model_config = ConfigDict(frozen=True)
 
@@ -479,10 +486,14 @@ class LiquidityCurrencyForecast(BaseModel):
     open_total: Decimal
     overdue_total: Decimal
     overdue_item_count: int
+    overdue_within_horizon: Decimal
+    overdue_beyond_horizon: Decimal
     expected_within_horizon: Decimal
     expected_beyond_horizon: Decimal
     no_due_date_total: Decimal
     no_due_date_count: int
+    payment_behaviour_applied: bool
+    shifted_item_count: int
     payments: LiquidityPaymentShareRead | None = None
     buckets: list[LiquidityBucketRead] = Field(default_factory=list)
 

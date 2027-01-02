@@ -1173,6 +1173,8 @@ export default {
         "openTotal": "Open total",
         "overdue": "Overdue",
         "overdueItems": "overdue",
+        "behaviourApplied": "documents planned from payment history",
+        "overdueBeyondHorizon": "Overdue, expected only after the horizon",
         "withinHorizon": "Expected within the horizon",
         "beyondHorizon": "Expected after the horizon",
         "overdueHint": "Overdue money is not a future payment: it is counted in the first bucket.",

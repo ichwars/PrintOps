@@ -1134,6 +1134,8 @@ export default {
         "openTotal": "미수 합계",
         "overdue": "연체",
         "overdueItems": "건 연체",
+        "behaviourApplied": "건을 입금 이력으로 예상했습니다",
+        "overdueBeyondHorizon": "연체, 기간 이후에만 예상",
         "withinHorizon": "기간 내 예상",
         "beyondHorizon": "기간 이후 예상",
         "overdueHint": "연체분은 미래 입금이 아니므로 첫 구간에 포함됩니다.",

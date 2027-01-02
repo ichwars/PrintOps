@@ -1137,6 +1137,8 @@ export default {
         "openTotal": "未結合計",
         "overdue": "逾期",
         "overdueItems": "張逾期",
+        "behaviourApplied": "張單據依付款歷史預計",
+        "overdueBeyondHorizon": "逾期，僅預計在期間後",
         "withinHorizon": "期間內預計",
         "beyondHorizon": "期間後預計",
         "overdueHint": "逾期款項不是未來收款，計入第一個區間。",

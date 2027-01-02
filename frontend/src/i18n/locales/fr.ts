@@ -1137,6 +1137,8 @@ export default {
         "openTotal": "Total ouvert",
         "overdue": "En retard",
         "overdueItems": "en retard",
+        "behaviourApplied": "pièces planifiées d'après l'historique des paiements",
+        "overdueBeyondHorizon": "En retard, attendu seulement après l'horizon",
         "withinHorizon": "Attendu dans l'horizon",
         "beyondHorizon": "Attendu après l'horizon",
         "overdueHint": "Un retard n'est pas un encaissement futur : il compte dans le premier intervalle.",

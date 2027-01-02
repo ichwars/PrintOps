@@ -1137,6 +1137,8 @@ export default {
         "openTotal": "Total em aberto",
         "overdue": "Vencido",
         "overdueItems": "vencidos",
+        "behaviourApplied": "títulos planejados conforme o histórico de pagamentos",
+        "overdueBeyondHorizon": "Vencido, previsto apenas após o horizonte",
         "withinHorizon": "Previsto no horizonte",
         "beyondHorizon": "Previsto após o horizonte",
         "overdueHint": "O vencido não é recebimento futuro: entra na primeira faixa.",

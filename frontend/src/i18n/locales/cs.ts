@@ -1356,6 +1356,8 @@ export default {
         "openTotal": "Celkem otevřeno",
         "overdue": "Po splatnosti",
         "overdueItems": "po splatnosti",
+        "behaviourApplied": "dokladů naplánováno podle platební historie",
+        "overdueBeyondHorizon": "Po splatnosti, očekáváno až po období",
         "withinHorizon": "Očekáváno v období",
         "beyondHorizon": "Očekáváno po období",
         "overdueHint": "Peníze po splatnosti nejsou budoucí platba: počítají se v prvním úseku.",

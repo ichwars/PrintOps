@@ -7,7 +7,7 @@ week, undated money stays out of the buckets, and currencies never add up.
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from unittest.mock import patch
 
@@ -146,6 +146,7 @@ async def test_the_forecast_places_each_open_item_in_its_bucket(async_client, db
         "item_count": 2,
         "open_amount": "219.00",
         "overdue_amount": "119.00",
+        "shifted_item_count": 0,
     }
     assert buckets[1]["start_date"] == "2026-07-27"
     assert buckets[1]["open_amount"] == "50.00"
@@ -328,3 +329,175 @@ async def test_a_horizon_outside_the_limits_is_refused(async_client, db_session)
 
     assert too_short.status_code == 422, too_short.text
     assert too_long.status_code == 422, too_long.text
+
+
+async def _settled_document(
+    db_session,
+    profile,
+    customer,
+    *,
+    due: date,
+    paid: date,
+    number: str,
+) -> None:
+    """Add one closed document whose payment tells how late this customer pays."""
+    document = _document(
+        profile,
+        customer,
+        payment_status="paid",
+        issue_date=due - timedelta(days=14),
+        due_date=due,
+        open_amount=Decimal("0.00"),
+        number=number,
+    )
+    db_session.add(document)
+    await db_session.flush()
+    db_session.add(
+        DocumentPayment(
+            document_id=document.id,
+            amount=Decimal("119.00"),
+            currency="EUR",
+            paid_at=paid,
+            method="bank_transfer",
+        )
+    )
+
+
+async def _history_of_late_payments(db_session, profile, customer, *, delay: int, count: int = 3) -> None:
+    """Give a customer a payment history that is consistently ``delay`` days late."""
+    for index in range(count):
+        due = date(2026, 1, 10) + timedelta(days=30 * index)
+        await _settled_document(
+            db_session,
+            profile,
+            customer,
+            due=due,
+            paid=due + timedelta(days=delay),
+            number=f"RE-2026-10{index:02d}",
+        )
+
+
+async def test_a_known_late_payer_moves_the_expected_week_but_not_the_amount(async_client, db_session):
+    profile = await _profile(db_session, "Behaviour profile")
+    customer = await _customer(db_session, "Spaetzahler GmbH")
+    await _history_of_late_payments(db_session, profile, customer, delay=10)
+    db_session.add(
+        _document(
+            profile,
+            customer,
+            due_date=date(2026, 7, 25),
+            open_amount=Decimal("100.00"),
+            total_amount=Decimal("100.00"),
+            number="RE-2026-2001",
+        )
+    )
+    await db_session.commit()
+    headers = await _headers(db_session, "liquidity-behaviour", READ_AND_FINANCE)
+
+    response = await async_client.get(f"{BASE}/liquidity-forecast", headers=headers, params={"as_of": "2026-07-20"})
+
+    assert response.status_code == 200, response.text
+    forecast = response.json()["currencies"][0]
+    assert forecast["payment_behaviour_applied"] is True
+    assert forecast["shifted_item_count"] == 1
+    assert forecast["overdue_total"] == "0.00"
+    assert forecast["open_total"] == "100.00"
+    assert forecast["expected_within_horizon"] == "100.00"
+    buckets = forecast["buckets"]
+    # Due on 25 July, ten days late in the history: the money lands two weeks on.
+    assert buckets[0]["open_amount"] == "0.00"
+    assert buckets[0]["item_count"] == 0
+    assert buckets[0]["shifted_item_count"] == 0
+    assert buckets[2]["start_date"] == "2026-08-03"
+    assert buckets[2]["open_amount"] == "100.00"
+    assert buckets[2]["item_count"] == 1
+    assert buckets[2]["shifted_item_count"] == 1
+
+
+async def test_a_thin_history_keeps_the_due_date(async_client, db_session):
+    profile = await _profile(db_session, "Thin history profile")
+    customer = await _customer(db_session, "Zwei Belege GmbH")
+    await _history_of_late_payments(db_session, profile, customer, delay=10, count=2)
+    db_session.add(
+        _document(
+            profile,
+            customer,
+            due_date=date(2026, 7, 25),
+            open_amount=Decimal("100.00"),
+            total_amount=Decimal("100.00"),
+            number="RE-2026-2001",
+        )
+    )
+    await db_session.commit()
+    headers = await _headers(db_session, "liquidity-thin-history", READ_AND_FINANCE)
+
+    response = await async_client.get(f"{BASE}/liquidity-forecast", headers=headers, params={"as_of": "2026-07-20"})
+
+    assert response.status_code == 200, response.text
+    forecast = response.json()["currencies"][0]
+    assert forecast["payment_behaviour_applied"] is False
+    assert forecast["shifted_item_count"] == 0
+    assert forecast["buckets"][0]["open_amount"] == "100.00"
+    assert forecast["buckets"][0]["item_count"] == 1
+    assert forecast["buckets"][0]["shifted_item_count"] == 0
+
+
+async def test_overdue_money_can_be_pushed_past_the_horizon(async_client, db_session):
+    profile = await _profile(db_session, "Late payer profile")
+    customer = await _customer(db_session, "Sehr spaet GmbH")
+    await _history_of_late_payments(db_session, profile, customer, delay=60)
+    db_session.add(_document(profile, customer, due_date=date(2026, 7, 1), number="RE-2026-2001"))
+    await db_session.commit()
+    headers = await _headers(db_session, "liquidity-pushed-out", READ_AND_FINANCE)
+
+    response = await async_client.get(
+        f"{BASE}/liquidity-forecast",
+        headers=headers,
+        params={"as_of": "2026-07-20", "horizon_days": 30},
+    )
+
+    assert response.status_code == 200, response.text
+    forecast = response.json()["currencies"][0]
+    assert forecast["overdue_total"] == "119.00"
+    assert forecast["overdue_item_count"] == 1
+    assert forecast["overdue_within_horizon"] == "0.00"
+    assert forecast["overdue_beyond_horizon"] == "119.00"
+    assert forecast["expected_within_horizon"] == "0.00"
+    assert forecast["expected_beyond_horizon"] == "119.00"
+    assert forecast["open_total"] == "119.00"
+    assert sum(Decimal(bucket["open_amount"]) for bucket in forecast["buckets"]) == Decimal("0.00")
+
+
+async def test_the_payment_history_needs_the_payment_permission(async_client, db_session):
+    profile = await _profile(db_session, "Behaviour permission profile")
+    customer = await _customer(db_session, "Ohne Einsicht GmbH")
+    await _history_of_late_payments(db_session, profile, customer, delay=10)
+    db_session.add(
+        _document(
+            profile,
+            customer,
+            due_date=date(2026, 7, 25),
+            open_amount=Decimal("100.00"),
+            total_amount=Decimal("100.00"),
+            number="RE-2026-2001",
+        )
+    )
+    await db_session.commit()
+    reader = await _headers(db_session, "liquidity-behaviour-reader", ["commercial_documents:read"])
+    finance = await _headers(db_session, "liquidity-behaviour-finance", READ_AND_FINANCE)
+    params = {"as_of": "2026-07-20"}
+
+    with patch("backend.app.core.auth.is_auth_enabled", return_value=True):
+        without = await async_client.get(f"{BASE}/liquidity-forecast", headers=reader, params=params)
+        with_payments = await async_client.get(f"{BASE}/liquidity-forecast", headers=finance, params=params)
+
+    assert without.status_code == 200, without.text
+    plain = without.json()["currencies"][0]
+    assert plain["payment_behaviour_applied"] is False
+    assert plain["shifted_item_count"] == 0
+    assert plain["buckets"][0]["open_amount"] == "100.00"
+    assert plain["payments"] is None
+    assert with_payments.status_code == 200, with_payments.text
+    shifted = with_payments.json()["currencies"][0]
+    assert shifted["payment_behaviour_applied"] is True
+    assert shifted["buckets"][2]["open_amount"] == "100.00"

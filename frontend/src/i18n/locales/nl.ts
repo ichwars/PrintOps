@@ -1175,6 +1175,8 @@ export default {
         "openTotal": "Openstaand totaal",
         "overdue": "Achterstallig",
         "overdueItems": "achterstallig",
+        "behaviourApplied": "documenten gepland op basis van betaalgedrag",
+        "overdueBeyondHorizon": "Achterstallig, pas na de horizon verwacht",
         "withinHorizon": "Verwacht binnen de horizon",
         "beyondHorizon": "Verwacht na de horizon",
         "overdueHint": "Achterstallig geld is geen toekomstige betaling: het telt in het eerste blok.",

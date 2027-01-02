@@ -1136,6 +1136,8 @@ export default {
         "openTotal": "Açık toplam",
         "overdue": "Gecikmiş",
         "overdueItems": "gecikmiş",
+        "behaviourApplied": "belge ödeme geçmişine göre planlandı",
+        "overdueBeyondHorizon": "Gecikmiş, ancak dönem sonrası bekleniyor",
         "withinHorizon": "Dönem içinde beklenen",
         "beyondHorizon": "Dönem sonrası beklenen",
         "overdueHint": "Gecikmiş para gelecek bir tahsilat değildir: ilk dilimde sayılır.",
