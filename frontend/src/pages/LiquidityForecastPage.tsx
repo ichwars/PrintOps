@@ -165,6 +165,16 @@ export function LiquidityForecastPage() {
           {currency.overdue_item_count > 0 && (
             <p className="text-sm text-amber-800 dark:text-amber-300">{text('overdueHint')}</p>
           )}
+          {Number(currency.overdue_beyond_horizon) > 0 && (
+            <p className="text-sm text-amber-800 dark:text-amber-300">
+              {text('overdueBeyondHorizon')}: {currency.overdue_beyond_horizon} {currency.currency}
+            </p>
+          )}
+          {currency.payment_behaviour_applied && (
+            <p className="text-sm text-table-secondary">
+              {currency.shifted_item_count} {text('behaviourApplied')}
+            </p>
+          )}
           {currency.no_due_date_count > 0 && (
             <p className="text-sm text-table-secondary">
               {text('noDueDate')}: {currency.no_due_date_total} {currency.currency} ·{' '}
